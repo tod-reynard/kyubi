@@ -41,6 +41,7 @@ use matrix_sdk_ui::timeline::{
 
 use super::avatars::{AvatarKey, Face, seed};
 use super::downloads::{FileKey, SentFile};
+use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
@@ -202,8 +203,13 @@ impl SendFailure {
     }
 
     /// The failure of a send the SDK's send queue reports with `error`.
-    fn of(error: &matrix_sdk::Error) -> Self {
-        match QueueWedgeError::from(error) {
+    pub(crate) fn of(error: &matrix_sdk::Error) -> Self {
+        Self::of_wedge(&QueueWedgeError::from(error))
+    }
+
+    /// The failure of a send the SDK's store holds as `error`.
+    pub(crate) fn of_wedge(error: &QueueWedgeError) -> Self {
+        match error {
             QueueWedgeError::CrossVerificationRequired => Self::UnverifiedDevice,
             QueueWedgeError::IdentityViolations { .. } => Self::IdentityChanged,
             QueueWedgeError::InsecureDevices { .. } => Self::InsecureDevices,
@@ -507,6 +513,11 @@ pub struct RowSource {
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.
     pub utd: Option<Utd>,
+    /// What of it an edit replaces, whoever sent it (D250).
+    pub replaces: Replaces,
+    /// The account's own edit or deletion of it that the homeserver does
+    /// not have yet.
+    pub unsent: Option<Unsent>,
 }
 
 /// An image message's image, by what the event declares of it. The sender
@@ -1250,6 +1261,8 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         file: file(keys, event),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
+        replaces: Replaces::of(event),
+        unsent: Unsent::of(event),
     }
 }
 

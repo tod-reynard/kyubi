@@ -1349,6 +1349,21 @@ What M6 built is under Done. What is left of the rules in
       misreadings and slips the ledger entries plan. Done when the
       mutation pass has run with each survivor fixed or explained.
 
+- [ ] Say that a deletion is being repeated (B208, D251). matrix-sdk
+      0.20.1 repeats a redaction for up to 15 minutes while the
+      homeserver answers 5xx or 429, with the room's queue on and
+      nothing reported, so what is written after it stays "sending"
+      without a word. The key claims before an encrypted message do the
+      same. The same reading applies to a request taken back while it is
+      on its way, which the SDK redacts afterwards under the room's
+      lock: until that ends, a command for the room waits, and the
+      account's actor with it. Ways out: an upstream change that gives
+      `Room::redact` a request setting; a limit for all of the client's
+      requests, which would change how soon sync gives up (D107); or a
+      bar once the first request has waited for some seconds, which
+      needs a case in ME-10. Done when a room held back this way says so
+      within half a minute, with a test whose `/redact/` answers 503.
+
 - [ ] The identifier escapes' property test (IE-1 to IE-6;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-ui`, written from D124's
@@ -3376,15 +3391,6 @@ What M6 built is under Done. What is left of the rules in
     `action` never saves the question; a panel whose policy is not known
     is the strictest panel.
 
-- [ ] Message edits take the send-as permit. Edits are not built; when
-      they are, an edit goes through the core's `send_check` like every
-      other send
-      ([verification.md §9](docs/verification.md#9-sending-account-checks)),
-      carrying the panel's `acct-id` and the edited row's context, and
-      the actor's edit path takes the `SendPermit` by value. Done when
-      an edit without a permit is refused, with a test like the
-      timeline's.
-
 - [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
   moves each into `kyubi-core` or confirms it as conversion (D15, D18).
   Moved on 2026-12-05, with the actor asking the core for each
@@ -4540,13 +4546,15 @@ What M6 built is under Done. What is left of the rules in
 
       `escape_step` asked since 2026-12-14 (plan task 18D): the handler
       of `composer::Leave` (`Workspace::escape_from`) asks it on every
-      press with `completing` and `editing` false, since the composer
-      has no completion menu and no edit mode, and `replying` from the
-      panel's reply target, and carries out the one step answered (clear
+      press with `completing` false, since the composer has no
+      completion menu, `editing` from the panel's edit since 2026-12-22
+      ([D250](docs/architecture.md#decision-records)), and `replying`
+      from the panel's reply target, and carries out the one step
+      answered (clear
       the reply target, or leave), in place of its own "reply first,
       then leave". View test:
       `view_tests::composer::escape_clears_the_reply_target_first_and_then_leaves`.
-      Left: the menu and edit-mode steps once the composer has them, the
+      Left: the menu's step once the composer has one, the
       `edit_mentions` call once it has mentions (both halves of
       [Q176](docs/open-questions.md#for-the-user): the order of an edit
       and a reply, and text typed inside a mention), and the textarea
@@ -5560,7 +5568,8 @@ What M6 built is under Done. What is left of the rules in
       `ks41_allow_takes_the_dialog_away_from_every_action_on_a_pooled_row`.
       Each expected value cites D46, D56, the answer to Q138 or
       accounts-and-crypto.md ("Acting on a pooled message"); a forward
-      asks on that section's sentence, proposed beyond D46. The failed
+      asks on that section's sentence, proposed beyond D46 (until D252,
+      which has the shell refuse it; the core's rule is unchanged). The failed
       read asks on its "a value that cannot be read asks", and the unread
       setting on this file's note that a failed or absent read asking
       rests on none of Q284's readings; both change if the owner's answer
@@ -9762,6 +9771,17 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
+- [ ] Forward messages the key pool opened. A message this account shows
+      with another local account's key is refused
+      ([D252](docs/architecture.md#decision-records)), because the pool
+      gives its text alone (`PooledContent::Message`): neither whether
+      that is a file's name nor whether it hides a spoiler. Done when
+      the pool gives the formatted body and the file as the account's
+      own rows have them, `forwarded_as` says what such a message is
+      forwarded as and whether it asks first (`RowAction::Forward`,
+      KS-24), and a test holds that a spoiler and a file name read
+      through the pool are not sent in clear.
+
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
       [privacy-and-security.md](docs/privacy-and-security.md#images),
@@ -10175,12 +10195,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       forward, moving a panel, the n-th group, copying a message, the
       n-th reaction and a picker over a short list. Left of the table,
       each with the action it names: the quick switcher, the help sheet,
-      editing and redacting a message, multi-select, a sender's details,
-      mentioning, the first unread message, search, the composer's bold,
-      italic and code chords, and the picker's full emoji list. Left of
-      the plan: everything else above. `ctrl-w`'s functions without a
-      chord in `kyubi` (zoom, merge, swap, rotate, equal sizes,
-      collapse, resize) are in the palette alone. *Rebuilt (2026-12-20,
+      multi-select, a sender's details, mentioning, the first unread
+      message, search, the composer's bold, italic and code chords, and
+      the picker's full emoji list. Left of the plan: everything else
+      above. `ctrl-w`'s functions without a chord in `kyubi` (zoom,
+      merge, swap, rotate, equal sizes, collapse, resize) are in the
+      palette alone. *Rebuilt (2026-12-20,
       [D119](docs/architecture.md#decision-records)):* the `kyubi`
       preset has no `space` leader. Its panel chords take the panel
       modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS), and
@@ -10540,6 +10560,88 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for LT-36 the calls with nothing to do, after which `redo` is as
       it was. They run in CI's test job. Their author had read the
       specification, which D77 would rather not; the ledger says so.
+
+- [x] The property test of forwarding (ME-11 and ME-12, component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by an agent that wrote neither the spec nor the
+      proof and read neither (D77), from
+      [D252](docs/architecture.md#decision-records) and the prose of
+      section 93, in `kyubi-ui`'s `message_edit_tests.rs`: all sixteen
+      inputs of `forwarded_as`, all forty of `place_forward`, and the
+      two together. Checked: its five tests pass on the proved bodies
+      and all five fail on the frozen spec's stubs (`0ffb607c`).
+
+- [x] The property test of what holds a room's sends back (ME-10,
+      component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by the same agent (D77), from
+      [D251](docs/architecture.md#decision-records) and the prose of
+      section 93, in `kyubi-matrix`'s `tests/held_by.rs`: every list of
+      up to six requests, every place of the one that failed and one
+      past the end, with the queue on and off. Checked: its three tests
+      pass on the proved body, and all three fail on a body that answers
+      only `Nothing`, only `Unknown` or the first of the list. The
+      frozen spec had no stub of `held_by`.
+
+- [x] Forward a message to another room
+      ([D252](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `g f`, a message's menu and the palette ask for a room of any
+      account in the window; a text then waits in that room's composer
+      and a file in its attachment review, for the user to send
+      (`kyubi-ui` `workspace/forward.rs`). What is forwarded and whether
+      the room can take it are ME-11 and ME-12, proved. The copy names
+      neither the room nor the sender. Tested: 18 view tests in
+      `view_tests/forward.rs`, reviewed by the `shell-reviewer` (B209).
+      The upload itself is the attachment review's, tested with it.
+      Left: messages the key pool opened, open above.
+
+- [x] What editing and deleting messages left out: a failed message can
+      be sent again, and a moderator can give a reason
+      ([D251](docs/architecture.md#decision-records)). Done 2026-12-22:
+      a bar over the composer names what failed and holds back the
+      room's sends, with "Send again" (`g a`) and a way to give it up
+      (`g x`), also in the message's menu and the palette (`kyubi-ui`
+      `workspace/unsent.rs`, `kyubi-matrix` `account/held.rs`); the
+      question before deleting somebody else's message has a field for a
+      reason. Tested: `it::message_edits` against the mock homeserver,
+      with refused requests and lost connections, and five view tests in
+      `view_tests/message_edit.rs`, at 50 seeds.
+
+- [x] Edit and delete messages
+      ([D250](docs/architecture.md#decision-records)), which the design
+      had promised since the first keymap. Done 2026-12-22: `e`, `up` in
+      an empty composer and the message's menu edit; `shift-d`, `delete`
+      and the menu delete after a question; in rooms and in threads
+      (`kyubi-ui` `workspace/message_edit.rs`). An edit takes the
+      send-as permit by value (`kyubi-matrix` `account/edits.rs`), which
+      was the open item "Message edits take the send-as permit".
+      Automation protocol 46 shows an open edit and the question.
+      Tested: `view_tests/message_edit.rs` (17 tests, 50 seeds),
+      `it::message_edits` against the mock homeserver, which holds that
+      nothing leaves for a message the account may not change or for a
+      command meant for another account.
+
+- [x] The property test of message edits and deletions (ME-1 to ME-8,
+      component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by the implementer of the composer's edits, by
+      neither Verus role (D77), from the bullets of
+      [D250](docs/architecture.md#decision-records), in `kyubi-ui`'s
+      `message_edit_tests.rs`. Checked: its six tests pass on the proved
+      bodies and all six fail on the frozen spec's stubs.
+
+- [x] Message edits and deletions, component 93 (ME-1 to ME-10;
+      [verification.md §93](docs/verification.md#93-message-edits-and-deletions),
+      [D250](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `kyubi-core::message_edit` says which message may be edited, from
+      which text an edit starts, what becomes of the draft it puts
+      aside, what sending it does and what may be deleted. The spec was
+      frozen in `119a2eed` and audited (D89) without a change to a
+      contract; the seven bodies and the two open lemmas are proved
+      (ledger entry "Message edits and deletions, verified"). Checked:
+      `check-verus` 51114545528, `kyubi-core` with `--no-cheating`,
+      5,534 verified, 0 errors. The independent test is open under
+      *Verified core*.
 
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done

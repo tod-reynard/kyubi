@@ -26,6 +26,7 @@ use matrix_sdk::{Client, Room};
 use super::actor::{Command, SendError};
 use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend};
 use super::crypto::CryptoError;
+use super::edits::{Change, ChangeMessage};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
@@ -128,6 +129,13 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::Broadcast(BroadcastCommand::Send(BroadcastSend { room, thread, .. })) => {
             Asks::Room(Act::Message, *room, LookupFor::of(thread.as_ref()))
         }
+        Command::ChangeMessage(ChangeMessage { place, change, .. }) => match change {
+            Change::Edit { .. } | Change::Delete { unsent: false, .. } | Change::SendAgain { .. } => {
+                Asks::Room(Act::Message, place.room, LookupFor::of(place.thread.as_ref()))
+            }
+            // What was never sent is dropped here, and nobody is told.
+            Change::Delete { unsent: true, .. } | Change::GiveUp { .. } => Asks::Nothing,
+        },
         Command::React { room, .. } => Asks::Room(Act::Reaction, *room, LookupFor::Room),
         Command::Polls(
             poll @ (
@@ -457,6 +465,7 @@ fn refuse(command: Command, why: HeldBack) {
         | Command::SendAttachment { done, .. }
         | Command::SendReply { done, .. }
         | Command::React { done, .. } => done.send(Err(SendError::HeldBack(why))).is_ok(),
+        Command::ChangeMessage(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Polls(command) => {
             command.refuse(SendError::HeldBack(why));
             true

@@ -176,6 +176,9 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             selected: None,
             selection_shown: false,
             reply_to: None,
+            editing: None,
+            deletion: None,
+            unsent: None,
             confirm: None,
             send_as: dialog.then(|| SendAsSnapshot {
                 send: "message".to_owned(),

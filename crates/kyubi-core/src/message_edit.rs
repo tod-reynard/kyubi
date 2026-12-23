@@ -689,9 +689,15 @@ pub fn forwarded_as(message: bool, file: bool, captioned: bool, pooled: bool) ->
         r is Elsewhere <==> message && pooled,
         r is Nothing <==> !message,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is forwarded.
-    let _ = (message, file, captioned, pooled);
-    Forwarded::Nothing
+    if !message {
+        Forwarded::Nothing
+    } else if pooled {
+        Forwarded::Elsewhere
+    } else if file {
+        Forwarded::File { caption: captioned }
+    } else {
+        Forwarded::Text
+    }
 }
 
 /// Says what becomes of a forward in the chosen room's panel.
@@ -719,9 +725,14 @@ pub fn place_forward(what: Forwarded, editing: bool, waits: bool, reviewing: boo
         r is Reviewing <==> what is File && reviewing,
         r is Nothing <==> what is Elsewhere || what is Nothing,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is placed.
-    let _ = (what, editing, waits, reviewing);
-    Placed::Nothing
+    match what {
+        Forwarded::File { .. } if reviewing => Placed::Reviewing,
+        Forwarded::File { .. } => Placed::Review,
+        Forwarded::Text if editing => Placed::Editing,
+        Forwarded::Text if waits => Placed::Waits,
+        Forwarded::Text => Placed::Draft,
+        Forwarded::Elsewhere | Forwarded::Nothing => Placed::Nothing,
+    }
 }
 
 /// ME-1 and ME-7. The kinds that may be edited are the ones an edit is sent

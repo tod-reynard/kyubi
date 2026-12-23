@@ -247,6 +247,12 @@ pub enum ModelSnap {
         selection_shown: bool,
         /// The key of the row the next message replies to.
         reply_to: Option<u64>,
+        /// The key of the row the composer edits.
+        editing: Option<u64>,
+        /// The question before a deletion, while it waits.
+        deletion: Option<Box<DeletionSnap>>,
+        /// What holds back the sends of the room, while something does.
+        unsent: Option<UnsentSnap>,
         /// The pinned-events list above the rows, while it is shown.
         pinned: Option<PinnedSnap>,
         /// The report dialog, while it is open.
@@ -370,6 +376,12 @@ pub enum ModelSnap {
         count: u64,
         /// Its unread mentions.
         mentions: u64,
+        /// The key of the row the composer edits.
+        editing: Option<u64>,
+        /// The question before a deletion, while it waits.
+        deletion: Option<Box<DeletionSnap>>,
+        /// What holds back the sends of the room, while something does.
+        unsent: Option<UnsentSnap>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
@@ -1032,6 +1044,32 @@ pub struct PoolSnap {
     pub by_label: String,
     /// The badge's or the notice's text, which names that account.
     pub text: String,
+}
+
+/// The question before a message is deleted (`message_edit.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeletionSnap {
+    /// The row's key; `None` where the message that was not sent is asked
+    /// about, which may be in no row.
+    pub row: Option<u64>,
+    /// Whether the message was not sent yet, and is only taken back.
+    pub unsent: bool,
+    /// The dialog's text, which names the panel's account.
+    pub text: String,
+    /// How long the reason typed so far is, where one can be given. The
+    /// reason itself is the user's text.
+    pub reason_chars: Option<usize>,
+}
+
+/// What holds back the sends of a panel's room (`unsent.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnsentSnap {
+    /// `message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.
+    pub what: &'static str,
+    /// Why it was not sent, as a row names it.
+    pub failure: &'static str,
+    /// Whether the account sends it again by itself.
+    pub retried: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

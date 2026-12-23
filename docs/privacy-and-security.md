@@ -1942,6 +1942,11 @@ Row 46 also covers, since 2026-12-22, what the event declares about an
 attachment: its size and, of a picture, its width and height, measured
 from the bytes uploaded ([D290](architecture.md#decision-records)).
 
+Row 3 also covers, since 2026-12-22, the whole file of a message the
+user forwards to another room, which the account that shows it fetches
+through `kyubi_matrix::account::downloads::fetch` as it does one the
+user saves ([D252](architecture.md#decision-records)).
+
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
 only its inventory row and not the third-party review; no third party is

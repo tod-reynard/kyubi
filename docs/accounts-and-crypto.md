@@ -930,8 +930,10 @@ sends from the wrong account.
    context first. Replying to, quoting or reacting to a row the key pool
    decrypted asks for confirmation each time
    ([Acting on a pooled message](#acting-on-a-pooled-message)).
-3. **Forwarding.** Forwarding from context A to a room through account B
-   shows B's marker in the picker. Media is
+3. **Forwarding** (built 2026-12-22,
+   [D252](architecture.md#decision-records)). Forwarding from context A
+   to a room through account B shows B's marker in the picker, and the
+   message waits in B's composer until the user sends it. Media is
    **re-uploaded through B's client** with fresh encryption keys.
    Reusing A's `mxc://` URI, or A's file key, would tie B's message to
    A's upload.
@@ -952,9 +954,10 @@ sends from the wrong account.
    ([D350](architecture.md#decision-records)). Its actor refuses every
    command that others in the room would see, before the send-as check,
    and also while the setting cannot be read; read receipts go out
-   private and typing notices not at all. Joining, leaving, reporting
-   and verifying stay possible. What is refused is the core's
-   `act_check`.
+   private and typing notices not at all. An edit, a deletion and
+   sending again are refused as a message is; what was never sent may
+   still be taken back. Joining, leaving, reporting and verifying stay
+   possible. What is refused is the core's `act_check`.
 7. **Paste check.** Kyubi remembers which account the last copy was made
    as, and `composer.paste_check` (`other-account` | `other-profile` |
    `never`) has a timeline or thread panel of another account ask before
@@ -1909,8 +1912,7 @@ Where the build differs from or adds to the text below:
   2026-12-04), and the actor refuses each unconfirmed one too.
 - **What is not built.** The shield of a pooled row as the decrypting
   account's view (the timeline draws the row's own shield since D135),
-  forwarding (no forward action exists), and the per-message backup
-  fetch of `once-and-per-message`
+  and the per-message backup fetch of `once-and-per-message`
   ([Backups and their download](#backups-and-their-download)).
 
 #### Which accounts are asked
@@ -2131,9 +2133,17 @@ a message it had no visible way to read, which can link the two
 accounts. It offers to continue, or to re-open the event in the
 decrypting account's context, where the action needs no confirmation
 ([Choosing send-as](#choosing-send-as)). Both choices are named actions
-([D25][dr]). Forwarding a pooled message from R's context is also an
-action on its content and asks the same confirmation (proposed beyond
-D46; the owner's list names reply, quote and react).
+([D25][dr]). Forwarding a pooled message from R's context was proposed
+to ask the same; since 2026-12-22 it is refused instead, under `allow`
+too, and the refusal names the way round, which is to forward it from an
+account that read it ([D252](architecture.md#decision-records)): the
+pool does not say whether the text is a file's name or hides a spoiler.
+
+Deleting a pooled message asks once, not twice: the question every
+deletion asks carries the pool's warning as well
+([D250](architecture.md#decision-records), built 2026-12-22). Its answer
+counts as this confirmation. An edit never meets the pool, since an
+account edits only what its own client reads.
 
 A read receipt never asks: an account sends receipts for messages it
 cannot read anyway, and receipts follow the focus rules

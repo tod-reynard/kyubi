@@ -904,6 +904,38 @@ expression: schema
                   "null"
                 ]
               },
+              "editing": {
+                "description": "`msg:<k>`: the row the composer edits (protocol 48).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "deletion": {
+                "description": "The question before a deletion, while it waits (protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unsent": {
+                "description": "What of the messages failed to be sent, while something did\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "pinned": {
                 "description": "The pinned-events list above the rows, while it is shown.",
                 "anyOf": [
@@ -1343,6 +1375,38 @@ expression: schema
                 "type": "integer",
                 "format": "uint64",
                 "minimum": 0
+              },
+              "editing": {
+                "description": "`msg:<k>`: the row the composer edits (protocol 48).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "deletion": {
+                "description": "The question before a deletion, while it waits (protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unsent": {
+                "description": "What of the messages failed to be sent, while something did\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "send_as": {
                 "description": "The confirmation `composer.confirm_send` asks for, while a reply\nwaits for it.",
@@ -2690,6 +2754,62 @@ expression: schema
         },
         "required": [
           "shortened"
+        ]
+      },
+      "DeletionSnapshot": {
+        "description": "The question before a message is deleted (protocol 48).",
+        "type": "object",
+        "properties": {
+          "row": {
+            "description": "`msg:<k>`: the message. Empty where the message that was not sent is\nasked about, which may be in no row.",
+            "type": "string"
+          },
+          "unsent": {
+            "description": "Whether it was not sent yet, and is only taken back.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The dialog's text, which names the account, or a length marker.",
+            "type": "string"
+          },
+          "reason_chars": {
+            "description": "How long the reason typed so far is, where one can be given\n(protocol 48).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0,
+            "default": null
+          }
+        },
+        "required": [
+          "row",
+          "unsent",
+          "text"
+        ]
+      },
+      "UnsentSnapshot": {
+        "description": "What holds back the sends of a panel's room, a request the homeserver\ndid not take (protocol 48). It may be of a message the panel does not\nshow.",
+        "type": "object",
+        "properties": {
+          "what": {
+            "description": "`message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.",
+            "type": "string"
+          },
+          "failure": {
+            "description": "Why it was not sent, as a row names it.",
+            "type": "string"
+          },
+          "retried": {
+            "description": "Whether the account sends it again by itself.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "what",
+          "failure",
+          "retried"
         ]
       },
       "PinnedSnapshot": {

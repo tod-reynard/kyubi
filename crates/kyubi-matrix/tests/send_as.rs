@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
-use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
+use kyubi_matrix::account::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target};
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
@@ -266,6 +266,42 @@ async fn first_in_session_asks_once() {
         )
         .await;
     assert!(later.is_ok(), "{:?}", later.err());
+}
+
+/// The answer to a deletion's question confirms the deletion alone: the
+/// session's first message still asks (D250).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_deletion_confirms_no_send() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let mut checks = SendChecks::new(own, Some(confirm_send(Some("first-in-session"))));
+    for (command, permitted) in [(SendAs::new(own), false), (confirmed(own, own), true)] {
+        let answer = checks
+            .check_for(
+                Asked {
+                    scope: Confirms::Itself,
+                    target: LookupFor::Room,
+                },
+                &r.client,
+                &r.keys,
+                command,
+                r.joined,
+                None,
+            )
+            .await;
+        assert_eq!(answer.is_ok(), permitted);
+    }
+    let message = checks
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
+        .await;
+    assert!(matches!(message, Err(SendError::ConfirmSend)));
 }
 
 /// A settings route that cannot resolve `composer.confirm_send` refuses

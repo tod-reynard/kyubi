@@ -1,0 +1,120 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The messages of a panel, whether it shows a room's timeline or a thread:
+//! where the panel's rows are, which one is selected, and the composer
+//! beside them. `focused_row.rs` finds the message of an action in any panel
+//! that shows messages, an event panel too, which has no composer.
+
+use eyeball_im::Vector;
+use gpui::{Context, Entity};
+use gpui_base::input::TextareaState;
+use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::threads::ThreadKey;
+
+use super::{PanelKind, Workspace};
+
+/// A panel of messages with a composer, and what it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MessagesAt {
+    /// The panel.
+    pub(super) panel: PanelId,
+    /// The account's index.
+    pub(super) account: usize,
+    /// The room.
+    pub(super) room: RoomKey,
+    /// The thread, in a thread panel.
+    pub(super) thread: Option<ThreadKey>,
+}
+
+impl MessagesAt {
+    /// The panel's view in accessibility IDs.
+    pub(super) fn view(self) -> &'static str {
+        match self.thread {
+            None => "timeline",
+            Some(_) => super::threads::THREAD_VIEW,
+        }
+    }
+}
+
+impl Workspace {
+    /// What `panel` shows, if it is a timeline or a thread panel.
+    pub(super) fn messages_at(&self, panel: PanelId) -> Option<MessagesAt> {
+        let (account, room, thread) = match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => (account, room, None),
+            PanelKind::Thread(account, room, thread) => (account, room, Some(thread)),
+            _ => return None,
+        };
+        Some(MessagesAt {
+            panel,
+            account,
+            room,
+            thread,
+        })
+    }
+
+    /// The loaded rows of `at`, oldest first.
+    pub(super) fn rows_at(&self, at: MessagesAt) -> Option<&Vector<TimelineRow>> {
+        match at.thread {
+            None => self.accounts.get(at.account)?.timelines.get(&at.room),
+            Some(thread) => self.threads.rows(at.account, at.room, thread),
+        }
+    }
+
+    /// Row `key` of `at`, while it is loaded.
+    pub(super) fn row_of(&self, at: MessagesAt, key: RowKey) -> Option<&TimelineRow> {
+        self.rows_at(at)?.iter().find(|r| r.key == key)
+    }
+
+    /// The selected row of the focused panel, a timeline or a thread panel.
+    pub(super) fn focused_message(&self) -> Option<(MessagesAt, &TimelineRow)> {
+        let at = self.messages_at(self.layout.focused_panel())?;
+        Some((at, self.row_of(at, self.chosen_message(at)?)?))
+    }
+
+    /// The key of the selected row of `at`.
+    pub(super) fn chosen_message(&self, at: MessagesAt) -> Option<RowKey> {
+        let panel = at.panel.raw();
+        match at.thread {
+            None => self.timeline_ui.get(&panel)?.selected,
+            Some(_) => self.threads.selected_row(panel),
+        }
+    }
+
+    /// Selects row `key` of `at` and brings it into view, where the panel
+    /// lists it.
+    pub(super) fn choose_message(
+        &mut self,
+        at: MessagesAt,
+        key: RowKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match at.thread {
+            None => {
+                let _listed = self.select_key(at.panel, key, cx);
+            }
+            Some(thread) => self.select_in_thread(at, thread, key, cx),
+        }
+    }
+
+    /// The composer of `at`.
+    pub(super) fn composer_at(&self, at: MessagesAt) -> Option<Entity<TextareaState>> {
+        match at.thread {
+            None => self.composers.get(&at.panel.raw()).cloned(),
+            Some(_) => self.thread_composer(at.panel),
+        }
+    }
+
+    /// Whether a message from the composer of `at` waits for the actor's
+    /// answer, its draft still in the composer.
+    pub(super) fn sending_at(&self, at: MessagesAt) -> bool {
+        match at.thread {
+            None => self
+                .timeline_ui
+                .get(&at.panel.raw())
+                .is_some_and(|u| u.sending),
+            Some(_) => self.threads.sending(at.panel.raw()),
+        }
+    }
+}

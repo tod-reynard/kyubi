@@ -724,6 +724,15 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether [`Self::composer_markdown`] says what `room` of account
+    /// `index` has: its settings have been read, or nothing reads them,
+    /// since the room is not watched.
+    pub fn knows_room_settings(&self, index: usize, room: RoomKey) -> bool {
+        self.accounts.get(index).is_none_or(|gate| {
+            gate.room_settings.contains_key(&room) || !gate.watched.contains(&room)
+        })
+    }
+
     /// The resolutions for a panel's context: the room's, once its facts
     /// arrived, else none (a module with a room predicate cannot be judged
     /// without them).

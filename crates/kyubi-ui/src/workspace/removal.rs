@@ -518,6 +518,7 @@ impl Workspace {
         model.rooms.clear();
         model.timelines.clear();
         model.typing.clear();
+        model.held.clear();
         model.spaces.clear();
         model.strip.clear();
         model.tab_rooms.clear();
@@ -533,6 +534,7 @@ impl Workspace {
         self.previews.forget_account(index);
         self.joined.forget_account(index);
         self.media.forget_account(index);
+        self.forwards.forget_account(index);
         self.membership.forget_account(index);
         self.forget_broadcast_account(index);
         self.source.forget_account(index);

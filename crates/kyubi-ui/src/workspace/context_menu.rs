@@ -30,10 +30,13 @@ use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
+use super::forward::actions::Forward;
 use super::membership::actions as membership;
+use super::message_edit::actions as edits;
 use super::navigator::tab_key;
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
+use super::unsent::actions as unsent;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
@@ -392,6 +395,14 @@ impl Workspace {
                     })
             }
             PanelKind::Members(..) => member().unwrap_or(panel),
+            PanelKind::Thread(..) => {
+                self.threads
+                    .selected_row(p)
+                    .map_or(panel, |row| Subject::Row {
+                        panel: p,
+                        row: row.0,
+                    })
+            }
             _ => panel,
         }
     }
@@ -428,7 +439,10 @@ impl Workspace {
                 self.activate_sidebar(*panel, false);
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
-                    self.select_row(*row, cx);
+                    match self.panel_kind(self.layout.focused_panel()) {
+                        PanelKind::Thread(..) => self.select_thread_row(*row, cx),
+                        _ => self.select_row(*row, cx),
+                    }
                 }
             }
             Subject::Room { entry, under } => {
@@ -581,17 +595,21 @@ impl Workspace {
     /// The entries of a message: those of its row buttons, and the rest of
     /// what the timeline's keys do with the selected message.
     fn row_items(&self, items: &mut Items, panel: u64, key: RowKey, window: &Window, cx: &App) {
-        let row = self
+        let found = self
             .panel_numbered(panel)
-            .and_then(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
-                _ => None,
-            })
-            .and_then(|(account, room)| self.accounts.get(account)?.timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == key));
-        let Some(row) = row else {
+            .and_then(|panel| self.messages_at(panel))
+            .and_then(|at| Some((at, self.row_of(at, key)?)));
+        let Some((at, row)) = found else {
             return;
         };
+        let edit = super::message_edit::editable(row);
+        let delete = self.offers_deletion(at, row);
+        let forward = super::forward::forwardable(row);
+        if let Some(failed) = Self::failed_of(row) {
+            items.on_chosen("send_again", "Send again", unsent::SendAgain);
+            items.on_chosen("give_up", failed, unsent::GiveUp);
+            items.line();
+        }
         if let Some(file) = super::media::file_of(row) {
             use super::media::actions as media;
             if file.kind == FileKind::Image {
@@ -599,6 +617,22 @@ impl Workspace {
             }
             items.on_chosen("save", "Save file", media::Save::default());
             items.line();
+        }
+        // A thread panel's rows take only these of the rest.
+        if at.thread.is_some() {
+            if edit {
+                items.on_chosen("edit", "Edit", edits::EditMessage);
+            }
+            if matches!(row.content, RowContent::Message { .. }) {
+                items.on_chosen("copy", "Copy text", accounts::CopyText);
+            }
+            if forward {
+                items.on_chosen("forward", "Forward", Forward);
+            }
+            if delete {
+                items.on_chosen("delete", "Delete", edits::DeleteMessage);
+            }
+            return;
         }
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
@@ -609,6 +643,12 @@ impl Workspace {
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);
+        }
+        if edit {
+            items.on_chosen("edit", "Edit", edits::EditMessage);
+        }
+        if forward {
+            items.on_chosen("forward", "Forward", Forward);
         }
         items.line();
         if readable {
@@ -637,6 +677,10 @@ impl Workspace {
         if !row.own {
             items.module("report", "Report message", REPORT_EVENT, window, cx);
             items.module("report_sender", "Report sender", REPORT_USER, window, cx);
+        }
+        if delete {
+            items.line();
+            items.on_chosen("delete", "Delete", edits::DeleteMessage);
         }
     }
 
@@ -896,7 +940,7 @@ impl Workspace {
         let (start, end) = match subject {
             Subject::Row { panel, row } => {
                 of(*panel);
-                ("kyubi.panel.timeline.", format!(".{panel}.row.{row}"))
+                ("kyubi.panel.", format!(".{panel}.row.{row}"))
             }
             Subject::Room { entry, under } => {
                 let under = under.map_or_else(String::new, |s| format!(".under.{s}"));

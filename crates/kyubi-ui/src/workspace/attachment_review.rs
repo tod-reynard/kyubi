@@ -26,7 +26,8 @@
 //! thing it found in what would be uploaded. Every choice is a button and a
 //! key of the caption field, which each button's tooltip names:
 //!
-//! - `ctrl-enter` sends (`attachment_review::Send`);
+//! - `ctrl-enter` sends (`attachment_review::Send`), and `enter` starts a
+//!   new line;
 //! - `escape` drops the item (`Cancel`);
 //! - `alt-n` keeps or drops the original name (`ToggleKeepName`);
 //! - `alt-q` asks for original quality, which runs the step again
@@ -56,7 +57,7 @@ use gpui::{
     InteractiveElement as _, IntoElement as _, ParentElement as _, PathPromptOptions, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use image::RgbaImage;
 use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
@@ -113,6 +114,10 @@ pub(super) enum ReviewStep {
     ConfirmFindings,
 }
 
+/// The most lines of a caption the dialog shows at once; past them it
+/// scrolls.
+const CAPTION_LINES: usize = 4;
+
 /// Where a panel's attachment stands.
 enum Stage {
     /// The account actor runs the processing step.
@@ -158,7 +163,8 @@ pub(super) struct ReviewDraft {
     /// earlier run is dropped.
     run: u64,
     stage: Stage,
-    pub(super) caption: Entity<InputState>,
+    /// Lines are kept: a forwarded caption may have several (D252).
+    pub(super) caption: Entity<TextareaState>,
 }
 
 /// The open review dialogs, by `PanelId`.
@@ -352,9 +358,9 @@ impl Workspace {
     /// Opens the review dialog in timeline panel `panel` for a file, in
     /// place of one already open there, and runs the processing step. While
     /// that one's send is under way the file is refused instead: its answer
-    /// would find another dialog. The dialog takes the keys only in the
-    /// focused panel, since the file may arrive after the user went on to
-    /// another one; there it takes them when they come back.
+    /// would find another dialog. The caption field gets the keys, unless
+    /// the focus has gone to another panel meanwhile or something else has
+    /// them: then it gets them when its panel is next given them.
     pub(super) fn open_review(
         &mut self,
         panel: u64,
@@ -382,8 +388,11 @@ impl Workspace {
             return;
         }
         self.drop_review(panel);
+        let free = self.layout.focused_panel().raw() == panel && !self.holds_the_keys();
         let caption = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(CAPTION_HINT);
+            let mut state = TextareaState::new(window, cx)
+                .auto_grow(1, CAPTION_LINES)
+                .placeholder(CAPTION_HINT);
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput))
                     .with_label(Some("Caption".into()))
@@ -414,17 +423,22 @@ impl Workspace {
                 caption,
             },
         );
-        if self.layout.focused_panel() == id {
+        if free {
             self.sync_focus(window, cx);
         }
         self.prepare_review(panel, window, cx);
     }
 
     /// The caption of `panel`'s dialog, when it is to take the keys now that
-    /// the panel has them; asked once. A send-as question goes first.
+    /// the panel has them; asked once, so that they can leave it again. A
+    /// question that waits in the panel goes first: its answers are keys of
+    /// the panel's own.
     pub(super) fn review_wants_keys(&mut self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
-        let asks = |ui: &super::TimelineUi| ui.send_confirm.is_some();
-        if self.timeline_ui.get(&panel).is_some_and(asks) {
+        let asks = |ui: &super::TimelineUi| ui.send_confirm.is_some() || ui.confirm.is_some();
+        if self.timeline_ui.get(&panel).is_some_and(asks)
+            || self.link_asking(panel)
+            || self.edits.is_asking(panel)
+        {
             return None;
         }
         let draft = self.review_dialogs.dialogs.get_mut(&panel)?;
@@ -778,7 +792,8 @@ impl Workspace {
                 .child(
                     div()
                         .key_context("AttachmentCaption")
-                        .h(scaled(30.))
+                        .min_h(scaled(30.))
+                        .py(scaled(4.))
                         .px(scaled(8.))
                         .flex()
                         .items_center()
@@ -791,7 +806,7 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_hidden()
-                                .child(Input::new(&draft.caption)),
+                                .child(Textarea::new(&draft.caption)),
                         ),
                 )
                 .child(buttons)

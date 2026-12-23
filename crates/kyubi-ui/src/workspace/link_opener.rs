@@ -298,9 +298,15 @@ impl Workspace {
     /// Puts `ask` before the user in panel `panel`, which shows the
     /// message the link is in, unless a question already waits there.
     pub(super) fn ask_link(&mut self, panel: u64, ask: LinkAsk, cx: &mut Context<'_, Self>) {
+        let deleting = self.edits.is_asking(panel);
         let sends = self.thread_send_confirming(panel);
         let ui = self.timeline_ui.entry(panel).or_default();
-        if sends || ui.link.is_some() || ui.confirm.is_some() || ui.send_confirm.is_some() {
+        if deleting
+            || sends
+            || ui.link.is_some()
+            || ui.confirm.is_some()
+            || ui.send_confirm.is_some()
+        {
             self.status = Some(LINK_WAITS.into());
         } else {
             ui.link = Some(ask);

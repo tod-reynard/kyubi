@@ -36,9 +36,11 @@ use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::attachments::AttachmentSend;
+use kyubi_matrix::account::edits::Change;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
+use super::messages_at::MessagesAt;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
@@ -76,6 +78,16 @@ pub(super) enum PendingSend {
         /// The findings the user confirmed, by ID.
         confirmed: Vec<u64>,
     },
+    /// An edit of a message, which stays in the composer meanwhile
+    /// (`message_edit.rs`), or a deletion.
+    Change {
+        /// The panel's messages.
+        at: MessagesAt,
+        /// The row.
+        row: RowKey,
+        /// What changes.
+        change: Change,
+    },
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -86,6 +98,17 @@ pub(super) enum PendingSend {
 }
 
 impl PendingSend {
+    /// Whether it is an edit, whose text is still in the composer.
+    pub(super) fn is_edit(&self) -> bool {
+        matches!(
+            self,
+            Self::Change {
+                change: Change::Edit { .. },
+                ..
+            }
+        )
+    }
+
     /// The send's name, as snapshots give it.
     pub(super) fn name(&self) -> &'static str {
         match self {
@@ -93,6 +116,22 @@ impl PendingSend {
             Self::Text { reply: Some(_), .. } => "reply",
             Self::React { .. } => "react",
             Self::Attachment { .. } => "attachment",
+            Self::Change {
+                change: Change::Edit { .. },
+                ..
+            } => "edit",
+            Self::Change {
+                change: Change::Delete { .. },
+                ..
+            } => "delete",
+            Self::Change {
+                change: Change::SendAgain { .. },
+                ..
+            } => "send_again",
+            Self::Change {
+                change: Change::GiveUp { .. },
+                ..
+            } => "give_up",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -138,6 +177,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let PendingSend::Change { at, row, change } = pending {
+            self.send_change(at, row, change, confirmed, window, cx);
+            return;
+        }
         // Sending from a preview keeps it (D99).
         self.keep_preview(panel, cx);
         let Some(model) = self.accounts.get(account) else {
@@ -208,7 +251,7 @@ impl Workspace {
                 done,
             },
             // Carried out above.
-            PendingSend::Module { .. } => return,
+            PendingSend::Change { .. } | PendingSend::Module { .. } => return,
         };
         if model.handle.command(command).is_err() {
             self.give_back(panel, &pending, cx);
@@ -296,8 +339,10 @@ impl Workspace {
                 }
             }
             PendingSend::Attachment { item, .. } => self.review_sent(panel, *item, false, cx),
+            // An edit is still in the composer, and a deletion took nothing.
             PendingSend::Text { reply: None, .. }
             | PendingSend::React { .. }
+            | PendingSend::Change { .. }
             | PendingSend::Module { .. } => {}
         }
     }

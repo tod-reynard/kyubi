@@ -2482,8 +2482,11 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 |---|---|---|
 | `r` | reply | yes |
 | `t` | open the thread, or start one from this event, in the timeline's thread place ([Threads beside their timeline](#threads-beside-their-timeline); threads module) | yes |
-| `e` (`TimelineEvent && own`) | edit | yes |
-| `shift-d` | redact, after a confirmation dialog | yes |
+| `e` (`TimelineEvent && own`) | edit (`timeline::EditMessage`, D250) | yes |
+| `shift-d`, `delete` | delete, after a confirmation dialog (`timeline::DeleteMessage`, D250) | yes |
+| `g a` | send again what failed and holds back the room's sends, whichever message it is of (`timeline::SendAgain`, D251) | yes |
+| `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
+| `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the reaction picker | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
@@ -2506,6 +2509,36 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
+
+*Built (2026-12-22, [D250](architecture.md#decision-records)):* editing
+and deleting (`workspace/message_edit.rs`). `e` opens the selected
+message in the composer ([The composer](#the-composer), Edits), and
+`shift-d` or `delete` asks before deleting it: the panel adds `deleting`
+to its context and draws an `AlertDialog`
+(`kyubi.panel.timeline.<p>.delete`) that names the account, and `enter`
+(`delete_message::Confirm`) or `escape` (`delete_message::Cancel`)
+answers it, as its two buttons do. Both keys work in a thread panel too
+(`kyubi.panel.thread.<p>.delete`), and both are in the message's menu,
+the palette and `kyubi-ctl do`. Where a message can't be edited or
+deleted, the menu leaves the entry out and the key says why in the
+status line. `kyubi-core` decides both
+([verification.md §93](verification.md#93-message-edits-and-deletions)).
+
+*Built (2026-12-22, [D251](architecture.md#decision-records)):* what was
+not sent (`workspace/unsent.rs`). While a request that failed holds back
+the sends of the panel's room, a `Status` over the composer says what it
+is and why it was not sent (`kyubi.panel.<view>.<p>.unsent`), and
+whether Kyubi keeps trying by itself
+([D320](architecture.md#decision-records)), in each timeline and thread
+of the room, with the buttons "Send again" (`.unsent.send_again`) and
+"Take back", "Drop the edit", "Keep the message", "Drop the reaction" or
+"Drop the vote" (`.unsent.give_up`), which `g a` and `g x` press. The
+row says it as well: "sending the edit", "edit not sent: ...",
+"deleting" or "not deleted: ...". The question before deleting somebody
+else's message has a field for an optional reason
+(`kyubi.panel.<view>.<p>.delete.reason`, key context
+`DeleteReason > Input`), which has the keys; `enter` and `escape` answer
+the question from it.
 
 *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
@@ -2726,7 +2759,7 @@ answered by a test on 2026-12-14;
 | `shift-enter` | `Input` (gpui-base default) | new line |
 | `secondary-enter` | `Composer > Input` | send |
 | `escape` | `Composer > Input` | in order: close the completion menu, cancel the pending reply or edit, leave the composer (focus the selected event) |
-| `up` | `(Composer && empty) > Input` | edit the last message this account sent |
+| `up` | `(Composer && empty) > Input` | edit the last message this account sent that can be edited (`composer::EditLast`, D250) |
 | `tab` / `shift-tab` | `Composer > Input` | next / previous completion; with no menu open, complete the word before the caret |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
@@ -2752,6 +2785,11 @@ hosted by `kyubi-ui`.
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
+| `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
+| `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
+| `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
+| `y` | copy the selected message's text (`timeline::CopyText`) | yes |
+| `.` | the menu of the selected message | yes |
 | `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
@@ -3054,6 +3092,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
 | `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
+| `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -3559,7 +3598,8 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
+| A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
@@ -4236,6 +4276,34 @@ Not built: opening a saved file with another program, a list of
 transfers with their progress, and saving the file of a message that
 only the key pool could decrypt.
 
+### Forwarding a message
+
+*Built (2026-12-22, [D252](architecture.md#decision-records))*
+(`kyubi-ui` `workspace/forward.rs`).
+
+- **Choosing a room.** "Forward" in a message's menu, `g f` or the
+  palette opens the [quick switcher](#quick-switcher)'s list with the
+  joined rooms of every account in the window and nothing else. It takes
+  the same keys, clicks and modifiers, so `shift-enter` or a split opens
+  the room beside the one the message is in. `escape` forgets the
+  message.
+- **What happens then.** The room opens and has the focus. A text stands
+  in its composer, behind what was there; a file is fetched ("Fetching
+  the file to forward") and opens in the attachment review with its
+  caption. Nothing is sent until the user sends it.
+- **For a room that was not open yet** a text first waits for the room's
+  settings, since they say whether its composer reads Markdown. The
+  status line says so. A second text takes the place of one that waits,
+  and a second file that of one being fetched.
+- **Refusals** are said in the status line: the message shows nothing
+  that can be forwarded, another account read it, it is gone, it hides
+  words that the other room would see, or something in the other room is
+  in its way: for a text an open edit, a message on its way or a draft
+  that would undo the hiding, for a file another review. A room that was
+  closed or replaced while a file was fetched gets nothing.
+- **For scripts** `timeline::Forward` acts on the selected message and
+  opens the list; `kyubi-ctl keys` and `type` choose in it.
+
 ### Media viewer
 
 *Built for images (2026-12-22,
@@ -4661,7 +4729,8 @@ handling, and stable accessibility IDs.
   an eye and "Read-only as" the account
   (`kyubi.panel.<view>.<p>.read_only`), and a button that opens the
   room's own settings (`room::OpenSettings`), where it can be turned off
-  for the room alone. `i`, a reply, a quote, a reaction, a pin and an
+  for the room alone. `i`, a reply, a quote, a reaction, a pin, an edit,
+  a deletion, sending again, a message forwarded there and an
   attachment, dropped files included, each say in the status line why
   nothing happens. A draft written before is kept and comes back with
   the composer.
@@ -4696,12 +4765,18 @@ handling, and stable accessibility IDs.
   uses matrix-sdk-ui's `Timeline::send_reply`. Reply fallbacks are not
   added
   ([spec, rich replies](https://spec.matrix.org/v1.19/client-server-api/#rich-replies)).
-- **Edits.** `e` on an own event, or `up` in an empty composer, loads
-  the event's text into the draft in edit mode, shown with an "editing"
-  bar. Sending calls `Timeline::edit`, which sends an `m.replace` with
-  `m.new_content`
+- **Edits** (built 2026-12-22,
+  [D250](architecture.md#decision-records)). `e` on an own event, or
+  `up` in an empty composer, loads the event's text into the draft in
+  edit mode, shown with an "editing" bar whose X cancels
+  (`kyubi.panel.<view>.<p>.edit` and `.edit.cancel`). Sending calls
+  `Timeline::edit`, which sends an `m.replace` with `m.new_content`
   ([spec, event replacements](https://spec.matrix.org/v1.19/client-server-api/#event-replacements)).
-  `escape` cancels and restores the previous draft. The order `escape`
+  An edit that changes nothing is not sent, and one emptied of its text
+  asks to delete the message. `escape` cancels and restores the previous
+  draft and its reply target. An edit starts from Markdown that gives
+  the message's formatting again, and a message whose hidden text the
+  composer could not hide again is not opened. The order `escape`
   unwinds in is SL-10 and SL-11 of
   [verification.md](verification.md#32-the-composers-draft) since
   2026-12-07, where an edit is cancelled before a reply

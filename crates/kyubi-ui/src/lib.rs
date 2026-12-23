@@ -30,6 +30,7 @@ mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
 mod device_px;
+mod edit_source;
 mod emoji;
 pub mod features;
 #[cfg(test)]
@@ -44,6 +45,8 @@ mod log_order_tests;
 pub mod logs;
 #[cfg(test)]
 mod member_order_tests;
+#[cfg(test)]
+mod message_edit_tests;
 mod module_rows;
 pub mod notify;
 pub mod os_contrast;

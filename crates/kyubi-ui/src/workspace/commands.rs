@@ -90,10 +90,10 @@ impl Workspace {
             tokens: self.tokens.clone(),
             query: query.map(str::to_owned),
             listing,
-            places: if listing == Listing::Places {
-                self.places()
-            } else {
-                Places::default()
+            places: match listing {
+                Listing::Places => self.places(),
+                Listing::Forward => self.rooms_to_forward_to(),
+                Listing::Actions | Listing::Reactions => Places::default(),
             },
             accounts,
             browsed: self.nav.account + 1,
@@ -279,6 +279,12 @@ impl Workspace {
                 .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
+        let (edit, delete) = self.message_changes_offered();
+        needs(self.focused_message().is_some(), &["timeline::CopyText"]);
+        needs(edit, &["timeline::EditMessage"]);
+        needs(delete, &["timeline::DeleteMessage"]);
+        needs(self.has_editable(), &["composer::EditLast"]);
+        needs(self.is_held(), &["timeline::SendAgain", "timeline::GiveUp"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
 
         needs(self.log_account().is_some(), &["log::FilterFocusedAccount"]);
@@ -291,6 +297,7 @@ impl Workspace {
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
         // Refused in a dock (D160), which its own entry hides.

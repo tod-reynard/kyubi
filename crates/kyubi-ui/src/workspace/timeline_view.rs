@@ -852,12 +852,13 @@ impl Workspace {
     }
 
     /// The questions a timeline panel asks before acting on a pooled row
-    /// and before a send (`composer.confirm_send`).
+    /// before a deletion, and before a send (`composer.confirm_send`).
     fn render_confirms(&self, p: u64, model: &AccountModel) -> Vec<AnyElement> {
+        let failed = self.render_held(p).into_iter();
+        let mut asked: Vec<AnyElement> = failed.chain(self.render_deletion(p)).collect();
         let Some(ui) = self.timeline_ui.get(&p) else {
-            return Vec::new();
+            return asked;
         };
-        let mut asked = Vec::new();
         if let Some(pending) = &ui.confirm {
             let text = Text::new(|reader| {
                 let (_, by) = self.decrypter(reader, pending.by);
@@ -1037,7 +1038,7 @@ impl Workspace {
             .role(Role::Group)
             .menu_of(Subject::Composer { panel: p })
             .aria_label(format!("Composer, sending as {}", model.label))
-            .key_context("Composer")
+            .key_context(self.composer_context(p, state, cx))
             .flex_none()
             .px(scaled(14.))
             .pt(scaled(6.))
@@ -1062,6 +1063,7 @@ impl Workspace {
                             .debug_selector(|| format!("composer-{p}-accent")),
                     )
                     .children(reply)
+                    .children(self.render_edit_bar(p))
                     .child(
                         div()
                             .flex()
@@ -1232,6 +1234,10 @@ impl Workspace {
                 label.push_str(failure.text());
             }
             _ => {}
+        }
+        if let Some((text, _)) = super::unsent::change_note(r) {
+            label.push_str(", ");
+            label.push_str(&text);
         }
         let frame = RowFrame {
             view: "timeline",
@@ -1469,6 +1475,12 @@ impl Workspace {
             Some((_, words)) => format!("{label}, warning: {words}"),
             None => label,
         };
+        let edited = self.edits.editing(p) == Some(r.key);
+        let label = if edited {
+            format!("{label}, being edited")
+        } else {
+            label
+        };
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
         // D125: every text of the head stands at the head's top and is
@@ -1515,8 +1527,9 @@ impl Workspace {
                     })),
             );
         // One edge at most: the selection's says where the keys act, so it
-        // goes before a mention's.
-        let edge = if marked {
+        // goes before a mention's. The message being edited has the edge
+        // the bar above the composer has (D250).
+        let edge = if marked || edited {
             Some((t.link, 2.))
         } else if r.mention {
             Some((t.accent, 2.5))
@@ -1541,9 +1554,10 @@ impl Workspace {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
             .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
-            .when(view == "timeline", |d| {
-                d.menu_of(Subject::Row { panel: p, row: key })
-            })
+            .when(
+                view == "timeline" || view == super::threads::THREAD_VIEW,
+                |d| d.menu_of(Subject::Row { panel: p, row: key }),
+            )
             .relative()
             .w_full()
             .px(scaled(10.))

@@ -591,6 +591,16 @@ pub enum PanelModel {
         selection_shown: bool,
         /// `msg:<k>`: the row the next message replies to.
         reply_to: Option<String>,
+        /// `msg:<k>`: the row the composer edits (protocol 48).
+        #[serde(default)]
+        editing: Option<String>,
+        /// The question before a deletion, while it waits (protocol 48).
+        #[serde(default)]
+        deletion: Option<Box<DeletionSnapshot>>,
+        /// What of the messages failed to be sent, while something did
+        /// (protocol 48).
+        #[serde(default)]
+        unsent: Option<Box<UnsentSnapshot>>,
         /// The pinned-events list above the rows, while it is shown.
         #[serde(default)]
         pinned: Option<PinnedSnapshot>,
@@ -744,6 +754,16 @@ pub enum PanelModel {
         count: u64,
         /// Its unread mentions.
         mentions: u64,
+        /// `msg:<k>`: the row the composer edits (protocol 48).
+        #[serde(default)]
+        editing: Option<String>,
+        /// The question before a deletion, while it waits (protocol 48).
+        #[serde(default)]
+        deletion: Option<Box<DeletionSnapshot>>,
+        /// What of the messages failed to be sent, while something did
+        /// (protocol 48).
+        #[serde(default)]
+        unsent: Option<Box<UnsentSnapshot>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         #[serde(default)]
@@ -1809,6 +1829,35 @@ pub struct MemberSnapshot {
     pub power: Option<i64>,
     /// `creator`, `administrator`, `moderator` or `user`.
     pub role: String,
+}
+
+/// The question before a message is deleted (protocol 48).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeletionSnapshot {
+    /// `msg:<k>`: the message. Empty where the message that was not sent is
+    /// asked about, which may be in no row.
+    pub row: String,
+    /// Whether it was not sent yet, and is only taken back.
+    pub unsent: bool,
+    /// The dialog's text, which names the account, or a length marker.
+    pub text: String,
+    /// How long the reason typed so far is, where one can be given
+    /// (protocol 48).
+    #[serde(default)]
+    pub reason_chars: Option<usize>,
+}
+
+/// What holds back the sends of a panel's room, a request the homeserver
+/// did not take (protocol 48). It may be of a message the panel does not
+/// show.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct UnsentSnapshot {
+    /// `message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.
+    pub what: String,
+    /// Why it was not sent, as a row names it.
+    pub failure: String,
+    /// Whether the account sends it again by itself.
+    pub retried: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

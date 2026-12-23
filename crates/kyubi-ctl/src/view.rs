@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot,
+    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -305,6 +305,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             report,
             reply_to,
             confirm,
+            editing,
+            deletion,
+            unsent,
             send_as,
             read_only,
             paste,
@@ -323,6 +326,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("draft", format!("{draft_chars} chars"))
                 .flag("read-only", *read_only)
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
+                .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
                 .attr_opt("reply-to", reply_to.clone());
@@ -362,6 +366,20 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("row", confirm.row.clone())
                         .attr_opt("by", confirm.by.clone()),
                 );
+            }
+            if let Some(deletion) = deletion {
+                panel = panel.child(
+                    Node::new("alertdialog", deletion.text.clone())
+                        .attr("delete", deletion.row.clone())
+                        .flag("unsent", deletion.unsent)
+                        .attr_opt(
+                            "reason",
+                            deletion.reason_chars.map(|n| format!("{n} chars")),
+                        ),
+                );
+            }
+            if let Some(unsent) = unsent {
+                panel = panel.child(unsent_node(unsent));
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -596,6 +614,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             mark,
             count,
             mentions,
+            editing,
+            deletion,
+            unsent,
             send_as,
             read_only,
             paste,
@@ -606,6 +627,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("thread", thread.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("editing", editing.clone())
                 .flag("read-only", *read_only)
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
@@ -625,6 +647,20 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
+            }
+            if let Some(deletion) = deletion {
+                panel = panel.child(
+                    Node::new("alertdialog", deletion.text.clone())
+                        .attr("delete", deletion.row.clone())
+                        .flag("unsent", deletion.unsent)
+                        .attr_opt(
+                            "reason",
+                            deletion.reason_chars.map(|n| format!("{n} chars")),
+                        ),
+                );
+            }
+            if let Some(unsent) = unsent {
+                panel = panel.child(unsent_node(unsent));
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -1407,4 +1443,12 @@ pub(crate) fn snapshot(
         return Ok(out);
     }
     serde_json::to_value(&snap).map_err(failed)
+}
+
+/// What holds back the sends of a panel's room.
+fn unsent_node(unsent: &UnsentSnapshot) -> Node {
+    Node::new("status", String::new())
+        .attr("not_sent", unsent.what.clone())
+        .attr("failure", unsent.failure.clone())
+        .flag("retried", unsent.retried)
 }

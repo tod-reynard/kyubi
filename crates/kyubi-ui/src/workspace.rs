@@ -89,6 +89,7 @@ mod drag_tests;
 mod drift_tests;
 mod focused;
 mod focused_row;
+mod forward;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
@@ -122,6 +123,8 @@ mod members;
 #[cfg(test)]
 mod membership_tests;
 mod membership_view;
+mod message_edit;
+mod messages_at;
 #[cfg(test)]
 mod mouse_tests;
 mod nav_keys;
@@ -200,6 +203,7 @@ mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
+mod unsent;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -224,6 +228,7 @@ pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use focused::actions as event_panel_actions;
+pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
@@ -232,6 +237,7 @@ pub use media::SaveFolder;
 pub use media::actions as media_actions;
 pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
+pub use message_edit::actions as message_edit_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
@@ -251,6 +257,7 @@ pub use status::ActionAnswer;
 use status::StatusLine;
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
+pub use unsent::actions as unsent_actions;
 pub use verification::actions as verification_actions;
 pub use who_reacted::actions as reactions_actions;
 
@@ -425,6 +432,8 @@ pub struct Workspace {
     previews: previews::PreviewsUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
+    /// A message being forwarded (`forward.rs`).
+    forwards: forward::ForwardUi,
     /// The open media viewer (`media_viewer.rs`).
     viewer: Option<Entity<media_viewer::MediaViewer>>,
     /// The window's size in text units in this frame (`window_units`).
@@ -484,6 +493,8 @@ pub struct Workspace {
     joined: space_edit::JoinedSets,
     /// The pinned-events lists of timeline panels (`pins.rs`).
     pins: pins::PinsUi,
+    /// Each timeline and thread panel's open edit and deletion.
+    edits: message_edit::EditsUi,
     /// The event panels (`focused.rs`, D68).
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
@@ -637,6 +648,7 @@ impl Workspace {
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
             media: media::MediaUi::default(),
+            forwards: forward::ForwardUi::default(),
             viewer: None,
             window_units: window_units(window),
             composers: HashMap::new(),
@@ -661,6 +673,7 @@ impl Workspace {
             room_picker: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
+            edits: message_edit::EditsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
             search: search::SearchUi::default(),
@@ -1128,6 +1141,8 @@ impl Workspace {
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
             typing: HashMap::new(),
+            redact_rights: HashMap::new(),
+            held: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             own_profile: None,
@@ -1499,8 +1514,8 @@ impl Workspace {
 
     /// Carries out a press of `escape` in `panel`'s composer, as the core
     /// answers it from what is open there (SL-10): clear the reply target,
-    /// or leave the composer. The composer has no completion menu and no
-    /// edit mode yet, so neither is open.
+    /// or an edit, or leave the composer. The composer has no completion
+    /// menu yet, so none is open.
     fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
         let replying = self
             .timeline_ui
@@ -1508,7 +1523,7 @@ impl Workspace {
             .is_some_and(|u| u.reply_to.is_some());
         let state = ComposerState {
             completing: false,
-            editing: false,
+            editing: self.is_editing(panel.raw()),
             replying,
         };
         match escape_step(state) {
@@ -1520,11 +1535,17 @@ impl Workspace {
                 cx.notify();
             }
             EscapeStep::Leave => self.sync_focus(window, cx),
+            EscapeStep::CancelEdit => {
+                self.end_edit(panel.raw(), window, cx);
+                // The bar's button cancels too, and writing goes on.
+                if let Some(at) = self.messages_at(panel) {
+                    self.focus_composer_at(at, window, cx);
+                }
+            }
             // TODO (TODO.md, "The draft's mentions and the order of
-            // `escape`"; Q176): closing a menu and cancelling an edit wait
-            // for the completion menu and edit mode; with neither open the
-            // core never answers them.
-            EscapeStep::CloseMenu | EscapeStep::CancelEdit => {}
+            // `escape`"; Q176): closing a menu waits for the completion
+            // menu; with none open the core never answers it.
+            EscapeStep::CloseMenu => {}
         }
     }
 
@@ -1532,7 +1553,7 @@ impl Workspace {
     /// then clears it. The panel's context names the account; nothing else
     /// does (D11).
     fn send_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.send_in_thread(panel, window, cx) {
+        if self.send_edit(panel.raw(), window, cx) || self.send_in_thread(panel, window, cx) {
             return;
         }
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
@@ -1718,6 +1739,7 @@ impl Workspace {
         if self.editors.len() < editors {
             self.drop_reports(cx);
         }
+        self.keep_edits();
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_invites(&live);
@@ -1831,8 +1853,8 @@ impl Workspace {
 
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), a settings editor's open value field,
-    /// the field of the navigator's dialog (D177), or else the panel's own
-    /// handle.
+    /// the field of the navigator's dialog (D177), the one for a deletion's
+    /// reason (D251), or else the panel's own handle.
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         if self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator)
             && let Some(field) = self.create_focus(cx)
@@ -1840,11 +1862,15 @@ impl Workspace {
             return field;
         }
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        let field = self.new_tabs.filter_handle(panel.raw(), cx).or_else(|| {
-            self.editors
-                .get(&panel.raw())
-                .and_then(|editor| editor.field_handle(cx))
-        });
+        let field = self
+            .new_tabs
+            .filter_handle(panel.raw(), cx)
+            .or_else(|| {
+                self.editors
+                    .get(&panel.raw())
+                    .and_then(|editor| editor.field_handle(cx))
+            })
+            .or_else(|| self.edits.reason_focus(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -1872,6 +1898,7 @@ impl Workspace {
         all.extend(self.search.panel_keys());
         all.extend(self.receipts.panel_keys());
         all.extend(self.pins.panel_keys());
+        all.extend(self.edits.panel_keys());
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
@@ -2167,6 +2194,7 @@ impl Workspace {
     /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.picking = None;
+        self.forwards.unpick();
         self.close_palette_to_run(window, cx);
     }
 
@@ -2423,6 +2451,9 @@ impl Workspace {
                     reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
+                    editing: self.edits.editing(panel.raw()).map(|k| k.0),
+                    deletion: self.deletion_snap(panel.raw(), cx),
+                    unsent: self.held_snap(panel.raw()),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
                         ConfirmSnap {
@@ -2691,6 +2722,10 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(kind) => kind.key_context(),
+                PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
+                PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
+                    "ThreadPanel deleting"
+                }
                 // The last thing asked answers first: another question or a
                 // dialog of the panel waits behind it.
                 PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
@@ -3966,6 +4001,37 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {
                 this.row_action(Act::Reply, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &message_edit::actions::EditMessage, w, cx| {
+                    this.edit_selected(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &message_edit::actions::EditLast, w, cx| {
+                    this.edit_last(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &message_edit::actions::DeleteMessage, w, cx| {
+                    this.delete_selected(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &message_edit::actions::Confirm, w, cx| {
+                    this.delete_confirm(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &message_edit::actions::Cancel, w, cx| {
+                    this.delete_cancel(w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &unsent::actions::SendAgain, w, cx| {
+                this.send_again(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &unsent::actions::GiveUp, w, cx| {
+                this.give_up(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
@@ -4109,6 +4175,9 @@ impl Render for Workspace {
                     this.show_image(a, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
+                this.forward_selected(w, cx);
+            }))
             .on_action(cx.listener(|this, a: &media::actions::Open, w, cx| {
                 this.open_media(a, w, cx);
             }))
@@ -4841,6 +4910,7 @@ impl Workspace {
             if gates {
                 this.rows_shown_changed(index, cx);
                 this.threads_resolved(index, cx);
+                this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {
                 this.heard_rows(index, room, &rows, cx);

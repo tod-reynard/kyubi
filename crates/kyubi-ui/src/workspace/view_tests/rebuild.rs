@@ -51,6 +51,8 @@ fn message(key: u64) -> TimelineRow {
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         })),
         fallback: None,
         poll: None,

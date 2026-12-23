@@ -41,6 +41,8 @@ mod facts;
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
+#[path = "../held_by.rs"]
+mod held_by;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -55,6 +57,8 @@ mod media;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../message_edits.rs"]
+mod message_edits;
 #[path = "../message_search_rules.rs"]
 mod message_search_rules;
 #[path = "../notify.rs"]

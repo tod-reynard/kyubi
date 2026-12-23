@@ -71,6 +71,8 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         })),
         fallback: None,
         poll: None,

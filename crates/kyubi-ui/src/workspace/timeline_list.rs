@@ -723,7 +723,8 @@ impl Workspace {
                     reply: Some((key, ..)),
                     ..
                 }
-                | PendingSend::React { row: key, .. },
+                | PendingSend::React { row: key, .. }
+                | PendingSend::Change { row: key, .. },
             ) = ui.send_confirm.as_mut()
             {
                 moved(key);
@@ -739,6 +740,7 @@ impl Workspace {
                 .map(|(key, d)| (carried.get(&key.0).map_or(key, |to| RowKey(*to)), d))
                 .collect();
         }
+        self.edits.carry(account, room, carried);
         self.carry_viewer((account, room), &moved, cx);
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);

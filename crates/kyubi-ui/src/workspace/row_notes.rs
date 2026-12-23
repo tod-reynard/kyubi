@@ -219,6 +219,10 @@ impl Workspace {
             )),
             _ => {}
         }
+        if let Some((text, failed)) = super::unsent::change_note(r) {
+            let kind = failed.map_or(Kind::Sending, |why| Kind::NotSent(why.text()));
+            notes.push(Note::plain(kind, trust_mark::capitalised(&text)));
+        }
         notes
     }
 
