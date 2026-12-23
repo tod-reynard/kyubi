@@ -4062,13 +4062,11 @@ found is answered under I or V, which would have come before it.
   group beside its timeline, and that no other group changes. The tests
   that exist checked where a thread lands against LT-16's default
   target, as the specification had it.
-- **Regression test**: none yet. The lemmas
-  `lemma_lt30_the_first_thread_*` state the rule and hold for the
-  specification; the hand-drawn cases are in `TODO.md`, "Hand-drawn
-  thread places".
-- **Fixed by**: open; `TODO.md`, "Prove the thread place". The
-  specification is frozen in this entry's commit, and the shell no
-  longer links.
+- **Regression test**: `tests/layout/thread_places.rs` in `kyubi-ui`;
+  the lemmas `lemma_lt30_the_first_thread_*` state the rule.
+- **Fixed by**: the core's `open` makes the split and the link in one
+  edit ([D330](architecture.md#decision-records)), in the commit that
+  proves the thread place; the shell no longer links.
 
 ### B273. 2026-12-22, thread tabs that do not replace open a thread twice and fill docks
 
@@ -4087,10 +4085,10 @@ found is answered under I or V, which would have come before it.
   settings, judging that no two panels show one context after an open
   and that an open adds nothing to a dock. The walk exists but takes
   neither setting.
-- **Regression test**: none yet; `TODO.md`, "Hand-drawn thread places".
-- **Fixed by**: open; `TODO.md`, "Prove the thread place". The shell
-  calls `open_thread_tab(.., false)` since this entry's commit, whose
-  body does not read the argument until the proof.
+- **Regression test**: `tests/layout/thread_places.rs` in `kyubi-ui`.
+- **Fixed by**: the shell calls the core's `open_thread_tab(.., false)`,
+  proved in the commit that proves the thread place
+  ([D330](architecture.md#decision-records)).
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 

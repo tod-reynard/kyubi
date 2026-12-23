@@ -511,14 +511,13 @@ thread opens in a new group to the right of the timeline's group, as
 `threads.open_in = "split"` asks ([configuration.md](configuration.md)),
 and the thread place is set to that group. The core does both in one
 edit, so one undo takes both back
-([D330](architecture.md#decision-records); specified 2026-12-22, built
-with its proof). Where the split is refused, because the timeline's
-group is too small or lies too deep, the thread opens as a tab in the
-timeline's own group, as with `threads.open_in = "tab"` and
-`threads.tab_replaces` at its default, and no thread place is set
-(**proposed**, D330; for the owner in
-[open-questions.md](open-questions.md#for-the-user)). A thread that is
-open already is focused, and the thread place stays as it was.
+([D330](architecture.md#decision-records); specified and proved
+2026-12-22). Where the split is refused, because the timeline's group is
+too small or lies too deep, the thread opens as a tab in the timeline's
+own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
+at its default, and no thread place is set (**proposed**, D330; for the
+owner in [open-questions.md](open-questions.md#for-the-user)). A thread
+that is open already is focused, and the thread place stays as it was.
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened

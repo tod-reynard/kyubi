@@ -33,6 +33,8 @@ mod received;
 mod refusals;
 #[path = "core/room_tree.rs"]
 mod room_tree;
+#[path = "layout/thread_places.rs"]
+mod thread_places;
 #[path = "core/unread_wait.rs"]
 mod unread_wait;
 #[path = "core/user_colours.rs"]

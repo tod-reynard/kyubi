@@ -4279,3 +4279,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit fixes it.
 - **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
   code that failed was not looked up.
+
+### 2026-12-22, clippy on the hand-drawn layout tests
+
+- **Check**: `cargo clippy --workspace --all-targets -D warnings`, in
+  the cloud container.
+- **Change under test**: `tests/layout/refusals.rs` and
+  `tests/layout/thread_places.rs` (B271 to B273).
+- **What failed**: `unwrap_used`, `manual_assert_eq` and
+  `assert_is_empty`, eight places in new test code.
+- **Cause**: the tests had been built and run, not linted.
+- **Bug**: none.
+- **Follow-up**: rewritten as the lints ask.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -950,7 +950,7 @@ pub(crate) fn dir_axis_exec(d: Direction) -> (r: (Axis, Side))
 impl Arena {
     /// Whether a new group can go beside `target` along `axis`: the checks
     /// `add_group_beside` makes before it changes anything.
-    fn can_beside(&self, target: NodeId, axis: Axis) -> (r: bool)
+    pub(super) fn can_beside(&self, target: NodeId, axis: Axis) -> (r: bool)
         requires
             self@.core(),
             self@.is_group(target),
