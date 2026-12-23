@@ -195,6 +195,7 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
         needs(
             !super::room_settings::lost(cx).is_empty(),

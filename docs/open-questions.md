@@ -73,7 +73,9 @@ document in brackets at the end of an entry is the one that raised it.
   belongs to an unrelated product, so `dev.kyubi.*` should not be used.
   [configuration.md] *Answered by the user, 2026-12-01:* defer. Kyubi
   writes no account data and settings sync stays unbuilt until the
-  project controls a domain. Recorded as D39.
+  project controls a domain. Recorded as D39. *Of the `client_uri` of an
+  OAuth login the user decided on 2026-12-22:* a page on GitHub Pages,
+  recorded as D311. The namespace stays deferred.
 
 - **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
   a user's HTTP proxy and reveals the real IP to the media server. The
@@ -2503,8 +2505,8 @@ document in brackets at the end of an entry is the one that raised it.
   account the actor publishes every state in order, so a rule over the
   policy and the states before and after can decide it without a new
   event; a `tor-external` account never enters `WaitingForTor`, so it
-  may need a new source, and nothing reports a bridge down at run time
-  today. Choose:
+  may need a new source. (A running `tor` account hears of its bridge
+  from its connect gate since 2026-12-22, D312.) Choose:
   1. For a `tor` account: is it the change into `WaitingForTor` from
      `Syncing` alone, or also from `Offline` or `Error`; only for an
      account that has synced since it started; and once per outage?

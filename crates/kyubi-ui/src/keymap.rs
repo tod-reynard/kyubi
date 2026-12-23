@@ -1018,7 +1018,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::account_removal_actions as removal;
         // The form for a new account: its fields push `Input` inside
         // `AddAccountField` and, the last one, `AddAccountPassword`.
-        const ADDING: &str = "AccountManager && adding && !Input";
+        const ADDING: &str = "AccountManager && adding && !login_page && !Input";
+        // The server's login page, whose one field is in `AddAccountAnswer`.
+        const LOGIN_PAGE: &str = "AccountManager && login_page && !Input";
+        const ADD_ANSWER: &str = "AddAccountAnswer > Input";
         const ADD_FIELD: &str = "AddAccountField > Input";
         const ADD_PASSWORD: &str = "AddAccountPassword > Input";
         use crate::workspace::add_account_actions as add;
@@ -1026,8 +1029,29 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             [
                 all("tab", add::NextField, field),
                 all("shift-tab", add::PrevField, field),
-                all("alt-h", add::ToggleHomeserver, field),
                 all("escape", add::Cancel, field),
+            ]
+        }));
+        rows.extend(
+            [ADDING, ADD_FIELD, ADD_PASSWORD]
+                .into_iter()
+                .flat_map(|at| {
+                    [
+                        all("alt-h", add::ToggleHomeserver, at),
+                        all("alt-c", add::NextConnection, at),
+                        all("alt-b", add::SubmitBrowser, at),
+                        all("ctrl-enter", add::UseOAuth, at),
+                    ]
+                }),
+        );
+        rows.extend([LOGIN_PAGE, ADD_ANSWER].into_iter().flat_map(|at| {
+            [
+                all("enter", add::Answer, at),
+                all("alt-o", add::OpenPage, at),
+                all("alt-l", add::CopyPage, at),
+                all("tab", add::NextField, at),
+                all("shift-tab", add::PrevField, at),
+                all("escape", add::Cancel, at),
             ]
         }));
         rows.extend([

@@ -1243,6 +1243,21 @@ impl Default for KeyPool {
     }
 }
 
+/// How a new account reaches its homeserver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DefaultPolicy {
+    /// Directly: the servers see this computer's IP address.
+    #[default]
+    Direct,
+    /// Through the Tor client that comes with kyubi.
+    Tor,
+    /// Through a Tor client you run yourself.
+    TorExternal,
+    /// Through a SOCKS5 or HTTP proxy.
+    Proxy,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1253,6 +1268,13 @@ pub struct Network {
     /// is on. A profile can add the requirement, never remove it.
     #[setting(max_scope = "profile", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
     pub require_tor: bool,
+
+    /// # Connection of new accounts
+    /// The connection that the form for a new account starts with. You can
+    /// choose another one there, and an account keeps the one it was added
+    /// with. On Tails and Whonix the form starts with the system's own Tor.
+    #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
+    pub default_policy: DefaultPolicy,
 }
 
 /// # Direct connections
@@ -1279,12 +1301,20 @@ pub struct Tor {
     /// kyubi treats them like any other system.
     #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
     pub detect_environment: bool,
+
+    /// # Tor bridges
+    /// Bridge lines, one an entry, for a network that blocks Tor. This file
+    /// keeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so
+    /// far.
+    #[setting(max_scope = "application", restricted, tags = ["network"], keywords = ["bridge", "censorship", "blocked"])]
+    pub bridges: Vec<String>,
 }
 
 impl Default for Tor {
     fn default() -> Self {
         Self {
             detect_environment: true,
+            bridges: Vec::new(),
         }
     }
 }

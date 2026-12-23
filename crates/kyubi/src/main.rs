@@ -41,8 +41,10 @@ use std::sync::Arc;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
+use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
+use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, FileId, Place, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -357,6 +359,49 @@ fn resolved_startup_delay(settings: &Settings) -> Result<u32, String> {
         .as_u64()
         .and_then(|secs| u32::try_from(secs).ok())
         .ok_or_else(|| format!("{STARTUP_DELAY_MAX} is not a number of seconds"))
+}
+
+/// `network.tor.bridges` as the store resolves it: an application-scope
+/// setting, read once at start. A value that does not resolve stops the
+/// start: a user who needs bridges must not be connected without them.
+fn resolved_bridges(settings: &Settings) -> Result<Vec<String>, String> {
+    settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
+        .map(|tor| tor.bridges)
+        .map_err(|e| format!("network.tor.bridges did not resolve: {e}"))
+}
+
+/// The one Tor helper of the application, `kyubi-tor` beside the running
+/// executable, started once an account needs it (RS-9). Without the
+/// executable's own path there is none, and a `tor` account waits.
+fn tor_service(
+    settings: &Settings,
+    dirs: &Dirs,
+    runtime: tokio::runtime::Handle,
+) -> Result<Option<TorService>, String> {
+    let config = TorConfig {
+        bridges: resolved_bridges(settings)?,
+        ..TorConfig::default()
+    };
+    let gate_delay_max_secs = resolved_startup_delay(settings)?;
+    Ok(HelperCommand::beside_executable().ok().map(|command| {
+        TorService::new(
+            runtime,
+            TorSetup {
+                command,
+                dirs: TorDirs {
+                    state: dirs.data.join("tor").join("state"),
+                    cache: dirs.cache.join("tor"),
+                },
+                config,
+                gate_delay_max_secs,
+                linger: LINGER,
+            },
+        )
+    }))
 }
 
 /// What the restore at start is given: the start delay's bound, and each
@@ -865,6 +910,10 @@ fn main() -> ExitCode {
         Ok(inputs) => inputs,
         Err(reason) => return refuse(&reason),
     };
+    let tor = match tor_service(&settings, &dirs, handle.clone()) {
+        Ok(tor) => tor,
+        Err(reason) => return refuse(&reason),
+    };
     // Room-scope settings lookups: the actors send them, the window
     // answers them against its settings store (D54).
     let (lookups, lookups_rx) =
@@ -874,6 +923,10 @@ fn main() -> ExitCode {
         account_manager(accounts, &dirs, handle.clone(), &redactor),
         |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
     );
+    let manager = match tor {
+        Some(tor) => manager.with_tor(tor),
+        None => manager,
+    };
     let manager = Arc::new(
         manager
             .with_detect_environment(detect_environment)
@@ -1616,6 +1669,26 @@ mod tests {
         let inputs = restore_inputs(&settings, &[]).expect("no accounts restore");
         assert_eq!(inputs.max_secs, 0);
         assert!(inputs.accounts.is_empty());
+    }
+
+    /// `network.tor.bridges` is empty by default, and what is set reaches
+    /// the helper's configuration.
+    #[test]
+    fn the_bridges_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-bridges-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_bridges(&settings), Ok(Vec::new()));
+        // An address of the documentation range (RFC 5737).
+        let bridge = "192.0.2.7:443 0123456789ABCDEF0123456789ABCDEF01234567";
+        std::fs::create_dir_all(&dir).expect("the directory");
+        std::fs::write(
+            dir.join("settings.jsonc"),
+            format!("{{\"network.tor.bridges\": [\"{bridge}\"]}}"),
+        )
+        .expect("the file is written");
+        settings = load_settings(&dir).expect("the config loads");
+        assert_eq!(resolved_bridges(&settings), Ok(vec![bridge.to_owned()]));
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// The restore resolves `features.threads` and `threads.subscriptions`

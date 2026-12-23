@@ -3777,6 +3777,51 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, clippy on `add_account`'s two hosts, slip
+
+- **Check**: `clippy::byte_char_slices`, in the clippy job of
+  `check.yml` on CI (run 51124019040, job 157876878035) on `a96e5cfa`.
+- **Change under test**: the bodies and proofs of
+  `kyubi-core::add_account`.
+- **What failed**: "can be more succinctly written as a byte str", for
+  the two arrays of byte literals that `on_machine` compares a host
+  with.
+- **Cause**: the prover wrote the bytes as character literals. A byte
+  string has no value in a Verus specification
+  ([verus.md](implementation/verus.md#findings-of-2026-12-05)), and
+  `network` writes such words in hex.
+- **Bug**: none.
+- **Follow-up**: hex in `dcc30b09`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, an inventory row that named a module, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists`, in
+  `kyubi-e2e`, run in a cloud container before the landing.
+- **Change under test**: the egress inventory's code paths for logins
+  through the browser (D311).
+- **What failed**: row 2 named the module `account::login`, and row 5 a
+  module path without its parent.
+- **Cause**: the rows must name functions, by their whole path.
+- **Bug**: none.
+- **Follow-up**: the rows name the functions.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests after the login form's rebuild, slip
+
+- **Check**: `kyubi-ui`'s tests of the login form, of the palette's list
+  of actions left out, and of the keymap's drift, in a cloud container.
+- **Change under test**: the form that asks how an account connects
+  (D310).
+- **What failed**: one test expected an empty form to be sent, and two
+  lists had no place for `add_account::UseConnection`.
+- **Cause**: the form now refuses an empty one, and the new action takes
+  a name as its argument and is a button's.
+- **Bug**: none.
+- **Follow-up**: the test fills the form in, and the action has its row
+  in both lists.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, rustdoc on the read-only gate, slip
 
 - **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
@@ -4170,6 +4215,23 @@ Backfilled on 2026-12-19 (issue 2).
   clear it when it did something.
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two `tor` login tests on Windows
+
+- **Check**: `ci`'s `test (windows-2025)` on a shared landing run; Linux
+  passed.
+- **Change under test**: adding accounts over Tor (D312).
+- **What failed**: in `kyubi-e2e`'s `tor_login`, one login ended with
+  "Tor is not there", and one account never came to wait for Tor.
+- **Cause**: the tests gave the fake helper 4 s to live. A login on the
+  busy Windows runner took longer, so the helper died during the login
+  in the one, and before the account first synced in the other.
+- **Bug**: none in the app: a helper lost during a login ends it, and
+  nothing goes out by another route.
+- **Follow-up**: `kyubi-fake-tor --exit-once-exists FILE` ends the
+  helper at a step the test chooses. A test of an order of events does
+  not set it by a time.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a thread's question before a paste after a merge, real bug

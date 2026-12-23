@@ -38,6 +38,11 @@ struct Args {
     /// supervisor's restart tests.
     #[arg(long)]
     exit_after_ready_ms: Option<u64>,
+    /// Exit in the same way once this file exists, looked for from ready on.
+    /// For the tests that end the helper at a step of their own, which no
+    /// number of milliseconds meets on every machine.
+    #[arg(long)]
+    exit_once_exists: Option<std::path::PathBuf>,
     /// Exit only as the first instance (port hint 0).
     #[arg(long)]
     exit_only_first: bool,
@@ -55,9 +60,9 @@ fn main() -> anyhow::Result<()> {
     } else {
         args.report_port
     };
-    let exit_after = args
-        .exit_after_ready_ms
-        .filter(|_| !args.exit_only_first || hint == 0);
+    let may_exit = !args.exit_only_first || hint == 0;
+    let exit_after = args.exit_after_ready_ms.filter(|_| may_exit);
+    let mut exit_file = args.exit_once_exists.filter(|_| may_exit);
     let mut out = std::io::stdout().lock();
     writeln!(out, r#"{{"type":"listening","port":{port},"protocol":1}}"#)?;
     out.flush()?;
@@ -74,21 +79,33 @@ fn main() -> anyhow::Result<()> {
             out.flush()?;
             ready = true;
             if let Some(ms) = exit_after {
-                exit_later(ms);
+                exit_later(ms, None);
+            }
+            if let Some(file) = exit_file.take() {
+                exit_later(FILE_POLL_MS, Some(file));
             }
         }
     }
     Ok(())
 }
 
-/// Exits the process with code 1 after `ms` milliseconds, from a thread,
-/// while the main thread keeps reading stdin.
-fn exit_later(ms: u64) {
+/// How often `--exit-once-exists` looks for its file, in milliseconds.
+const FILE_POLL_MS: u64 = 20;
+
+/// Exits the process with code 1 after `ms` milliseconds, or at the first
+/// such interval at which `file` exists, from a thread, while the main
+/// thread keeps reading stdin.
+fn exit_later(ms: u64, file: Option<std::path::PathBuf>) {
     std::thread::spawn(move || {
         // A timed wait on a channel nobody sends on: the delay, without a
         // blocking sleep.
         let (_keep, wait) = std::sync::mpsc::channel::<()>();
-        let _timed_out = wait.recv_timeout(std::time::Duration::from_millis(ms));
+        loop {
+            let _timed_out = wait.recv_timeout(std::time::Duration::from_millis(ms));
+            if file.as_ref().is_none_or(|file| file.exists()) {
+                break;
+            }
+        }
         #[expect(
             clippy::exit,
             reason = "the fake helper exits abruptly, as arti's exit(1) does"

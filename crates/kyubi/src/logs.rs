@@ -41,14 +41,16 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 
 /// The field names the layer drops before redacting or storing anything
 /// (D78, Q115): matrix-sdk's `warn` events and its `OlmMachine` span carry
-/// the device ID and its identity keys under these names, which identify
+/// the device ID and its identity keys under the first three, which identify
 /// the device to anyone who can query keys for the account, and the
-/// redactor has no category for them. Matched by name in every event and
+/// redactor has no category for them. Its record of an OAuth login has the
+/// new device's ID inside `scopes`
+/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Matched by name in every event and
 /// span, whatever the target: kyubi's own events never use these names,
 /// since their fields never hold an identifier. Comparing a field's name
 /// with these literals stays in the shell without a core function under
 /// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
-pub(crate) const DROPPED: [&str; 3] = ["device_id", "curve25519_key", "ed25519_key"];
+pub(crate) const DROPPED: [&str; 4] = ["device_id", "curve25519_key", "ed25519_key", "scopes"];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
 /// carries it under this name (`client/builder/homeserver_config.rs`,
@@ -598,7 +600,7 @@ mod tests {
     }
 
     /// D78, Q115: the layer drops exactly the SDK's `device_id`,
-    /// `curve25519_key` and `ed25519_key` fields, in the shapes matrix-sdk
+    /// `curve25519_key`, `ed25519_key` and (B255) `scopes` fields, in the shapes matrix-sdk
     /// 0.20.0 gives them: debug-formatted fields of a `warn` event
     /// (`identities/manager.rs`), and fields an `OlmMachine` span declares
     /// empty and records later (`machine/mod.rs`, `from_builder`). Neither
@@ -606,9 +608,18 @@ mod tests {
     /// JSON line; the event's other fields stay, redacted as before.
     #[test]
     fn the_sdks_device_id_and_key_fields_are_dropped() {
-        assert_eq!(DROPPED, ["device_id", "curve25519_key", "ed25519_key"]);
+        assert_eq!(
+            DROPPED,
+            ["device_id", "curve25519_key", "ed25519_key", "scopes"]
+        );
         // Each seeded value holds letters outside hex, so no tag can spell it.
-        let seeded = ["QZDEVICEXYZ", "curvekeyzzqq", "edkeyqqzz", "strdevicewvu"];
+        let seeded = [
+            "QZDEVICEXYZ",
+            "curvekeyzzqq",
+            "edkeyqqzz",
+            "strdevicewvu",
+            "SCOPEDEVICEQ",
+        ];
         let records = capture(|| {
             let span = tracing::info_span!(
                 target: "matrix_sdk_crypto::machine",
@@ -632,8 +643,13 @@ mod tests {
                 "Our own device might have been deleted"
             );
             tracing::warn!(target: "matrix_sdk_crypto", device_id = "strdevicewvu", count = 1_u64);
+            tracing::info!(
+                target: "matrix_sdk::authentication::oauth::auth_code_builder",
+                scopes = ?["urn:matrix:client:device:SCOPEDEVICEQ"],
+                "Authorizing scope via the OAuth 2.0 Authorization Code flow"
+            );
         });
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 3);
         for record in &records {
             for (name, _) in record.fields.iter().chain(&record.spans) {
                 assert!(!DROPPED.contains(&name.as_str()), "{name} was dropped");

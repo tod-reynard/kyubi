@@ -62,9 +62,9 @@ found is answered under I or V, which would have come before it.
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 73: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B347 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 39: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B260, B261, B263, B264, B265, B267, B268, B270, B272, B290 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 40: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B290 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 8: B2, B4, B39, B222, B250, B252, B253, B254 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 7: B7, B51, B130, B141, B240, B262, B300 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
@@ -3792,6 +3792,112 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: the same check as B244's.
 - **Regression test**: `at36_the_designs_cases`, and AT-41's proof.
 - **Fixed by**: this entry's commit (D302).
+
+### B250. 2026-12-22, a lost answer let OAuth pass for the only login
+
+- **Found by**: the verus-specifier, reading the caller of AA-11's
+  function before the change landed.
+- **Where**: `kyubi-matrix`'s `login::offered`, unverified shell, on the
+  branch that brought logins through the browser.
+- **What goes wrong**: a `GET /login` that failed was read as a server
+  without single sign-on. A server that offers both logins was then
+  taken for one that offers only OAuth, and a user who agreed to that
+  told it that they run kyubi without need.
+- **Since**: never on `master`.
+- **Would have caught it first**: random faults on a login's requests
+  ([N](#checks-the-entries-call-for)), judged by "OAuth registers only
+  with a server whose list of logins has been read". It does not exist
+  for logins.
+- **Regression test**:
+  `a_lost_answer_about_single_sign_on_leads_to_no_registration`, in
+  `kyubi-matrix`'s `it::adding`.
+- **Fixed by**: this feature's commit (D311).
+
+### B251. 2026-12-22, another user of the computer could take the browser's answer
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/adding.rs`, unverified shell, on
+  matrix-sdk's `utils::local_server`.
+- **What goes wrong**: the SDK's listener ends with the first request it
+  hears. kyubi then listened again on the same port 100 ms later.
+  Another user of the computer could send that first request, take the
+  port in the gap and receive the login token of a single sign-on.
+- **Since**: never on `master`.
+- **Would have caught it first**: a hostile local peer
+  ([P](#checks-the-entries-call-for)) that sends requests to every port
+  the app listens on and tries to bind each, judged by "a port the app
+  told somebody of is its own until it is done with it". It does not
+  exist.
+- **Regression test**: `it::adding`'s
+  `single_sign_on_completes_on_the_loopback_address` and `kyubi-net`'s
+  `the_port_is_kept_through_every_request`.
+- **Fixed by**: this feature's commit (D311).
+
+### B252. 2026-12-22, a silent OAuth server held a login for good
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/login.rs` and the actor's
+  sign-out, unverified shell.
+- **What goes wrong**: matrix-sdk sends OAuth requests without a time
+  limit. A server that took the code and never answered held the login,
+  which a stop cannot drop there, and one that never answered a sign-out
+  held the account's actor.
+- **Since**: never on `master`.
+- **Would have caught it first**: random stalls on a login's requests
+  ([N](#checks-the-entries-call-for)), judged by "every login ends
+  within its bound". It does not exist for logins.
+- **Regression test**: `it::adding`'s
+  `an_oauth_server_that_never_answers_ends_the_add`; the sign-out has
+  none.
+- **Fixed by**: this feature's commit. A running account's refresh of
+  its tokens is still open ([TODO.md](../TODO.md), "What the login form
+  still lacks").
+
+### B253. 2026-12-22, an added account stayed hidden while Tor was away
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/adding.rs`, unverified shell.
+- **What goes wrong**: if Tor went away right after a login, the window
+  got the new account only once Tor was back. Until then the form looked
+  like a login that failed, and another try would have added a second
+  device.
+- **Since**: never on `master`.
+- **Would have caught it first**: random cuts of the helper during a
+  login ([N](#checks-the-entries-call-for)), judged by "an account in
+  the registry is in the window". It does not exist for logins.
+- **Regression test**: `tor_login`'s
+  `a_kept_account_is_there_while_it_waits_for_tor`.
+- **Fixed by**: this feature's commit (D312).
+
+### B254. 2026-12-22, the login form gave wrong reasons
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `AddError::failure`, unverified shell.
+- **What goes wrong**: a login token that was too old was told as a
+  refused password, a refused OAuth code as no answer, and a proxy that
+  does not run as a homeserver that does not exist.
+- **Since**: never on `master`.
+- **Would have caught it first**: each fault of
+  [N](#checks-the-entries-call-for) at each step of a login, judged by
+  "the reason names the class of the fault". It does not exist for
+  logins.
+- **Regression test**: `it::adding`'s `a_refused_answer_is_told_as_one`
+  and `a_bad_proxy_and_a_missing_helper_send_nothing`.
+- **Fixed by**: this feature's commit (D310).
+
+### B255. 2026-12-22, an OAuth login wrote its device ID to a detailed log
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi`'s `logs.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk's `info` record of an OAuth login has
+  the new device's ID in its `scopes` field, which the layer did not
+  drop. The default filter leaves the record out; a user's own may not.
+- **Since**: never on `master`, which had no OAuth logins.
+- **Would have caught it first**: a run of every login with the log at
+  its most detailed, judged by "none of the account's own identifiers is
+  in it" ([I](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `the_sdks_device_id_and_key_fields_are_dropped`.
+- **Fixed by**: this feature's commit (D78).
 
 ### B260. 2026-12-16, marking a thread read sends a public receipt from a room set to private
 
