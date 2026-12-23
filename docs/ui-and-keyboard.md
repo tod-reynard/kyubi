@@ -2701,7 +2701,7 @@ item whose parse failed has nothing to confirm and is not sent
 the dialog's stage, what the step did, the kinds found, the flags, the
 caption's length, the name while it is the neutral one (protocol 13),
 the dimensions and whether a picture is shown and whether it is an
-animation (protocol 43).
+animation (protocol 44).
 
 #### Composer
 
