@@ -1023,7 +1023,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - A reply in a thread opens the thread, but not at the reply.
   - A desktop notification opens the room, not the message in it, though
     the inbox can now do that.
-  - People who ask to join a room the user moderates are not listed.
+  - People who ask to join a room the user moderates have no tab. The
+    list, its count and its acts are there (`Workspace::requests`,
+    `answer_requests` and `looked_at_requests` in `kyubi-ui`'s
+    `workspace/requests.rs`,
+    [D742](docs/architecture.md#decision-records)), and wait for the tab
+    "Requests" to use them; the two `expect(dead_code)` go then.
+  - Declining an invitation goes round matrix-sdk 0.20.1's `Room::leave`
+    (B753 in [docs/bug-ledger.md](docs/bug-ledger.md)). Done when kyubi
+    uses 0.21 or later, `account/membership.rs` declines through the SDK
+    again, and `declining_twice_does_not_break_the_sync` still passes.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
   - `kyubi_core::inbox::room_done` has no caller since a room marked

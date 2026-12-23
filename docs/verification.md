@@ -28571,13 +28571,18 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   knocked. It takes a "forbidden" answer as left and sets the room's
   state to left at once. For a room that was an invitation it also sends
   `/forget`, and, when the client counts the room as a direct chat,
-  writes `m.direct` without it (`Room::forget`). A request the actor
-  sends itself (`ThisRoomOnly`) does none of these: the room stays as it
-  is until the next sync, is not forgotten, and stays in `m.direct`.
-- That the next sync brings the new membership after the actor's own
-  request is an assumption, not read in a source. `kyubi-e2e`'s
-  `a_named_predecessor_is_never_left` tests it end to end against the
-  test homeserver.
+  writes `m.direct` without it (`Room::forget`). In 0.20.1 that
+  `/forget` is followed by a fault in the event cache (B753), so for an
+  invitation the actor sends the same requests itself, for that one
+  room: `WithTheSdk` is allowed only where the SDK would leave no other
+  room either. A request the actor sends for `ThisRoomOnly` is no
+  `/forget`, and the room stays in `m.direct`.
+- After a request of its own the actor sets the room's state to left in
+  the client's store, as the SDK does (`note_out`). Where that fails,
+  the room stays as it is until the next sync, and that the sync brings
+  the new membership is an assumption: tuwunel does not do so on every
+  connection (B752). `kyubi-e2e`'s `a_named_predecessor_is_never_left`
+  tests the whole against the test homeserver.
 - `rule` is `Room::join_rule()`, variant by variant, and `Other` when it
   is `None` or a rule ruma does not know.
 - `members` is read from the room's whole list (`Room::members`, which

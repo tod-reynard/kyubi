@@ -669,6 +669,11 @@ Each sanctioned function carries
   `OwnReadPermit` (KS-45, D114). `clippy.toml` holds the entry since
   2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
   use in its reason since D114.
+- **Requests to join**: `Client::knock` only in
+  `kyubi-matrix/src/account/knocking.rs`, under the core's
+  `KnockPermit`, which names the room and the reason
+  ([D740](../architecture.md#decision-records)). The scripted peer of
+  the end-to-end tests asks as another client would.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,

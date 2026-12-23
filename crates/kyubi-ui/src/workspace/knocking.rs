@@ -104,7 +104,7 @@ pub(super) enum From {
     Dialog(u64),
     /// A command, which stays in its composer until the question is there.
     Command {
-        typed: TypedIn,
+        typed: Box<TypedIn>,
         /// Whether it came with `--yes`: nothing is asked before the request
         /// goes out.
         yes: bool,
@@ -359,7 +359,7 @@ impl Workspace {
                 (false, false)
             }
             From::Command { typed, yes } => {
-                self.take_command(typed, window, cx);
+                self.take_command(*typed, window, cx);
                 (true, yes)
             }
         }

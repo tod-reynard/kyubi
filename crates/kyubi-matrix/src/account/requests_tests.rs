@@ -364,6 +364,73 @@ async fn the_account_hears_what_became_of_its_request() {
     f.quiet().await;
 }
 
+/// A request that ended while no sync could tell of it does not wait for
+/// ever: the homeserver is asked after the start. Who ended it is not
+/// known, and the reason of an earlier refusal is not given for it.
+#[tokio::test]
+async fn a_request_that_ended_unseen_is_noticed() {
+    for (says, told) in [("leave", "ended"), ("ban", "banned")] {
+        let mut f = Following::new().await;
+        f.knocked().await;
+        f.out("leave", HOST, "Full").await;
+        assert_eq!(f.answered().await.0, "turned_down");
+        f.knocked().await;
+        Mock::given(method("GET"))
+            .and(path_regex("summary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": tea(), "guest_can_join": false, "num_joined_members": 1,
+                "world_readable": false, "join_rule": "knock", "membership": says,
+            })))
+            .mount(f.server.server())
+            .await;
+        f.requests.loaded();
+        assert_eq!(f.answered().await, (told, None));
+        let state = f.client.get_room(tea()).expect("known").state();
+        assert_ne!(state, RoomState::Knocked);
+    }
+}
+
+/// One that still waits, or of which the homeserver says nothing, is left
+/// as it is.
+#[tokio::test]
+async fn a_request_that_waits_is_left_alone() {
+    for says in [Some("knock"), None] {
+        let mut f = Following::new().await;
+        f.knocked().await;
+        if let Some(says) = says {
+            Mock::given(method("GET"))
+                .and(path_regex("summary"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "room_id": tea(), "guest_can_join": false, "num_joined_members": 1,
+                    "world_readable": false, "join_rule": "knock", "membership": says,
+                })))
+                .mount(f.server.server())
+                .await;
+        }
+        f.requests.loaded();
+        f.quiet().await;
+        let state = f.client.get_room(tea()).expect("known").state();
+        assert_eq!(state, RoomState::Knocked);
+    }
+}
+
+/// What the account did before it asked, told by a sync that comes after,
+/// is no answer to the request.
+#[tokio::test]
+async fn a_late_word_of_an_earlier_leave_is_no_answer() {
+    let mut f = Following::new().await;
+    f.knocked().await;
+    let me = f.me();
+    f.requests.own().asked(f.keys.room(tea()));
+    tokio::task::yield_now().await;
+    f.out("leave", &me, "").await;
+    f.quiet().await;
+
+    f.knocked().await;
+    f.out("leave", HOST, "Full").await;
+    assert_eq!(f.answered().await.0, "turned_down");
+}
+
 /// A request the account took back on this computer ends without a word;
 /// one it took back elsewhere is told as withdrawn, not as turned down.
 #[tokio::test]

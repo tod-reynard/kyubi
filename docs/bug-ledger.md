@@ -8184,3 +8184,76 @@ found is answered under I or V, which would have come before it.
   and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
   `crates/kyubi/tests/faces.rs`, on Windows.
 - **Fixed by**: this entry's commit (D640).
+
+### B750. 2026-12-23, a ban that ends a request to join is told as a request that ended
+
+- **Found by**: the first run of the test named below, before the
+  feature landed.
+- **Where**: `kyubi-matrix` `account/requests.rs`, unverified shell.
+- **What goes wrong**: the client holds a room the account was banned
+  from as left when the sync does not say "ban" itself. The account's
+  own member event, which does, was then read as one of another change,
+  and the page said neither that it was a ban nor why.
+- **Since**: this branch, not landed.
+- **Would have caught it first**: the decision over the two facts, the
+  room's state and the member event, taken by the core (D15), whose
+  specification has to answer for each pair.
+- **Regression test**: `the_account_hears_what_became_of_its_request` in
+  `account/requests_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B751. 2026-12-23, "Asked to join the room" is never seen
+
+- **Found by**: the first run of the test named below, before the
+  feature landed.
+- **Where**: `kyubi-ui` `workspace/knocking.rs`, unverified shell.
+- **What goes wrong**: the word that the request went out was set before
+  the room's page opened, which clears the line.
+- **Since**: this branch, not landed.
+- **Would have caught it first**: a rule that a notice is set after what
+  opens a panel in the same step, checked over the source.
+- **Regression test**: `a_command_asks_before_it_knocks` in
+  `view_tests/knocking.rs`.
+- **Fixed by**: this entry's commit.
+
+### B752. 2026-12-23, a request to join, or an invitation, that ended unseen stays in the list
+
+- **Found by**: comparing what two homeservers tell a new sync
+  connection, while testing requests to join.
+- **Where**: `kyubi-matrix` `account/membership.rs` and
+  `account/requests.rs`, unverified shell.
+- **What goes wrong**: a request answered while kyubi was not connected
+  is shown as waiting for ever where the homeserver tells a new
+  connection nothing of rooms the account is out of (tuwunel 2.1.0). A
+  leave that kyubi sends itself, instead of through the SDK, waited for
+  the same word of the sync.
+- **Since**: the leave, with D281; the request, this branch, not landed.
+- **Would have caught it first**: a model of a homeserver that may leave
+  out any change made while no sync ran, driven against the account's
+  room list until it agrees with the homeserver again.
+- **Regression test**: `a_request_that_ended_unseen_is_noticed` in
+  `account/requests_tests.rs`, `a_forbidden_leave_counts_as_left` in
+  `tests/membership.rs`, and `kyubi-e2e`'s
+  `an_answer_the_sync_does_not_tell_is_asked_for`.
+- **Fixed by**: this entry's commit.
+
+### B753. 2026-12-23, after a declined invitation the account can stop syncing
+
+- **Found by**: `kyubi-e2e`'s `kyubi_asks_to_join_and_hears_the_answer`,
+  which declines an invitation and then hears of the room again.
+- **Where**: matrix-sdk 0.20.1's event cache, reached from
+  `kyubi-matrix` `account/membership.rs`.
+- **What goes wrong**: declining through the SDK forgets the room, which
+  drops the room's caches but keeps their state. The next update of the
+  room as joined or left fails with `CacheStateAlreadyExists`, the sync
+  position does not advance, and the account gets no more updates until
+  kyubi is started again. Upstream's 0.21.0 removes the state too (its
+  source read on 2026-12-23). Until kyubi uses it, the actor sends the
+  requests of a decline itself.
+- **Since**: D280, which brought declining.
+- **Would have caught it first**: a random walk over a room's
+  memberships (invited, joined, left, asked, banned) against the fake
+  homeserver, with the sync having to go on after each step.
+- **Regression test**: `declining_twice_does_not_break_the_sync` in
+  `tests/membership.rs`, which fails without the fix.
+- **Fixed by**: this entry's commit.

@@ -650,7 +650,7 @@ impl Workspace {
             join_refused: false,
             reason: reason.trim().to_owned(),
             from: From::Command {
-                typed,
+                typed: Box::new(typed),
                 yes: given.has(YES),
             },
         };
@@ -701,7 +701,10 @@ impl Workspace {
                             place: Place::Link(href),
                             join_refused: true,
                             reason: String::new(),
-                            from: From::Command { typed, yes: false },
+                            from: From::Command {
+                                typed: Box::new(typed),
+                                yes: false,
+                            },
                         };
                         this.ask_to_knock(wish, window, cx);
                     }

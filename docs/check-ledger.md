@@ -5936,3 +5936,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `inventory` and clippy of requests to join, slips
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::every_lint_exception_is_a_sanctioned_site`, and clippy
+  with warnings denied, in the cloud container.
+- **Change under test**: asking to join a room (D740).
+- **What failed**: the calls of the SDK's `knock` were not on the test's
+  list of sanctioned sites, one enum had a variant much larger than the
+  others, and tests compared inside `assert!`.
+- **Cause**: rust.md had the site, the test's list did not.
+- **Bug**: none.
+- **Follow-up**: both sites are on the list, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the end-to-end tests of requests to join under load, two causes
+
+- **Check**: `kyubi-e2e`'s `knocking` tests, four copies at a time
+  against one tuwunel 2.1.0, in the cloud container.
+- **Change under test**: what became of a request (D741).
+- **What failed**: a refusal was told as "ended", a later ban as
+  "withdrawn", and a list of requests came without the right to ban.
+- **Cause**: the homeserver held the refusal back until the sync request
+  ran out after 30 s, and kyubi asked twice within 10 s; a late word of
+  a declined invitation was taken for an answer to the next request; and
+  the last was the test's own, which did not wait for the new power.
+- **Bug**: none landed.
+- **Follow-up**: 45 s between the two looks, a leave of the account's
+  own from before the request is no answer, and the test waits. All four
+  passed 18 times since, three copies at a time.
+- **Model**: Claude Opus 5.6 in Claude Code.

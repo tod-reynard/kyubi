@@ -27,12 +27,15 @@ use kyubi_core::membership::{
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
 use matrix_sdk::ruma::RoomId;
-use matrix_sdk::ruma::api::client::membership::leave_room;
+use matrix_sdk::ruma::api::client::membership::{forget_room, leave_room};
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::room::JoinRule;
-use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
+use matrix_sdk::{
+    Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState, StoreError,
+};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::rows::{Keys, Person, RoomKey};
@@ -307,23 +310,61 @@ fn answer(sdk_room: Option<&Room>, key: RoomKey, ask: MembershipAsk, confirmed: 
 async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), MembershipError> {
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
-    match permit.way() {
-        LeaveWay::WithTheSdk => sdk_room.leave().await.map_err(|e| MembershipError::of(&e)),
-        LeaveWay::ThisRoomOnly => {
-            let request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
-            let sent = client
-                .send(request)
-                .with_request_config(RequestConfig::short_retry())
-                .await;
-            match sent {
-                Ok(_left) => Ok(()),
-                Err(e) => match MembershipError::of(&e.into()) {
-                    MembershipError::NotAllowed => Ok(()),
-                    other => Err(other),
-                },
-            }
+    let invited = sdk_room.state() == RoomState::Invited;
+    let forget = match permit.way() {
+        // Not for an invitation: what matrix-sdk 0.20.1 does after declining
+        // one breaks the account's sync when the room is heard of again
+        // (B753). Its own requests are sent below instead.
+        LeaveWay::WithTheSdk if !invited => {
+            return sdk_room.leave().await.map_err(|e| MembershipError::of(&e));
+        }
+        LeaveWay::WithTheSdk => true,
+        LeaveWay::ThisRoomOnly => false,
+    };
+    let request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
+    let sent = client
+        .send(request)
+        .with_request_config(RequestConfig::short_retry())
+        .await;
+    match sent.map_err(|e| MembershipError::of(&e.into())) {
+        Ok(_) | Err(MembershipError::NotAllowed) => {}
+        Err(other) => return Err(other),
+    }
+    // A failure leaves it to the next sync, which most homeservers tell of
+    // the room.
+    let _unsaved = note_out(&sdk_room, false).await;
+    if forget {
+        // Neither changes that the invitation is declined.
+        let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
+        let _kept = client.send(request).await;
+        if sdk_room.direct_targets_length() != 0 {
+            let _marked = sdk_room.set_is_direct(false).await;
         }
     }
+    Ok(())
+}
+
+/// Notes in the client's store that the account is no longer in `room`,
+/// `banned` or not, as the SDK does after a leave of its own. A sync does
+/// not always bring it: a homeserver tells a connection of the end of an
+/// invitation or a request only where it had told that connection of the
+/// room (B752).
+pub(super) async fn note_out(room: &Room, banned: bool) -> Result<(), StoreError> {
+    let out = if banned {
+        RoomState::Banned
+    } else {
+        RoomState::Left
+    };
+    if room.state() == out {
+        return Ok(());
+    }
+    room.update_and_save_room_info(|mut info| {
+        info.set_state(out);
+        info.mark_state_partially_synced();
+        info.mark_members_missing();
+        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+    })
+    .await
 }
 
 /// Leaves `room` after the user agreed to a question that listed it, as one

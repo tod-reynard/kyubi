@@ -10577,9 +10577,9 @@ Until this record a request could be withdrawn (D280) and answered
 - **The reason is optional**, plain text and at most 500 characters. A
   longer one is refused, not cut (**proposed**). Blanks at its ends are
   dropped, and one that holds nothing else is not sent.
-- **`/knock`** takes rooms, a reason, `--via` and `--dry-run`. One room
-  given by name is asked at once, as `/join` joins it at once, because
-  the command names the room and the reason. Several ask first.
+- **`/knock`** takes one room, a reason and `--via`, and opens the same
+  question with the reason filled in. `--yes` answers it beforehand
+  (**proposed**).
 - **An ask ends** after two minutes and is not repeated by itself
   (D280).
 - **Nothing is joined by itself.** A request that is granted comes back
@@ -10601,6 +10601,15 @@ says so first, and goes nowhere by itself.
   the panel over), turned down, with the reason given, or banned. A
   request the user withdrew, here or on another device, is not told as
   an answer. Which of these a change of membership is, is the core's.
+- A homeserver does not always tell: tuwunel 2.1.0 tells a new
+  connection nothing of a room the account is out of (checked on
+  2026-12-23), so a request answered while kyubi was closed would wait
+  for ever. While a request waits, kyubi therefore asks the homeserver
+  for the account's own membership too: after a start, 10 s after asking
+  and once an hour. Where it says twice, 45 s apart, that the request is
+  over and no sync has said so, the panel says that it ended, or that
+  the account is banned, without who or why, which only the sync tells
+  (**proposed**).
 - A request that was turned down can be made again from that panel, by
   the same question (**proposed**).
 

@@ -19,7 +19,10 @@
 //! **The account's own.** A room the account has asked to join is
 //! remembered, and when a sync changes the account's membership of it, the
 //! core's `outcome` says what that means and the window is told
-//! ([`Answered`]).
+//! ([`Answered`]). A sync can fail to bring that: a homeserver tells a new
+//! connection nothing of a room the account is out of. So while a request
+//! waits the homeserver is asked for the account's membership too, after a
+//! start, a while after asking and once an hour (inventory row 60).
 //!
 //! Names, user IDs and reasons are other people's text and are in no log.
 
@@ -51,6 +54,8 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, membership};
+use super::knocking;
+use super::membership::note_out;
 use super::moderation::{Rights, Standing};
 use super::notify::{ProfileIds, not_after_now, settings_of};
 use super::read_only::ReadOnly;
@@ -343,6 +348,57 @@ fn retry_wait(failed: u32) -> u64 {
         .min(LONGEST_WAIT_MS)
 }
 
+/// How long after the account asked to join the homeserver is asked what
+/// became of it, since an answer that came before the sync told of the
+/// request may never be told.
+const SOON_MS: u64 = 10_000;
+
+/// How long after the homeserver first says that a request is over it is
+/// asked again. The sync says more, who ended it and why, but may be late:
+/// tuwunel 2.1.0 holds such an answer back until the sync request it belongs
+/// to runs out, 30 s (seen on 2026-12-23).
+const DOUBT_MS: u64 = if cfg!(test) { 300 } else { 45_000 };
+
+/// How long between two such looks while a request waits.
+const LATER_MS: u64 = 3_600_000;
+
+/// The account's own requests to join, and when the homeserver is next
+/// asked about them.
+struct Mine {
+    /// The rooms it asks to join, those of an earlier run too.
+    rooms: HashSet<OwnedRoomId>,
+    /// Those the homeserver said are over, which no sync has told of, and
+    /// when it first said so.
+    doubted: HashMap<OwnedRoomId, u64>,
+    /// Those asked for here, which no sync has told of yet.
+    untold: HashSet<OwnedRoomId>,
+    /// When it is asked next.
+    look: Option<u64>,
+}
+
+impl Mine {
+    /// Has the homeserver asked `after` that time, or sooner where that is
+    /// planned.
+    fn look_in(&mut self, now: u64, after: u64) {
+        let then = now.saturating_add(after);
+        self.look = Some(self.look.map_or(then, |look| look.min(then)));
+    }
+
+    fn done(&mut self, room: &OwnedRoomId) {
+        self.rooms.remove(room);
+        self.doubted.remove(room);
+        self.untold.remove(room);
+    }
+}
+
+/// Sleeps until `due`, by `clock`, or for ever.
+async fn until(clock: Instant, due: Option<u64>) {
+    match due {
+        Some(at) => tokio::time::sleep_until(clock + Duration::from_millis(at)).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Follows the requests until the window is gone.
 async fn follow(
     parts: Parts,
@@ -354,25 +410,24 @@ async fn follow(
     let now = || u64::try_from(clock.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut rooms: HashMap<OwnedRoomId, Kept> = HashMap::new();
     let mut loaded = false;
-    // The rooms this account asks to join, those of an earlier run too.
-    let mut mine: HashSet<OwnedRoomId> = parts
-        .client
-        .rooms()
-        .iter()
-        .filter(|room| room.state() == RoomState::Knocked)
-        .map(|room| room.room_id().to_owned())
-        .collect();
+    let mut mine = Mine {
+        rooms: parts
+            .client
+            .rooms()
+            .iter()
+            .filter(|room| room.state() == RoomState::Knocked)
+            .map(|room| room.room_id().to_owned())
+            .collect(),
+        doubted: HashMap::new(),
+        untold: HashSet::new(),
+        look: None,
+    };
     while !parts.events.is_closed() {
         let next = rooms
             .iter()
             .filter_map(|(room, kept)| Some((kept.due?, room.clone())))
             .min();
-        let due = async {
-            match &next {
-                Some((at, _)) => tokio::time::sleep_until(clock + Duration::from_millis(*at)).await,
-                None => std::future::pending().await,
-            }
-        };
+        let due = until(clock, next.as_ref().map(|(at, _)| *at));
         tokio::select! {
             biased;
             update = updates.recv() => match update {
@@ -386,7 +441,7 @@ async fn follow(
                     }
                 }
                 Err(RecvError::Lagged(_)) => {
-                    let all: Vec<_> = mine.iter().cloned().collect();
+                    let all: Vec<_> = mine.rooms.iter().cloned().collect();
                     settle_these(&parts, &mut mine, all).await;
                     for room in rooms.keys().cloned().collect::<Vec<_>>() {
                         change(&mut rooms, &room, false, loaded, now());
@@ -398,6 +453,7 @@ async fn follow(
                 None => return,
                 Some(Heard::Loaded) => {
                     loaded = true;
+                    mine.look = Some(now());
                     for room in parts.client.joined_rooms() {
                         let kept = rooms.entry(room.room_id().to_owned()).or_default();
                         kept.due = Some(now());
@@ -407,9 +463,21 @@ async fn follow(
                 Some(Heard::Changed { room, asks }) => {
                     change(&mut rooms, &room, asks, loaded, now());
                 }
-                Some(Heard::Asked(room)) => { mine.insert(room); }
-                Some(Heard::Withdrawn(room)) => { mine.remove(&room); }
+                Some(Heard::Asked(room)) => {
+                    mine.doubted.remove(&room);
+                    mine.untold.insert(room.clone());
+                    mine.rooms.insert(room);
+                    mine.look_in(now(), SOON_MS);
+                }
+                Some(Heard::Withdrawn(room)) => mine.done(&room),
             },
+            () = until(clock, mine.look) => {
+                mine.look = Some(now().saturating_add(LATER_MS));
+                look_after(&parts, &mut mine, &heard, &now).await;
+                if !mine.doubted.is_empty() {
+                    mine.look_in(now(), DOUBT_MS);
+                }
+            }
             () = due => {
                 if let Some((_, room)) = next {
                     let mut kept = rooms.get(&room).copied().unwrap_or_default();
@@ -636,20 +704,65 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
 
 /// Says what became of this account's requests in the rooms `update`
 /// changes, and notes those it made on another device.
-async fn settle(parts: &Parts, mine: &mut HashSet<OwnedRoomId>, update: &RoomUpdates) {
-    mine.extend(update.knocked.keys().cloned());
+async fn settle(parts: &Parts, mine: &mut Mine, update: &RoomUpdates) {
+    for room in update.knocked.keys() {
+        mine.untold.remove(room);
+        mine.rooms.insert(room.clone());
+    }
     let changed = update
         .left
         .keys()
         .chain(update.invited.keys())
         .chain(update.joined.keys())
-        .filter(|room| mine.contains(*room))
+        .filter(|room| mine.rooms.contains(*room))
         .cloned()
         .collect();
     settle_these(parts, mine, changed).await;
 }
 
-async fn settle_these(parts: &Parts, mine: &mut HashSet<OwnedRoomId>, changed: Vec<OwnedRoomId>) {
+/// Asks the homeserver about each request that waits, and settles those it
+/// says are over. Stops where the account asked or withdrew meanwhile, so
+/// that no answer to an earlier request is taken for one to the next.
+async fn look_after(
+    parts: &Parts,
+    mine: &mut Mine,
+    heard: &mpsc::UnboundedReceiver<Heard>,
+    now: &impl Fn() -> u64,
+) {
+    for id in mine.rooms.iter().cloned().collect::<Vec<_>>() {
+        let Some(room) = parts.client.get_room(&id) else {
+            continue;
+        };
+        if room.state() != RoomState::Knocked {
+            continue;
+        }
+        let banned = match knocking::now_in(&parts.client, &room).await {
+            Some(Membership::Left) => false,
+            Some(Membership::Banned) => true,
+            // It waits, or the sync brings what it is now.
+            _ => {
+                mine.doubted.remove(&id);
+                continue;
+            }
+        };
+        if !heard.is_empty() || room.state() != RoomState::Knocked {
+            continue;
+        }
+        // At first the sync may only be late.
+        let since = *mine.doubted.entry(id.clone()).or_insert_with(now);
+        if now().saturating_sub(since) < DOUBT_MS {
+            continue;
+        }
+        if note_out(&room, banned).await.is_ok() {
+            // The event the client holds of the account is of an earlier
+            // change: nothing says who ended this one.
+            mine.done(&id);
+            tell(parts, &id, membership(room.state()), (None, None));
+        }
+    }
+}
+
+async fn settle_these(parts: &Parts, mine: &mut Mine, changed: Vec<OwnedRoomId>) {
     for id in changed {
         let Some(room) = parts.client.get_room(&id) else {
             continue;
@@ -658,21 +771,38 @@ async fn settle_these(parts: &Parts, mine: &mut HashSet<OwnedRoomId>, changed: V
         if now == Membership::Knocked {
             continue;
         }
-        mine.remove(&id);
         let (now, by_self, reason) = who_ended(&room, now).await;
-        let Some(outcome) = outcome(Some(Membership::Knocked), Some(now), by_self) else {
+        // A sync that knows nothing of the request yet tells of what the
+        // account did before it, such as declining an invitation.
+        if by_self == Some(true) && mine.untold.contains(&id) {
             continue;
-        };
-        tracing::info!(
-            name: log_events::ACCOUNT_REQUEST_ANSWERED,
-            outcome = outcome_name(outcome)
-        );
-        let _gone = parts.events.send(AccountEvent::Answered(Answered {
-            room: parts.keys.room(&id),
-            outcome,
-            reason,
-        }));
+        }
+        mine.done(&id);
+        tell(parts, &id, now, (by_self, reason));
     }
+}
+
+/// Tells the window what became of the request to join `id`, where the core
+/// says that the account's membership `now`, and who changed it, are an
+/// answer.
+fn tell(
+    parts: &Parts,
+    id: &OwnedRoomId,
+    now: Membership,
+    (by_self, reason): (Option<bool>, Option<String>),
+) {
+    let Some(outcome) = outcome(Some(Membership::Knocked), Some(now), by_self) else {
+        return;
+    };
+    tracing::info!(
+        name: log_events::ACCOUNT_REQUEST_ANSWERED,
+        outcome = outcome_name(outcome)
+    );
+    let _gone = parts.events.send(AccountEvent::Answered(Answered {
+        room: parts.keys.room(id),
+        outcome,
+        reason,
+    }));
 }
 
 /// The account's membership after a request ended, whether this account

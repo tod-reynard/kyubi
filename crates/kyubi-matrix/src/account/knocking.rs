@@ -23,13 +23,14 @@ use std::time::Duration;
 
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::knocking::{KnockPermit, KnockStep, Refusal, WayIn, knock_step, way_in};
-use matrix_sdk::Client;
+use kyubi_core::room_list::Membership;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
 use matrix_sdk::ruma::api::client::room::get_summary;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::room::JoinRuleSummary;
 use matrix_sdk::ruma::{OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName};
+use matrix_sdk::{Client, Room};
 use tokio::sync::oneshot;
 
 use super::links;
@@ -308,8 +309,7 @@ const fn rule(rule: &JoinRuleSummary) -> kyubi_core::membership::JoinRule {
 
 /// The membership a summary gives. A homeserver says `leave` for a room the
 /// account was never in too.
-fn stated(state: Option<&MembershipState>) -> Option<kyubi_core::room_list::Membership> {
-    use kyubi_core::room_list::Membership;
+fn stated(state: Option<&MembershipState>) -> Option<Membership> {
     match state? {
         MembershipState::Join => Some(Membership::Joined),
         MembershipState::Invite => Some(Membership::Invited),
@@ -321,7 +321,7 @@ fn stated(state: Option<&MembershipState>) -> Option<kyubi_core::room_list::Memb
 }
 
 /// The account's membership of `room` as its client holds it.
-fn held(client: &Client, room: &OwnedRoomId) -> Option<kyubi_core::room_list::Membership> {
+fn held(client: &Client, room: &OwnedRoomId) -> Option<Membership> {
     client
         .get_room(room)
         .map(|room| super::actor::membership(room.state()))
@@ -337,6 +337,16 @@ async fn summary(client: &Client, target: &Target) -> Option<get_summary::v1::Re
         .with_request_config(look_config())
         .await;
     answer.ok()
+}
+
+/// The account's membership of `room` as its homeserver has it now, for a
+/// request to join that waits. `None` where the homeserver does not say.
+pub(super) async fn now_in(client: &Client, room: &Room) -> Option<Membership> {
+    let target = Target {
+        id: room.room_id().to_owned().into(),
+        via: room.route().await.unwrap_or_default(),
+    };
+    stated(summary(client, &target).await?.membership.as_ref())
 }
 
 /// What the homeserver says of `target`, and how the account gets in.

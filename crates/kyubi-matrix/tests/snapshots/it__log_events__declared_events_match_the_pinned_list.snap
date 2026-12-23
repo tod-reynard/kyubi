@@ -107,6 +107,10 @@ account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
 account.room_created info outcome:string,space:boolean
 account.membership_changed info ask:string,outcome:string
+account.way_in_read info outcome:string
+account.knocked info outcome:string
+account.requests_read info ok:boolean,total:number,listed:number
+account.request_answered info outcome:string
 account.person_moderated info act:string,outcome:string
 account.room_edited info edit:string,outcome:string
 account.room_admin_read info outcome:string

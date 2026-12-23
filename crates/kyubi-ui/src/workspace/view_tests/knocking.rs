@@ -8,7 +8,7 @@
 //! it stands, a request that failed keeps it, an answer that comes late
 //! takes no keys, and a notification comes once until the user has looked.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -59,7 +59,7 @@ impl AccountHandle for Keeping {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        let mut asked = self.asked.lock().expect("one test");
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         match command {
             Command::Knock(KnockCommand::Look {
                 place,
@@ -565,7 +565,7 @@ fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
     assert_eq!(count(&mut w), before + 3, "the inbox is a look too");
 
     w.told(AccountEvent::Requests(asking(&[], false, false)));
-    assert!(w.requests().is_empty());
+    assert_eq!(w.requests().len(), 0);
 }
 
 /// An answer goes the one way acts on people go, in the request's room, to
