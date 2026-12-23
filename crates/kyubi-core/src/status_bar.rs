@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The status bar at the window's foot (D420): how long a message stays in
 //! it, whether it is drawn, how an account's state counts, whether the
-//! accounts' routes are said, and which accounts are drawn.
+//! accounts' routes are said, which accounts are drawn, and what a press on a
+//! button that shows a view does (D436).
 //!
 //! Component 109 of [verification.md](../../../docs/verification.md),
-//! properties BA-1 to BA-9
+//! properties BA-1 to BA-11
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#the-status-bar)).
 //!
 //! No text and no identifier enters here: a message is its kind and its
@@ -14,6 +15,7 @@
 use crate::account_state::AccountState;
 use crate::action_answer::TextKind;
 use crate::egress::NetworkPolicy;
+use crate::layout::{Region, Visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -107,6 +109,20 @@ pub closed spec fn spec_places(states: Seq<AccountState>, upto: int) -> Seq<usiz
     }
 }
 
+/// BA-10 and BA-11. What a press on a view's button does: a view that is on
+/// screen in a dock is put away with it, by the keyboard's leaving where the
+/// dock hides itself then, and any other is opened.
+pub closed spec fn spec_view_press(place: Option<ViewPlace>) -> ViewPress {
+    match place {
+        Some(at) if at.on_screen && at.region != Region::Centre => match at.visibility {
+            Visibility::Hidden => ViewPress::Open,
+            Visibility::Shown if !at.overlay => ViewPress::Hide(at.region),
+            Visibility::Shown | Visibility::AutoHide => ViewPress::Leave,
+        },
+        _ => ViewPress::Open,
+    }
+}
+
 /// How many of `count` accounts of one tone are drawn, when `ahead` accounts
 /// of worse tones are drawn before them.
 spec fn spec_drawn_of(ahead: nat, count: nat) -> int {
@@ -149,6 +165,37 @@ pub struct DrawnAccounts {
     /// How many accounts are not drawn. The count that stands for them is
     /// left out when it is 0.
     pub more: usize,
+}
+
+/// Where the panel of a view is, and how it is drawn there: what the layout
+/// answers of it at the window's size.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ViewPlace {
+    /// The region its tab group is in.
+    pub region: Region,
+    /// The visibility of that dock. It has no meaning in the centre.
+    pub visibility: Visibility,
+    /// Whether it is its tab group's active tab and that group is drawn in
+    /// full: not in a dock that is not drawn, not behind a zoomed group, and
+    /// not as a strip.
+    pub on_screen: bool,
+    /// Whether that dock is drawn over the edge of the centre, as
+    /// `DockExtent::overlay` says: it hides itself, or the window is too small
+    /// for it, and it goes when the keyboard leaves it. False in the centre.
+    pub overlay: bool,
+}
+
+/// What a press on a view's button does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ViewPress {
+    /// The view is brought to the front where it is, or opened, and gets the
+    /// keyboard.
+    Open,
+    /// This dock is hidden. It is never the centre.
+    Hide(Region),
+    /// The keyboard goes back to the centre, and the dock, which keeps its
+    /// visibility, is no longer drawn.
+    Leave,
 }
 
 /// Decides how long a message stays in the bar, in milliseconds, or `None`
@@ -387,6 +434,60 @@ pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
     }
     let more = states.len() - places.len();
     DrawnAccounts { places, more }
+}
+
+/// Decides what a press on the button of a view does. `place` is where the
+/// view's panel is, or `None` when no panel shows the view.
+///
+/// - BA-10: a view that is on screen in a dock is put away. The dock is hidden
+///   when it is shown beside the centre, and the keyboard leaves it when it
+///   hides itself or is drawn as one that does.
+/// - BA-11: otherwise the view is opened, or gone to where it is.
+/// - BA-9: the function has no precondition and never panics.
+pub fn view_press(place: Option<ViewPlace>) -> (press: ViewPress)
+    ensures
+        press == spec_view_press(place),
+        // BA-10. Each dock is hidden from one place only, a view on screen in
+        // that dock, and the centre never is.
+        press == ViewPress::Hide(Region::Left) <==> place == Some(
+            ViewPlace {
+                region: Region::Left,
+                visibility: Visibility::Shown,
+                on_screen: true,
+                overlay: false,
+            },
+        ),
+        press == ViewPress::Hide(Region::Right) <==> place == Some(
+            ViewPlace {
+                region: Region::Right,
+                visibility: Visibility::Shown,
+                on_screen: true,
+                overlay: false,
+            },
+        ),
+        press == ViewPress::Hide(Region::Bottom) <==> place == Some(
+            ViewPlace {
+                region: Region::Bottom,
+                visibility: Visibility::Shown,
+                on_screen: true,
+                overlay: false,
+            },
+        ),
+        press != ViewPress::Hide(Region::Centre),
+        // BA-10. The keyboard leaves a dock that hides itself, and one that is
+        // shown but does not fit the window.
+        press is Leave <==> place is Some && place->0.on_screen && (place->0.region is Left
+            || place->0.region is Right || place->0.region is Bottom) && (
+        place->0.visibility is AutoHide || (place->0.visibility is Shown && place->0.overlay)),
+        // BA-11. No panel, a panel not on screen, one in the centre, and one
+        // in a hidden dock.
+        place is None ==> press is Open,
+        place is Some && !place->0.on_screen ==> press is Open,
+        place is Some && place->0.region is Centre ==> press is Open,
+        place is Some && place->0.visibility is Hidden ==> press is Open,
+{
+    let _ = place;
+    ViewPress::Open
 }
 
 /// Every account has one of the three tones.
