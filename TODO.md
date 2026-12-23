@@ -895,17 +895,6 @@ What M6 built is under Done. What is left of the rules in
       Both are the owner's to say
       ([Q328](docs/open-questions.md#for-the-user)).
 
-- [ ] The name typed at login stays in clear in the log. matrix-sdk
-      0.20.0's `info` record "Logging in" (`login_builder.rs`) holds it
-      in the field `identifier`; the redactor replaces a whole user ID
-      and leaves a localpart typed alone (found 2026-12-15, M6 task
-      25B). The default `log.filter` does not keep the record. The owner
-      decided on 2026-12-23 that the logging layer drops the field, as
-      it drops the SDK's device ID and key fields
-      ([D823](docs/architecture.md#decision-records)). Done when the
-      test that pins the dropped names holds it and feeds the layer the
-      SDK's shape, and verification.md §6 says so.
-
 - [ ] What a `do` answers: the two readings only the owner can confirm
       ([Q331](docs/open-questions.md#for-the-user)). Built and proved as
       today's behaviour (`kyubi_core::action_answer`, AG-9 to AG-12): an
@@ -2450,26 +2439,12 @@ What M6 built is under Done. What is left of the rules in
       account" fails again at the sign-out (the token is revoked, or the
       actor stopped), and only "Forget locally" finishes it; the dialog
       does not say so ([Q210](docs/open-questions.md#for-the-user));
-    - an account whose actor fails to start loses its registry entry
-      again (`Manager::add`, since 2026-12-07), but its store key,
-      session and directories stay, as do those of a process that died
-      in a removal. A failed login leaves the same behind (found
-      2026-12-13): `Manager::add` creates the store key before the login
-      and the onboarding client opens the account's stores, and a
-      refused login deletes neither. Not built (M6 task 9B): §20's
-      `Removals` hands out a ticket only from `begin`, which the shell
-      asks when the user confirms the dialog, and the shell deletes
-      nothing of an account without a ticket, so the add cannot borrow a
-      "Forget locally" run; a user's removal running at the time would
-      also answer `Busy`. For the verus-specifier: a decision for what
-      an add that failed leaves, whose inputs are how far the add got
-      (the store key created, the stores opened, the session written,
-      the registry entry written, the actor started or not) and whether
-      a removal runs, and whose wanted properties are that everything
-      the add created for its new `acct-id` is deleted, the secrets
-      first and the registry entry last as in ST-14, nothing of any
-      other account, and a failed step leaves the rest for the orphan
-      check of the next start (§20, Not proved);
+    - a process that dies while it adds or removes an account leaves the
+      account's store key, session and directories without a registry
+      entry, and nothing looks for them at the next start (§20, Not
+      proved). An add that is refused, fails or is stopped undoes what
+      it made since D310 (AA-1 to AA-11;
+      `a_refused_add_leaves_nothing_and_an_accepted_one_is_kept`);
   - for the owner: the readings of
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in. An answer that
@@ -6326,6 +6301,14 @@ to a verified rule begins with the verus-specifier.
       `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
       "The privacy audit, verified"). `audit` goes through the rooms
       once.
+
+- [x] The name typed at login does not reach the log (2026-12-23,
+      [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's
+      record "Logging in" held it in the field `identifier`, which the
+      logging layer drops now by its name, as it does the SDK's device
+      ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
+      and feed the layer the SDK's shape with a localpart, an email
+      address and a number.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
