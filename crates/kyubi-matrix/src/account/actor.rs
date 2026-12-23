@@ -1125,6 +1125,9 @@ pub enum AccountEvent {
     Backup(BackupStatus),
     /// Whether this device is verified by the account's identity changed.
     Device(DeviceStatus),
+    /// Somebody's identity, or whether the account has verified them, changed:
+    /// what a window says of it is read again.
+    Identities,
     /// An invite failed and was not sent: the history share or the invite
     /// request failed (matrix-sdk 0.20 reports both as one error). It waits
     /// for [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`];
@@ -1928,15 +1931,11 @@ pub async fn start_prepared(
             let mut stream = std::pin::pin!(stream);
             while let Some(diffs) = stream.next().await {
                 let mut activity = Vec::new();
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| {
-                        diff.map(|item| {
-                            activity.push(rows::activity(&list_keys, &item));
-                            rows::entry(&list_keys, &item)
-                        })
-                    })
-                    .collect();
+                for diff in &diffs {
+                    diff.clone()
+                        .map(|item| activity.push(rows::activity(&list_keys, &item)));
+                }
+                let diffs = rows::entries(&list_keys, diffs).await;
                 let _sent = list_events.send(AccountEvent::Activity(activity));
                 if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
                     break;
@@ -2038,6 +2037,9 @@ pub async fn start_prepared(
     // requests between devices, and in-room requests from other users.
     tasks.push(tokio::spawn(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
+    ));
+    tasks.push(tokio::spawn(
+        crypto::watch_identities(client.clone(), events.clone()).instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
@@ -2577,10 +2579,7 @@ async fn browse_tabs(
         tokio::select! {
             diffs = stream.next() => {
                 let Some(diffs) = diffs else { break };
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| diff.map(|item| rows::entry(&keys, &item)))
-                    .collect();
+                let diffs = rows::entries(&keys, diffs).await;
                 if events.send(AccountEvent::TabRooms { tab, diffs }).is_err() {
                     break;
                 }
@@ -3497,11 +3496,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::MarkRead(command) => actor.mark_read(command),
-            Command::ReadInvitation { room, done } => {
-                let _busy = actor.busy.raise();
-                let read = room_membership::invitation(&actor.client, &actor.keys, room).await;
-                let _answered = done.send(read);
-            }
+            Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(actor.read_key_loss().await);
@@ -4011,6 +4006,22 @@ impl Actor {
         ));
     }
 
+    /// [`Command::ReadInvitation`], on a task of its own: it asks the store
+    /// for the sender's membership of every joined room.
+    fn read_invitation(&mut self, room: RoomKey, done: oneshot::Sender<Option<Invitation>>) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let _answered = done.send(room_membership::invitation(&client, &keys, room).await);
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
     /// [`Command::MarkRead`], on a task of its own: its requests go one
     /// after another.
     fn mark_read(&mut self, command: MarkRead) {
@@ -4464,8 +4475,7 @@ impl Actor {
         // An invitation has no timeline to open (D280). A window whose list
         // is not here yet may ask for one, and asks again once the account
         // has joined.
-        let offered = kyubi_core::membership::offers(Some(membership(sdk_room.state())));
-        if offered.accept || offered.withdraw {
+        if room_membership::yet_to_join(&sdk_room) {
             return;
         }
         // Every option explicit (skill gotcha 10): live focus, hiding thread

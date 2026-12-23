@@ -87,6 +87,53 @@ fn the_os_checks_revocation_only_with_the_cores_permit() {
     }
 }
 
+/// Under `network.direct.ipv4_only` the operating system fetches nothing by
+/// itself, whose requests kyubi could not keep off IPv6: no policy has the
+/// permit, and the client takes the bundled roots (Q386, EG-29). A permit
+/// from before the setting was turned on fits no client made after it.
+#[test]
+fn under_ipv4_only_the_os_checks_no_revocation() {
+    let ask = |policy, dest| {
+        kyubi_core::egress::route(
+            policy,
+            dest,
+            Transport::Tcp,
+            Stage::Account,
+            false,
+            EgressSettings {
+                third_party_on: false,
+                require_tor: false,
+                ipv4_only: true,
+            },
+        )
+    };
+    for policy in [
+        NetworkPolicy::Direct,
+        NetworkPolicy::Proxy,
+        NetworkPolicy::Tor,
+        NetworkPolicy::TorExternal,
+    ] {
+        let revocation = Destination::OperatingSystem(OsFetch::Revocation);
+        assert!(
+            ask(policy, revocation).is_err(),
+            "the operating system may not ask for this policy"
+        );
+    }
+    let client = || ask(NetworkPolicy::Direct, Destination::Homeserver).expect("allowed");
+    let bundled = make_http_client(client(), ClientInputs::default()).expect("a client");
+    assert_eq!(bundled.verifier(), Verifier::BundledRoots);
+    let earlier = make_http_client(
+        client(),
+        ClientInputs {
+            tor: None,
+            os_revocation: Some(revocation(NetworkPolicy::Direct).expect("allowed")),
+            gate: None,
+            proxy: None,
+        },
+    );
+    assert!(matches!(earlier, Err(ClientError::MismatchedPermit)));
+}
+
 /// A revocation permit must be one for the OS's revocation fetches under
 /// the client's own policy.
 #[test]

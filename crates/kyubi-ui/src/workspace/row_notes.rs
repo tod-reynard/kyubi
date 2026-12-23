@@ -197,7 +197,7 @@ impl Workspace {
         if r.edited {
             notes.push(Note::plain(Kind::Edited, "Edited"));
         }
-        if r.pinned {
+        if r.pinned && self.pins_shown_in(p) {
             notes.push(Note::plain(Kind::Pinned, "Pinned in this room"));
         }
         if let Some(RowPool::Shown { by, .. }) = r.pool {

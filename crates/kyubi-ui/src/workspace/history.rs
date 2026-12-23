@@ -85,7 +85,7 @@ impl Workspace {
         }
         let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
         if self.bring_back(window, cx, |l| l.jump(back)) && typing {
-            self.focus_composer(window, cx);
+            self.focus_composer_as_left(window, cx);
         }
     }
 
@@ -97,7 +97,7 @@ impl Workspace {
             return;
         }
         if self.bring_back(window, cx, |l| l.jump(back)) {
-            self.focus_composer(window, cx);
+            self.focus_composer_as_left(window, cx);
         }
     }
 

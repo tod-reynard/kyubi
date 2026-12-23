@@ -51,7 +51,7 @@ use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_platform::{InstanceError, SoleInstance, hold_instance};
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset, ModalKeys, ModalScope};
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
 use kyubi_ui::stage::{ProfileSettings, ProfileSettingsGlobal};
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -93,6 +93,8 @@ const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
 /// The default keymap's preset (D101), read once at startup.
 const KEYMAP_PRESET: &str = "keymap.preset";
+const KEYMAP_MODAL: &str = "keymap.modal";
+const KEYMAP_MODAL_SCOPE: &str = "keymap.modal_scope";
 
 /// The longest start delay of an account (D11).
 const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
@@ -591,23 +593,38 @@ fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
     }
 }
 
-/// `keymap.preset` as the store resolves it, an application-scope setting
-/// (D101) read once: the default keymap of a session is bound at its start.
-/// The `kyubi` preset, the default, when the value does not resolve or names
-/// no other: a keymap decides nothing the user's privacy rests on.
-fn resolved_keymap_preset(settings: &Settings) -> KeymapPreset {
-    let resolved = settings
-        .stack(&Context::Window {
-            profile: kyubi_core::settings::DEFAULT_PROFILE,
-        })
-        .and_then(|stack| stack.get(KEYMAP_PRESET));
-    let Ok(resolved) = resolved else {
-        return KeymapPreset::default();
+/// The `keymap` settings as the store resolves them, application-scope
+/// settings (D101, D560) read once: the default keymap of a session is bound
+/// at its start. A default, the `kyubi` preset without modal keys, for each
+/// value that does not resolve or names no other: a keymap decides nothing
+/// the user's privacy rests on.
+fn resolved_keymap(settings: &Settings) -> Keymap {
+    let Ok(stack) = settings.stack(&Context::Window {
+        profile: kyubi_core::settings::DEFAULT_PROFILE,
+    }) else {
+        return Keymap::default();
     };
-    match resolved.value.as_str() {
-        Some("standard") => KeymapPreset::Standard,
-        Some("vim-like") => KeymapPreset::VimLike,
-        _ => KeymapPreset::Kyubi,
+    let is = |key: &str, name: &str| {
+        stack
+            .get(key)
+            .is_ok_and(|resolved| resolved.value.as_str() == Some(name))
+    };
+    Keymap {
+        preset: if is(KEYMAP_PRESET, "standard") {
+            KeymapPreset::Standard
+        } else {
+            KeymapPreset::Kyubi
+        },
+        modal: if is(KEYMAP_MODAL, "vim") {
+            ModalKeys::Vim
+        } else {
+            ModalKeys::None
+        },
+        modal_scope: if is(KEYMAP_MODAL_SCOPE, "composer_only") {
+            ModalScope::ComposerOnly
+        } else {
+            ModalScope::Everywhere
+        },
     }
 }
 
@@ -961,10 +978,10 @@ fn main() -> ExitCode {
     let handle = runtime.handle().clone();
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
-    // The default keymap's preset, which takes effect at startup; the
+    // The default keymap's settings, which take effect at startup; the
     // check below compares the modules' bindings with its own.
-    let preset = resolved_keymap_preset(&settings);
-    let modules = match features::modules(cfg!(debug_assertions), preset) {
+    let keys = resolved_keymap(&settings);
+    let modules = match features::modules(cfg!(debug_assertions), keys) {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };
@@ -1004,7 +1021,7 @@ fn main() -> ExitCode {
     ))
     .with_assets(kyubi_ui::assets::Assets);
     app.run(move |cx: &mut gpui::App| {
-        kyubi_ui::init(cx, delivery, preset);
+        kyubi_ui::init(cx, delivery, keys);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));

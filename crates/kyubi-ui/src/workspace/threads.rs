@@ -2302,6 +2302,7 @@ impl Workspace {
             super::slash::Composed::Command(clear) => {
                 if clear {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
+                    self.vim.refilled(composer.entity_id());
                 }
                 return true;
             }
@@ -2943,6 +2944,7 @@ impl Workspace {
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
+                    vim: self.vim_state(panel, cx).map(Into::into),
                     command: self.command_snap(panel, cx).map(Box::new),
                     rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),

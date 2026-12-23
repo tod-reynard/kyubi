@@ -5960,6 +5960,21 @@ Backfilled on 2026-12-19 (issue 2).
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy of the feature switches, slip
+
+- **Check**: clippy, `check` on CI (run 51342160453), and the same in
+  the cloud container over the whole workspace, to see every finding at
+  once.
+- **Change under test**: a feature's switch turns all of it off (D650).
+- **What failed**: `assertions_on_result_states` in a settings test,
+  `unwrap_in_result` in a view test's stand-in for an actor, and
+  `too_many_arguments` for `flag_meta`, whose eighth is the flag's
+  widest scope.
+- **Cause**: the tests had run in the container, and clippy had not.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `file_facts::opened_details_are_scrolled_into_view`, upstream
 
 - **Check**: `kyubi-ui` view test, in the cloud container.
@@ -6100,6 +6115,36 @@ Backfilled on 2026-12-19 (issue 2).
   compares; the other target says that it does not.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, a run of one Verus module stops at vstd's warnings, environment
+
+- **Check**: `cargo verus focus` on `room_order`, through `on-ci.yml`.
+- **Change under test**: who a latest message is named after (D452).
+- **What failed**: a warning in a dependency, which the workflow turns
+  into an error; no proof was at fault.
+- **Cause**: the command lacked `CARGO_BUILD_WARNINGS=warn`, which
+  `just verus` sets, while `on-ci.yml` sets `deny`.
+- **Bug**: none.
+- **Follow-up**: run again with it, passed.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, tests of the sender in the navigator's rows, wrong tests
+
+- **Check**: `latest_names` of `kyubi-matrix`, and the view test
+  `a_long_sender_leaves_the_message_the_larger_part`.
+- **Change under test**: the sender before a room's latest message
+  (D452).
+- **What failed**: "no request for a name" counted the account's own
+  profile, asked at every start; and the view test's bounds for a name's
+  width were wrong in the narrowest list, first for a short name, then
+  by half a pixel of rounding. A third test expected the name in a
+  person's leave event, where matrix-sdk keeps the last one before it.
+- **Cause**: the tests, not the code.
+- **Bug**: none.
+- **Follow-up**: the filter leaves the account's own profile out. The
+  look at the narrowest list also changed the design: there the message
+  now has the line alone.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
@@ -6214,6 +6259,46 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: plain code font instead of links.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the automation crates do not build with a new field of the snapshot, slip
+
+- **Check**: `on-ci.yml` run 51361931005, `kyubi-ui`'s tests on Windows,
+  which also builds the crates that depend on it; then clippy over the
+  workspace in a cloud container.
+- **Change under test**: commit fc7bedb1, Vim's modes in the composer
+  (D560).
+- **What failed**: E0027, "pattern does not mention field `vim`", in
+  `kyubi-automation`, and then in `kyubi-ctl`.
+- **Cause**: the snapshot of a composer got a field, and only `kyubi-ui`
+  had been built since.
+- **Bug**: none.
+- **Follow-up**: the protocol carries the mode (62) and `kyubi-ctl`
+  prints it, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on Vim's modes in the composer, slip
+
+- **Check**: `check.yml` run 51361711128, job clippy.
+- **Change under test**: commit fc7bedb1 (D560).
+- **What failed**: ten lints in `kyubi-ui`, among them
+  `unsafe_derive_deserialize` on an action and `match` where `if let`
+  reads better.
+- **Cause**: the tests had run after the last changes, and clippy had
+  not.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc on a link to a private item, slip
+
+- **Check**: `check.yml` run 51367451492, `cargo doc`.
+- **Change under test**: commit ef8e55b3 (D560).
+- **What failed**: `private-intra-doc-links` on `Rows::Yields` in the
+  documentation of `kyubi-ui`'s `keymap`.
+- **Cause**: clippy had run and rustdoc had not.
+- **Bug**: none.
+- **Follow-up**: written without the link, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
 
@@ -6417,4 +6502,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the syncs of the one run without a budget, and the
   other uses `mock_server::Server`; twelve runs of the first, four at a
   time, ended.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_long_source_scrolls_by_key` expects the old refusal, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container, after the
+  tests of the changed modules had passed.
+- **Change under test**: the scroll keys work on an invitation's page
+  too (D282), so the refusal elsewhere names it.
+- **What failed**: the test compares the whole sentence of the refusal.
+- **Cause**: the sentence was changed without a search for its text.
+- **Bug**: none.
+- **Follow-up**: the test expects the new sentence, in this entry's
+  commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
