@@ -228,7 +228,7 @@ attempt, successful or not, is recorded in
 | 91 | A broadcast's message in the send queue | `kyubi-core::broadcast_queue` | BQ-1 to BQ-8 | A room's queue that holds a message that failed for good takes no broadcast, and a stopped one is started only when the user asks again; a send ends once, as sent, cancelled, failed or still queued; it is said to have failed only after it was taken out of the queue, to be sent when the queue no longer had it, and otherwise that it may still go, so that another try does not leave the room the message twice; the queue is started again only after the message's own failure stopped it ([D231](architecture.md#decision-records)), and never for an account that stops, which keeps the message in its queue ([D232](architecture.md#decision-records)); specified, audited, revised and proved 2026-12-23 |
 | 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-16 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22 |
 | 93 | Message edits and deletions | `kyubi-core::message_edit` | ME-1 to ME-12 | An edit of a message that hides text never starts from a draft that would show it; the draft an edit puts aside comes back once, however many edits follow one another; an edit that changes nothing is not sent, and an emptied one asks to delete; a message is redacted only by the right that fits its sender, and one that never reached the homeserver is dropped from the send queue ([D250](architecture.md#decision-records)); what is said to hold back a room's sends is the first request refused for good, or with the queue off the one that failed last, and never one that did not fail ([D251](architecture.md#decision-records)); a message with a file is forwarded as the file and its name never as a text or a caption, one that only another account's key opens is not forwarded from here, and a forward never joins an edit or a message on its way and never replaces an open attachment review (D252); specified and proved 2026-12-22, ME-10 to ME-12 after the rest |
-| 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
+| 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-10 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); an invitation cuts what its sender wrote, and lists the rooms the account shares with them, those that take only people somebody let in first, with how many there are ([D282](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day; JL-8 to JL-10 specified 2026-12-23, not proved yet |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
@@ -28778,6 +28778,15 @@ pub fn offers(membership: Option<Membership>) -> (offered: Offers)
     ensures offered == spec_offers(membership), /* JL-5 again */;
 pub fn leave_notice(rule: JoinRule, members: Option<Others>) -> (notice: LeaveNotice)
     ensures notice == spec_leave_notice(rule, members), /* JL-7 again */;
+
+pub enum Words { Name, Topic, Reason, ListedReason }
+pub struct Met { pub here: bool, pub rule: JoinRule }
+pub struct Common { pub shown: Vec<usize>, pub all: usize }
+
+pub fn words_cut(text: &[char], words: Words) -> (shown: usize)
+    ensures spec_words_cut(text@, words, shown as int), /* JL-8 again */;
+pub fn common(rooms: &[Met]) -> (common: Common)
+    ensures spec_common(rooms@, COMMON_LISTED as int, common), /* JL-9 and JL-10 again */;
 ```
 
 `Membership` is [component 14](#14-room-list)'s.
@@ -28827,6 +28836,15 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   a room. It is `None` when the list could not be read.
 - `confirmed` is `true` only when the user agreed to this ask, for this
   account and this room.
+- `common` is asked twice for an invitation, about the rooms the account
+  has joined that are no spaces and about its joined spaces, each in the
+  order of their names. `here` is that the store holds a member event of
+  the sender with the membership `join`. The store holds only the
+  members the client has met, so `all` is what this device knows of, and
+  the page says so. `rule` is read as `leave_notice`'s is.
+- `words_cut` is given a name after its line breaks were made spaces,
+  and any other text after each line break Unicode has was made `'\n'`.
+  The shell marks a text it cut.
 
 **Properties.**
 
@@ -28878,6 +28896,24 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   known, others have joined, the account is an administrator or creator
   and none of the others is. Second statements: six literal clauses, and
   `lemma_jl7_the_warnings_by_example`.
+- JL-8. What a stranger wrote. `words_cut` answers the longest beginning
+  of a text that keeps to the limits of its kind
+  ([D282](architecture.md#decision-records)): a name 100 characters and
+  one line, a topic and a reason 500 characters and 8 lines, a reason in
+  a list 120 characters and one line. A cut is `person::text_cut`'s
+  ([PV-13, PV-14](#111-person-panel)). Second statements: the limits as
+  numbers, and what they mean for the characters shown.
+- JL-9. The rooms in common. `common` lists only rooms the sender is in,
+  each once: first those that take only people somebody let in, by the
+  rules `knock`, `invite` and `private`, then the others, each kind in
+  the order it was given; and of that order the first five, all of them
+  where they are no more. Second statements: the literal clauses, one of
+  which says that a room left out would have come after every listed
+  one, `lemma_jl9_which_rooms_are_guarded` and
+  `lemma_jl9_the_list_by_example`.
+- JL-10. How many. `all` counts every room the sender is in, listed or
+  not, and is 0 exactly where they are in none. Second statement: the
+  literal clause.
 
 The literal clauses of `step` leave exactly one answer for each of its
 96 inputs without the specification function, the room and the way of
