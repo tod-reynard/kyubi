@@ -11,7 +11,7 @@
 //! D50). Bindings whose first keystroke is a bare printable key carry
 //! `!Input`, and every `ctrl-w` sequence is bound `TabGroup && !Input`. They
 //! are bound after `gpui_component::init`, so they win over the components'
-//! at equal depth. The user keymap file and its loader come later.
+//! at equal depth. The user's keymap file ([`user`]) is bound after them.
 //!
 //! One table holds every row, each marked with the presets that have it:
 //! [`bind_preset`] binds a preset's rows, and [`texts`] gives the same rows
@@ -1417,6 +1417,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
+        bare("o", settings_editor::OpenFile, SET_ROWS),
         all("enter", settings_editor::Apply, SET_CHOICES),
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
@@ -1866,6 +1867,9 @@ const SECONDARY_TYPED: [&str; 9] = [
     "secondary-*",
     "secondary-(",
 ];
+
+pub mod schema;
+pub mod user;
 
 #[cfg(test)]
 mod tests;

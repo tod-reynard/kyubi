@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::Setting;
 use kyubi_settings::groups::{Media, MediaAutoload};
 use kyubi_settings::rooms::RoomsText;
@@ -138,6 +140,7 @@ fn account(settings: &mut Settings, acct: &str, profile: &str, network: NetworkP
 
 fn facts(direct: bool, join_rule: JoinRule) -> Facts {
     Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule,
@@ -1297,6 +1300,7 @@ fn a_thread_block_decides_for_threads_alone() {
     ];
     let at = |room, thread| {
         let facts = Facts {
+            os: System::Linux,
             thread,
             ..facts(false, JoinRule::Invite)
         };

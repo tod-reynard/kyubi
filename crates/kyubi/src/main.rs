@@ -273,7 +273,7 @@ fn load_settings(config: &Path) -> Result<Settings, String> {
         config: config.to_path_buf(),
         machine_policy: None,
         env: kyubi_net::environment_findings(),
-        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+        new_file_format: kyubi_settings::schema::FileFormat::Toml,
     })
     .map_err(|e| format!("the settings did not load: {e}"))
 }
@@ -994,6 +994,7 @@ fn main() -> ExitCode {
     // delivery a session gets is the core's answer (NT-19, D64).
     let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
     let profile = args.profile;
+    let config = dirs.config.clone();
     let app = gpui_platform::application().with_assets(kyubi_ui::assets::Assets);
     let ending = Arc::clone(&manager);
     app.run(move |cx: &mut gpui::App| {
@@ -1021,6 +1022,9 @@ fn main() -> ExitCode {
         if let Some(modules) = modules.take() {
             kyubi_ui::features::install(modules, cx);
         }
+        // Every built-in binding is made; the user's come after them (D531).
+        kyubi_ui::keymap::user::install(Some(config.clone()), cx);
+        write_schemas(config.clone(), cx);
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
         let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
@@ -1040,6 +1044,23 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Writes the schemas that a text editor reads beside the settings and the
+/// keymap files, off the main thread. A start without them works as well, so
+/// a failure is only logged.
+fn write_schemas(config: PathBuf, cx: &gpui::App) {
+    cx.background_executor()
+        .spawn(async move {
+            let written = config::write_schemas(&config);
+            if written.is_err() {
+                tracing::warn!(
+                    name: kyubi_matrix::log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
+                    "schemas not written"
+                );
+            }
+        })
+        .detach();
 }
 
 /// The rest of the start, once the window is open (or failed to open).

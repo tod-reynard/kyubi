@@ -25,7 +25,6 @@ use kyubi_matrix::account::room_settings::{RoomChange, SpaceSetting};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::{Navigator, RoomRows, RoomSort};
-use kyubi_settings::read::Section;
 use kyubi_settings::store::FileId;
 use kyubi_settings::write::{Edit, Target};
 use serde_json::Value;
@@ -444,11 +443,12 @@ impl Workspace {
             return (false, false);
         };
         let set_in = |file: &FileId| {
+            let own = settings.0.own_section(file, key);
             settings
                 .0
                 .occurrences(key)
                 .iter()
-                .any(|(id, section)| id == file && *section == Section::top())
+                .any(|(id, section)| id == file && *section == own)
         };
         (
             set_in(&FileId::Account(model.acct.to_string())),

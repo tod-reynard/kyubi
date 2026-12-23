@@ -133,7 +133,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, opening a text file in the user's editor (D532), and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -8902,8 +8902,7 @@ built; the sections are dropped.
   with a mistake is left out and the rest applies.
 - **Order.** The file's entries come after the preset's and the
   modules', in file order, so at one depth the later one wins.
-- **When it is read** (**proposed**). At the start, when the window
-  becomes active again and the file has changed, and by
+- **When it is read** (**proposed**). At the start and by
   `keymap::Reload`. A file that stops parsing leaves the keys of its
   last good read. `keymap::OpenFile` makes the file if there is none and
   opens it in the user's editor.
@@ -8912,3 +8911,28 @@ Reason: with a list, two keys for one action and one key with two
 conditions are each one entry, and `when` is the word VS Code's users
 know. The conditions of settings and of keys use the same names for the
 systems, so one word is learned once.
+
+### D532. New files are TOML, and Kyubi opens them in the user's own editor (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that TOML was meant to be the default, that
+the schemas the files name were missing, and that the settings view
+should have a button that opens the file.
+
+- **TOML** is the format of every settings and keymap file kyubi makes,
+  and of `kyubi config defaults`. A file that exists stays as it is.
+- **`kyubi config convert`** writes a file in another format with its
+  comments, and never leaves two that count for one scope
+  ([configuration.md](configuration.md#another-format)). The old file is
+  kept beside it as `.bak` (**proposed**).
+- **The schemas are written at every start** where they differ, and a
+  start goes on without them.
+- **"Edit as text"** opens the file of all profiles or of a profile in
+  the program the system opens it with, else in the plain text editor,
+  else shows its folder
+  ([configuration.md](configuration.md#opening-the-files)). An account's
+  settings, a room's and a space's have none, since they say whom the
+  user talks to.
+
+Reason: TOML has comments, no commas to forget and one way to write a
+section. A text editor completes the keys and marks a mistake only where
+the schema is there.

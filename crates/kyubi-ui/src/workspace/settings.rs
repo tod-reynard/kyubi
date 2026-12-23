@@ -261,6 +261,15 @@ impl Workspace {
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
+                    open_file: self.edited_file(p, of, cx).map(|_| {
+                        self.text_button(
+                            p,
+                            format!("kyubi.panel.settings.{p}.open_file"),
+                            "Edit as text",
+                            false,
+                            Box::new(settings_editor::OpenFile),
+                        )
+                    }),
                 };
                 settings_editor::render(view, state, p, &name, asked, t, cx)
             }

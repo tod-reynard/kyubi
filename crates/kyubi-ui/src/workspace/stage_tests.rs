@@ -55,6 +55,11 @@ impl Config {
         std::fs::write(path, text).expect("the settings file");
     }
 
+    /// The configuration directory.
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
     /// What `file` holds, or nothing.
     pub(super) fn read(&self, file: &str) -> String {
         std::fs::read_to_string(self.0.join(file)).unwrap_or_default()

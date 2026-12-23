@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
 use kyubi_settings::edit::{EditError, EditOp};
 use kyubi_settings::schema::{FileFormat, Refusal};
 use kyubi_settings::store::{AccountInfo, Context, FileId, Options, Place, Settings};
@@ -91,6 +91,7 @@ fn room() -> Target {
 fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
     let graph = SpaceGraph { rooms: Vec::new() };
     let facts = Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule: JoinRule::Invite,

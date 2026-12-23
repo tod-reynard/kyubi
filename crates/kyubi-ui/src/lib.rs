@@ -72,6 +72,7 @@ pub mod stage;
 #[cfg(test)]
 mod switcher_order_tests;
 pub mod syntax;
+pub mod text_editor;
 pub mod theme;
 pub mod views;
 pub mod which_key;

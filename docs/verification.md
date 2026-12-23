@@ -4832,7 +4832,11 @@ hold (`store.rs`, read 2026-12-23);
 *What the caller must do*, which no contract can check:
 
 - It passes the blocks of the one table of the one file it writes, and
-  every one that sets the key.
+  every one that sets the key. A room's or a space's table may be kept
+  in two places, the account's file and the sealed one, whose sections
+  are set over the first's one by one. There the blocks of both are
+  passed: a value for this system in either is what applies, so the edit
+  belongs in that section of the file it writes.
 - It counts a block as setting the key wherever the key is written in
   it, also where its value could not be read (`ReadFile::occurrences`,
   not `sections`). For a security-ordered setting the safest value

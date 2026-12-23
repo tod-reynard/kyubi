@@ -249,6 +249,9 @@ pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
 mod unsent;
+mod user_files;
+#[cfg(test)]
+mod user_files_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -306,6 +309,7 @@ use status::StatusLine;
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
+pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
 pub use who_reacted::actions as reactions_actions;
 
@@ -726,6 +730,7 @@ impl Workspace {
             this.say_lost_rooms(cx);
             this.report_rooms(cx);
         });
+        let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -835,10 +840,12 @@ impl Workspace {
             covered: false,
             _subscriptions: vec![
                 appearance, activation, contrast, dnd_end, tor, keystrokes, quit, moved, settings,
+                keymap,
             ],
         };
         this.say_unread_settings(cx);
         this.say_lost_rooms(cx);
+        this.say_keymap_problems(cx);
         this
     }
 
@@ -3926,6 +3933,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &settings_editor::OpenFile, _, cx| {
+                this.open_settings_file(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &user_files::actions::OpenFile, _, cx| {
+                    this.open_keymap_file(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|_, _: &user_files::actions::Reload, _, cx| Self::reload_keymap(cx)),
+            )
             .on_action(cx.listener(|this, _: &settings_editor::SelectNext, w, cx| {
                 this.editor_action(EditorAction::Step(Step::Next), w, cx);
             }))

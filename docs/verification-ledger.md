@@ -53929,6 +53929,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: missing, as in the entry above. The `TODO.md` item
   ("The test of the operating system in a condition block") stays open.
+  *Added on 2026-12-23,* `random_stacks.rs` and `systems.rs` in
+  `kyubi-settings`: no counterexample. Their author had read the
+  specification functions, so the item stays open for that.
 
 - **Human help**: none. The specifier's probe was still in the
   container, and the prover read it: the proof of
@@ -53949,7 +53952,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   table that both the account's settings file and the sealed room
   settings hold, where the edit of one file's plain value may leave the
   other file's `[os=windows]` block in force; and which writers ask
-  `edit_block`, settings sync above all.
+  `edit_block`, settings sync above all. *Answered on 2026-12-23:* the
+  shell passes the blocks of both files, and section 2 says so under
+  *What the caller must do*; `kyubi-settings`'s test `systems` has the
+  case. Every write that names no block asks `edit_block`
+  (`Settings::edit_section`), a room's among them, and a quick fix stays
+  at its entry. Settings sync is not built; it will name the section it
+  writes, as its design in configuration.md now says.
 
 - **Upgrade breakage**: none yet.
 
@@ -54003,6 +54012,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: missing, as in the entry above. The `TODO.md` item
   ("The test of the operating system in `when`") stays open.
+  *Added on 2026-12-23,* `keymap/user/tests.rs` in `kyubi-ui`: no
+  counterexample. Their author had read the specification functions, so
+  the item stays open for that.
 
 - **Human help**: none. The specifier's probe was still in the
   container, and the prover read it: the inductions follow it, rewritten

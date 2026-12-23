@@ -247,7 +247,8 @@ pub enum Place<'a> {
     Room {
         /// The room ID.
         id: &'a str,
-        /// Its condition facts.
+        /// Its condition facts. The store puts its own system in the place
+        /// of theirs.
         facts: core::Facts,
         /// The account's space facts, from which the core selects the chain.
         graph: &'a core::SpaceGraph,
@@ -281,9 +282,10 @@ pub enum Context<'a> {
     },
 }
 
-/// The facts of a lookup with no room: no condition holds.
-fn no_room_facts() -> core::Facts {
+/// The facts of a lookup with no room on `os`: no condition of a room holds.
+fn no_room_facts(os: core::System) -> core::Facts {
     core::Facts {
+        os,
         direct: false,
         encrypted: false,
         join_rule: core::JoinRule::Invite,
@@ -459,6 +461,8 @@ pub struct Settings {
     /// The hash of each file's text as the store last wrote it, so a
     /// watcher can skip the change event of its own write.
     own_writes: BTreeMap<FileId, u64>,
+    /// The operating system every lookup is for (D530).
+    system: core::System,
 }
 
 impl Settings {
@@ -470,6 +474,17 @@ impl Settings {
     /// The machine policy directory, if there is one.
     pub fn machine_dir(&self) -> Option<&Path> {
         self.options.machine_policy.as_deref()
+    }
+
+    /// The operating system whose `[os=…]` blocks hold.
+    pub fn system(&self) -> core::System {
+        self.system
+    }
+
+    /// Answers every later lookup, and places every later edit, as kyubi on
+    /// `system` would, in the place of the system it was built for.
+    pub fn set_system(&mut self, system: core::System) {
+        self.system = system;
     }
 
     /// The format of files kyubi creates.
@@ -516,7 +531,7 @@ fn schema_key(file: SchemaFile) -> SchemaKey {
 }
 
 /// A file-level diagnostic at `range`.
-fn file_diagnostic(
+pub(crate) fn file_diagnostic(
     text: &str,
     range: std::ops::Range<usize>,
     code: &'static str,
@@ -583,7 +598,7 @@ fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
     })
 }
 
-fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
+pub(crate) fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
     move |source| SettingsError::Io { step, source }
 }
 
@@ -591,6 +606,27 @@ fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
 fn dangling(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
         && std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The files of `dir` whose name is `stem` with the extension of a format, or
+/// what stands in their place.
+pub(crate) fn locate(dir: &Path, stem: &str) -> Result<Located, SettingsError> {
+    let mut found = Located {
+        files: Vec::new(),
+        blocked: dangling(dir),
+    };
+    for (ext, format) in EXTENSIONS {
+        let path = dir.join(format!("{stem}.{ext}"));
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => found.files.push((path, format)),
+            Ok(_) => found.blocked = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                found.blocked |= dangling(&path);
+            }
+            Err(e) => return Err(io("file lookup")(e)),
+        }
+    }
+    Ok(found)
 }
 
 /// The names of the subdirectories of `dir`, sorted; none if it is missing.
@@ -665,6 +701,7 @@ impl Settings {
             command_line: BTreeMap::new(),
             validators,
             own_writes: BTreeMap::new(),
+            system: convert::host_system(),
         };
         settings.reload()?;
         Ok(settings)
@@ -755,23 +792,10 @@ impl Settings {
 
     /// The scope file's path and format, or what competes for its place.
     pub(crate) fn located(&self, id: &FileId) -> Result<Located, SettingsError> {
-        let mut found = Located::default();
-        let Some(dir) = self.directory(id) else {
-            return Ok(found);
-        };
-        found.blocked = dangling(&dir);
-        for (ext, format) in EXTENSIONS {
-            let path = dir.join(format!("{}.{ext}", id.stem()));
-            match std::fs::metadata(&path) {
-                Ok(m) if m.is_file() => found.files.push((path, format)),
-                Ok(_) => found.blocked = true,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    found.blocked |= dangling(&path);
-                }
-                Err(e) => return Err(io("file lookup")(e)),
-            }
+        match self.directory(id) {
+            Some(dir) => locate(&dir, id.stem()),
+            None => Ok(Located::default()),
         }
-        Ok(found)
     }
 
     fn read_file(&self, id: &FileId) -> Result<ScopeFile, SettingsError> {
@@ -889,12 +913,20 @@ impl Settings {
             file.diagnostics
                 .push(file_diagnostic(&file.text, e.range, "syntax", &e.message));
         }
-        // A condition block whose names the core does not know never
-        // applies; the file says so.
+        // A condition block whose names the core does not know, or that asks
+        // for two systems, never applies; the file says so.
         for (section, paths) in &file.read.block_paths {
-            if let Some(names) = &section.condition
-                && convert::conditions(names).is_none()
-            {
+            let Some(names) = &section.condition else {
+                continue;
+            };
+            let why = match convert::conditions(names) {
+                None => Some(("unknown-key", "names a condition kyubi does not know")),
+                Some(set) => core::block_never_holds(set).then_some((
+                    "never-holds",
+                    "asks for two systems at once, so it never holds; write one block for each",
+                )),
+            };
+            if let Some((code, why)) = why {
                 let range = file
                     .read
                     .occurrences
@@ -911,9 +943,9 @@ impl Settings {
                     start: line_col(&file.text, range.start),
                     range,
                     severity: Severity::Warning,
-                    code: "unknown-key",
+                    code,
                     key: None,
-                    message: format!("`{written}` names a condition kyubi does not know"),
+                    message: format!("`{written}` {why}"),
                 });
             }
         }
@@ -1014,15 +1046,56 @@ impl Settings {
     /// says. What another profile's file or the application's says is not its
     /// name, so nothing is inherited.
     pub fn profile_label(&self, name: &str) -> Option<&str> {
-        self.files
-            .get(&FileId::Profile(name.to_owned()))?
-            .read
-            .sections
-            .get(&Section::top())?
+        let read = &self.files.get(&FileId::Profile(name.to_owned()))?.read;
+        read.sections
+            .get(&self.edit_section(&[read], &Table::Top, "profile.label"))?
             .get("profile.label")?
             .as_str()
             .map(str::trim)
             .filter(|label| !label.is_empty())
+    }
+
+    /// The section of `table` that an edit of `key` goes to, given what was
+    /// read of the files that hold the table (D530; SR-27): the block for this
+    /// system if one of them sets the key there, readable or not, and else the
+    /// plain values.
+    pub(crate) fn edit_section(&self, read: &[&ReadFile], table: &Table, key: &str) -> Section {
+        let blocks: Vec<core::CondSet> = read
+            .iter()
+            .flat_map(|read| read.occurrences.keys().chain(&read.unread.keys))
+            .filter(|(section, set)| *set == key && section.table == *table)
+            .filter_map(|(section, _)| convert::conditions(section.condition.as_deref()?))
+            .collect();
+        Section {
+            table: table.clone(),
+            condition: core::edit_block(&blocks, self.system).map(|set| {
+                convert::condition_names(set)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            }),
+        }
+    }
+
+    /// The section at the top level of the file `id` that an edit of `key`
+    /// goes to: where the file sets the key for this system, if it does.
+    pub fn own_section(&self, id: &FileId, key: &str) -> Section {
+        self.files.get(id).map_or_else(Section::top, |file| {
+            self.edit_section(&[&file.read], &Table::Top, key)
+        })
+    }
+
+    /// Whether the values of a section with `conditions` are its table's own
+    /// on this system: the plain ones, or those of the block for the system.
+    pub(crate) fn is_own<T: AsRef<str>>(&self, conditions: &[T]) -> bool {
+        match conditions {
+            [] => true,
+            [one] => one
+                .as_ref()
+                .strip_prefix(convert::SYSTEM_CONDITION)
+                .is_some_and(|name| convert::system(name) == Some(self.system)),
+            _ => false,
+        }
     }
 
     /// Every file section that sets `key`: the "also set in" line.
@@ -1416,7 +1489,7 @@ impl Settings {
                 &mut layers,
             )?;
         }
-        let mut facts = no_room_facts();
+        let mut facts = no_room_facts(self.system);
         let mut chain = core::SpaceChain::none();
         let mut network = None;
         if let Some((account, info, place)) = account {
@@ -1469,8 +1542,13 @@ impl Settings {
                     )?;
                 }
             }
+            // The system is the store's to say, whoever gathered the facts of
+            // the room.
             if let Some(f) = room_facts {
-                facts = f;
+                facts = core::Facts {
+                    os: self.system,
+                    ..f
+                };
             }
         }
         self.memory_layer(
@@ -1732,7 +1810,7 @@ impl Settings {
         let own_in = |space: &str| {
             set.iter().any(|(file, section)| {
                 matches!(file, FileId::Account(a) | FileId::Rooms(a) if a == account)
-                    && section.condition.is_none()
+                    && self.is_own(section.condition.as_deref().unwrap_or_default())
                     && matches!(&section.table, Table::Space(id) if id == space)
             })
         };
@@ -1773,7 +1851,7 @@ impl Settings {
             .layers
             .into_iter()
             .rev()
-            .filter(|l| !l.unread && l.conditions.is_empty())
+            .filter(|l| !l.unread && self.is_own(&l.conditions))
             .find(|l| matches!(&l.origin, Origin::Space(id) if id == space))
             .and_then(|l| l.value);
         (own, Some(found.value))

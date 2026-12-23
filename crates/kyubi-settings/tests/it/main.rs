@@ -19,8 +19,12 @@ mod check;
 mod convert;
 #[path = "../derive.rs"]
 mod derive;
+#[path = "../keymap.rs"]
+mod keymap;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
+#[path = "../reformat.rs"]
+mod reformat;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../resolve.rs"]
@@ -33,6 +37,8 @@ mod schema;
 mod shape;
 #[path = "../stack.rs"]
 mod stack;
+#[path = "../systems.rs"]
+mod systems;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../unread_any_value.rs"]

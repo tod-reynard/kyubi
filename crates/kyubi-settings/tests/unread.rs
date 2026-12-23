@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
@@ -106,6 +108,7 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
         place: Place::Room {
             id: ROOM,
             facts: Facts {
+                os: System::Linux,
                 direct,
                 encrypted: false,
                 join_rule: JoinRule::Invite,
@@ -478,6 +481,7 @@ fn under_space(settings: &Settings, key: &str, space_itself: bool) -> Value {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,

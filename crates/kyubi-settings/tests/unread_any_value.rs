@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings};
@@ -477,6 +479,7 @@ fn in_room(settings: &Settings, known: &[Known]) -> Vec<Value> {
         place: Place::Room {
             id: ROOM,
             facts: Facts {
+                os: System::Linux,
                 direct: false,
                 encrypted: false,
                 join_rule: JoinRule::Invite,

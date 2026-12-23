@@ -292,6 +292,9 @@ pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image was fetched for the media viewer, or not; `outcome` is as
 /// `account.preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// The schemas a text editor reads beside the settings and keymap files
+/// could not be written at the start.
+pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -883,6 +886,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_MARK_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: CONFIG_SCHEMAS_NOT_WRITTEN,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,

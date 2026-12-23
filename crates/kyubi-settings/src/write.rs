@@ -34,7 +34,7 @@ use crate::edit::{EditError, EditOp, SettingEdit};
 use crate::read::{ReadContext, ReadFile, Section, Table, read};
 use crate::schema::{FileFormat, Refusal, Slot, SlotPermit, new_file};
 use crate::store::{FileId, Settings, SettingsError, parse};
-use crate::{Scope, ValueError};
+use crate::{Scope, SettingMeta, ValueError};
 
 /// Which file section an edit writes.
 #[derive(Clone, PartialEq, Eq)]
@@ -101,7 +101,9 @@ impl Target {
 pub struct Edit {
     /// The file and table.
     pub target: Target,
-    /// The condition block's names, or `None` for plain values.
+    /// The condition block's names. With `None` the edit goes where the
+    /// value is: to the block for this system if that sets the setting, and
+    /// else to the plain values (D530).
     pub condition: Option<Vec<String>>,
     /// The setting.
     pub key: String,
@@ -113,8 +115,11 @@ pub struct Edit {
 pub(crate) struct Checked {
     /// The file it is for.
     pub(crate) file: FileId,
-    /// The edit, as the format adapters take it.
+    /// The edit, as the format adapters take it. With no condition, the text
+    /// being edited decides whether a block takes it.
     pub(crate) edit: SettingEdit,
+    /// The scope of the table it is for.
+    scope: Scope,
     /// The edit, as the core takes it.
     expected: core::EditOp,
 }
@@ -155,6 +160,10 @@ pub enum WriteError {
         /// The text the adapter produced.
         new: String,
     },
+    /// The file has a block for this system that cannot be read, so the
+    /// safest value stands in it (D147) and would hold over the edit.
+    #[error("the file's block for this system cannot be read; repair it first")]
+    BlockUnread,
     /// Another program changed the file twice while kyubi was editing it.
     #[error("the file changed while it was being edited")]
     Conflict,
@@ -216,6 +225,7 @@ impl std::fmt::Debug for WriteError {
                 old.len(),
                 new.len()
             ),
+            Self::BlockUnread => f.write_str("BlockUnread"),
             Self::Conflict => f.write_str("Conflict"),
             Self::Convert(e) => write!(f, "Convert({e:?})"),
             Self::Sealed => f.write_str("Sealed"),
@@ -323,7 +333,7 @@ fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
 /// Writes `text` over `path` atomically: a temporary file in the same
 /// directory, synced, then renamed over the target. A symlink's target is
 /// written, and the old file's permissions are kept.
-fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
     let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     let target = if is_link {
         std::fs::canonicalize(path).map_err(io("symlink resolution"))?
@@ -354,6 +364,19 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
         let _removed = std::fs::remove_file(&tmp);
     }
     result.map_err(io("file write"))
+}
+
+/// Writes a new file and its directories, unless there is one. Returns
+/// whether it wrote.
+pub(crate) fn create(path: &Path, text: &str) -> Result<bool, WriteError> {
+    if read_text(path)?.is_some() {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io("directory creation"))?;
+    }
+    write_atomic(path, text)?;
+    Ok(true)
 }
 
 /// The values of every section other than `except`.
@@ -431,6 +454,25 @@ impl Settings {
         Err(WriteError::Conflict)
     }
 
+    /// Where the file of a scope is, for the user to edit; one that is not
+    /// there yet is made, with the reference to its schema and nothing else.
+    ///
+    /// # Errors
+    ///
+    /// The scope has two files, or something else in the file's place; the
+    /// file is not one a user edits as text; or it cannot be written.
+    pub fn file_to_edit(&mut self, id: &FileId) -> Result<PathBuf, WriteError> {
+        if !matches!(id, FileId::Application | FileId::Profile(_)) {
+            return Err(WriteError::NotWritable);
+        }
+        let (path, format) = self.target_path(id)?;
+        let text = new_file(id.schema(), format);
+        if create(&path, &text)? {
+            self.record_write(id, hash(&text))?;
+        }
+        Ok(path)
+    }
+
     /// Checks an edit against the registry, the core's `permits` and the
     /// schema of the file it is for, before any text is read.
     pub(crate) fn checked(&self, edit: &Edit) -> Result<Checked, WriteError> {
@@ -455,29 +497,10 @@ impl Settings {
         if !edit.target.valid() || (edit.target == Target::UserPolicy && edit.condition.is_some()) {
             return Err(WriteError::InvalidTarget);
         }
-        if let EditOp::Set(value) = &edit.op {
-            (meta.check)(value.clone())?;
-            let slot = Slot {
-                scope: edit.target.scope(),
-                condition_block: section.condition.is_some(),
-            };
-            match convert::file_permits(meta, slot) {
-                SlotPermit::Any => {}
-                SlotPermit::EmptyOnly if convert::to_core(meta, value)?.is_empty_set() => {}
-                SlotPermit::EmptyOnly => {
-                    return Err(WriteError::NotPermitted(Refusal::NonEmptyScope));
-                }
-                SlotPermit::Never(reason) => return Err(WriteError::NotPermitted(reason)),
-            }
-        }
         let file = edit.target.file();
         if let EditOp::Set(value) = &edit.op {
-            let validator = self
-                .validator(file.schema())
-                .ok_or(WriteError::Store(SettingsError::Schema))?;
-            if !validator.is_valid(&instance(&section, meta.key, value)) {
-                return Err(WriteError::Invalid);
-            }
+            (meta.check)(value.clone())?;
+            self.admitted(meta, value, &file, edit.target.scope(), &section)?;
         }
         let expected = match &edit.op {
             EditOp::Set(value) => core::EditOp::Set(convert::to_core(meta, value)?),
@@ -490,8 +513,87 @@ impl Settings {
                 key: meta.key,
                 op: edit.op.clone(),
             },
+            scope: edit.target.scope(),
             expected,
         })
+    }
+
+    /// Whether `section` of `file` may hold `value`: the core's `permits` and
+    /// the file's schema.
+    fn admitted(
+        &self,
+        meta: &SettingMeta,
+        value: &Value,
+        file: &FileId,
+        scope: Scope,
+        section: &Section,
+    ) -> Result<(), WriteError> {
+        let condition = match &section.condition {
+            None => None,
+            Some(names) => Some(convert::conditions(names).ok_or(WriteError::UnknownCondition)?),
+        };
+        match convert::file_permits(meta, Slot { scope, condition }) {
+            SlotPermit::Any => {}
+            SlotPermit::EmptyOnly if convert::to_core(meta, value)?.is_empty_set() => {}
+            SlotPermit::EmptyOnly => {
+                return Err(WriteError::NotPermitted(Refusal::NonEmptyScope));
+            }
+            SlotPermit::Never(reason) => return Err(WriteError::NotPermitted(reason)),
+        }
+        let validator = self
+            .validator(file.schema())
+            .ok_or(WriteError::Store(SettingsError::Schema))?;
+        if validator.is_valid(&instance(section, meta.key, value)) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid)
+        }
+    }
+
+    /// The edit as it applies to a text that was read as `old`: one that
+    /// names no block goes where the value is (SR-27).
+    fn placed(&self, checked: &Checked, old: &ReadFile) -> Result<SettingEdit, WriteError> {
+        let mut edit = checked.edit.clone();
+        if edit.section.condition.is_some() {
+            return Ok(edit);
+        }
+        let meta = self
+            .registry()
+            .get(edit.key)
+            .ok_or(WriteError::UnknownKey)?;
+        // The layers of a room's or a space's table are made of the sealed
+        // settings and the account's plain file together, so a block in either
+        // would hold over a plain value written here.
+        let mut held = vec![old];
+        if let FileId::Rooms(account) = &checked.file
+            && let Some(file) = self.file(&FileId::Account(account.clone()))
+        {
+            held.push(&file.read);
+        }
+        // A block lost whole may have set the key. Where the safest value
+        // stands in it, that would hold over whatever is written here.
+        let lost: Vec<core::CondSet> = held
+            .iter()
+            .flat_map(|read| &read.unread.blocks)
+            .filter(|block| block.table == edit.section.table)
+            .filter_map(|block| convert::conditions(block.condition.as_deref()?))
+            .collect();
+        if let Some(condition) = core::edit_block(&lost, self.system()) {
+            let key = core::LayerKey {
+                scope: convert::scope(checked.scope),
+                depth: 0,
+                condition: Some(condition),
+                source: core::Source::File,
+            };
+            if core::unread_value(&convert::meta(meta)?, &key).is_some() {
+                return Err(WriteError::BlockUnread);
+            }
+        }
+        edit.section = self.edit_section(&held, &edit.section.table, edit.key);
+        if let EditOp::Set(value) = &edit.op {
+            self.admitted(meta, value, &checked.file, checked.scope, &edit.section)?;
+        }
+        Ok(edit)
     }
 
     /// `old` with the edit applied by its format's adapter, once the new text
@@ -502,8 +604,9 @@ impl Settings {
         old: &str,
         format: FileFormat,
     ) -> Result<String, WriteError> {
-        let Checked { file, edit, .. } = checked;
+        let file = &checked.file;
         let old_read = self.pipeline(file, old, format)?;
+        let edit = &self.placed(checked, &old_read)?;
         let new = match format {
             FileFormat::Jsonc => crate::jsonc::edit(old, file.kind(), self.registry(), edit)?,
             FileFormat::Toml => crate::toml::edit(old, file.kind(), self.registry(), edit)?,
@@ -579,12 +682,8 @@ impl Settings {
                 // policy, which is never written, may lack one.
                 let dir = self.directory(id).ok_or(WriteError::NotWritable)?;
                 let format = self.new_file_format();
-                let ext = match format {
-                    FileFormat::Jsonc => "jsonc",
-                    FileFormat::Toml => "toml",
-                    FileFormat::Yaml => "yaml",
-                };
-                Ok((dir.join(format!("{}.{ext}", id.stem())), format))
+                let name = format!("{}.{}", id.stem(), format.extension());
+                Ok((dir.join(name), format))
             }
             _ => Err(WriteError::TwoFiles),
         }
@@ -592,7 +691,7 @@ impl Settings {
 
     /// The whole reading pipeline over a text, refusing one that does not
     /// parse.
-    fn pipeline(
+    pub(crate) fn pipeline(
         &self,
         id: &FileId,
         text: &str,

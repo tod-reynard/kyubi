@@ -4210,13 +4210,13 @@ formats. `keymap::OpenFile` ("Edit keyboard shortcuts") makes it, with
 examples in comments, and opens it in the user's editor.
 
 ```toml
-# <config>/keymap.toml
 #:schema ./schemas/keymap.schema.json
 
+# This is <config>/keymap.toml.
 # Ctrl+J on Windows and Linux, Command+J on macOS.
 [[bindings]]
 keys = "secondary-j"
-action = "timeline::SelectNext"
+action = "timeline::SelectNextRow"
 when = "Timeline"
 
 # Two keys for one action, on one system only.
@@ -4238,7 +4238,7 @@ when = "Timeline"
 {
   "$schema": "./schemas/keymap.schema.json",
   "bindings": [
-    { "keys": "secondary-j", "action": "timeline::SelectNext", "when": "Timeline" }
+    { "keys": "secondary-j", "action": "timeline::SelectNextRow", "when": "Timeline" }
   ]
 }
 ```
@@ -4279,9 +4279,14 @@ when = "Timeline"
   not take, keys or a condition that do not parse, an unknown system,
   and a member no entry has. Warnings are keys the operating system
   takes before kyubi sees them
-  ([Conflict detection](#conflict-detection)), and a bare letter that
-  would act while text is typed. The status bar says how many problems a
-  read found and names the first; `kyubi config check` lists all.
+  ([Conflict detection](#conflict-detection)), a bare letter that would
+  act while text is typed, an old name of an action, and a key name GPUI
+  does not know. The status bar says how many problems a read found and
+  names the first; `kyubi config check` lists all.
+- **When it is read.** At the start, and by `keymap::Reload` ("Read the
+  keyboard shortcuts file again"). A file that no longer parses leaves
+  the keys of its last good read, and the status bar says what is wrong.
+  Of two keymap files neither is used.
 - **Loading.** After `gpui_component::init`, the preset and the modules'
   fragments are bound, kyubi keeps a copy of every binding in the
   keymap. Each read of the user file clears the keymap and binds that

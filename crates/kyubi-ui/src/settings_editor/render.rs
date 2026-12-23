@@ -129,6 +129,9 @@ pub struct Asked {
     pub searching: bool,
     /// The tooltip of a setting's reset, with its key (D170).
     pub reset_tip: Tip,
+    /// The button that opens the edited scope's file in a text editor, where
+    /// it has one to open.
+    pub open_file: Option<AnyElement>,
 }
 
 /// Draws the editor of `state`'s panel.
@@ -137,7 +140,7 @@ pub fn render(
     state: &EditorState,
     panel: u64,
     name: &Text,
-    asked: Asked,
+    mut asked: Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -148,7 +151,7 @@ pub fn render(
         items.push(Item::Heading(s));
         items.extend((section.first..section.first + section.count).map(Item::Row));
     }
-    let header = header(&view, state, p, name, &asked, t, cx);
+    let header = header(&view, state, p, name, &mut asked, t, cx);
     let empty = view.rows.is_empty().then(|| {
         div()
             .id(SharedString::from(format!("settings-empty-{p}")))
@@ -225,7 +228,7 @@ fn header(
     state: &EditorState,
     p: u64,
     name: &Text,
-    asked: &Asked,
+    asked: &mut Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -341,7 +344,16 @@ fn header(
                 .justify_between()
                 .gap_x(scaled(12.))
                 .child(scopes(view, p, t))
-                .children(message),
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(12.))
+                        .pb(scaled(5.))
+                        .children(message)
+                        .children(asked.open_file.take()),
+                ),
         )
         .into_any_element()
 }

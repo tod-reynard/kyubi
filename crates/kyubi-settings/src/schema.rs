@@ -11,10 +11,12 @@
 
 use std::collections::BTreeMap;
 
+use kyubi_core::settings as core;
 use schemars::SchemaGenerator;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
+use crate::convert::{condition_names, no_conditions};
 use crate::{Registry, Scope, SettingMeta};
 
 /// The scope files that have a schema.
@@ -54,6 +56,17 @@ pub enum FileFormat {
     Yaml,
 }
 
+impl FileFormat {
+    /// The extension of the files kyubi creates.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Jsonc => "jsonc",
+            Self::Toml => "toml",
+            Self::Yaml => "yaml",
+        }
+    }
+}
+
 impl SchemaFile {
     /// The path of the schema relative to the scope file that uses it, so no
     /// file carries an absolute path that could reveal a username. VS Code's
@@ -75,20 +88,33 @@ pub fn new_file(file: SchemaFile, format: FileFormat) -> String {
     let path = file.reference();
     match format {
         FileFormat::Jsonc => format!("{{\n  \"$schema\": \"{path}\"\n}}\n"),
-        FileFormat::Toml => format!("#:schema {path}\n"),
+        // Tombi reads the reference only in a comment of its own, before a
+        // blank line.
+        FileFormat::Toml => format!("#:schema {path}\n\n"),
         FileFormat::Yaml => format!("# yaml-language-server: $schema={path}\n"),
     }
 }
 
-/// One kind of file section: the scope its values feed and whether it is a
-/// condition block. It is what the core's `permits` reads from a layer key
+/// One kind of file section: the scope its values feed and the conditions of
+/// a condition block. It is what the core's `permits` reads from a layer key
 /// when the layer comes from a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
     /// The scope.
     pub scope: Scope,
-    /// Whether the section is a condition block such as `"[dm]"`.
-    pub condition_block: bool,
+    /// The conditions of a condition block such as `"[dm]"`, or `None` for
+    /// plain values. A block with a condition the core does not know has the
+    /// empty set, which the core permits no more than a block of a room.
+    pub condition: Option<core::CondSet>,
+}
+
+impl std::fmt::Debug for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slot")
+            .field("scope", &self.scope)
+            .field("condition", &self.condition.map(condition_names))
+            .finish()
+    }
 }
 
 /// The core's `permits` answer for one setting in one slot
@@ -140,8 +166,15 @@ impl Refusal {
 /// The `permits` answer the generator renders.
 pub type PermitFn<'a> = &'a dyn Fn(&SettingMeta, Slot) -> SlotPermit;
 
-/// The pattern a condition block's key matches.
-pub const CONDITION_BLOCK_PATTERN: &str = r"^(\[[a-z_]+\])+$";
+/// The pattern of the key of a condition block that asks for the operating
+/// system alone (D530).
+pub const SYSTEM_BLOCK_PATTERN: &str = r"^(\[os=(linux|macos|windows)\])+$";
+
+/// The pattern of every other condition block's key: one that asks something
+/// of the room or the panel. No key matches both, since JSON Schema would
+/// then check a block against both sub-schemas.
+pub const CONDITION_BLOCK_PATTERN: &str =
+    r"^(\[os=(linux|macos|windows)\])*\[[a-z_]+\](\[([a-z_]+|os=(linux|macos|windows))\])*$";
 
 /// Why a schema could not be generated.
 #[derive(Debug, thiserror::Error)]
@@ -369,15 +402,12 @@ fn section(
     Ok(nested.object())
 }
 
-fn object(properties: Map<String, Value>, blocks: Option<Value>) -> Value {
+fn object(properties: Map<String, Value>, blocks: Map<String, Value>) -> Value {
     let mut obj = Map::new();
     obj.insert("type".to_owned(), json!("object"));
     obj.insert("properties".to_owned(), Value::Object(properties));
-    if let Some(block) = blocks {
-        obj.insert(
-            "patternProperties".to_owned(),
-            json!({ CONDITION_BLOCK_PATTERN: block }),
-        );
+    if !blocks.is_empty() {
+        obj.insert("patternProperties".to_owned(), Value::Object(blocks));
     }
     obj.insert("additionalProperties".to_owned(), json!(false));
     Value::Object(obj)
@@ -395,22 +425,37 @@ fn scope_section(
 ) -> Result<Value, SchemaError> {
     let plain = Slot {
         scope,
-        condition_block: false,
+        condition: None,
     };
     let mut properties = section(registry, plain, permits, generator)?;
     for (name, schema) in extra {
         properties.insert((*name).to_owned(), schema.clone());
     }
-    let block = if blocks {
-        let slot = Slot {
-            scope,
-            condition_block: true,
+    let mut found = Map::new();
+    if blocks {
+        // `permits` answers alike for every block of systems alone, and for
+        // every other block, so one of each kind stands for the rest.
+        let system = core::CondSet {
+            linux: true,
+            ..no_conditions()
         };
-        Some(object(section(registry, slot, permits, generator)?, None))
-    } else {
-        None
-    };
-    Ok(object(properties, block))
+        let room = core::CondSet {
+            dm: true,
+            ..no_conditions()
+        };
+        for (pattern, condition) in [
+            (SYSTEM_BLOCK_PATTERN, system),
+            (CONDITION_BLOCK_PATTERN, room),
+        ] {
+            let slot = Slot {
+                scope,
+                condition: Some(condition),
+            };
+            let properties = section(registry, slot, permits, generator)?;
+            found.insert(pattern.to_owned(), object(properties, Map::new()));
+        }
+    }
+    Ok(object(properties, found))
 }
 
 /// The schema of one scope file. The result is draft 2020-12 with only local
@@ -560,9 +605,7 @@ pub fn write_schemas(
     registry: &Registry,
     config: &std::path::Path,
 ) -> Result<Vec<(SchemaFile, bool)>, WriteSchemasError> {
-    let io = |step: &'static str| move |source| WriteSchemasError::Io { step, source };
     let dir = config.join("schemas");
-    std::fs::create_dir_all(&dir).map_err(io("directory creation"))?;
     let mut written = Vec::new();
     for file in [
         SchemaFile::Application,
@@ -577,17 +620,31 @@ pub fn write_schemas(
                 source,
             })?;
         text.push('\n');
-        let path = dir.join(file.file_name());
-        let old = match std::fs::read_to_string(&path) {
-            Ok(old) => Some(old),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(io("file read")(e)),
-        };
-        let changed = old.as_deref() != Some(text.as_str());
-        if changed {
-            std::fs::write(&path, text).map_err(io("file write"))?;
-        }
-        written.push((file, changed));
+        written.push((file, write_schema(&dir, file.file_name(), &text)?));
     }
     Ok(written)
+}
+
+/// Writes the text of one schema under its name in `dir`, unless the file
+/// holds it already. Returns whether it wrote.
+///
+/// # Errors
+///
+/// The directory or the file cannot be read or written.
+pub fn write_schema(
+    dir: &std::path::Path,
+    name: &str,
+    text: &str,
+) -> Result<bool, WriteSchemasError> {
+    let io = |step: &'static str| move |source| WriteSchemasError::Io { step, source };
+    std::fs::create_dir_all(dir).map_err(io("directory creation"))?;
+    let path = dir.join(name);
+    match std::fs::read(&path) {
+        Ok(old) if old == text.as_bytes() => return Ok(false),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io("file read")(e)),
+    }
+    std::fs::write(&path, text).map_err(io("file write"))?;
+    Ok(true)
 }
