@@ -5,7 +5,7 @@
 //! the same moment (D11).
 //!
 //! Component 11 of [verification.md](../../../docs/verification.md), "Timing
-//! schedule", properties TM-1 to TM-7 and TM-9 to TM-20. TM-8, which bounded
+//! schedule", properties TM-1 to TM-7 and TM-9 to TM-25. TM-8, which bounded
 //! the batching window of D12's key shares, is withdrawn: the key pool that
 //! replaced them (D46) sends nothing.
 //!
@@ -17,7 +17,8 @@
 //!   before each, for an action the user asked of all of them.
 //! - [`TurnQueue`] gives a turn to each request as it is asked for, where one
 //!   gesture of the user's makes several accounts ask one after another and
-//!   no list of them exists beforehand (D332).
+//!   no list of them exists beforehand (D332), and says, when a wait has
+//!   ended, whether the requests go now.
 //!
 //! The core draws nothing and reads no clock. The shell draws a seed from the
 //! operating system's random source, a fresh one for every delay and every
@@ -262,8 +263,8 @@ pub open spec fn spec_time(steps: Seq<Step>, i: int) -> int
     }
 }
 
-/// TM-13, TM-14, TM-18. The greatest gap under `bounds`: `bounds.max`, and
-/// the least gap when the bounds are the wrong way round.
+/// TM-17. The greatest gap under `bounds`: `bounds.max`, and the least gap
+/// when the bounds are the wrong way round.
 pub closed spec fn spec_gap_most(bounds: GapBounds) -> u32 {
     if bounds.max < spec_gap_floor(bounds) {
         spec_gap_floor(bounds)
@@ -275,26 +276,65 @@ pub closed spec fn spec_gap_most(bounds: GapBounds) -> u32 {
 /// What a [`TurnQueue`] holds, as the specification reads it.
 #[verifier::ext_equal]
 pub ghost struct QueueModel {
-    /// The turns given and not forgotten, one an account at most, in the
-    /// order they were given, which is the order of their times.
+    /// The latest turn of each account that has asked, in the order they
+    /// were given, which is the order of their times.
     pub turns: Seq<Turn>,
-    /// The latest time the queue was asked at, 0 before the first ask.
+    /// When each account that has sent last sent.
+    pub sends: Seq<Turn>,
+    /// The latest time the queue was called at, 0 before the first call.
     pub clock: u64,
     /// The bounds of the gap between two accounts' turns.
     pub bounds: GapBounds,
 }
 
-/// One ask of a [`TurnQueue`]: when, and the account with its seed.
-pub ghost struct TurnAsk {
-    /// The time of the ask, as the shell's clock gave it.
-    pub now: u64,
-    /// The account that asks, and the seed drawn for this ask.
-    pub draw: Draw,
+/// One call of a [`TurnQueue`].
+pub ghost enum QueueCall {
+    /// [`TurnQueue::ask`].
+    Ask {
+        /// The time on the shell's clock.
+        now: u64,
+        /// The account, and the seed drawn for this ask.
+        draw: Draw,
+    },
+    /// [`TurnQueue::due`].
+    Due {
+        /// The time on the shell's clock.
+        now: u64,
+        /// The account.
+        account: AcctId,
+    },
+    /// [`TurnQueue::sent`].
+    Sent {
+        /// The time on the shell's clock.
+        now: u64,
+        /// The account.
+        account: AcctId,
+    },
 }
 
-/// TM-11. The time an ask counts as made at: `now`, and the queue's clock
+impl QueueCall {
+    /// The time the call gives.
+    pub open spec fn now(self) -> u64 {
+        match self {
+            QueueCall::Ask { now, .. } => now,
+            QueueCall::Due { now, .. } => now,
+            QueueCall::Sent { now, .. } => now,
+        }
+    }
+
+    /// The account the call is about.
+    pub open spec fn account(self) -> AcctId {
+        match self {
+            QueueCall::Ask { draw, .. } => draw.account,
+            QueueCall::Due { account, .. } => account,
+            QueueCall::Sent { account, .. } => account,
+        }
+    }
+}
+
+/// TM-11. The time a call counts as made at: `now`, and the queue's clock
 /// when `now` is earlier than that.
-pub open spec fn spec_ask_time(clock: u64, now: u64) -> u64 {
+pub open spec fn spec_call_time(clock: u64, now: u64) -> u64 {
     if now < clock {
         clock
     } else {
@@ -303,7 +343,7 @@ pub open spec fn spec_ask_time(clock: u64, now: u64) -> u64 {
 }
 
 /// TM-12. The turn of `account` among `turns` that has not passed at `time`,
-/// if it has one: the latest given to it.
+/// if it has one.
 pub closed spec fn spec_own_turn(turns: Seq<Turn>, account: AcctId, time: u64) -> Option<u64>
     decreases turns.len(),
 {
@@ -316,99 +356,127 @@ pub closed spec fn spec_own_turn(turns: Seq<Turn>, account: AcctId, time: u64) -
     }
 }
 
-/// TM-13. Whether no account but `account` has a turn that waits at `time` or
-/// went within the greatest gap before it.
-pub closed spec fn spec_others_quiet(
-    turns: Seq<Turn>,
-    account: AcctId,
-    time: u64,
-    bounds: GapBounds,
-) -> bool {
-    forall|i: int|
-        0 <= i < turns.len() && (#[trigger] turns[i]).account != account ==> turns[i].at
-            + spec_gap_most(bounds) < time
-}
-
-/// TM-14. The latest of `time` and the times of `turns`.
-pub closed spec fn spec_latest(turns: Seq<Turn>, time: u64) -> u64
-    decreases turns.len(),
+/// TM-13, TM-14, TM-21. The first time from `time` on that lies `gap` after
+/// each of `marks` that is not `account`'s: `time` itself, or `gap` after the
+/// latest of them. A time past the last one a `u64` holds is that last one
+/// (TM-20).
+pub closed spec fn spec_free_at(marks: Seq<Turn>, account: AcctId, time: u64, gap: u32) -> u64
+    decreases marks.len(),
 {
-    if turns.len() == 0 {
+    if marks.len() == 0 {
         time
     } else {
-        let before = spec_latest(turns.drop_last(), time);
-        if turns.last().at > before {
-            turns.last().at
-        } else {
+        let before = spec_free_at(marks.drop_last(), account, time, gap);
+        let at = marks.last().at + gap;
+        if marks.last().account == account || at <= before {
             before
+        } else if at > u64::MAX {
+            u64::MAX
+        } else {
+            at as u64
         }
     }
 }
 
-/// TM-12 to TM-14. The time of the turn an ask at `time` gets, where `turns`
-/// were given before it: the account's own turn that has not passed; else
-/// `time` itself where the others are quiet; else a gap after the latest
-/// turn, or after `time` when that is later. A time past the last one a
-/// `u64` holds is that last one (TM-20).
-pub closed spec fn spec_turn_at(turns: Seq<Turn>, time: u64, draw: Draw, bounds: GapBounds) -> u64 {
-    match spec_own_turn(turns, draw.account, time) {
+/// TM-12 to TM-14. The time of the turn an ask at `time` gets: the account's
+/// own turn that has not passed; else the first time from `time` on that
+/// lies the ask's gap after every other account's turn and last send.
+pub closed spec fn spec_turn_at(queue: QueueModel, time: u64, draw: Draw) -> u64 {
+    match spec_own_turn(queue.turns, draw.account, time) {
         Some(at) => at,
-        None => if spec_others_quiet(turns, draw.account, time, bounds) {
-            time
-        } else {
-            let at = spec_latest(turns, time) + spec_gap(draw.seed, bounds);
-            if at > u64::MAX {
-                u64::MAX
-            } else {
-                at as u64
-            }
-        },
+        None => spec_free_at(
+            queue.turns + queue.sends,
+            draw.account,
+            time,
+            spec_gap(draw.seed, queue.bounds),
+        ),
     }
 }
 
-/// TM-18. The turns of `turns` still held after an ask at `time`: those that
-/// wait or went no longer ago than the greatest gap.
-pub closed spec fn spec_recent(turns: Seq<Turn>, time: u64, bounds: GapBounds) -> Seq<Turn> {
-    turns.filter(|turn: Turn| turn.at + spec_gap_most(bounds) >= time)
+/// TM-18. `marks` with `mark` in place of what its account had there.
+pub closed spec fn spec_put(marks: Seq<Turn>, mark: Turn) -> Seq<Turn> {
+    marks.filter(|held: Turn| held.account != mark.account).push(mark)
 }
 
-/// TM-11 to TM-18. The queue after an ask at `now`: its clock is the ask's
-/// time, the turns that went longer ago than the greatest gap are forgotten,
-/// and an account that got a new turn has that one in place of its old one.
+/// TM-11 to TM-18. The queue after an ask at `now`.
 pub closed spec fn spec_asked(queue: QueueModel, now: u64, draw: Draw) -> QueueModel {
-    let time = spec_ask_time(queue.clock, now);
-    let recent = spec_recent(queue.turns, time, queue.bounds);
+    let time = spec_call_time(queue.clock, now);
+    let turn = Turn { account: draw.account, at: spec_turn_at(queue, time, draw) };
     QueueModel {
         turns: if spec_own_turn(queue.turns, draw.account, time) is Some {
-            recent
+            queue.turns
         } else {
-            recent.filter(|turn: Turn| turn.account != draw.account).push(
-                Turn {
-                    account: draw.account,
-                    at: spec_turn_at(queue.turns, time, draw, queue.bounds),
-                },
-            )
+            spec_put(queue.turns, turn)
         },
         clock: time,
-        bounds: queue.bounds,
+        ..queue
+    }
+}
+
+/// TM-21. When an account whose wait ended by `time` may send: the first
+/// time from `time` on that lies the least gap after every other account's
+/// last send.
+pub closed spec fn spec_send_at(queue: QueueModel, time: u64, account: AcctId) -> u64 {
+    spec_free_at(queue.sends, account, time, spec_gap_floor(queue.bounds))
+}
+
+/// TM-22. The queue after a send of `account` at `now`.
+pub closed spec fn spec_sent(queue: QueueModel, now: u64, account: AcctId) -> QueueModel {
+    let time = spec_call_time(queue.clock, now);
+    QueueModel { sends: spec_put(queue.sends, Turn { account, at: time }), clock: time, ..queue }
+}
+
+/// TM-21, TM-22. The queue after `account` asked at `now` whether to send: it
+/// noted the send, or only the time.
+pub closed spec fn spec_dued(queue: QueueModel, now: u64, account: AcctId) -> QueueModel {
+    let time = spec_call_time(queue.clock, now);
+    if spec_send_at(queue, time, account) == time {
+        spec_sent(queue, now, account)
+    } else {
+        QueueModel { clock: time, ..queue }
     }
 }
 
 /// TM-15, TM-17, TM-18. What holds of a queue at all times: no account has
-/// two turns; a later turn stands at least the least gap after each earlier
-/// one, or at the last time a `u64` holds; and no turn stands further than
-/// the greatest gap after the one before it, or after the clock when that is
-/// later.
+/// two turns or two last sends; a later turn stands at least the least gap
+/// after each earlier one, or at the last time a `u64` holds; no turn stands
+/// further than the greatest gap after the clock or the turn before it,
+/// whichever is later; and no send is later than the clock.
 pub closed spec fn queue_ok(queue: QueueModel) -> bool {
     &&& forall|i: int, k: int|
         0 <= i < k < queue.turns.len() ==> (#[trigger] queue.turns[i]).account != (
         #[trigger] queue.turns[k]).account && (queue.turns[i].at + spec_gap_floor(queue.bounds)
             <= queue.turns[k].at || queue.turns[k].at == u64::MAX)
-    &&& forall|k: int|
-        0 <= k < queue.turns.len() ==> (#[trigger] queue.turns[k]).at <= spec_latest(
-            queue.turns.take(k),
-            queue.clock,
-        ) + spec_gap_most(queue.bounds)
+    &&& queue.turns.len() > 0 ==> queue.turns[0].at <= queue.clock + spec_gap_most(queue.bounds)
+    &&& forall|i: int, k: int|
+        0 <= i && k == i + 1 && k < queue.turns.len() ==> (#[trigger] queue.turns[k]).at
+            <= queue.clock + spec_gap_most(queue.bounds) || queue.turns[k].at <= (
+        #[trigger] queue.turns[i]).at + spec_gap_most(queue.bounds)
+    &&& forall|i: int, k: int|
+        0 <= i < k < queue.sends.len() ==> (#[trigger] queue.sends[i]).account != (
+        #[trigger] queue.sends[k]).account
+    &&& forall|k: int| 0 <= k < queue.sends.len() ==> (#[trigger] queue.sends[k]).at <= queue.clock
+}
+
+/// TM-13, TM-14, TM-21, in literal terms: whether `time` lies `gap` or more
+/// after each of `marks` that is not `account`'s.
+pub open spec fn clear(marks: Seq<Turn>, account: AcctId, gap: u32, time: int) -> bool {
+    forall|i: int|
+        0 <= i < marks.len() && (#[trigger] marks[i]).account != account ==> marks[i].at + gap
+            <= time
+}
+
+/// TM-16, TM-18, TM-22, in literal terms: whether `after` holds `mark` and
+/// no other of its account, and of the other accounts exactly what `before`
+/// held, one an account.
+pub open spec fn noted(before: Seq<Turn>, after: Seq<Turn>, mark: Turn) -> bool {
+    &&& after.contains(mark)
+    &&& forall|held: Turn|
+        held.account != mark.account ==> (#[trigger] after.contains(held) <==> before.contains(
+            held,
+        ))
+    &&& forall|i: int, k: int|
+        0 <= i < k < after.len() ==> (#[trigger] after[i]).account != (#[trigger] after[k]).account
 }
 
 /// TM-17. The turns of accounts other than `account` that wait at `time`:
@@ -417,36 +485,85 @@ pub open spec fn others_waiting(turns: Seq<Turn>, account: AcctId, time: u64) ->
     turns.filter(|turn: Turn| turn.account != account && turn.at > time)
 }
 
-/// TM-15 to TM-18. The queue after a whole run of asks, from an empty one.
-pub closed spec fn spec_run(bounds: GapBounds, asks: Seq<TurnAsk>) -> QueueModel
-    decreases asks.len(),
+/// TM-15 to TM-25. The queue after a whole run of calls, from an empty one.
+pub closed spec fn spec_run(bounds: GapBounds, calls: Seq<QueueCall>) -> QueueModel
+    decreases calls.len(),
 {
-    if asks.len() == 0 {
-        QueueModel { turns: Seq::empty(), clock: 0, bounds }
+    if calls.len() == 0 {
+        QueueModel { turns: Seq::empty(), sends: Seq::empty(), clock: 0, bounds }
     } else {
-        spec_asked(spec_run(bounds, asks.drop_last()), asks.last().now, asks.last().draw)
+        let queue = spec_run(bounds, calls.drop_last());
+        match calls.last() {
+            QueueCall::Ask { now, draw } => spec_asked(queue, now, draw),
+            QueueCall::Due { now, account } => spec_dued(queue, now, account),
+            QueueCall::Sent { now, account } => spec_sent(queue, now, account),
+        }
     }
 }
 
-/// TM-15 to TM-18. When ask `k` of a run goes, given what the queue holds by
-/// then.
-pub closed spec fn spec_given(bounds: GapBounds, asks: Seq<TurnAsk>, k: int) -> u64 {
-    let queue = spec_run(bounds, asks.take(k));
-    spec_turn_at(queue.turns, spec_ask_time(queue.clock, asks[k].now), asks[k].draw, queue.bounds)
+/// TM-15 to TM-25. The time call `k` of a run answers: an ask's turn; for
+/// [`TurnQueue::due`] when the account may send, which is the time of the
+/// call when it may send now; and for a send the time it counts at.
+pub closed spec fn spec_answer(bounds: GapBounds, calls: Seq<QueueCall>, k: int) -> u64 {
+    let queue = spec_run(bounds, calls.take(k));
+    let time = spec_call_time(queue.clock, calls[k].now());
+    match calls[k] {
+        QueueCall::Ask { draw, .. } => spec_turn_at(queue, time, draw),
+        QueueCall::Due { account, .. } => spec_send_at(queue, time, account),
+        QueueCall::Sent { .. } => time,
+    }
 }
 
-/// TM-11. When ask `k` of a run counts as made: at the latest of the times of
-/// the asks up to it, itself included.
-pub open spec fn asked_at(asks: Seq<TurnAsk>, k: int) -> u64
+/// TM-11. When call `k` of a run counts as made: at the latest of the times
+/// of the calls up to it, itself included.
+pub open spec fn called_at(calls: Seq<QueueCall>, k: int) -> u64
     decreases k + 1,
 {
     if k < 0 {
         0
-    } else if asks[k].now > asked_at(asks, k - 1) {
-        asks[k].now
+    } else if calls[k].now() > called_at(calls, k - 1) {
+        calls[k].now()
     } else {
-        asked_at(asks, k - 1)
+        called_at(calls, k - 1)
     }
+}
+
+/// TM-22. Whether requests go at call `k` of a run: at every send without a
+/// turn, and at every [`TurnQueue::due`] that is answered with no wait.
+pub open spec fn goes(bounds: GapBounds, calls: Seq<QueueCall>, k: int) -> bool {
+    match calls[k] {
+        QueueCall::Ask { .. } => false,
+        QueueCall::Due { .. } => spec_answer(bounds, calls, k) == called_at(calls, k),
+        QueueCall::Sent { .. } => true,
+    }
+}
+
+/// TM-18, in literal terms: whether `time` lies `gap` or more after each send
+/// that calls before `k` made for other accounts, however long ago, and with
+/// `turns` after each turn they were given too.
+pub open spec fn clear_of_run(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    turns: bool,
+    gap: u32,
+    time: int,
+) -> bool {
+    forall|i: int|
+        0 <= i < k && calls[i].account() != calls[k].account() && (goes(bounds, calls, i) || turns
+            && calls[i] is Ask) ==> #[trigger] spec_answer(bounds, calls, i) + gap <= time
+}
+
+/// TM-24. Whether call `k` of a run comes at a turn its account was given, or
+/// no more than `late` after it.
+pub open spec fn on_time(bounds: GapBounds, calls: Seq<QueueCall>, k: int, late: u32) -> bool {
+    exists|i: int|
+        0 <= i < k && calls[i] is Ask && calls[i].account() == calls[k].account()
+            && #[trigger] spec_answer(bounds, calls, i) <= called_at(calls, k) <= spec_answer(
+            bounds,
+            calls,
+            i,
+        ) + late
 }
 
 /// A seed the shell drew for one account's delay.
@@ -479,12 +596,12 @@ pub struct GapBounds {
     pub max: u32,
 }
 
-/// The turn of an account in a [`TurnQueue`].
+/// The turn of an account in a [`TurnQueue`], or its last send.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Turn {
     /// The account.
     pub account: AcctId,
-    /// When its requests go, on the clock the queue is asked with.
+    /// When its requests go or went, on the clock the queue is called with.
     pub at: u64,
 }
 
@@ -496,10 +613,10 @@ pub struct Turn {
 /// There is one queue for all the accounts that may ask together (a
 /// workspace, which holds one profile's), and it lives as long as they do.
 /// Its bounds are given once and stay, so that the least gap means one thing
-/// for all its turns and a turn is forgotten only when no later ask could
-/// count it.
+/// for all its turns. It holds one turn and one last send an account.
 pub struct TurnQueue {
     turns: Vec<Turn>,
+    sends: Vec<Turn>,
     clock: u64,
     bounds: GapBounds,
 }
@@ -515,61 +632,64 @@ impl View for TurnQueue {
     type V = QueueModel;
 
     closed spec fn view(&self) -> QueueModel {
-        QueueModel { turns: self.turns@, clock: self.clock, bounds: self.bounds }
+        QueueModel {
+            turns: self.turns@,
+            sends: self.sends@,
+            clock: self.clock,
+            bounds: self.bounds,
+        }
     }
 }
 
 impl TurnQueue {
     /// A queue that has given no turn. The gap between two accounts' turns
-    /// will lie within `bounds`, in the unit of the clock the queue is asked
+    /// will lie within `bounds`, in the unit of the clock the queue is called
     /// with; it is at least one unit, and `bounds.min` when the bounds are
     /// the wrong way round, as in [`fan_out_schedule`] (TM-3).
     pub fn new(bounds: GapBounds) -> (queue: TurnQueue)
         ensures
             queue@ == spec_run(bounds, Seq::empty()),
-            // In literal terms: no turn, and a clock that has not started.
+            // In literal terms: no turn, no send, and a clock that has not
+            // started.
             queue@.turns.len() == 0,
+            queue@.sends.len() == 0,
             queue@.clock == 0,
             queue@.bounds == bounds,
     {
-        TurnQueue { turns: Vec::new(), clock: 0, bounds }
+        TurnQueue { turns: Vec::new(), sends: Vec::new(), clock: 0, bounds }
     }
 
-    /// Decides when the requests of `draw`'s account go that a step asks for
-    /// at `now`, and notes the turn. The answer is how long to wait from
-    /// `now`, in the unit of the clock: none for at once.
+    /// Decides when the requests of `draw`'s account go that are asked for at
+    /// `now`, and notes the turn. The answer is how long to wait from `now`,
+    /// in the unit of the clock: none for at once. When the wait has ended,
+    /// [`TurnQueue::due`] says whether to send.
     ///
-    /// The shell reads `now` from a monotonic clock and draws a fresh seed
-    /// for each ask; it asks at each request, waits as told and then sends.
-    /// A turn stands whether or not anything is sent at it.
+    /// The shell reads `now` from a monotonic clock, once for all the asks
+    /// of one frame, and draws a fresh seed for each ask. A turn stands
+    /// whether or not anything is sent at it.
     ///
     /// - TM-11: the turn is never before its ask. A `now` earlier than one
-    ///   the queue was asked with before counts as that one.
+    ///   the queue was called with before counts as that one.
     /// - TM-12: an account whose turn has not passed goes with that turn and
     ///   gets no second one.
-    /// - TM-13: it goes at once exactly when no other account's turn waits or
-    ///   went within the greatest gap.
-    /// - TM-14: otherwise its turn is a gap after the latest turn, or after
-    ///   the ask when that is later: `delay_in` of its own seed between the
-    ///   least gap and `bounds.max`, as in a fan-out (TM-1, TM-3).
+    /// - TM-13: otherwise it goes at once exactly when every other account's
+    ///   turn and last send is its gap ago or more, or none is known. Its
+    ///   own past turn never matters.
+    /// - TM-14: otherwise its turn is its gap after the latest of those: the
+    ///   gap is `delay_in` of its own seed between the least gap and
+    ///   `bounds.max`, as in a fan-out (TM-1, TM-3).
     /// - TM-15: its turn is at least the least gap away from every other
     ///   account's.
-    /// - TM-16: no other turn changes.
+    /// - TM-16: no other turn changes, and no send.
     /// - TM-17: it waits at most the greatest gap for each other account that
     ///   waits, and one more.
-    /// - TM-18: turns that went longer ago than the greatest gap are
-    ///   forgotten, which changes no later answer; an account has one turn.
+    /// - TM-18: an account has one turn, the latest given to it.
     /// - TM-20: the function has no precondition and never panics. A turn
     ///   that would lie past the last time a `u64` holds is at that time.
     pub fn ask(&mut self, now: u64, draw: Draw) -> (wait: u64)
         ensures
             final(self)@ == spec_asked(old(self)@, now, draw),
-            now + wait == spec_turn_at(
-                old(self)@.turns,
-                spec_ask_time(old(self)@.clock, now),
-                draw,
-                old(self)@.bounds,
-            ),
+            now + wait == spec_turn_at(old(self)@, spec_call_time(old(self)@.clock, now), draw),
             // TM-11. The clock is the later of the two, the turn is not
             // before it, and the bounds stay.
             ({
@@ -588,36 +708,45 @@ impl TurnQueue {
                     0 <= i < before.len() && (#[trigger] before[i]).account == draw.account
                         && before[i].at >= final(self)@.clock ==> now + wait == before[i].at
             }),
-            // TM-13. Without one it goes at once exactly when every other
-            // account's turn went longer ago than the greatest gap.
+            // TM-13, TM-14. Without one its turn is the first time from the
+            // ask on that lies the gap of its own seed after every other
+            // account's turn and last send, or the last time of a `u64`.
             ({
-                let before = old(self)@.turns;
+                let before = old(self)@;
                 let time = final(self)@.clock;
+                let least = spec_gap_floor(before.bounds);
+                let gap = spec_delay_in(draw.seed, least, before.bounds.max);
+                let at = now + wait;
                 (forall|i: int|
-                    0 <= i < before.len() && (#[trigger] before[i]).account == draw.account
-                        ==> before[i].at < time) && time < u64::MAX ==> (now + wait == time
-                    <==> forall|i: int|
-                    0 <= i < before.len() && (#[trigger] before[i]).account != draw.account ==> time
-                        - before[i].at > spec_gap_most(old(self)@.bounds))
-            }),
-            // TM-14. Without one, and not at once, it goes a gap of its own
-            // seed after the latest of its ask and the turns.
-            ({
-                let before = old(self)@.turns;
-                let time = final(self)@.clock;
-                let bounds = old(self)@.bounds;
-                let base = now + wait - spec_delay_in(
-                    draw.seed,
-                    spec_gap_floor(bounds),
-                    bounds.max,
-                );
-                (forall|i: int|
-                    0 <= i < before.len() && (#[trigger] before[i]).account == draw.account
-                        ==> before[i].at < time) && time < now + wait < u64::MAX ==> {
-                    &&& base >= time
-                    &&& forall|i: int| 0 <= i < before.len() ==> base >= (#[trigger] before[i]).at
-                    &&& base == time || exists|i: int|
-                        0 <= i < before.len() && base == (#[trigger] before[i]).at
+                    0 <= i < before.turns.len() && (#[trigger] before.turns[i]).account
+                        == draw.account ==> before.turns[i].at < time) ==> {
+                    // TM-13.
+                    &&& time < u64::MAX ==> (at == time <==> clear(
+                        before.turns,
+                        draw.account,
+                        gap,
+                        time as int,
+                    ) && clear(
+                        before.sends,
+                        draw.account,
+                        gap,
+                        time as int,
+                    ))
+                    // TM-14.
+                    &&& at > time ==> {
+                        &&& !clear(before.turns, draw.account, gap, at - 1) || !clear(
+                            before.sends,
+                            draw.account,
+                            gap,
+                            at - 1,
+                        )
+                        &&& at == u64::MAX || clear(before.turns, draw.account, gap, at) && clear(
+                            before.sends,
+                            draw.account,
+                            gap,
+                            at,
+                        )
+                    }
                 }
             }),
             // TM-15. Apart from each other account's turn.
@@ -633,19 +762,12 @@ impl TurnQueue {
                     }
             }),
             // TM-16, TM-18. The turns of the other accounts are held as they
-            // were, exactly those that wait or went within the greatest gap;
-            // its account has the turn given and no other.
+            // were, and its account's is the one given; no send changes.
             ({
-                let before = old(self)@.turns;
-                let after = final(self)@.turns;
-                let most = spec_gap_most(old(self)@.bounds);
-                &&& after.contains(Turn { account: draw.account, at: (now + wait) as u64 })
-                &&& forall|turn: Turn|
-                    turn.account != draw.account ==> (#[trigger] after.contains(turn)
-                        <==> before.contains(turn) && final(self)@.clock - turn.at <= most)
-                &&& forall|i: int, k: int|
-                    0 <= i < k < after.len() ==> (#[trigger] after[i]).account != (
-                    #[trigger] after[k]).account
+                let before = old(self)@;
+                let after = final(self)@;
+                let turn = Turn { account: draw.account, at: (now + wait) as u64 };
+                noted(before.turns, after.turns, turn) && after.sends == before.sends
             }),
             // TM-17. The bound on the wait.
             ({
@@ -656,8 +778,98 @@ impl TurnQueue {
     {
         // Unproved: the frozen spec of D332 (TODO.md, "The timeline list's
         // fan-out spans frames through one schedule in the core").
-        let _unread = (now, draw, self.turns.len(), self.clock, self.bounds);
+        let _unread = (now, draw, self.turns.len(), self.sends.len(), self.clock, self.bounds);
         0
+    }
+
+    /// Decides whether the requests of `account` go at `now`, when the wait
+    /// for its turn has ended. With no wait they go now, and the send is
+    /// noted. Otherwise another account sent less than the least gap ago, as
+    /// after a stall that ended several timers late: nothing is noted, and
+    /// the shell calls this again after the wait.
+    ///
+    /// It does not ask whether the account has a turn, nor whether that has
+    /// come: waiting for the turn is the shell's.
+    ///
+    /// - TM-11: a `now` earlier than one the queue was called with before
+    ///   counts as that one.
+    /// - TM-21: it answers a wait exactly when another account's last send
+    ///   lies less than the least gap ago, and then until that gap is over.
+    /// - TM-22: with no wait the send is noted. No turn moves.
+    /// - TM-20: no precondition, no panic. At the last time a `u64` holds it
+    ///   answers no wait.
+    pub fn due(&mut self, now: u64, account: AcctId) -> (wait: u64)
+        ensures
+            final(self)@ == spec_dued(old(self)@, now, account),
+            ({
+                let time = spec_call_time(old(self)@.clock, now);
+                let at = spec_send_at(old(self)@, time, account);
+                if at == time {
+                    wait == 0
+                } else {
+                    wait > 0 && now + wait == at
+                }
+            }),
+            // TM-11. The clock.
+            now <= old(self)@.clock ==> final(self)@.clock == old(self)@.clock,
+            now >= old(self)@.clock ==> final(self)@.clock == now,
+            // TM-21. A wait exactly when another account sent less than the
+            // least gap ago, and then to the first time none has.
+            ({
+                let sends = old(self)@.sends;
+                let time = final(self)@.clock;
+                let least = spec_gap_floor(old(self)@.bounds);
+                let at = now + wait;
+                &&& wait == 0 <==> clear(sends, account, least, time as int) || time == u64::MAX
+                &&& wait > 0 ==> {
+                    &&& time < at <= time + least
+                    &&& !clear(sends, account, least, at - 1)
+                    &&& clear(sends, account, least, at) || at == u64::MAX
+                }
+            }),
+            // TM-22. The send is noted when there is no wait, and nothing
+            // else changes.
+            ({
+                let before = old(self)@;
+                let after = final(self)@;
+                &&& after.turns == before.turns && after.bounds == before.bounds
+                &&& wait == 0 ==> noted(
+                    before.sends,
+                    after.sends,
+                    Turn { account, at: after.clock },
+                )
+                &&& wait > 0 ==> after.sends == before.sends
+            }),
+    {
+        // Unproved, as `ask`.
+        let _unread = (now, account);
+        1
+    }
+
+    /// Notes that requests of `account` go at `now` without a turn: those a
+    /// key press or a click asks for in one account at that moment. They are
+    /// not held back, and the others keep their distance from them, those
+    /// that ask later (TM-13, TM-14) and those whose wait ends (TM-21).
+    ///
+    /// - TM-22: the send is noted. No turn moves, the account's own
+    ///   included.
+    /// - TM-11, TM-20: as for [`TurnQueue::due`].
+    pub fn sent(&mut self, now: u64, account: AcctId)
+        ensures
+            final(self)@ == spec_sent(old(self)@, now, account),
+            // TM-11. The clock.
+            now <= old(self)@.clock ==> final(self)@.clock == old(self)@.clock,
+            now >= old(self)@.clock ==> final(self)@.clock == now,
+            // TM-22. The send is noted, and nothing else changes.
+            ({
+                let before = old(self)@;
+                let after = final(self)@;
+                &&& after.turns == before.turns && after.bounds == before.bounds
+                &&& noted(before.sends, after.sends, Turn { account, at: after.clock })
+            }),
+    {
+        // Unproved, as `ask`.
+        let _unread = (now, account);
     }
 }
 
@@ -1873,76 +2085,71 @@ pub proof fn lemma_tm14_gaps_in_values()
 {
 }
 
-/// TM-12 to TM-14, TM-18. A run of asks answered from everything that went
-/// before, in literal terms: each ask is judged by the turns of all the asks
-/// before it, however long ago, and none is left out because the queue forgot
-/// it.
+/// TM-12 to TM-14, TM-18, TM-21. A run of calls answered from everything
+/// that went before, in literal terms: each is judged by all the turns ever
+/// given and all the sends ever made, however long ago, and none is left out
+/// because the queue holds only each account's last.
 ///
-/// Ask `k` goes with a turn of its account's that has not passed. Without
-/// one it goes at once when every other account's turn went longer ago than
-/// the greatest gap, and otherwise its gap after the latest of its own time
-/// and all the turns.
+/// An ask goes with a turn of its account's that has not passed. Without
+/// one, and for [`TurnQueue::due`], the answer is the first time from the
+/// call on that lies the gap after all of the other accounts'.
 pub proof fn lemma_tm18_nothing_forgotten_would_change_an_answer(
     bounds: GapBounds,
-    asks: Seq<TurnAsk>,
+    calls: Seq<QueueCall>,
     k: int,
 )
     requires
-        0 <= k < asks.len(),
+        0 <= k < calls.len(),
     ensures
-        forall|i: int|
-            0 <= i < k && asks[i].draw.account == asks[k].draw.account && #[trigger] spec_given(
-                bounds,
-                asks,
-                i,
-            ) >= asked_at(asks, k) ==> spec_given(bounds, asks, k) == spec_given(bounds, asks, i),
-        (forall|i: int|
-            0 <= i < k && asks[i].draw.account == asks[k].draw.account ==> #[trigger] spec_given(
-                bounds,
-                asks,
-                i,
-            ) < asked_at(asks, k)) ==> {
-            let quiet = forall|i: int|
-                0 <= i < k && asks[i].draw.account != asks[k].draw.account
-                    ==> #[trigger] spec_given(bounds, asks, i) + spec_gap_most(bounds) < asked_at(
-                    asks,
-                    k,
-                );
-            &&& quiet ==> spec_given(bounds, asks, k) == asked_at(asks, k)
-            &&& !quiet ==> {
-                let at = spec_given(bounds, asks, k);
-                let gap = spec_delay_in(asks[k].draw.seed, spec_gap_floor(bounds), bounds.max);
-                &&& at < u64::MAX ==> {
-                    &&& at - gap >= asked_at(asks, k)
-                    &&& forall|i: int|
-                        0 <= i < k ==> at - gap >= #[trigger] spec_given(bounds, asks, i)
-                    &&& at - gap == asked_at(asks, k) || exists|i: int|
-                        0 <= i < k && at - gap == #[trigger] spec_given(bounds, asks, i)
-                }
-                &&& at == u64::MAX ==> asked_at(asks, k) + gap >= u64::MAX || exists|i: int|
-                    0 <= i < k && #[trigger] spec_given(bounds, asks, i) + gap >= u64::MAX
+        spec_answer(bounds, calls, k) >= called_at(calls, k),
+        calls[k] is Ask ==> {
+            let account = calls[k].account();
+            let at = spec_answer(bounds, calls, k);
+            let time = called_at(calls, k);
+            let gap = spec_delay_in(calls[k]->draw.seed, spec_gap_floor(bounds), bounds.max);
+            &&& forall|i: int|
+                0 <= i < k && calls[i] is Ask && calls[i].account() == account
+                    && #[trigger] spec_answer(bounds, calls, i) >= time ==> at == spec_answer(
+                    bounds,
+                    calls,
+                    i,
+                )
+            &&& (forall|i: int|
+                0 <= i < k && calls[i] is Ask && calls[i].account() == account
+                    ==> #[trigger] spec_answer(bounds, calls, i) < time) ==> {
+                &&& at == u64::MAX || clear_of_run(bounds, calls, k, true, gap, at as int)
+                &&& at == time || !clear_of_run(bounds, calls, k, true, gap, at - 1)
             }
+        },
+        calls[k] is Due ==> {
+            let at = spec_answer(bounds, calls, k);
+            let time = called_at(calls, k);
+            let least = spec_gap_floor(bounds);
+            &&& at == u64::MAX || clear_of_run(bounds, calls, k, false, least, at as int)
+            &&& at == time || !clear_of_run(bounds, calls, k, false, least, at - 1)
         },
 {
 }
 
-/// TM-15. Separation, over a whole run: of any two asks of different
-/// accounts, in whatever order and in however many frames they came, one
-/// goes at least the least gap after the other. The one exception is a turn
-/// at the last time a `u64` holds (TM-20).
+/// TM-15. Separation of turns, over a whole run: of any two asks of
+/// different accounts, in whatever order and in however many frames they
+/// came, one has its turn at least the least gap after the other. The one
+/// exception is a turn at the last time a `u64` holds (TM-20).
 pub proof fn lemma_tm15_turns_of_different_accounts_are_apart(
     bounds: GapBounds,
-    asks: Seq<TurnAsk>,
+    calls: Seq<QueueCall>,
     i: int,
     k: int,
 )
     requires
-        0 <= i < k < asks.len(),
-        asks[i].draw.account != asks[k].draw.account,
+        0 <= i < k < calls.len(),
+        calls[i] is Ask,
+        calls[k] is Ask,
+        calls[i].account() != calls[k].account(),
     ensures
         ({
-            let one = spec_given(bounds, asks, i);
-            let other = spec_given(bounds, asks, k);
+            let one = spec_answer(bounds, calls, i);
+            let other = spec_answer(bounds, calls, k);
             ||| other >= one + spec_gap_floor(bounds)
             ||| one >= other + spec_gap_floor(bounds)
             ||| one == u64::MAX
@@ -1954,66 +2161,151 @@ pub proof fn lemma_tm15_turns_of_different_accounts_are_apart(
 }
 
 /// TM-16. A turn once given does not move, over a whole run: every later ask
-/// of its account up to its time gets that time, whatever other accounts
-/// asked in between.
+/// of its account up to its time gets that time, whatever was called in
+/// between.
 pub proof fn lemma_tm16_a_turn_stands_until_it_comes(
     bounds: GapBounds,
-    asks: Seq<TurnAsk>,
+    calls: Seq<QueueCall>,
     i: int,
     k: int,
 )
     requires
-        0 <= i < k < asks.len(),
-        asks[i].draw.account == asks[k].draw.account,
-        asked_at(asks, k) <= spec_given(bounds, asks, i),
+        0 <= i < k < calls.len(),
+        calls[i] is Ask,
+        calls[k] is Ask,
+        calls[i].account() == calls[k].account(),
+        called_at(calls, k) <= spec_answer(bounds, calls, i),
     ensures
-        spec_given(bounds, asks, k) == spec_given(bounds, asks, i),
+        spec_answer(bounds, calls, k) == spec_answer(bounds, calls, i),
 {
 }
 
-/// TM-17. An account that no other asked beside never waits: while every ask
-/// of a run is its own, each goes at the time it is asked.
-pub proof fn lemma_tm17_an_account_alone_never_waits(bounds: GapBounds, asks: Seq<TurnAsk>, k: int)
+/// TM-17. An account that no other called beside never waits: while every
+/// call of a run is its own, each ask gets the time it is made at, and each
+/// send may go.
+pub proof fn lemma_tm17_an_account_alone_never_waits(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+)
     requires
-        0 <= k < asks.len(),
-        forall|i: int| 0 <= i < k ==> (#[trigger] asks[i]).draw.account == asks[k].draw.account,
+        0 <= k < calls.len(),
+        forall|i: int| 0 <= i < k ==> (#[trigger] calls[i]).account() == calls[k].account(),
     ensures
-        spec_given(bounds, asks, k) == asked_at(asks, k),
+        spec_answer(bounds, calls, k) == called_at(calls, k),
 {
 }
 
-/// TM-19. A seed is read only where a gap is drawn: an ask that goes with a
-/// turn of its account's, or at once, is answered the same with any seed.
-/// Where a gap is drawn, two seeds move the turn by the difference of their
-/// own gaps and by nothing else.
+/// TM-19. A seed is read only as the gap of its own ask. An ask that goes
+/// with a turn of its account's, or beside no other account, is answered the
+/// same with any seed; a seed with no greater gap never gives a later turn;
+/// and where two seeds both make the ask wait, their turns differ by the
+/// difference of their gaps and by nothing else.
 pub proof fn lemma_tm19_a_seed_moves_its_own_gap_alone(
-    turns: Seq<Turn>,
+    queue: QueueModel,
     time: u64,
     draw: Draw,
     seed: u64,
-    bounds: GapBounds,
 )
     ensures
         ({
             let other = Draw { account: draw.account, seed };
-            let at = spec_turn_at(turns, time, draw, bounds);
-            let at_other = spec_turn_at(turns, time, other, bounds);
-            &&& at == time ==> at_other == time
-            &&& turns.contains(Turn { account: draw.account, at }) && at >= time ==> at_other == at
-            &&& at != at_other && at < u64::MAX && at_other < u64::MAX ==> at - at_other
-                == spec_delay_in(draw.seed, spec_gap_floor(bounds), bounds.max) - spec_delay_in(
-                seed,
-                spec_gap_floor(bounds),
-                bounds.max,
-            )
+            let at = spec_turn_at(queue, time, draw);
+            let at_other = spec_turn_at(queue, time, other);
+            let least = spec_gap_floor(queue.bounds);
+            let gap = spec_delay_in(draw.seed, least, queue.bounds.max);
+            let gap_other = spec_delay_in(seed, least, queue.bounds.max);
+            &&& queue.turns.contains(Turn { account: draw.account, at }) && at >= time ==> at_other
+                == at
+            &&& (forall|i: int|
+                0 <= i < queue.turns.len() ==> (#[trigger] queue.turns[i]).account == draw.account)
+                && (forall|i: int|
+                0 <= i < queue.sends.len() ==> (#[trigger] queue.sends[i]).account == draw.account)
+                ==> at_other == at
+            &&& gap_other <= gap ==> at_other <= at
+            &&& at != at_other && time < at < u64::MAX && time < at_other < u64::MAX ==> at
+                - at_other == gap - gap_other
         }),
 {
 }
 
-/// TM-11 to TM-18 in values, with the gaps of the timeline list, 1000 to 5000
+/// TM-23. Separation of sends, over a whole run, by the clock the queue was
+/// called with and whatever the timers did: requests that go because
+/// [`TurnQueue::due`] said so go at least the least gap after every earlier
+/// send of another account, one that went without a turn included. So any two
+/// such sends of different accounts are that far apart. The one exception is
+/// the last time a `u64` holds (TM-20).
+pub proof fn lemma_tm23_sends_of_different_accounts_are_apart(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    i: int,
+    k: int,
+)
+    requires
+        0 <= i < k < calls.len(),
+        calls[i].account() != calls[k].account(),
+        goes(bounds, calls, i),
+        calls[k] is Due,
+        goes(bounds, calls, k),
+    ensures
+        called_at(calls, k) >= called_at(calls, i) + spec_gap_floor(bounds) || called_at(calls, k)
+            == u64::MAX,
+{
+}
+
+/// TM-24. Timers that end on time are never held back. Where every other
+/// account's requests went at a turn of its own, or no more than `late` after
+/// it, a [`TurnQueue::due`] that itself comes so waits no longer than `late`
+/// more, for any `late` below the least gap; so not at all when all of them
+/// came at their turns.
+pub proof fn lemma_tm24_timers_on_time_are_not_held_back(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    late: u32,
+)
+    requires
+        0 <= k < calls.len(),
+        calls[k] is Due,
+        late < spec_gap_floor(bounds),
+        on_time(bounds, calls, k, late),
+        forall|i: int|
+            0 <= i < k && #[trigger] goes(bounds, calls, i) && calls[i].account()
+                != calls[k].account() ==> on_time(bounds, calls, i, late),
+    ensures
+        spec_answer(bounds, calls, k) <= called_at(calls, k) + late,
+        late == 0 ==> goes(bounds, calls, k),
+{
+}
+
+/// TM-25. Progress. An account held back is told a time no further off than
+/// the least gap, and from that time on it is let through, unless another
+/// account sent in between.
+pub proof fn lemma_tm25_an_account_held_back_is_let_through(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    i: int,
+    k: int,
+)
+    requires
+        0 <= i < k < calls.len(),
+        calls[i] is Due,
+        calls[k] is Due,
+        calls[i].account() == calls[k].account(),
+        called_at(calls, k) >= spec_answer(bounds, calls, i),
+        forall|j: int|
+            i < j < k && #[trigger] goes(bounds, calls, j) ==> calls[j].account()
+                == calls[k].account(),
+    ensures
+        spec_answer(bounds, calls, i) <= called_at(calls, i) + spec_gap_floor(bounds),
+        goes(bounds, calls, k),
+{
+}
+
+/// TM-11 to TM-22 in values, with the gaps of the timeline list, 1000 to 5000
 /// milliseconds: three accounts whose panels ask in different frames of one
 /// drag (B55), and what comes after it.
-pub proof fn lemma_tm11_to_tm18_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId)
+pub proof fn lemma_tm11_to_tm22_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId)
     requires
         a != b,
         b != c,
@@ -2021,66 +2313,159 @@ pub proof fn lemma_tm11_to_tm18_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId
     ensures
         ({
             let bounds = GapBounds { min: 1000, max: 5000 };
-            let asks = seq![
-            // The first account goes at once.
+            let calls = seq![
+            // 0, 1. The first account goes at once.
 
-                TurnAsk { now: 100_000, draw: Draw { account: a, seed: 9 } },
-                // A second panel of the same account in the same frame goes
-                // with it.
-                TurnAsk { now: 100_000, draw: Draw { account: a, seed: 10 } },
-                // Another account, one frame later: its gap, 1500, after now.
-                TurnAsk { now: 100_016, draw: Draw { account: b, seed: 500 } },
-                // The first account again, just after its own turn went: it
-                // waits its gap, 1000, after the second's turn.
-                TurnAsk { now: 100_032, draw: Draw { account: a, seed: 0 } },
-                // A third: its gap, 5000, after that.
-                TurnAsk { now: 100_032, draw: Draw { account: c, seed: 4000 } },
-                // The second again before its turn, and at its turn.
-                TurnAsk { now: 100_048, draw: Draw { account: b, seed: 77 } },
-                TurnAsk { now: 101_516, draw: Draw { account: b, seed: 78 } },
-                // The greatest gap after the last turn still waits, 1000.
-                TurnAsk { now: 112_516, draw: Draw { account: a, seed: 0 } },
-                // Longer after the last turn than that goes at once.
-                TurnAsk { now: 118_517, draw: Draw { account: b, seed: 5 } },
-                // The third, within the greatest gap of it: 1000 after now.
-                TurnAsk { now: 118_600, draw: Draw { account: c, seed: 0 } },
-                // A clock that went back counts as it stood: the second's
-                // turn has passed, and it waits its gap after the third's.
-                TurnAsk { now: 118_500, draw: Draw { account: b, seed: 0 } },
+                QueueCall::Ask { now: 100_000, draw: Draw { account: a, seed: 9 } },
+                QueueCall::Due { now: 100_000, account: a },
+                // 2. A second panel of the same account in the same frame
+                // goes with it.
+                QueueCall::Ask { now: 100_000, draw: Draw { account: a, seed: 10 } },
+                // 3. Another account, one frame later: its gap, 1500, after
+                // the first's turn.
+                QueueCall::Ask { now: 100_016, draw: Draw { account: b, seed: 500 } },
+                // 4. The first again, just after its own turn went: its gap,
+                // 1000, after the second's turn.
+                QueueCall::Ask { now: 100_032, draw: Draw { account: a, seed: 0 } },
+                // 5. A third: its gap, 5000, after that.
+                QueueCall::Ask { now: 100_032, draw: Draw { account: c, seed: 4000 } },
+                // 6. The second again before its turn.
+                QueueCall::Ask { now: 100_048, draw: Draw { account: b, seed: 77 } },
+                // 7 to 9. Each turn comes, and its requests go.
+                QueueCall::Due { now: 101_500, account: b },
+                QueueCall::Due { now: 102_500, account: a },
+                QueueCall::Due { now: 107_500, account: c },
+                // 10. A gap of 5000 is not over 4999 after the last turn.
+                QueueCall::Ask { now: 112_499, draw: Draw { account: a, seed: 4000 } },
+                // 11. A gap of 1000 would be; it counts from the turn that
+                // waits.
+                QueueCall::Ask { now: 112_499, draw: Draw { account: b, seed: 0 } },
+                QueueCall::Due { now: 112_500, account: a },
+                // 13, 14. The user presses a key in the third's panel. The
+                // second, due half a second later, waits out the least gap.
+                QueueCall::Sent { now: 113_000, account: c },
+                QueueCall::Due { now: 113_500, account: b },
+                QueueCall::Due { now: 114_000, account: b },
+                // 16. A gap counts from that later send, not from the turn.
+                QueueCall::Ask { now: 114_100, draw: Draw { account: a, seed: 0 } },
+                // 17. A clock that went back counts as it stood: the second's
+                // turn at 113,500 has passed.
+                QueueCall::Ask { now: 113_000, draw: Draw { account: b, seed: 0 } },
             ];
-            &&& spec_given(bounds, asks, 0) == 100_000
-            &&& spec_given(bounds, asks, 1) == 100_000
-            &&& spec_given(bounds, asks, 2) == 101_516
-            &&& spec_given(bounds, asks, 3) == 102_516
-            &&& spec_given(bounds, asks, 4) == 107_516
-            &&& spec_given(bounds, asks, 5) == 101_516
-            &&& spec_given(bounds, asks, 6) == 101_516
-            &&& spec_given(bounds, asks, 7) == 113_516
-            &&& spec_given(bounds, asks, 8) == 118_517
-            &&& spec_given(bounds, asks, 9) == 119_600
-            &&& spec_given(bounds, asks, 10) == 120_600
+            &&& spec_answer(bounds, calls, 0) == 100_000
+            &&& goes(bounds, calls, 1)
+            &&& spec_answer(bounds, calls, 2) == 100_000
+            &&& spec_answer(bounds, calls, 3) == 101_500
+            &&& spec_answer(bounds, calls, 4) == 102_500
+            &&& spec_answer(bounds, calls, 5) == 107_500
+            &&& spec_answer(bounds, calls, 6) == 101_500
+            &&& goes(bounds, calls, 7)
+            &&& goes(bounds, calls, 8)
+            &&& goes(bounds, calls, 9)
+            &&& spec_answer(bounds, calls, 10) == 112_500
+            &&& spec_answer(bounds, calls, 11) == 113_500
+            &&& goes(bounds, calls, 12)
+            &&& spec_answer(bounds, calls, 14) == 114_000
+            &&& !goes(bounds, calls, 14)
+            &&& goes(bounds, calls, 15)
+            &&& spec_answer(bounds, calls, 16) == 115_000
+            &&& spec_answer(bounds, calls, 17) == 116_000
+        }),
+{
+}
+
+/// TM-13, TM-14 in values: how long after another account's turn an ask goes
+/// at once. With a gap of 1000 from 1000 on; with one of 5000 from 5000 on,
+/// and one unit earlier it waits that unit.
+pub proof fn lemma_tm13_at_once_in_values(a: AcctId, b: AcctId)
+    requires
+        a != b,
+    ensures
+        ({
+            let bounds = GapBounds { min: 1000, max: 5000 };
+            let first = QueueCall::Ask { now: 50_000, draw: Draw { account: a, seed: 0 } };
+            let after = |now: u64, seed: u64|
+                spec_answer(
+                    bounds,
+                    seq![first, QueueCall::Ask { now, draw: Draw { account: b, seed } }],
+                    1,
+                );
+            &&& after(50_000, 0) == 51_000
+            &&& after(50_999, 0) == 51_000
+            &&& after(51_000, 0) == 51_000
+            &&& after(51_001, 0) == 51_001
+            &&& after(54_999, 0) == 54_999
+            &&& after(54_999, 4000) == 55_000
+            &&& after(55_000, 4000) == 55_000
+            &&& after(55_001, 4000) == 55_001
+        }),
+{
+}
+
+/// TM-21 to TM-25 in values: a stall ends the timers of two accounts together
+/// (the audit's finding 1). One sends, the other a least gap later, and the
+/// next turn counts from that send.
+pub proof fn lemma_tm21_to_tm25_a_stall_in_values(a: AcctId, b: AcctId)
+    requires
+        a != b,
+    ensures
+        ({
+            let bounds = GapBounds { min: 1000, max: 5000 };
+            let calls = seq![
+                QueueCall::Ask { now: 100_000, draw: Draw { account: a, seed: 0 } },
+                QueueCall::Due { now: 100_000, account: a },
+                QueueCall::Ask { now: 100_010, draw: Draw { account: b, seed: 0 } },
+                QueueCall::Ask { now: 100_020, draw: Draw { account: a, seed: 0 } },
+                QueueCall::Due { now: 109_000, account: b },
+                QueueCall::Due { now: 109_000, account: a },
+                QueueCall::Due { now: 109_999, account: a },
+                QueueCall::Due { now: 110_000, account: a },
+                QueueCall::Ask { now: 110_001, draw: Draw { account: b, seed: 0 } },
+            ];
+            &&& spec_answer(bounds, calls, 2) == 101_000
+            &&& spec_answer(bounds, calls, 3) == 102_000
+            &&& goes(bounds, calls, 4)
+            &&& spec_answer(bounds, calls, 5) == 110_000
+            &&& !goes(bounds, calls, 5)
+            &&& !goes(bounds, calls, 6)
+            &&& goes(bounds, calls, 7)
+            &&& spec_answer(bounds, calls, 8) == 111_000
         }),
 {
 }
 
 /// TM-20. The end of the clock in values: the last time a `u64` holds is
-/// where a turn past it stands, and nothing overflows.
+/// where a turn past it stands, an account held back is let through there,
+/// and nothing overflows.
 pub proof fn lemma_tm20_the_end_of_the_clock_in_values(a: AcctId, b: AcctId)
     requires
         a != b,
     ensures
         ({
             let bounds = GapBounds { min: 1000, max: 5000 };
-            let asks = seq![
-                TurnAsk { now: (u64::MAX - 1200) as u64, draw: Draw { account: a, seed: 3 } },
-                TurnAsk { now: (u64::MAX - 1200) as u64, draw: Draw { account: b, seed: 0 } },
-                TurnAsk { now: (u64::MAX - 1100) as u64, draw: Draw { account: a, seed: 0 } },
-                TurnAsk { now: u64::MAX, draw: Draw { account: b, seed: 0 } },
+            let calls = seq![
+                QueueCall::Ask {
+                    now: (u64::MAX - 1200) as u64,
+                    draw: Draw { account: a, seed: 3 },
+                },
+                QueueCall::Ask {
+                    now: (u64::MAX - 1200) as u64,
+                    draw: Draw { account: b, seed: 0 },
+                },
+                QueueCall::Ask {
+                    now: (u64::MAX - 1100) as u64,
+                    draw: Draw { account: a, seed: 0 },
+                },
+                QueueCall::Sent { now: (u64::MAX - 300) as u64, account: a },
+                QueueCall::Due { now: (u64::MAX - 200) as u64, account: b },
+                QueueCall::Due { now: u64::MAX, account: b },
             ];
-            &&& spec_given(bounds, asks, 0) == u64::MAX - 1200
-            &&& spec_given(bounds, asks, 1) == u64::MAX - 200
-            &&& spec_given(bounds, asks, 2) == u64::MAX
-            &&& spec_given(bounds, asks, 3) == u64::MAX
+            &&& spec_answer(bounds, calls, 0) == u64::MAX - 1200
+            &&& spec_answer(bounds, calls, 1) == u64::MAX - 200
+            &&& spec_answer(bounds, calls, 2) == u64::MAX
+            &&& spec_answer(bounds, calls, 4) == u64::MAX
+            &&& !goes(bounds, calls, 4)
+            &&& goes(bounds, calls, 5)
         }),
 {
 }

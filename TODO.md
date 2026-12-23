@@ -2273,23 +2273,28 @@ What M6 built is under Done. What is left of the rules in
       Done when the rule is proved, the shell calls it, the tests above
       pass on CI, and B55 names the fix. Depends on Q378 for the bounds.
 
-      The queue is specified and frozen (2026-12-23,
-      [D332](docs/architecture.md#decision-records);
+      The queue is specified, audited, revised and frozen again
+      (2026-12-23, [D332](docs/architecture.md#decision-records);
       [verification.md §11](docs/verification.md#11-timing-schedule),
-      TM-11 to TM-20; `timing::TurnQueue`). Open, in order: its audit
-      (D89), its proof by the verus-prover, its caller. The caller also
-      has two things the specification leaves to it. `laid_out` sends
-      the request of a move that waited for the layout by `move_now`, at
-      once; it has to take its turn with the frame's others. And timers
-      that end late together, after a stall longer than the gaps, must
-      not send several accounts' requests at once: the turns are times,
-      where the present task waits for one gap after another. The other
-      two decisions named above (`waits`, and when `laid_out` steps) are
-      not specified yet.
+      TM-11 to TM-25; `timing::TurnQueue`). Open, in order: its proof by
+      the verus-prover, its caller. Which call the caller makes for each
+      request is the table in §11, *What the shell is to do*. It changes
+      three places beside `send_asks`: `laid_out` and `focused_laid_out`
+      send the request of a move that waited for the layout by
+      `move_now` and `move_event_now`, at once, and it has to take its
+      turn with the frame's others; the page after an answer
+      (`step_after_answer`, `paginate_focused`) takes a turn too; and
+      the moves and selections taken at the press call `sent`. To settle
+      before the caller is written: after a refused `due` has waited, §11
+      has it call `due` again; an account can then be held back for as
+      long as another's pages follow each other faster than the least
+      gap (§11, reading 13). Asking `ask` for a new turn there ends that
+      and needs no change of the core. The other two decisions named
+      above (`waits`, and when `laid_out` steps) are not specified yet.
 
 - [ ] The property test of the queue of turns
       ([verification.md §11](docs/verification.md#11-timing-schedule),
-      TM-11 to TM-20, D332), by neither Verus role and by an agent that
+      TM-11 to TM-25, D332), by neither Verus role and by an agent that
       has not read `TurnQueue`'s specification functions (D77). What it
       covers is in verification.md, *Property tests in the shell*,
       "Timing schedule, the queue of turns". Done when it stands beside

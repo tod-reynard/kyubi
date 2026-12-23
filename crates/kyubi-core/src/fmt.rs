@@ -2602,7 +2602,7 @@ impl fmt::Debug for crate::invite::PendingInvites {
 
 debug_model!(crate::invite::InvitesModel => "InvitesModel");
 debug_model!(crate::timing::QueueModel => "QueueModel");
-debug_model!(crate::timing::TurnAsk => "TurnAsk");
+debug_model!(crate::timing::QueueCall => "QueueCall");
 
 debug_variants!(crate::key_verification::RequestPhase {
     Created,

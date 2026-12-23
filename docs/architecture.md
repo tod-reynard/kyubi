@@ -7441,25 +7441,35 @@ frames asked at once (bug B55).
 - **One queue for a workspace**, held and decided in the core
   (`kyubi_core::timing::TurnQueue`,
   [verification.md §11](verification.md#11-timing-schedule), TM-11 to
-  TM-20). It remembers when each account's turn is.
-- **The rule.** A request goes at once when no other account's turn
-  waits or went within the greatest gap. Otherwise its account gets a
-  turn, a random gap after the latest one. An account that has a turn to
-  come goes with it. Two accounts' turns are then never closer than the
-  least gap, and a turn given does not move.
-- **What takes a turn**: a request for older rows that a layout step
-  asks for, or a move that waited for a layout. What one key press does
-  in one account at once, and the page that follows an answer, go
-  without one ([verification.md §36](verification.md#36-timeline-list),
-  reading 42).
+  TM-25). It remembers each account's latest turn and last send.
+- **The rule.** An account that has a turn to come goes with it.
+  Otherwise its turn is the later of now and a random gap after the
+  latest turn or send of any other account, so it goes at once when the
+  others have been quiet that long. Two accounts' turns are then never
+  closer than the least gap, and a turn given does not move.
+- **When the wait ends**, the queue is asked again whether to send. It
+  says to wait on only when another account sent less than the least gap
+  ago, as when a stall ends several timers together. So the requests
+  that took a turn keep the least gap from every other account's before
+  them, however late the timers are.
+- **What takes a turn**: every request for older rows a workspace makes,
+  the page after an answer included. The one exception is the request a
+  key press or a click asks for in one account at that moment: it goes
+  at once, and the queue notes it, so that the others keep their
+  distance from it
+  ([verification.md §36](verification.md#36-timeline-list), reading 42).
 - **What it costs.** An account alone never waits. With others, a
   request waits up to the greatest gap for each account ahead of it and
   once more: with the five seconds of
   [Q378](open-questions.md#for-the-user), the third account of a drag up
-  to ten seconds, as in a fan-out of three it was up to fifteen.
+  to ten seconds, as in a fan-out of three it was up to fifteen. Two
+  accounts that both load page after page take turns, one to five
+  seconds between the pages, where each went at its own pace.
 - **Within one profile**, since a workspace holds one profile's accounts
   (D240). D134 promises no unlinkability there and keeps the gaps of a
-  schedule that exists; this is one.
+  schedule that exists; this is one. So the order of the accounts is not
+  random: the one asked about first goes first, which may be the same
+  one at every gesture.
 
 `fan_out_schedule` stays for an action whose accounts are known
 beforehand.
