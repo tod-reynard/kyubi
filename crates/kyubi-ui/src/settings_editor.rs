@@ -1260,6 +1260,12 @@ pub struct EditorState {
     reveal: Cell<Reveal>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
+    /// Whether the user scrolled the list since it last went to the
+    /// selected row: the list of sections then marks the one in view
+    /// (D661).
+    scrolled: Rc<Cell<bool>>,
+    /// The section last drawn as marked.
+    marked: Cell<Option<&'static str>>,
     /// The change that waits for the account, by the value field it was
     /// typed in ([`Self::opened`]). Another one is refused until the row
     /// shows what the first did.
@@ -1298,6 +1304,10 @@ impl EditorState {
         search: Entity<InputState>,
         searching: Subscription,
     ) -> Self {
+        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+        let scrolled = Rc::new(Cell::new(false));
+        let wheel = Rc::clone(&scrolled);
+        list.set_scroll_handler(move |_, _, _| wheel.set(true));
         Self {
             selected: None,
             tab,
@@ -1305,10 +1315,12 @@ impl EditorState {
             message: None,
             input,
             search,
-            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            list,
             items: RefCell::default(),
             reveal: Cell::default(),
             sections: ScrollHandle::new(),
+            scrolled,
+            marked: Cell::default(),
             saving: None,
             opened: 0,
             resetting: false,
@@ -1349,6 +1361,12 @@ impl EditorState {
             }
             Err(why) => self.fail(saved.key, why),
         }
+    }
+
+    /// The section the list of sections last marked.
+    #[cfg(test)]
+    pub(crate) fn marked(&self) -> Option<&'static str> {
+        self.marked.get()
     }
 
     /// Measures the rows again: every height changed with the interface zoom
@@ -1574,7 +1592,12 @@ pub fn act(
         },
         EditorAction::Section(step) => {
             let sections = view.sections();
-            let now = place.and_then(|p| sections.iter().rposition(|s| s.first <= p));
+            // From the section that is marked, so from the one in view after
+            // a scroll (D661).
+            let marked = state.marked.get().filter(|_| state.scrolled.get());
+            let now = marked
+                .and_then(|name| sections.iter().position(|s| s.name == name))
+                .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)));
             let to = move_in(now, sections.len(), step).and_then(|i| sections.get(i));
             state.select(key_at(to.map(|s| s.first)));
             state.reveal.set(Reveal::Section);

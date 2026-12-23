@@ -10,10 +10,13 @@
 //! A bar is no hint target and has no action of its own: it does what
 //! scrolling does, and each list's own keys scroll it.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
-    App, Div, ElementId, InteractiveElement, IntoElement, ListState, ParentElement, Pixels,
-    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    canvas, div, px,
+    App, Bounds, Div, ElementId, InteractiveElement, IntoElement, ListState, ParentElement, Pixels,
+    Point, RenderOnce, ScrollHandle, SharedString, Size, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
@@ -36,6 +39,60 @@ pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
 /// The list forgets them again while it is laid out, when its width is a new
 /// one, so the bar, laid out after it, asks once more (B470).
 pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Div {
+    guessing(list, about, scroll_bar(list))
+}
+
+/// [`list_scroll_bar`], which sets `moved` when it moves the list. The
+/// list's own scroll handler hears only the wheel (`gpui` 0.3.0, `list.rs`,
+/// `set_offset_from_scrollbar`).
+pub(crate) fn list_scroll_bar_telling(
+    list: &ListState,
+    about: Pixels,
+    moved: &Rc<Cell<bool>>,
+) -> Div {
+    let handle = Telling {
+        list: list.clone(),
+        moved: Rc::clone(moved),
+    };
+    guessing(list, about, scroll_bar(&handle))
+}
+
+/// A list's handle for its scroll bar that says when the bar moved it.
+#[derive(Clone)]
+struct Telling {
+    list: ListState,
+    moved: Rc<Cell<bool>>,
+}
+
+impl ScrollbarHandle for Telling {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        ScrollbarHandle::viewport_bounds(&self.list)
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.list.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.moved.set(true);
+        self.list.set_offset(offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.list.content_size()
+    }
+
+    fn start_drag(&self) {
+        self.list.start_drag();
+    }
+
+    fn end_drag(&self) {
+        self.list.end_drag();
+    }
+}
+
+/// `bar` over `list`, whose rows not drawn yet are taken to be `about` tall.
+fn guessing(list: &ListState, about: Pixels, bar: Scrollbar) -> Div {
     guess_heights(list, about);
     let forgot = list.clone();
     let again = canvas(
@@ -48,7 +105,7 @@ pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Div {
         .top_0()
         .left_0()
         .child(again.absolute().size_0())
-        .child(scroll_bar(list))
+        .child(bar)
 }
 
 /// Takes each row of `list` whose height is not known to be `about` tall.
