@@ -1030,6 +1030,35 @@ fn each_account_keeps_to_ipv4_by_its_own_setting() {
     });
 }
 
+/// EG-29: "IPv4 only" also decides how certificates are checked, and an
+/// account with it on reaches a homeserver that is there over IPv4.
+#[test]
+fn an_account_kept_to_ipv4_reaches_a_server_on_ipv4() {
+    run(async {
+        let temp = Temp::new("ipv4-reaches");
+        let store = Arc::new(MemoryStore::default());
+        let (url, hits) = silent("127.0.0.1").await;
+        let ipv4 = ClientSettings {
+            ipv4_only: true,
+            ..direct()
+        };
+        let manager = manager(&temp, &store, std::slice::from_ref(&url)).with_profile("ipv4", ipv4);
+        let refused = step(
+            "the login fails",
+            manager.add_password(PasswordLogin {
+                homeserver: url,
+                user: "restore".to_owned(),
+                password: "synthetic".to_owned(),
+                profile: "ipv4".to_owned(),
+            }),
+        )
+        .await
+        .expect("answered");
+        assert!(refused.is_err(), "nothing answers there");
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    });
+}
+
 /// NP-4, D145: a restored account the restore's inputs do not name takes
 /// its own profile's settings, not the default profile's: in a profile the
 /// manager was never told of it is refused.

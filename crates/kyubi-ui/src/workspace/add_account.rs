@@ -283,7 +283,7 @@ fn failure_text(failure: AddFailure) -> &'static str {
         }
         AddFailure::NotAllowed => {
             "That homeserver cannot be used: it needs an https address, and an onion service \
-             needs Tor."
+             needs Tor and an address without a dot after .onion."
         }
         AddFailure::TorDown => {
             "Tor did not start or did not connect, so nothing was sent. If this network blocks \
