@@ -9281,6 +9281,38 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+
+The owner asked for both on 2026-12-23: a click on the inbox in the
+status bar shows the inbox, also where the bottom dock shows something
+else, and a click while it is shown hides the dock; and the log viewer
+gets a button that does the same.
+
+- **One rule for both.** The view counts as shown while its panel is in
+  front in its tab group and its dock is on screen. Then a press puts
+  the dock away. Otherwise the press does what "open" does: it brings
+  the view to the front where it is, or opens it in the bottom dock, and
+  gives it the keyboard.
+- **The dock it is in**, not always the bottom one: a user may have
+  moved the view to the right dock, and then that one is hidden.
+- **Hidden docks keep their panels.** The next press brings the same
+  view back as it was.
+- **A dock that hides itself** is on screen while it has the keyboard. A
+  press then gives the keyboard back to the centre, so that the dock
+  slides away and stays one that hides itself (**proposed**).
+- **In the centre** there is no dock to hide, and closing a panel there
+  would lose its place, so a press only goes to it (**proposed**).
+- **Named actions** (D25): `notifications::ToggleInbox`, with
+  `space d n`, and `workspace::ToggleLog`, with `space d g`, both in the
+  palette. `space o n`, `secondary-shift-m` and `space o l` still only
+  open and focus: whoever presses them wants to be there.
+- **The log's button can be hidden** from the bar's menu
+  (`appearance.status_bar.log`, shown by default), since few people read
+  a log. It carries no count.
+- **The core decides** what a press does
+  (`kyubi_core::status_bar::view_press`,
+  [verification.md §109](verification.md#109-the-status-bar)).
+
 ### D440. The person panel (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for a view of one user: the avatar in full
