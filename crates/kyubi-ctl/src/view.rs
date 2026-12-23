@@ -739,7 +739,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => {
@@ -749,8 +748,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("state", state.clone())
                 .attr("membership", membership.clone())
                 .attr("filter", filter.clone())
-                .attr_opt("selected", selected.clone())
-                .attr_opt("identity", identity.clone());
+                .attr_opt("selected", selected.clone());
             for member in members {
                 let mut item = Node::new("listitem", member.reference.clone())
                     .with_ref(member.reference.clone())

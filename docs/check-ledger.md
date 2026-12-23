@@ -5831,3 +5831,14 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: LS-11: the keys go on from the first selected record
   left.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `docks_and_accounts_have_menus` expects auto-hide to end, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: a dock's button goes by what is drawn (D491).
+- **What failed**: the test hid an auto-hide dock from its menu and
+  expected it to be stored as hidden.
+- **Cause**: the test had the old rule. Auto-hide now lasts.
+- **Bug**: none.
+- **Follow-up**: the test asks for the new rule, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -220,8 +220,16 @@ pub fn row_mark(
             (LastInput::Pointer, true) => RowMark::Outline,
         },
 {
-    let _ = (list_focused, selected, last_input, high_contrast);
-    RowMark::None
+    if !list_focused || !selected {
+        RowMark::None
+    } else if high_contrast {
+        RowMark::Outline
+    } else {
+        match last_input {
+            LastInput::Key => RowMark::Wedge,
+            LastInput::Pointer => RowMark::None,
+        }
+    }
 }
 
 /// Decides whether the text field that has the focus has an outline:
@@ -239,8 +247,7 @@ pub fn field_outlined(came_by: LastInput, high_contrast: bool) -> (outlined: boo
         came_by is Pointer && high_contrast ==> outlined,
         came_by is Pointer && !high_contrast ==> !outlined,
 {
-    let _ = (came_by, high_contrast);
-    false
+    high_contrast || matches!(came_by, LastInput::Key)
 }
 
 /// ZM-1. The zoom levels, in percent: 50, 60, 70, 80, 90, 100, 110, 125, 150,

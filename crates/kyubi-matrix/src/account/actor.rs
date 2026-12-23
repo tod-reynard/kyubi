@@ -384,14 +384,6 @@ pub enum Command {
         /// Answered with the flow once the request is sent.
         done: oneshot::Sender<FlowOutcome>,
     },
-    /// [`Command::IdentityStatus`] for a user the UI names by the actor's
-    /// key; nothing is sent.
-    MemberIdentityStatus {
-        /// The other user, as the actor interned them.
-        user: UserKey,
-        /// Answered with the status.
-        done: oneshot::Sender<IdentityOutcome>,
-    },
     /// Accept an incoming verification request. This command and the four
     /// after it are answered with [`CryptoError::NotAllowed`], and send
     /// nothing, when the flow does not take them at the step it has reached
@@ -2683,13 +2675,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::IdentityStatus { user, done } => {
                 let result = actor.identity_status(&user.0).await;
-                let _answered = done.send(logged("identity_status", result));
-            }
-            Command::MemberIdentityStatus { user, done } => {
-                let result = match actor.keys.user_id(user) {
-                    Some(id) => actor.identity_status(&id).await,
-                    None => Err(CryptoError::UnknownUser),
-                };
                 let _answered = done.send(logged("identity_status", result));
             }
             Command::AcceptVerification { flow, done } => {

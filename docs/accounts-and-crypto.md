@@ -1589,31 +1589,25 @@ fetches the user's identity from the account's homeserver
 `UserIdentity::request_verification`, which sends the request in a DM
 room. The answer is the new `FlowKey`, and the commands above drive the
 flow. `IdentityStatus` reads the account's stored view of the user's
-identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) both
-have a twin that takes the user as the actor's interned key, as a
-members view names them: `RequestMemberVerification` and
-`MemberIdentityStatus`. The actor finds the user ID in its own interner,
-so the ID never reaches the UI, and a key it did not make is answered
-with `CryptoError::UnknownUser` and sends nothing. The route is the DM
-because spec v1.19 says that verifying between two different users
-"should be performed using in-room messages" (Key verification
-framework). The SDK would also complete a to-device SAS between two
-users' devices: nothing in matrix-sdk-crypto 0.20.0 restricts a
-to-device request to the own user (`receive_any_event`,
-`verification/machine.rs`), and nothing in the identity marking below
-depends on the transport *[source-read, not tested]*.
+identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) the
+first has a twin that takes the user as the actor's interned key, as a
+members view names them: `RequestMemberVerification`. The actor finds
+the user ID in its own interner, so the ID never reaches the UI, and a
+key it did not make is answered with `CryptoError::UnknownUser` and
+sends nothing. The route is the DM because spec v1.19 says that
+verifying between two different users "should be performed using in-room
+messages" (Key verification framework). The SDK would also complete a
+to-device SAS between two users' devices: nothing in matrix-sdk-crypto
+0.20.0 restricts a to-device request to the own user
+(`receive_any_event`, `verification/machine.rs`), and nothing in the
+identity marking below depends on the transport
+*[source-read, not tested]*.
 
-*Built (2026-12-13, M6): the member's identity in the members view.*
-When the selection of a members view moves to a member, the view asks
-the panel's account `MemberIdentityStatus` for that member and says
-"Identity verified by this account", "Identity not verified by this
-account" or "This person's identity is not known to this account", one
-to one from `IdentityStatus`, or that it could not be read. It keeps the
-answer while a members view has the member selected, and asks again on
-`members::Refresh` and whenever one of the account's verifications moves
-on. Since the stored identity turns verified only once a later key query
-brings the signature back (below), an answer read as a verification ends
-may still say "not verified" until a refresh.
+Whether the account has verified a person is told in the person panel
+(D440, D497), which reads it again at each change of an identity. Since
+the stored identity turns verified only once a later key query brings
+the signature back (below), it may say "not verified" for a moment after
+a verification ends. Until 2026-12-23 a members view said it too.
 
 How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
 each side adds its own master key to the SAS MAC when its own identity

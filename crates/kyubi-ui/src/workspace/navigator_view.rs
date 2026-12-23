@@ -16,6 +16,7 @@ use gpui::{
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
+use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
@@ -30,6 +31,7 @@ use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
+use super::keys_mark::wedge;
 use super::navigator::{NavRow, OpenRoom};
 use super::{PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
@@ -316,7 +318,8 @@ impl Workspace {
         // take its user ID's colour where their switches are on (D116), and
         // are neutral while the ID is not known (D127).
         let indicator = self.account_colour(Element::AccountRailIndicator, i);
-        let presence = self.account_colour(Element::AccountRailPresence, i);
+        let open = self.account_colour(Element::AccountRailOpenPanel, i);
+        let presence = room_tree::presence(panels, i as u64);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
         let mentions = badge_total(&[self.quiet_counts(i)]);
@@ -326,16 +329,15 @@ impl Workspace {
         } else {
             ""
         };
-        let label = format!(
-            "{}, {}{muted}{marks}",
-            a.label,
-            accounts::state_name(a.state)
-        );
-        let said = format!(
-            "{}, {}{muted}{marks}",
-            a.drawn_name(),
-            accounts::state_name(a.state)
-        );
+        // What the dot at the corner says.
+        let opened = match presence {
+            Presence::None => "",
+            Presence::Background => ", has a tab open that is not on screen",
+            Presence::Visible => ", has a tab open on screen",
+        };
+        let state = accounts::state_name(a.state);
+        let label = format!("{}, {state}{muted}{marks}{opened}", a.label);
+        let said = format!("{}, {state}{muted}{marks}{opened}", a.drawn_name());
         let browse = navigator::BrowseAccount { account: i + 1 };
         let tip = self.key_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
@@ -408,11 +410,7 @@ impl Workspace {
             )
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
-            .children(self.presence_dot(
-                room_tree::presence(panels, i as u64),
-                presence,
-                (p, i + 1),
-            ))
+            .children(self.presence_dot(presence, open, (p, i + 1)))
             .when(mentions > 0, |d| d.child(self.corner_badge(mentions)))
             .when(!marks.is_empty(), |d| d.child(shield))
             .into_any_element()
@@ -882,7 +880,7 @@ impl Workspace {
                     format!("kyubi.panel.navigator.{p}.filter"),
                     focus,
                 ))
-                .child(a11y::field_border(&filter.input, t.divider, t.accent))
+                .child(a11y::field_border(&filter.input, t.divider))
                 .flex_none()
                 .mx(scaled(8.))
                 .mt(scaled(8.))
@@ -1066,6 +1064,7 @@ impl Workspace {
         let open_here = here == Some((account, row.room));
         let focused =
             self.panel_kind(self.layout.focused_panel()) == PanelKind::View(ViewKind::Navigator);
+        let keys = self.row_mark(focused, selected);
         let space = row.space;
         let room = self.nav_entry(row.room);
         // An invitation asks for an answer, as an unread message does.
@@ -1267,7 +1266,7 @@ impl Workspace {
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(if selected && focused {
+            .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
                 transparent_black()
@@ -1293,6 +1292,11 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(marks.into_iter().flatten().map(in_column))
             .when(open_here, |d| d.child(edge))
+            .when(keys == RowMark::Wedge, |d| {
+                d.child(
+                    wedge(t, open_here).debug_selector(|| format!("navigator-{p}-keys-{place}")),
+                )
+            })
             .map(|d| {
                 // A space has no timeline to put anywhere.
                 if space {

@@ -932,11 +932,6 @@ pub enum PanelModel {
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
-        /// The selected member's identity, as the panel's account trusts
-        /// it: `reading`, `verified`, `unverified`, `unknown` (no identity
-        /// in the account's store) or `failed` (protocol 20).
-        #[serde(default)]
-        identity: Option<String>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,

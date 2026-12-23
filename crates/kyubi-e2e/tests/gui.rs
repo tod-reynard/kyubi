@@ -4366,7 +4366,7 @@ fn select_other_member(ctl: &Ctl, room: &str) {
 ///
 /// The peer runs in the background and answers: it gives itself a
 /// cross-signing identity and waits for a request in `chat`. Once the
-/// members view shows that kyubi holds that identity, so that kyubi's room
+/// peer's profile says that kyubi holds that identity, so that kyubi's room
 /// key for `chat` goes to the peer's signed device
 /// (`IdentityBasedStrategy`), `members::RequestVerification` asks the
 /// selected member, and the verification panel takes the flow through
@@ -4432,22 +4432,15 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
     select_other_member(&ctl, "chat");
     // Kyubi holds the peer's new identity once its sync has brought the
     // device-list change and the key query has run.
-    let started = Instant::now();
-    loop {
-        let snapshot = ctl.snapshot();
-        let identity = members_of(&snapshot, "acct:1", "chat")
-            .and_then(|v| v["identity"].as_str())
-            .map(str::to_owned);
-        if identity.as_deref() == Some("unverified") {
-            break;
-        }
-        assert!(
-            started.elapsed() < VERIFY_STEP,
-            "kyubi never held the peer's identity; last: {identity:?}"
-        );
-        ctl.act("members::Refresh", None);
-        pause(Duration::from_secs(1));
-    }
+    ctl.act("person::Open", None);
+    ctl.until("the peer's identity in the profile", VERIFY_STEP, |s| {
+        panels(s)
+            .into_iter()
+            .filter_map(|p| p.get("model"))
+            .any(|m| m["kind"] == "person" && m["verified"] == "no")
+            .then_some(())
+    });
+    focus_kind(&ctl, "members");
 
     // Kyubi asks; the request goes into `chat`, and the panel opens.
     ctl.act("members::RequestVerification", None);

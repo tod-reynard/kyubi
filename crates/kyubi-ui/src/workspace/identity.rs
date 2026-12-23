@@ -27,7 +27,7 @@ use crate::theme::Tokens;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Element {
     AccountRailAvatar,
-    AccountRailPresence,
+    AccountRailOpenPanel,
     AccountRailIndicator,
     SpaceRailAvatar,
     SpaceRailIndicator,
@@ -44,6 +44,7 @@ pub(super) enum Element {
     TabAvatar,
     TabAccountAvatar,
     TabIndicator,
+    TabAccountIndicator,
     TitleBarName,
     TitleBarAvatar,
     TitleBarAccent,
@@ -63,9 +64,9 @@ pub(super) enum Element {
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 33] = [
+    pub(super) const ALL: [Self; 34] = [
         Self::AccountRailAvatar,
-        Self::AccountRailPresence,
+        Self::AccountRailOpenPanel,
         Self::AccountRailIndicator,
         Self::SpaceRailAvatar,
         Self::SpaceRailIndicator,
@@ -82,6 +83,7 @@ impl Element {
         Self::TabAvatar,
         Self::TabAccountAvatar,
         Self::TabIndicator,
+        Self::TabAccountIndicator,
         Self::TitleBarName,
         Self::TitleBarAvatar,
         Self::TitleBarAccent,
@@ -103,7 +105,7 @@ impl Element {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::AccountRailAvatar => "account_rail_avatar",
-            Self::AccountRailPresence => "account_rail_presence",
+            Self::AccountRailOpenPanel => "account_rail_open_panel",
             Self::AccountRailIndicator => "account_rail_indicator",
             Self::SpaceRailAvatar => "space_rail_avatar",
             Self::SpaceRailIndicator => "space_rail_indicator",
@@ -120,6 +122,7 @@ impl Element {
             Self::TabAvatar => "tab_avatar",
             Self::TabAccountAvatar => "tab_account_avatar",
             Self::TabIndicator => "tab_indicator",
+            Self::TabAccountIndicator => "tab_account_indicator",
             Self::TitleBarName => "title_bar_name",
             Self::TitleBarAvatar => "title_bar_avatar",
             Self::TitleBarAccent => "title_bar_accent",
@@ -143,7 +146,7 @@ impl Element {
         let s = switches;
         match self {
             Self::AccountRailAvatar => s.account_rail_avatar,
-            Self::AccountRailPresence => s.account_rail_presence,
+            Self::AccountRailOpenPanel => s.account_rail_open_panel,
             Self::AccountRailIndicator => s.account_rail_indicator,
             Self::SpaceRailAvatar => s.space_rail_avatar,
             Self::SpaceRailIndicator => s.space_rail_indicator,
@@ -160,6 +163,7 @@ impl Element {
             Self::TabAvatar => s.tab_avatar,
             Self::TabAccountAvatar => s.tab_account_avatar,
             Self::TabIndicator => s.tab_indicator,
+            Self::TabAccountIndicator => s.tab_account_indicator,
             Self::TitleBarName => s.title_bar_name,
             Self::TitleBarAvatar => s.title_bar_avatar,
             Self::TitleBarAccent => s.title_bar_accent,
@@ -185,6 +189,8 @@ pub(super) fn focus_border_name(border: FocusBorder) -> &'static str {
         FocusBorder::Room => "room",
         FocusBorder::Accent => "accent",
         FocusBorder::Neutral => "neutral",
+        FocusBorder::Off => "off",
+        FocusBorder::Dim => "dim",
     }
 }
 
@@ -210,7 +216,7 @@ pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
 pub(super) fn switches(on: bool) -> IdentityColours {
     IdentityColours {
         account_rail_avatar: on,
-        account_rail_presence: on,
+        account_rail_open_panel: on,
         account_rail_indicator: on,
         space_rail_avatar: on,
         space_rail_indicator: on,
@@ -227,6 +233,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         tab_avatar: on,
         tab_account_avatar: on,
         tab_indicator: on,
+        tab_account_indicator: on,
         title_bar_name: on,
         title_bar_avatar: on,
         title_bar_accent: on,
@@ -252,7 +259,7 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
     let mut all = switches(!on);
     let field = match element {
         Element::AccountRailAvatar => &mut all.account_rail_avatar,
-        Element::AccountRailPresence => &mut all.account_rail_presence,
+        Element::AccountRailOpenPanel => &mut all.account_rail_open_panel,
         Element::AccountRailIndicator => &mut all.account_rail_indicator,
         Element::SpaceRailAvatar => &mut all.space_rail_avatar,
         Element::SpaceRailIndicator => &mut all.space_rail_indicator,
@@ -269,6 +276,7 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::TabAvatar => &mut all.tab_avatar,
         Element::TabAccountAvatar => &mut all.tab_account_avatar,
         Element::TabIndicator => &mut all.tab_indicator,
+        Element::TabAccountIndicator => &mut all.tab_account_indicator,
         Element::TitleBarName => &mut all.title_bar_name,
         Element::TitleBarAvatar => &mut all.title_bar_avatar,
         Element::TitleBarAccent => &mut all.title_bar_accent,

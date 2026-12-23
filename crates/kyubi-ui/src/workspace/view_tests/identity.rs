@@ -219,7 +219,7 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             account,
         ),
         (
-            Element::AccountRailPresence,
+            Element::AccountRailOpenPanel,
             leak(format!("rail-{nav}-1-presence")),
             account,
         ),
@@ -859,11 +859,12 @@ const IDS: [&str; 3] = ["@ada:example.org", "@bea:example.org", "@cyd:example.or
 
 /// Every element drawn in an account's colour (D116, D140), each with its
 /// neutral look: an avatar a plain raised tile, a mark the muted grey.
-const ACCOUNT_ELEMENTS: [(Element, bool); 11] = [
+const ACCOUNT_ELEMENTS: [(Element, bool); 12] = [
     (Element::AccountRailAvatar, true),
-    (Element::AccountRailPresence, false),
+    (Element::AccountRailOpenPanel, false),
     (Element::AccountRailIndicator, false),
     (Element::TabAccountAvatar, true),
+    (Element::TabAccountIndicator, false),
     (Element::ComposerAccent, false),
     (Element::ComposerAvatar, true),
     (Element::OnScreenAvatar, true),
@@ -901,7 +902,7 @@ fn account_elements(
         wanted.push((
             format!("rail-{nav}-{n}-presence"),
             i,
-            Element::AccountRailPresence,
+            Element::AccountRailOpenPanel,
         ));
         wanted.push((
             format!("rail-{nav}-{n}-indicator"),
@@ -934,6 +935,11 @@ fn account_elements(
         wanted.push((format!("composer-{p}-accent"), i, Element::ComposerAccent));
         wanted.push((format!("composer-{p}-avatar"), i, Element::ComposerAvatar));
         wanted.push((format!("tab-{p}-account"), i, Element::TabAccountAvatar));
+        wanted.push((
+            format!("tab-{p}-account-rule"),
+            i,
+            Element::TabAccountIndicator,
+        ));
         wanted.push((
             format!("onscreen-{nav}-{p}-avatar"),
             i,
@@ -987,7 +993,7 @@ fn check_account_elements(
         let mut got = painted_over(cx, selector);
         // A hollow presence dot, while the account's panels are all behind
         // other tabs, has its colour on its edge.
-        if element == Element::AccountRailPresence {
+        if element == Element::AccountRailOpenPanel {
             let edge: &'static str = format!("{selector}-edge").leak();
             got.extend(painted_over(cx, edge));
         }

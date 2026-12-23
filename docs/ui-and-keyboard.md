@@ -255,13 +255,16 @@ flowchart LR
   in it: focusing one of its groups shows it, and hiding the dock that
   holds focus moves focus to the centre. An auto-hide dock is drawn only
   while one of its groups has focus, over the edge of the centre, and
-  hides again when focus leaves it (**proposed**). "Has focus" means the
-  workspace's own `focus` field ([Data model](#data-model)), which
-  overlays never change. Opening the palette, the switcher, hint mode or
-  a confirmation dialog from an auto-hide dock therefore leaves the dock
-  drawn and its entries available as hint targets. A dock that loses its
-  last panel to a move or a close is set to hidden, keeping its size
-  (**proposed**).
+  hides again when focus leaves it (**proposed**). The dock's button and
+  key go by what is drawn, not by what is stored
+  ([D491](architecture.md#decision-records)): they bring in a dock that
+  is not on screen, with the focus where it needs the focus to be drawn,
+  and put away one that is. "Has focus" means the workspace's own
+  `focus` field ([Data model](#data-model)), which overlays never
+  change. Opening the palette, the switcher, hint mode or a confirmation
+  dialog from an auto-hide dock therefore leaves the dock drawn and its
+  entries available as hint targets. A dock that loses its last panel to
+  a move or a close is set to hidden, keeping its size (**proposed**).
 
 **Dock sizes (proposed).** A dock's size is its own and is measured in
 text units, so it keeps a list readable whatever the window does. Window
@@ -3177,16 +3180,9 @@ preset the bare keys above are not bound: `enter` opens the direct room,
 the filter field's `escape` and `enter` are the same, and the palette
 runs the rest.
 
-*Built (2026-12-13):* the selected member's identity. When the selection
-moves to a member (`j`, `k` or a click's `members::Select`), the view
-asks the panel's account how it trusts that member's identity
-(`MemberIdentityStatus`, a read of the account's own store that sends
-nothing) and shows the answer in a `Status` under the list
-(`.identity`): verified by this account, not verified, no identity
-known, or not read. It is asked again on `r` (`members::Refresh`) and
-when one of the account's verifications moves on. The snapshot's
-`members` model carries it as `identity` (`reading`, `verified`,
-`unverified`, `unknown` or `failed`; automation protocol 20).
+How the panel's account trusts a member's identity is told in the
+member's profile, which `u` opens, and not in the list
+([D497](architecture.md#decision-records), 2026-12-23).
 
 *Built (2026-12-22, [D470, D473](architecture.md#decision-records)):*
 acting on members. The lists that have somebody stand over the members
@@ -4291,12 +4287,15 @@ selected in the navigator.
 
 **Focus-visible styling.** GPUI's `.focus_visible(…)` applies a style
 only when focus came from the keyboard
-([research/gpui.md](research/gpui.md) §4). kyubi uses it for a 2 px ring
-in the `focus_ring` token, offset 1 px, on the focused element. The
-focused tab group gets a quiet 1 px solid frame (D141) and an
-active-coloured tab bar *always*, mouse or not, because which panel has
-focus decides which account sends receipts. The ring and the tab bar
-must reach 3:1 contrast against adjacent colours (WCAG 2.2 SC 1.4.11,
+([research/gpui.md](research/gpui.md) §4). kyubi draws a thin outline in
+the `focus_ring` token on a field that a key gave the focus, and a small
+wedge in that colour at the left edge of the row the keys are on in the
+navigator and the inbox, while keys are used
+([D495](architecture.md#decision-records)). By default the focused tab
+group gets a quiet 1 px solid frame (D141) and an active-coloured tab
+bar *always*, mouse or not, because which panel has focus decides which
+account sends receipts. The ring and the tab bar must reach 3:1 contrast
+against adjacent colours (WCAG 2.2 SC 1.4.11,
 <https://www.w3.org/TR/WCAG22/#non-text-contrast>); the theme validator
 checks this ([Themes and appearance](#themes-and-appearance)). The frame
 is quieter on purpose: its colour is mixed 40% into the theme's
@@ -5932,7 +5931,8 @@ place (D140), and the room title bar's accent off is the muted text
 colour too. The member list's avatars are no element of D116 and always
 take their colour. The head of the room tree shows the space's avatar.
 Since 2026-12-21 (D127) neither rail rings its chosen account or space;
-the account's presence dot takes its identity colour too, and a space's
+the dot of an account that has a panel open takes its identity colour
+too, and the account's tooltip says what the dot means, and a space's
 unread dot its space's, where a mention's dot keeps the highlight colour
 and is larger (D128); since 2026-12-22 a room's dot in the room list
 follows the same rule (D451). While the centre is split, the focused

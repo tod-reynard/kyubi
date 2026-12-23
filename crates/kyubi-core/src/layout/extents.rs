@@ -5,13 +5,19 @@
 //! is decided here, by the rule `draw_state` reads too. And what a press on
 //! a dock's button does, which goes by what is drawn (LT-59, D491).
 #[cfg(verus_only)]
+use super::geometry::*;
+#[cfg(verus_only)]
 use super::keyboard::*;
 #[cfg(verus_only)]
 use super::local::*;
 #[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
+use super::pick::*;
+#[cfg(verus_only)]
 use super::read::*;
+#[cfg(verus_only)]
+use super::util::*;
 #[cfg(verus_only)]
 use super::*;
 use super::{CENTRE_MIN_EM, CENTRE_MIN_LINES, Layout, Region, Visibility};
@@ -150,6 +156,23 @@ pub closed spec fn spec_dock_press(
     }
 }
 
+/// The group focus goes to in region `r` (LT-21) is a tab group of `r`.
+proof fn lemma_region_target_is_in_its_region(m: LayoutModel, r: Region, q: NodeId)
+    requires
+        region_target(m, r, q),
+    ensures
+        m.is_group(q),
+        m.region_of(q) == r,
+{
+    let pred = pick_pred(m.nodes, Some(r), None, false);
+    lemma_first_such(m.mru, pred);
+    if first_such(m.mru, pred) is None {
+        let s = choose|s: Seq<NodeId>| #[trigger]
+            is_reading_order(m, r, s) && s.len() > 0 && s[0] == q;
+        assert(s.contains(s[0]));
+    }
+}
+
 /// LT-59, D491's sentences: a dock's button always shows or hides the dock.
 /// Let `m2` be the workspace after the edit that the answer names, by that
 /// edit's own contract, and `unzoomed` the workspace as it was but for its
@@ -207,9 +230,43 @@ pub proof fn lemma_lt59_a_press_shows_or_hides_the_dock(
         forall|e: Region| e != d ==> #[trigger] m2.dock_visibility[e] == m.dock_visibility[e],
         m2.dock_size == m.dock_size,
 {
+    if region_target(m, d, m2.focus) {
+        lemma_region_target_is_in_its_region(m, d, m2.focus);
+    }
+    if region_target(m, Region::Centre, m2.focus) {
+        lemma_region_target_is_in_its_region(m, Region::Centre, m2.focus);
+    }
 }
 
 impl Layout {
+    /// Whether dock `d`, if it is shown, yields: its size and the centre's
+    /// least size do not fit in the window, for the right dock with the left
+    /// one's size while that is shown (LT-23).
+    fn lacks_room(&self, d: Region, win_em: u32, win_lines: u32) -> (r: bool)
+        requires
+            d !is Centre,
+        ensures
+            r == match d {
+                Region::Right => win_em < shown_size(self@.now, Region::Left)
+                    + self@.now.dock_size[d] + CENTRE_MIN_EM,
+                Region::Left => win_em < self@.now.dock_size[d] + CENTRE_MIN_EM,
+                _ => win_lines < self@.now.dock_size[d] + CENTRE_MIN_LINES,
+            },
+    {
+        let size = u64::from(self.arena.dock_size(d));
+        match d {
+            Region::Right => {
+                let left: u64 = match self.arena.dock_visibility(Region::Left) {
+                    Visibility::Shown => u64::from(self.arena.dock_size(Region::Left)),
+                    _ => 0,
+                };
+                u64::from(win_em) < left + size + u64::from(CENTRE_MIN_EM)
+            },
+            Region::Left => u64::from(win_em) < size + u64::from(CENTRE_MIN_EM),
+            _ => u64::from(win_lines) < size + u64::from(CENTRE_MIN_LINES),
+        }
+    }
+
     /// How dock `d` is drawn.
     fn dock_extent_of(&self, d: Region, win_em: u32, win_lines: u32) -> (r: DockExtent)
         requires
@@ -224,23 +281,7 @@ impl Layout {
         let size = self.arena.dock_size(d);
         let held = self.arena.region(self.arena.focus()).same(d);
         let unzoomed = self.arena.zoomed().is_none();
-        let left: u64 = match self.arena.dock_visibility(Region::Left) {
-            Visibility::Shown => u64::from(self.arena.dock_size(Region::Left)),
-            _ => 0,
-        };
-        let right: u64 = match self.arena.dock_visibility(Region::Right) {
-            Visibility::Shown => u64::from(self.arena.dock_size(Region::Right)),
-            _ => 0,
-        };
-        let bottom: u64 = match self.arena.dock_visibility(Region::Bottom) {
-            Visibility::Shown => u64::from(self.arena.dock_size(Region::Bottom)),
-            _ => 0,
-        };
-        let too_small = match d {
-            Region::Right => u64::from(win_em) < left + right + u64::from(CENTRE_MIN_EM),
-            Region::Left => u64::from(win_em) < left + u64::from(CENTRE_MIN_EM),
-            _ => u64::from(win_lines) < bottom + u64::from(CENTRE_MIN_LINES),
-        };
+        let too_small = self.lacks_room(d, win_em, win_lines);
         let yielded = matches!(vis, Visibility::Shown) && too_small;
         let over = matches!(vis, Visibility::AutoHide) || yielded;
         let drawn = unzoomed && !matches!(vis, Visibility::Hidden) && (!over || held);
@@ -308,8 +349,22 @@ impl Layout {
             d !is Centre ==> (self@.now.zoomed matches Some(z) ==> (r <==> self@.now.region_of(z)
                 == d)),
     {
-        let _ = (self, d, window_em, window_lines);
-        false
+        proof {
+            use_type_invariant(self);
+            let m = self@.now;
+            assert forall|g: NodeId| #[trigger] m.is_group(g) implies m.roots.contains_key(
+                m.region_of(g),
+            ) by {
+                m.lemma_region_root(g);
+            }
+        }
+        if matches!(d, Region::Centre) || self.arena.root(d).is_none() {
+            return false;
+        }
+        match self.arena.zoomed() {
+            Some(z) => self.arena.region(z).same(d),
+            None => self.dock_extent_of(d, window_em, window_lines).size > 0,
+        }
     }
 
     /// What a press on dock `d`'s button does in a window of `window_em` by
@@ -366,8 +421,25 @@ impl Layout {
                 }
             },
     {
-        let _ = (self, d, window_em, window_lines);
-        DockPress::Refuse
+        proof {
+            use_type_invariant(self);
+        }
+        if matches!(d, Region::Centre) || self.arena.root(d).is_none() {
+            return DockPress::Refuse;
+        }
+        let vis = self.arena.dock_visibility(d);
+        let too_small = self.lacks_room(d, window_em, window_lines);
+        if self.dock_drawn(d, window_em, window_lines) {
+            if matches!(vis, Visibility::Shown) && !too_small {
+                DockPress::Hide
+            } else {
+                DockPress::Leave
+            }
+        } else if matches!(vis, Visibility::Hidden) && self.arena.zoomed().is_none() && !too_small {
+            DockPress::Show
+        } else {
+            DockPress::Focus
+        }
     }
 }
 
