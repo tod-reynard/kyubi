@@ -5420,6 +5420,30 @@ document in brackets at the end of an entry is the one that raised it.
   Other clients differ: a muted Discord channel still marks a mention.
   The other reading is a setting, `notifications.mentions_break_quiet`,
   off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md] *Answered by the owner, 2026-12-23:* no, and
+  no setting for it. The levels of
+  [D500](architecture.md#decision-records) cover the wish: a mute, timed
+  or not, is silent for mentions too, and who wants them chooses
+  "Mentions and keywords".
+
+- **Q790. Do direct messages notify of everything by default?** (Raised
+  2026-12-23 with [D500](architecture.md#decision-records).) The owner
+  asked for one level for every room, "Mentions and keywords" where
+  nothing is set. Taken word for word, a direct message would then not
+  notify unless it names the user. As built, direct rooms have a default
+  of their own, `notifications.direct_level`, set to "All messages"; set
+  to `same`, they follow the one level. The price: a space or an account
+  whose level is "Mute" does not mute its direct messages; muting the
+  account does (`notifications.muted`). Recommended: keep it.
+  [configuration.md]
+
+- **Q791. Should a room's level reach the user's other clients?**
+  (Raised 2026-12-23 with [D500](architecture.md#decision-records).) As
+  built, a level holds in kyubi alone and the homeserver is told
+  nothing. Kyubi could also write a room's own level as a push rule, so
+  that a phone follows it. The homeserver then learns it, a space's or a
+  profile's level still would not reach the phone, and two places could
+  disagree. Recommended: leave it until it is missed.
   [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
