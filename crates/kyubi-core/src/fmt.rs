@@ -8176,11 +8176,12 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// The decoding process (DC-1 to DC-9): variants, flags, sizes and counts,
-// which name no account, room or file. A permit shows nothing.
+// The decoding process (DC-1 to DC-10): variants, flags, sizes and counts,
+// which name no account, room or file. Permits show nothing.
 debug_variants!(crate::decoding::Unfit {
     OtherProtocol,
-    NotConfined
+    NotConfined,
+    NoReport
 });
 
 debug_variants!(crate::decoding::Unanswered {
@@ -8189,7 +8190,20 @@ debug_variants!(crate::decoding::Unanswered {
     Refused
 });
 
-debug_variants!(crate::decoding::NextStep { AskAgain, GiveUp });
+impl fmt::Debug for crate::decoding::NextStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AskAgain(_) => "AskAgain",
+            Self::GiveUp => "GiveUp",
+        })
+    }
+}
+
+impl fmt::Debug for crate::decoding::Again {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Again")
+    }
+}
 
 impl fmt::Debug for crate::decoding::ProcessReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -8225,6 +8239,7 @@ impl fmt::Debug for crate::decoding::Request {
         f.debug_struct("Request")
             .field("bound", &self.bound())
             .field("bytes", &self.bytes())
+            .field("again", &self.again())
             .finish()
     }
 }

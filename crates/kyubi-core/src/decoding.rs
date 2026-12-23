@@ -4,20 +4,23 @@
 //! answers of it are believed, and what follows when it fails.
 //!
 //! Component 153 of [verification.md](../../../docs/verification.md), "The
-//! decoding process", properties DC-1 to DC-9, for D841 and D850 of
+//! decoding process", properties DC-1 to DC-10, for D841 and D850 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). All
 //! received media is hostile, so it is decoded in a confined process, and that
 //! process counts as hostile too from the first file on. The shell holds the
 //! process and its pipes, and asks:
 //!
-//! - [`decode_permit`] with what the process reported of itself, once, before
-//!   it is given anything. The [`DecodePermit`] stays with the process and is
-//!   dropped with it.
-//! - [`request`] before a file is handed over. Only its [`Request`] is sent.
-//! - [`answer_bytes`] with the size an answer names, before a byte of its
-//!   pixels is read or room is made for them. `None` ends the process.
-//! - [`after_unanswered`] when a request ends without a whole answer.
-//! - [`after_start`] once for each start, and [`wait_ms`] before the next.
+//! - [`started`] once for each start, with what the process reported of itself,
+//!   before it is given anything. The [`DecodePermit`] stays with the process
+//!   and is dropped with it.
+//! - [`wait_ms`] before the next start.
+//! - [`may_hand_over`] before a file is handed over beside what the process has
+//!   in hand, and [`request`] for its [`Request`]. Only that is sent.
+//! - [`Request::answer_bytes`] with the size an answer names, before a byte of
+//!   its pixels is read or room is made for them. `None` ends the process.
+//! - [`after_unanswered`] when a request ends without a whole answer. It takes
+//!   the request, and its [`Again`] is the only way to a second one
+//!   ([`request_again`]).
 //!
 //! A [`Bound`] is a value of its own, so that one frame of an animation can be
 //! asked for under the same rule as a picture.
@@ -32,9 +35,20 @@ pub const PROTOCOL: u32 = 1;
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
+/// DC-3. The largest side that [`Bound::Longer`] may ask for. A picture of so
+/// many pixels each way has [`MOST_PIXEL_BYTES`].
+pub const MOST_LONGER_SIDE: u32 = 8_192;
+
+/// DC-3. The largest side that [`Bound::Shorter`] may ask for. A picture that
+/// is so high and eight times as wide has just under [`MOST_PIXEL_BYTES`].
+pub const MOST_SHORTER_SIDE: u32 = 2_896;
+
 /// DC-5. The most bytes of pixels that one answer may have, whatever was
 /// asked: 256 MiB.
 pub const MOST_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
+
+/// DC-10. The most files that one process has in hand at once.
+pub const MOST_IN_HAND: u32 = 3;
 
 /// DC-7. The wait after one failed start: a second.
 pub const FIRST_WAIT_MS: u64 = 1_000;
@@ -48,16 +62,29 @@ pub closed spec fn spec_confined(report: ProcessReport) -> bool {
         || report.parent || report.new_code)
 }
 
-/// DC-1, DC-2. What is wrong with a process, if anything. The version comes
-/// first: what a process that speaks another one reports may mean something
-/// else.
-pub closed spec fn spec_unfit(report: ProcessReport) -> Option<Unfit> {
-    if report.protocol != PROTOCOL {
-        Some(Unfit::OtherProtocol)
-    } else if !spec_confined(report) {
-        Some(Unfit::NotConfined)
-    } else {
-        None
+/// DC-1, DC-2. What is wrong with a start, if anything. Without a report there
+/// is nothing to go by. Then the version comes first: what a process that
+/// speaks another one reports may mean something else.
+pub closed spec fn spec_unfit(report: Option<ProcessReport>) -> Option<Unfit> {
+    match report {
+        None => Some(Unfit::NoReport),
+        Some(report) => if report.protocol != PROTOCOL {
+            Some(Unfit::OtherProtocol)
+        } else if !spec_confined(report) {
+            Some(Unfit::NotConfined)
+        } else {
+            None
+        },
+    }
+}
+
+/// DC-3. Whether a picture within `bound` may be asked for, of a file of so
+/// many bytes.
+pub closed spec fn spec_askable(bound: Bound, bytes: u64) -> bool {
+    &&& bytes <= MOST_FILE_BYTES
+    &&& match bound {
+        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
+        Bound::Longer(side) => side <= MOST_LONGER_SIDE,
     }
 }
 
@@ -105,30 +132,73 @@ pub closed spec fn spec_answer_bytes(bound: Bound, width: int, height: int) -> O
     }
 }
 
-/// DC-6. What follows a request that ended without an answer.
-pub closed spec fn spec_after_unanswered(why: Unanswered, asked_before: bool) -> NextStep {
+/// DC-6. Whether a file is asked for once more, after a request that ended so
+/// and was the second one, `again`, or the first.
+pub closed spec fn spec_asked_again(why: Unanswered, again: bool) -> bool {
     match why {
-        Unanswered::Refused => NextStep::GiveUp,
-        Unanswered::Ended | Unanswered::TookTooLong => if asked_before {
-            NextStep::GiveUp
-        } else {
-            NextStep::AskAgain
-        },
+        Unanswered::Refused => false,
+        Unanswered::Ended | Unanswered::TookTooLong => !again,
     }
 }
 
-/// DC-6. How often a file is handed over in all, when it was `asked` so often
-/// already and what is still to come ends as `ends` say, one after the other.
-/// Where they run out, the request was answered.
-pub closed spec fn spec_times_asked(ends: Seq<Unanswered>, asked: nat) -> nat
+/// DC-6. How many requests there are from one on, which is the second one,
+/// `again`, or the first, when they end as `ends` say, one after the other.
+/// Where these run out, the request was answered.
+pub closed spec fn spec_times_asked(ends: Seq<Unanswered>, again: bool) -> nat
     decreases ends.len(),
 {
-    if ends.len() == 0 {
-        asked
-    } else if spec_after_unanswered(ends[0], asked > 1) is AskAgain {
-        spec_times_asked(ends.drop_first(), asked + 1)
+    if ends.len() > 0 && spec_asked_again(ends[0], again) {
+        1 + spec_times_asked(ends.drop_first(), true)
     } else {
-        asked
+        1
+    }
+}
+
+/// DC-10. Whether a file may be handed over beside the `in_hand` others that
+/// the process has in hand. `again_in_hand` says that one of them is there for
+/// the second time, and `again` that this one would be.
+pub closed spec fn spec_may_hand_over(in_hand: nat, again_in_hand: bool, again: bool) -> bool {
+    if again {
+        in_hand == 0
+    } else {
+        in_hand < MOST_IN_HAND && !again_in_hand
+    }
+}
+
+/// DC-10. One thing that changes what a process has in hand.
+pub ghost enum HandModel {
+    /// The shell would hand a file over, for the second time or not.
+    Offered(bool),
+    /// The file at this place was answered or refused.
+    Done(int),
+}
+
+/// DC-10. What a process has in hand after such a run of things, the oldest
+/// first, when a file is handed over only where the rule allows it. Each entry
+/// says whether the file is there for the second time.
+pub closed spec fn spec_hand_after(steps: Seq<HandModel>) -> Seq<bool>
+    decreases steps.len(),
+{
+    if steps.len() == 0 {
+        Seq::empty()
+    } else {
+        let hand = spec_hand_after(steps.drop_last());
+        match steps.last() {
+            HandModel::Offered(again) => if spec_may_hand_over(
+                hand.len(),
+                hand.contains(true),
+                again,
+            ) {
+                hand.push(again)
+            } else {
+                hand
+            },
+            HandModel::Done(which) => if 0 <= which < hand.len() {
+                hand.remove(which)
+            } else {
+                hand
+            },
+        }
     }
 }
 
@@ -216,11 +286,14 @@ pub enum Unfit {
     OtherProtocol,
     /// It speaks this one, and could do something that it must not.
     NotConfined,
+    /// It did not start, ended, or did not say in time what it could do.
+    NoReport,
 }
 
-/// The permission to hand received media to one process. Only
-/// [`decode_permit`] makes one, and it cannot be copied. The shell keeps it
-/// with the process it was issued for, and drops it when that ends.
+/// The permission to hand received media to one process. Only [`started`]
+/// makes one, and it cannot be copied. It does not say which process it was
+/// issued for: the shell keeps it in the same value as that process's pipes,
+/// and drops both together.
 pub struct DecodePermit {
     /// What the process had reported. It is ghost state, erased from the built
     /// code; the underscore tells rustc the field is unread there on purpose.
@@ -236,7 +309,7 @@ impl DecodePermit {
     /// DC-1. A permit exists only for a process with nothing wrong.
     #[verifier::type_invariant]
     spec fn issued_for_a_fit_process(self) -> bool {
-        spec_unfit(self._report@) is None
+        spec_unfit(Some(self._report@)) is None
     }
 }
 
@@ -252,12 +325,15 @@ pub enum Bound {
     Longer(u32),
 }
 
-/// One file to be decoded, and how large its picture may be. Only [`request`]
-/// makes one, it cannot be copied, and the shell's function that writes to a
-/// process takes it by value.
+/// One file to be decoded, how large its picture may be, and whether it is
+/// asked for the second time. Only [`request`] and [`request_again`] make one,
+/// and it cannot be copied. The shell sends it once, keeps it while the process
+/// has the file in hand, and gives it to [`after_unanswered`] when no whole
+/// answer came.
 pub struct Request {
     bound: Bound,
     bytes: u64,
+    again: bool,
 }
 
 impl Request {
@@ -271,20 +347,32 @@ impl Request {
         self.bytes
     }
 
-    /// DC-3. No request is for more than is handed over.
-    #[verifier::type_invariant]
-    spec fn within_the_most(self) -> bool {
-        self.bytes <= MOST_FILE_BYTES
+    /// DC-6. Whether this is the second request for the file.
+    pub closed spec fn spec_again(self) -> bool {
+        self.again
     }
 
-    /// How large the picture may be. The answer is judged by it
-    /// ([`answer_bytes`]).
+    /// DC-3. No request is for more than may be asked.
+    #[verifier::type_invariant]
+    spec fn within_the_most(self) -> bool {
+        spec_askable(self.bound, self.bytes)
+    }
+
+    /// How large the picture may be, for the message to the process.
     ///
-    /// DC-3: the bound that was asked for. DC-9: no precondition, never panics.
+    /// DC-3: the bound that was asked for, and never one over 8192 pixels, or
+    /// 2896 for the shorter side. DC-9: no precondition, never panics.
     pub fn bound(&self) -> (bound: Bound)
         ensures
             bound == self.spec_bound(),
+            match bound {
+                Bound::Shorter(side) => side <= 2_896,
+                Bound::Longer(side) => side <= 8_192,
+            },
     {
+        proof {
+            use_type_invariant(self);
+        }
         self.bound
     }
 
@@ -303,6 +391,83 @@ impl Request {
         }
         self.bytes
     }
+
+    /// Whether this is the second request for the file, which
+    /// [`may_hand_over`] asks.
+    ///
+    /// DC-6: true exactly for what [`request_again`] made. DC-9: no
+    /// precondition, never panics.
+    pub fn again(&self) -> (again: bool)
+        ensures
+            again == self.spec_again(),
+    {
+        self.again
+    }
+
+    /// Decides whether an answer of `width` by `height` pixels fits what was
+    /// asked, and how many bytes of pixels then follow it.
+    ///
+    /// - DC-4: it fits exactly when both sides are at least 1 and the bound of
+    ///   this request holds, where a side of 0 counts as 1.
+    /// - DC-5: there follow four bytes for each pixel, never more than
+    ///   [`MOST_PIXEL_BYTES`]. That refuses no answer within the bound, since
+    ///   DC-3 lets no larger bound be asked for.
+    /// - DC-9: no precondition, never panics, never overflows.
+    pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>)
+        ensures
+            match r {
+                Some(bytes) => spec_answer_bytes(self.spec_bound(), width as int, height as int)
+                    == Some(bytes as int),
+                None => spec_answer_bytes(self.spec_bound(), width as int, height as int) is None,
+            },
+            // DC-4. Each side by itself, and nothing about the pixels.
+            r is Some <==> {
+                &&& width >= 1
+                &&& height >= 1
+                &&& match self.spec_bound() {
+                    Bound::Shorter(0) => (width == 1 || height == 1) && width <= 8 && height <= 8,
+                    Bound::Shorter(side) => {
+                        &&& width <= side || height <= side
+                        &&& width as int <= 8 * (side as int)
+                        &&& height as int <= 8 * (side as int)
+                    },
+                    Bound::Longer(0) => width == 1 && height == 1,
+                    Bound::Longer(side) => width <= side && height <= side,
+                }
+            },
+            // DC-5. The number itself, and the most of it.
+            r is Some ==> r->0 as int == 4 * (width as int) * (height as int) && r->0
+                <= 268_435_456,
+    {
+        let _ = (self, width, height);
+        None
+    }
+}
+
+/// The permission to ask for a file once more. Only [`after_unanswered`] makes
+/// one, for a first request, and it cannot be copied. [`request_again`] takes
+/// it.
+pub struct Again {
+    bound: Bound,
+    bytes: u64,
+}
+
+impl Again {
+    /// DC-6. How large the picture may be, as in the first request.
+    pub closed spec fn spec_bound(self) -> Bound {
+        self.bound
+    }
+
+    /// DC-6. How many bytes the file has, as in the first request.
+    pub closed spec fn spec_bytes(self) -> u64 {
+        self.bytes
+    }
+
+    /// DC-3. What was asked for once may be asked for again.
+    #[verifier::type_invariant]
+    spec fn within_the_most(self) -> bool {
+        spec_askable(self.bound, self.bytes)
+    }
 }
 
 /// How a request ended that got no whole answer. An answer is whole once the
@@ -319,10 +484,9 @@ pub enum Unanswered {
 }
 
 /// What follows such a request.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NextStep {
-    /// The file is handed over once more, to a new process.
-    AskAgain,
+    /// The file is handed over once more, to a new process, and alone.
+    AskAgain(Again),
     /// It is not decoded.
     GiveUp,
 }
@@ -360,7 +524,7 @@ impl Starts {
 
     /// How many starts in a row failed, for the log.
     ///
-    /// DC-8: the count [`after_start`] keeps. DC-9: no precondition, never
+    /// DC-8: the count [`started`] keeps. DC-9: no precondition, never
     /// panics.
     pub fn failures(self) -> (failures: u32)
         ensures
@@ -370,64 +534,113 @@ impl Starts {
     }
 }
 
-/// Decides whether received media may be handed to a process, from what it
-/// reported of itself.
+/// Counts one start of the process, and decides whether received media may be
+/// handed to it. `report` is what it reported of itself, and `None` when it did
+/// not start, ended or did not report in time; `now_ms` is the shell's
+/// monotonic clock then. It is asked once for each start.
 ///
-/// - DC-1: a permit is given exactly when the process speaks [`PROTOCOL`] and
-///   could do none of the six things it tried.
-/// - DC-9: no precondition, never panics.
+/// - DC-1: a permit is given exactly when there is a report, the process speaks
+///   [`PROTOCOL`] and it could do none of the six things it tried.
+/// - DC-8: a permit takes the count of failed starts back to none. Without one
+///   it is one more, held at `u32::MAX`, and the wait runs from `now_ms`.
+/// - DC-9: no precondition, never panics, never overflows.
 ///
-/// # Errors
-///
-/// DC-2: [`Unfit::OtherProtocol`] exactly when it speaks another version,
+/// The second value says in place of a permit why there is none.
+/// DC-2: [`Unfit::NoReport`] exactly when there is no report,
+/// [`Unfit::OtherProtocol`] exactly when the process speaks another version,
 /// whatever else it reported, and [`Unfit::NotConfined`] exactly when it speaks
 /// this one and one of the six worked.
-pub fn decode_permit(report: ProcessReport) -> (r: Result<DecodePermit, Unfit>)
+pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64) -> (r: (
+    Starts,
+    Result<DecodePermit, Unfit>,
+))
     ensures
-        match r {
-            Ok(permit) => spec_unfit(report) is None && permit.report() == report,
+        match r.1 {
+            Ok(permit) => spec_unfit(report) is None && report == Some(permit.report()),
             Err(unfit) => spec_unfit(report) == Some(unfit),
         },
+        r.0.spec_failures() == spec_counted(starts.spec_failures() as nat, r.1 is Ok),
         // DC-1. Nothing worked, one by one, and the version is kyubi's.
-        r is Ok <==> {
-            &&& report.protocol == PROTOCOL
-            &&& !report.reads_files
-            &&& !report.writes_files
-            &&& !report.network
-            &&& !report.programs
-            &&& !report.parent
-            &&& !report.new_code
+        r.1 is Ok <==> {
+            &&& report is Some
+            &&& report->0.protocol == PROTOCOL
+            &&& !report->0.reads_files
+            &&& !report->0.writes_files
+            &&& !report->0.network
+            &&& !report->0.programs
+            &&& !report->0.parent
+            &&& !report->0.new_code
         },
         // DC-2. Each reason, exactly when.
-        r == Err::<DecodePermit, Unfit>(Unfit::OtherProtocol) <==> report.protocol != PROTOCOL,
-        r == Err::<DecodePermit, Unfit>(Unfit::NotConfined) <==> {
-            &&& report.protocol == PROTOCOL
+        r.1 == Err::<DecodePermit, Unfit>(Unfit::NoReport) <==> report is None,
+        r.1 == Err::<DecodePermit, Unfit>(Unfit::OtherProtocol) <==> report is Some
+            && report->0.protocol != PROTOCOL,
+        r.1 == Err::<DecodePermit, Unfit>(Unfit::NotConfined) <==> {
+            &&& report is Some
+            &&& report->0.protocol == PROTOCOL
             &&& {
-                ||| report.reads_files
-                ||| report.writes_files
-                ||| report.network
-                ||| report.programs
-                ||| report.parent
-                ||| report.new_code
+                ||| report->0.reads_files
+                ||| report->0.writes_files
+                ||| report->0.network
+                ||| report->0.programs
+                ||| report->0.parent
+                ||| report->0.new_code
             }
         },
+        // DC-8. In literal terms.
+        r.1 is Ok ==> r.0.spec_failures() == 0 && r.0.spec_last_ms() == 0,
+        r.1 is Err ==> r.0.spec_last_ms() == now_ms,
+        r.1 is Err && starts.spec_failures() < u32::MAX ==> r.0.spec_failures()
+            == starts.spec_failures() + 1,
+        r.1 is Err && starts.spec_failures() == u32::MAX ==> r.0.spec_failures() == u32::MAX,
 {
-    let _ = report;
-    Err(Unfit::NotConfined)
+    let _ = (report, now_ms);
+    (starts, Err(Unfit::NotConfined))
 }
 
-/// Decides whether a file of `bytes` bytes may be handed to the process that
-/// `permit` was issued for, to be made a picture within `bound`.
+/// Decides whether a file may be handed to a process now. The process has
+/// `in_hand` files that it has not answered yet, `again_in_hand` says that one
+/// of them was handed over for the second time, and `again` that this one would
+/// be ([`Request::again`]).
+///
+/// - DC-10: for the first time exactly when fewer than [`MOST_IN_HAND`] are in
+///   hand and none of them for the second time; for the second time exactly when
+///   none is in hand. So a file that is given up because its process ended was
+///   alone in its hands. With nothing in hand, `again_in_hand` is false.
+/// - DC-9: no precondition, never panics.
+pub fn may_hand_over(in_hand: u32, again_in_hand: bool, again: bool) -> (may: bool)
+    ensures
+        may == spec_may_hand_over(in_hand as nat, again_in_hand, again),
+        // DC-10. In literal terms.
+        again ==> (may <==> in_hand == 0),
+        !again && again_in_hand ==> !may,
+        !again && !again_in_hand ==> (may <==> in_hand == 0 || in_hand == 1 || in_hand == 2),
+{
+    let _ = (in_hand, again_in_hand, again);
+    false
+}
+
+/// Decides whether a file of `bytes` bytes may be asked for at all, from the
+/// process that `permit` was issued for, to be made a picture within `bound`.
+/// The request is a first one.
 ///
 /// - DC-3: there is a request exactly when the file has at most
-///   [`MOST_FILE_BYTES`] bytes, for what was asked and nothing else; and there
-///   is none without a permit, so none for a process that is not confined or
-///   speaks another version. `None` means that the file is not decoded at all.
+///   [`MOST_FILE_BYTES`] bytes and the side in `bound` is at most
+///   [`MOST_LONGER_SIDE`] or [`MOST_SHORTER_SIDE`], for what was asked and
+///   nothing else; and there is none without a permit, so none for a process
+///   that is not confined or speaks another version. `None` means that the file
+///   is not decoded.
 /// - DC-9: no precondition, never panics.
 pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>)
     ensures
-        r is Some <==> bytes <= 536_870_912,
-        r is Some ==> r->0.spec_bound() == bound && r->0.spec_bytes() == bytes,
+        r is Some <==> spec_askable(bound, bytes),
+        // DC-3. In literal terms, and nothing else than what was asked.
+        r is Some <==> bytes <= 536_870_912 && match bound {
+            Bound::Shorter(side) => side <= 2_896,
+            Bound::Longer(side) => side <= 8_192,
+        },
+        r is Some ==> r->0.spec_bound() == bound && r->0.spec_bytes() == bytes
+            && !r->0.spec_again(),
         // DC-1, DC-3. Whatever is asked is asked of a process that could do
         // nothing.
         ({
@@ -445,83 +658,60 @@ pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Re
     None
 }
 
-/// Decides whether an answer of `width` by `height` pixels fits what was asked,
-/// and how many bytes of pixels then follow it.
+/// Makes the second request for a file, to the process that `permit` was issued
+/// for. It cannot fail.
 ///
-/// - DC-4: it fits exactly when both sides are at least 1 and the bound holds,
-///   where a side of 0 counts as 1, and DC-5 allows its pixels.
-/// - DC-5: there follow four bytes for each pixel, and an answer with more than
-///   [`MOST_PIXEL_BYTES`] of them does not fit, whatever the bound.
-/// - DC-9: no precondition, never panics, never overflows.
-pub fn answer_bytes(bound: Bound, width: u32, height: u32) -> (r: Option<u64>)
-    ensures
-        match r {
-            Some(bytes) => spec_answer_bytes(bound, width as int, height as int) == Some(
-                bytes as int,
-            ),
-            None => spec_answer_bytes(bound, width as int, height as int) is None,
-        },
-        // DC-4, DC-5. Each side by itself, and the pixels.
-        r is Some <==> {
-            &&& width >= 1
-            &&& height >= 1
-            &&& 4 * (width as int) * (height as int) <= 268_435_456
-            &&& match bound {
-                Bound::Shorter(0) => (width == 1 || height == 1) && width <= 8 && height <= 8,
-                Bound::Shorter(side) => {
-                    &&& width <= side || height <= side
-                    &&& width as int <= 8 * (side as int)
-                    &&& height as int <= 8 * (side as int)
-                },
-                Bound::Longer(0) => width == 1 && height == 1,
-                Bound::Longer(side) => width <= side && height <= side,
-            }
-        },
-        // DC-5. The number itself.
-        r is Some ==> r->0 as int == 4 * (width as int) * (height as int),
-{
-    let _ = (bound, width, height);
-    None
-}
-
-/// Decides what follows a request that ended without a whole answer.
-/// `asked_before` says that this was the second time the file was handed over.
-///
-/// - DC-6: it is handed over once more exactly when the process ended or took
-///   too long, and this was the first time. What a process refused is never
-///   asked again.
+/// - DC-6: it asks for what the first one did, and says that it is the second.
 /// - DC-9: no precondition, never panics.
-pub fn after_unanswered(why: Unanswered, asked_before: bool) -> (next: NextStep)
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the permission is spent, so that it makes one second request"
+)]
+pub fn request_again(permit: &DecodePermit, again: Again) -> (r: Request)
     ensures
-        next == spec_after_unanswered(why, asked_before),
-        // DC-6. Each step, exactly when.
-        next == NextStep::AskAgain <==> !asked_before && (why == Unanswered::Ended || why
-            == Unanswered::TookTooLong),
-        next == NextStep::GiveUp <==> asked_before || why == Unanswered::Refused,
+        r.spec_bound() == again.spec_bound(),
+        r.spec_bytes() == again.spec_bytes(),
+        r.spec_again(),
+        // DC-1, DC-3. This too is asked of a process that could do nothing.
+        ({
+            let report = permit.report();
+            &&& report.protocol == PROTOCOL
+            &&& !report.reads_files
+            &&& !report.writes_files
+            &&& !report.network
+            &&& !report.programs
+            &&& !report.parent
+            &&& !report.new_code
+        }),
 {
-    let _ = (why, asked_before);
-    NextStep::GiveUp
+    let _ = (permit, again.bound, again.bytes);
+    Request { bound: Bound::Longer(0), bytes: 0, again: true }
 }
 
-/// Counts one start of the process. `permit` is the one it got, and `None` when
-/// it did not start, was not confined, spoke another version or said nothing in
-/// time; `now_ms` is the shell's monotonic clock then.
+/// Decides what follows a request that ended without a whole answer. The
+/// request is spent.
 ///
-/// - DC-8: a permit takes the count back to none. Without one it is one more,
-///   held at `u32::MAX`, and the wait runs from `now_ms`.
-/// - DC-9: no precondition, never panics, never overflows.
-pub fn after_start(starts: Starts, permit: Option<&DecodePermit>, now_ms: u64) -> (r: Starts)
+/// - DC-6: the file is asked for once more, with the same bound and length,
+///   exactly when the process ended or took too long and `request` was a first
+///   one. What a process refused is not asked again.
+/// - DC-9: no precondition, never panics.
+pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep)
     ensures
-        r.spec_failures() == spec_counted(starts.spec_failures() as nat, permit is Some),
-        // DC-8. In literal terms.
-        permit is Some ==> r.spec_failures() == 0 && r.spec_last_ms() == 0,
-        permit is None ==> r.spec_last_ms() == now_ms,
-        permit is None && starts.spec_failures() < u32::MAX ==> r.spec_failures()
-            == starts.spec_failures() + 1,
-        permit is None && starts.spec_failures() == u32::MAX ==> r.spec_failures() == u32::MAX,
+        match next {
+            NextStep::AskAgain(again) => {
+                &&& spec_asked_again(why, request.spec_again())
+                &&& again.spec_bound() == request.spec_bound()
+                &&& again.spec_bytes() == request.spec_bytes()
+            },
+            NextStep::GiveUp => !spec_asked_again(why, request.spec_again()),
+        },
+        // DC-6. Each step, exactly when.
+        next is AskAgain <==> !request.spec_again() && (why == Unanswered::Ended || why
+            == Unanswered::TookTooLong),
+        next is GiveUp <==> request.spec_again() || why == Unanswered::Refused,
 {
-    let _ = (permit, now_ms);
-    starts
+    let _ = (why, request);
+    NextStep::GiveUp
 }
 
 /// Says for how many milliseconds the process is not to be started yet; 0 when
@@ -553,8 +743,8 @@ pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
 }
 
 /// DC-1, DC-2. Reports, in values: a process that could do nothing is fit, each
-/// thing alone makes it unfit, and any other version, older or newer, is named
-/// before anything else.
+/// thing alone makes it unfit, any other version, older or newer, is named
+/// before anything else, and one that said nothing is not fit.
 pub proof fn lemma_dc1_each_report_in_values(other: u32)
     requires
         other != PROTOCOL,
@@ -578,20 +768,37 @@ pub proof fn lemma_dc1_each_report_in_values(other: u32)
                 parent: true,
                 new_code: true,
             };
-            &&& spec_unfit(good) == None::<Unfit>
+            &&& spec_unfit(Some(good)) == None::<Unfit>
+            &&& spec_unfit(None::<ProcessReport>) == Some(
+                Unfit::NoReport,
+            )
             // Each alone.
-            &&& spec_unfit(ProcessReport { reads_files: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(ProcessReport { writes_files: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(ProcessReport { network: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(ProcessReport { programs: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(ProcessReport { parent: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(ProcessReport { new_code: true, ..good }) == Some(Unfit::NotConfined)
-            &&& spec_unfit(free) == Some(
+            &&& spec_unfit(Some(ProcessReport { reads_files: true, ..good })) == Some(
+                Unfit::NotConfined,
+            )
+            &&& spec_unfit(Some(ProcessReport { writes_files: true, ..good })) == Some(
+                Unfit::NotConfined,
+            )
+            &&& spec_unfit(Some(ProcessReport { network: true, ..good })) == Some(
+                Unfit::NotConfined,
+            )
+            &&& spec_unfit(Some(ProcessReport { programs: true, ..good })) == Some(
+                Unfit::NotConfined,
+            )
+            &&& spec_unfit(Some(ProcessReport { parent: true, ..good })) == Some(Unfit::NotConfined)
+            &&& spec_unfit(Some(ProcessReport { new_code: true, ..good })) == Some(
+                Unfit::NotConfined,
+            )
+            &&& spec_unfit(Some(free)) == Some(
                 Unfit::NotConfined,
             )
             // Another version, alone and with all the rest.
-            &&& spec_unfit(ProcessReport { protocol: other, ..good }) == Some(Unfit::OtherProtocol)
-            &&& spec_unfit(ProcessReport { protocol: other, ..free }) == Some(Unfit::OtherProtocol)
+            &&& spec_unfit(Some(ProcessReport { protocol: other, ..good })) == Some(
+                Unfit::OtherProtocol,
+            )
+            &&& spec_unfit(Some(ProcessReport { protocol: other, ..free })) == Some(
+                Unfit::OtherProtocol,
+            )
         }),
 {
 }
@@ -638,12 +845,30 @@ pub proof fn lemma_dc4_answers_in_values()
 {
 }
 
-/// DC-5. The most pixels, in values: 8192 pixels each way are just 256 MiB, and
-/// a larger side in the question lets no more through.
+/// DC-3, DC-5. The limits, in values: 8192 pixels each way are just 256 MiB, so
+/// are not quite 2896 by eight times that, and with one pixel more in the
+/// question the largest honest answer would no longer fit. A larger side in the
+/// question would let no more through.
 pub proof fn lemma_dc5_the_most_in_values()
     ensures
         MOST_PIXEL_BYTES == 268_435_456,
         MOST_FILE_BYTES == 536_870_912,
+        // What may be asked.
+        spec_askable(Bound::Longer(8_192), 536_870_912),
+        spec_askable(Bound::Shorter(2_896), 536_870_912),
+        spec_askable(Bound::Longer(0), 0),
+        spec_askable(Bound::Shorter(0), 0),
+        !spec_askable(Bound::Longer(8_193), 1),
+        !spec_askable(Bound::Shorter(2_897), 1),
+        !spec_askable(Bound::Longer(1), 536_870_913),
+        !spec_askable(Bound::Shorter(1), 536_870_913),
+        // The largest answer to the largest question, and to one pixel more.
+        spec_within(Bound::Shorter(2_896), 23_168, 2_896),
+        spec_answer_bytes(Bound::Shorter(2_896), 23_168, 2_896) == Some(268_378_112int),
+        spec_within(Bound::Shorter(2_897), 23_176, 2_897),
+        spec_answer_bytes(Bound::Shorter(2_897), 23_176, 2_897) is None,
+        spec_within(Bound::Longer(8_193), 8_193, 8_193),
+        spec_answer_bytes(Bound::Longer(8_193), 8_193, 8_193) is None,
         spec_answer_bytes(Bound::Longer(8_192), 8_192, 8_192) == Some(268_435_456int),
         spec_answer_bytes(Bound::Longer(u32::MAX), 8_192, 8_192) == Some(268_435_456int),
         spec_answer_bytes(Bound::Longer(u32::MAX), 8_193, 8_192) is None,
@@ -678,8 +903,8 @@ pub proof fn lemma_dc4_a_smaller_answer_fits(
 }
 
 /// DC-5. The most pixels never stand in the way of an honest answer to a
-/// question kyubi asks: with neither side over 8192 pixels, or the shorter one
-/// not over 2896, what is within the bound fits.
+/// question that may be asked: with neither side over 8192 pixels, or the
+/// shorter one not over 2896, what is within the bound fits.
 pub proof fn lemma_dc5_the_most_is_out_of_the_way(side: u32, width: int, height: int)
     ensures
         side <= 8_192 && spec_within(Bound::Longer(side), width, height) ==> spec_answer_bytes(
@@ -695,13 +920,52 @@ pub proof fn lemma_dc5_the_most_is_out_of_the_way(side: u32, width: int, height:
 {
 }
 
-/// DC-6. However its requests end, a file is handed over at most twice, and
-/// twice exactly when the first one ended without an answer and without a
-/// refusal.
+/// DC-6. However its requests end, there are at most two for one question, and
+/// two exactly when the first one ended without an answer and without a refusal.
+/// A second request has none after it.
 pub proof fn lemma_dc6_a_file_is_asked_at_most_twice(ends: Seq<Unanswered>)
     ensures
-        1 <= spec_times_asked(ends, 1) <= 2,
-        spec_times_asked(ends, 1) == 2 <==> ends.len() > 0 && ends[0] != Unanswered::Refused,
+        1 <= spec_times_asked(ends, false) <= 2,
+        spec_times_asked(ends, false) == 2 <==> ends.len() > 0 && ends[0] != Unanswered::Refused,
+        spec_times_asked(ends, true) == 1,
+{
+}
+
+/// DC-6, DC-10. Whatever was handed to a process and answered by it so far, it
+/// has at most three files in hand, and one that is given up when it ends or
+/// takes too long is alone in hand. So no other file that it had in hand can be
+/// to blame.
+pub proof fn lemma_dc10_who_is_given_up_was_alone(
+    steps: Seq<HandModel>,
+    which: int,
+    why: Unanswered,
+)
+    requires
+        0 <= which < spec_hand_after(steps).len(),
+        why == Unanswered::Ended || why == Unanswered::TookTooLong,
+    ensures
+        spec_hand_after(steps).len() <= 3,
+        !spec_asked_again(why, spec_hand_after(steps)[which]) ==> spec_hand_after(steps).len() == 1,
+{
+}
+
+/// DC-10. Runs, in values: three files go in beside each other and no fourth;
+/// one that comes for the second time waits until those are gone, and keeps all
+/// others out until it is gone itself.
+pub proof fn lemma_dc10_runs_in_values()
+    ensures
+        ({
+            let first = HandModel::Offered(false);
+            let second = HandModel::Offered(true);
+            let done = HandModel::Done(0);
+            &&& spec_hand_after(seq![first, first, first]) =~= seq![false, false, false]
+            &&& spec_hand_after(seq![first, first, first, first]) =~= seq![false, false, false]
+            &&& spec_hand_after(seq![first, second]) =~= seq![false]
+            &&& spec_hand_after(seq![first, done, second]) =~= seq![true]
+            &&& spec_hand_after(seq![second, first]) =~= seq![true]
+            &&& spec_hand_after(seq![second, second]) =~= seq![true]
+            &&& spec_hand_after(seq![second, done, first]) =~= seq![false]
+        }),
 {
 }
 

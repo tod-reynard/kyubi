@@ -10421,9 +10421,17 @@ Linux and macOS (D841). This record says how, for every kind of media.
   sizes may answer which question before a byte of the pixels is read,
   and anything else ends the process.
 
-- **When it ends or takes too long**, the picture in hand is asked for
-  once more in a new process, and after that refused. Starts that fail
-  wait longer each time (**proposed**: 1 second, doubled up to 64).
+- **When it ends or takes too long**, each picture in hand is asked for
+  once more, alone in a new process, and after that refused. Alone, so
+  that a file which ends every process is given up without taking
+  another with it. Starts that fail wait longer each time (**proposed**:
+  1 second, doubled up to 64). A start failed when the process gave no
+  permit: it did not run, did not report in time, spoke another version
+  of the messages, or was not confined. One that got its permit and
+  ended later is no failed start and brings no wait. Otherwise the
+  hostile files of one sender would hold up every picture of the
+  profile. The price is that an installation whose decoder dies on every
+  file starts it up to twice for each picture.
 
 - **Pictures**: one process for each profile, which works on three at
   once and holds at most 1.5 GiB (**proposed**).

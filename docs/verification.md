@@ -243,7 +243,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-9 | A received file is handed to a decoding process only under a permit, given exactly when the process speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; nothing over 512 MiB is handed over; an answer is believed only when its size keeps the bound that was asked for and has at most 256 MiB of pixels, whose number is said without overflow; a file whose process ended or took too long is handed over once more and never a third time, and one the process refused never again; after `n` failed starts in a row the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; at most three files are in hand beside each other, and one asked for the second time is alone; after `n` failed starts in a row the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -33872,52 +33872,67 @@ process that can reach nothing
 be given a file, which of its answers are believed, and what follows
 when it fails are choices over plain data, so under D15 the core makes
 them: `kyubi-core::decoding`, specified on 2026-12-23 by the
-verus-specifier. Not proved and not audited yet. Streaming a video is
-not covered; its rules get properties of their own.
+verus-specifier, audited and revised the same day. Not proved. Streaming
+a video is not covered; its rules get properties of their own.
 
 *Sketch (as specified):*
 
 ```rust
 pub const PROTOCOL: u32 = 1;
+pub const MOST_FILE_BYTES: u64 = 536_870_912;
+pub const MOST_LONGER_SIDE: u32 = 8_192;
+pub const MOST_SHORTER_SIDE: u32 = 2_896;
+pub const MOST_PIXEL_BYTES: u64 = 268_435_456;
+pub const MOST_IN_HAND: u32 = 3;
 pub struct ProcessReport { protocol: u32, reads_files: bool, writes_files: bool, network: bool,
     programs: bool, parent: bool, new_code: bool }
-pub enum Unfit { OtherProtocol, NotConfined }
+pub enum Unfit { OtherProtocol, NotConfined, NoReport }
 pub struct DecodePermit { /* private */ }
 pub enum Bound { Shorter(u32), Longer(u32) }
-pub struct Request { /* private: bound(), bytes() */ }
+pub struct Request { /* private: bound(), bytes(), again(), answer_bytes() */ }
 pub enum Unanswered { Ended, TookTooLong, Refused }
-pub enum NextStep { AskAgain, GiveUp }
+pub struct Again { /* private */ }
+pub enum NextStep { AskAgain(Again), GiveUp }
 pub struct Starts { /* private: none(), failures() */ }
-pub fn decode_permit(report: ProcessReport) -> (r: Result<DecodePermit, Unfit>);
-pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>);
-pub fn answer_bytes(bound: Bound, width: u32, height: u32) -> (r: Option<u64>);
-pub fn after_unanswered(why: Unanswered, asked_before: bool) -> (next: NextStep);
-pub fn after_start(starts: Starts, permit: Option<&DecodePermit>, now_ms: u64) -> (r: Starts);
+pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64)
+    -> (r: (Starts, Result<DecodePermit, Unfit>));
 pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64);
+pub fn may_hand_over(in_hand: u32, again_in_hand: bool, again: bool) -> (may: bool);
+pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>);
+pub fn request_again(permit: &DecodePermit, again: Again) -> (r: Request);
+impl Request { pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>); }
+pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep);
 ```
 
-**The caller** is `kyubi_media::decoder`, in the same feature. It holds
-one process with its two pipes, its `DecodePermit` and one `Starts`.
-What the shell is to do beside that:
+`DecodePermit`, `Request` and `Again` are tokens: each has private
+fields and no `Clone`.
 
-- **The report comes first.** `kyubi-decoder` confines itself, tries
-  what must fail (`kyubi_platform::reach`) and writes the version and
-  the six flags before it reads anything. The shell asks `decode_permit`
-  with what it read. A flag it was not told counts as `true`, and a
-  process that says nothing in time is a failed start.
-- **The permit stays with the process** and is dropped with it.
-- **What is written to the pipe takes a `Request` by value**, and
-  nothing else writes to it.
-- **A size is judged before room is made for its pixels.** The shell
-  passes the bound of the request the answer belongs to. On `None` it
-  ends the process, and every request that process had in hand is then
-  `Ended`.
-- **`asked_before` is kept with the file**, and is true from the second
-  hand-over on. A file that waits while no process could be started was
-  not handed over, so that does not count.
-- **Each start is counted once** with `after_start`, whether it got a
-  permit or not. A process that ends after it got one is no failed
-  start.
+**The caller** is `kyubi_media::decoder`, in the same feature. It holds
+one process with its two pipes, its `DecodePermit`, the requests that
+process has in hand and one `Starts`. What the shell is to do beside
+that:
+
+- **Each start is counted once** with `started`, whatever became of it.
+  `kyubi-decoder` confines itself, tries what must fail
+  (`kyubi_platform::reach`) and writes the version and the six flags
+  before it reads anything. The shell passes what it read, or `None`
+  when the program did not start, ended or did not report in time. A
+  flag it was not told counts as `true`.
+- **The permit stays with the process**, in the same value as its pipes,
+  and is dropped with it.
+- **A `Request` is sent once**, nothing else is written to the pipe, and
+  the shell keeps it while the process has the file in hand. It asks
+  `may_hand_over` first, with the number of requests in hand and whether
+  one of them is `again()`.
+- **A file asked for the second time goes before the others that wait**,
+  since it needs a process with nothing in hand. Otherwise a stream of
+  new files would keep it out.
+- **A size is judged before room is made for its pixels**, by the
+  request the answer belongs to. On `None` the shell ends the process,
+  and every request it had in hand is then `Ended`.
+- **Each request that got no whole answer goes to `after_unanswered`.**
+  An `Again` waits there for the next process. A file that waits before
+  it has a request was not handed over, so that does not count.
 - **The clock is monotonic**, in milliseconds, and one for a `Starts`.
 
 **Properties.** DC-1, DC-3, DC-4 and DC-5 are the ones for the owner to
@@ -33925,52 +33940,58 @@ read: a wrong DC-1 or DC-3 hands a hostile file to a decoder that can
 reach the user's data, and a wrong DC-4 or DC-5 believes a process that
 was taken over.
 
-- DC-1. When a permit is given. Exactly when the process speaks kyubi's
-  version of the messages and reported that none of the six things it
-  tried worked: to read a file, to make one, to use a network, to start
-  a program, to reach the process that started it, to make code. Nothing
-  else makes a permit, and it cannot be copied. Second statements: the
-  clause of `decode_permit` on `Ok`, the last clause of `request`, which
-  holds of every permit there is, and `lemma_dc1_each_report_in_values`.
+- DC-1. When a permit is given. Exactly when the process reported,
+  speaks kyubi's version of the messages, and reported that none of the
+  six things it tried worked: to read a file, to make one, to use a
+  network, to start a program, to reach the process that started it, to
+  make code. Nothing else makes a permit, and it cannot be copied.
+  Second statements: the clause of `started` on `Ok`, the last clause of
+  `request` and of `request_again`, which hold of every permit there is,
+  and `lemma_dc1_each_report_in_values`.
 
-- DC-2. What the log is told when there is none: another version exactly
-  when it speaks one, whatever else it reported; not confined exactly
-  when it speaks kyubi's and one of the six worked. Second statements:
-  the clauses of `decode_permit` on each reason and
-  `lemma_dc1_each_report_in_values`.
+- DC-2. What the log is told when there is none: no report exactly when
+  there is none; another version exactly when the process speaks one,
+  whatever else it reported; not confined exactly when it speaks kyubi's
+  and one of the six worked. Second statements: the clauses of `started`
+  on each reason and `lemma_dc1_each_report_in_values`.
 
-- DC-3. What is handed over. A file of at most 512 MiB (536,870,912
-  bytes) and none larger, with the bound and the length that were asked
-  for, and only under a permit, so only to a process that DC-1 lets
-  through. A larger file is not decoded at all. Second statements: the
-  contract of `request` is in literal terms, `Request::bytes` says for
-  every request that it is within the limit, and
-  `lemma_dc5_the_most_in_values` gives the limit.
+- DC-3. What may be asked. For a file of at most 512 MiB (536,870,912
+  bytes), a picture whose bound is `Longer` of at most 8192 pixels or
+  `Shorter` of at most 2896; for nothing beyond either limit; with the
+  bound and the length that were given; and only under a permit, so only
+  of a process that DC-1 lets through. What is beyond them is not
+  decoded at all. Second statements: the literal clauses of `request`;
+  `Request::bound` and `Request::bytes`, which say for every request
+  that it is within the limits; and `lemma_dc5_the_most_in_values`.
 
 - DC-4. Which answers fit. Exactly those with at least one pixel each
-  way that keep the bound, and DC-5's limit. `Shorter(side)`, for
-  avatars and stickers: the shorter side is at most `side` and the
-  longer at most eight times `side`. `Longer(side)`, for previews, the
-  viewer and a frame of an animation: neither is over `side`. Which side
-  is the width does not matter, and what is smaller than an answer that
-  fits, and not empty, fits. Second statements: the clause of
-  `answer_bytes` on `Some`, each side by itself;
+  way that keep the bound of the request. `Shorter(side)`, for avatars
+  and stickers: the shorter side is at most `side` and the longer at
+  most eight times `side`. `Longer(side)`, for previews, the viewer and
+  a frame of an animation: neither is over `side`. Which side is the
+  width does not matter, and what is smaller than an answer that fits,
+  and not empty, fits. Second statements: the clause of
+  `Request::answer_bytes` on `Some`, each side by itself;
   `lemma_dc4_answers_in_values`; and `lemma_dc4_a_smaller_answer_fits`.
 
 - DC-5. How many bytes follow. Four for each pixel, without overflow,
-  and never more than 256 MiB (268,435,456), whatever was asked: an
-  answer with more does not fit. The limit refuses no answer within the
-  bound for `Longer` up to 8192 pixels and `Shorter` up to 2896. Second
-  statements: the clauses of `answer_bytes` with both numbers written
-  out, `lemma_dc5_the_most_in_values` and
+  and never more than 256 MiB (268,435,456). That limit refuses no
+  answer within the bound, since DC-3 lets no bound be asked for whose
+  largest picture would pass it, and 8192 and 2896 are the largest sides
+  of which that is true. Second statements: the clauses of
+  `Request::answer_bytes`, of which the one on `Some` names no limit and
+  the last gives both numbers; `lemma_dc5_the_most_in_values`; and
   `lemma_dc5_the_most_is_out_of_the_way`.
 
-- DC-6. What follows a request without a whole answer. The file is
-  handed over once more, to a new process, exactly when the process
-  ended or took too long and it was the first time. After the second
-  time, and after the process itself refused the file, it is given up.
-  So no file is handed over more than twice. Second statements: the
-  clauses of `after_unanswered` on each step, and
+- DC-6. What follows a request without a whole answer. A second one,
+  with the same bound and length, exactly when the process ended or took
+  too long and it was a first one. After the second one, and after the
+  process itself refused the file, it is given up. The types hold this:
+  `after_unanswered` takes the request, only it makes an `Again`,
+  `request_again` takes that, and what it makes is marked as the second.
+  So one question leads to at most two requests. Second statements: the
+  clauses of `after_unanswered` on each step, those of `request` and
+  `request_again` on the mark, and
   `lemma_dc6_a_file_is_asked_at_most_twice`, over every run of ends.
 
 - DC-7. When a process may be started again. At once with no failed
@@ -33982,13 +34003,23 @@ was taken over.
   and `lemma_dc7_the_wait_is_enough_and_needed`.
 
 - DC-8. Which failed starts count. Those in a row: a start that got a
-  permit takes the count to none, and each other adds one, up to
-  `u32::MAX`, and is the one the wait runs from. Second statements: the
-  literal clauses of `after_start`, and
+  permit takes the count to none, and each other, whatever the reason,
+  adds one, up to `u32::MAX`, and is the one the wait runs from. Second
+  statements: the literal clauses of `started`, and
   `lemma_dc8_only_failures_in_a_row_count`, over every run of starts.
 
 - DC-9. Totality. No function has a precondition, none panics or
   overflows, and each depends on its arguments alone.
+
+- DC-10. What is in hand together. A file is handed over for the first
+  time exactly when the process has fewer than three in hand and none of
+  them for the second time, and for the second time exactly when it has
+  none in hand. So a file that is given up because its process ended or
+  took too long was alone in hand, and no other file in hand can be to
+  blame. Second statements: the literal clauses of `may_hand_over`;
+  `lemma_dc10_runs_in_values`; and
+  `lemma_dc10_who_is_given_up_was_alone`, over every run of files
+  offered and answered.
 
 **Readings chosen**, where D850 is silent or leaves room:
 
@@ -34000,6 +34031,8 @@ was taken over.
 - **A file of exactly 512 MiB is handed over, and so is an empty one**,
   which the process then refuses. The limit is on the file, not on the
   message round it.
+- **A larger side is refused, not lowered** to the largest that may be
+  asked for. The shell asks for a smaller picture if it wants one.
 - **A bound of 0 counts as 1**, as in `fit` and `inside` of
   `kyubi-media`; read as "at most 0 pixels" no answer could fit, and the
   process would end for an honest one.
@@ -34009,15 +34042,19 @@ was taken over.
   than the picture is fits, since the core is not told the picture's own
   size, and a taken-over process can show what it likes in any case.
 - **A process the shell ended counts as one that ended**, also when it
-  gave an answer that does not fit. D850 has any such answer end the
-  process, and does not say what becomes of the file; the file may be
-  another's victim, since a process works on three.
+  gave an answer that does not fit. The file may be another's victim,
+  since a process works on three.
 - **An answer that breaks off is no answer.** The file is then asked for
   again.
-- **The start that got a permit resets the count**, and what the process
-  does later does not raise it. So a process that ends at each file is
-  started again at once each time; DC-6 bounds that by two starts for
-  each file.
+- **Only a file asked for the second time is alone.** The first time
+  three go together, so a file that ends its process costs those beside
+  it a second request.
+- **`may_hand_over` goes by the count.** With nothing in hand,
+  `again_in_hand` is false; if the shell says otherwise, a second
+  request may go and a first one may not.
+- **A process that got its permit and ended later is no failed start**
+  ([D850](architecture.md#decision-records) says why). DC-6 bounds what
+  that costs by two starts for each file.
 - **The wait runs from the time the failure was counted**, not from when
   the process was started.
 
@@ -34026,20 +34063,29 @@ was taken over.
 - That the report is true. A process that lies here would have to be
   taken over before it was given anything. What `reach` tries is what is
   known: a system call it does not try is not covered.
+- That memory is limited. It is not part of the report, since macOS
+  enforces no limit; the CI test of the confined process checks it on
+  Linux and Windows.
 - That the shell uses a permit for the process it was issued for, and
-  drops it when that ends: nothing in it names a process. Likewise that
-  an answer is judged by the bound of its own request.
-- That a file which ends processes harms no other. A process works on
-  three files at once, and one that ends it takes the others with it. If
-  all three are asked for again together, the same file can end the
-  second process too, and the others are given up with it. The core does
-  not know which was to blame; a shell that hands a file over alone the
-  second time makes sure that only the guilty one is given up.
-- How long "too long" is, how many files are in hand at once, and what
-  the pixels show.
+  drops it when that ends: permits are not numbered. The shell keeps
+  each in the same value as its process's pipes. Likewise that a second
+  request goes to a new process, that an answer is judged by its own
+  request, and that each request is sent once.
+- That a file is handed over at most twice in all. DC-6 bounds one
+  question. A later question for the same file, under another bound or
+  after it was given up, is a new one. The shell remembers the files
+  that were refused or given up for the life of the account's actor.
+- That `started` is called once for each start, and that the shell tells
+  `may_hand_over` truly what is in hand.
+- That a file which takes a process over harms no other. While it runs
+  it can refuse or falsify the others in hand, and a refusal is final.
+  It can also stay quiet and end when a later file is in hand; the
+  second time that is a file of which DC-10 only says that it was alone
+  in hand, not that its process had decoded nothing before.
+- How long "too long" is, and what the pixels show.
 - What becomes of the files that wait while no process can be started.
   D841 has them shown as files; nothing here says after how many starts.
-- That `u64` pixel counts fit the machine's memory.
+- That the pixels fit the machine's memory.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34266,7 +34312,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
-| The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850 and the prose of DC-1 to DC-9: `decode_permit` over all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `after_unanswered` over every input; and random runs of starts and times against the waits of D850 written out as a table |
+| The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850 and the prose of DC-1 to DC-10: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `after_unanswered` over every end of a first and of a second request; `may_hand_over` over every input up to a few more than three in hand; and random runs of starts and times against the waits of D850 written out as a table |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 

@@ -5629,7 +5629,7 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] The tests of the decoding process's decisions (DC-1 to DC-9,
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
       component 153;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
