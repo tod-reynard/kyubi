@@ -5996,3 +5996,21 @@ Backfilled on 2026-12-19 (issue 2).
   lemma calls `lemma_best_source` instead and takes 1.5 million units.
   Its statement is unchanged.
 - **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, clippy and `inventory` on blocking one device, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` and the
+  `inventory` tests of `kyubi-e2e`, in the cloud container.
+- **Change under test**: D444 as a whole, with the vendored
+  `matrix-sdk-crypto`.
+- **What failed**: clippy compiled the vendored crate's own tests, whose
+  crates and files the copy leaves out (218 errors), and named eight
+  smaller things in kyubi's own code; `inventory` found a test's use of
+  `Room::decrypt_event` that was no sanctioned site, and an inventory
+  row that named a module where it needs a function.
+- **Cause**: `members = ["crates/*"]` takes in every vendored copy with
+  its test targets.
+- **Bug**: none.
+- **Follow-up**: the root workspace excludes the copy; the site is
+  listed and the row names `carry_out`.
+- **Model**: Claude Opus 5.6 in Claude Code.

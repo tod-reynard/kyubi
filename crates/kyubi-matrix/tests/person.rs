@@ -786,7 +786,7 @@ async fn a_known_device_is_blocked_at_once() {
         assert_eq!(rig.said().await, (id, BlockSaid::Done));
         rig.open(Cause::Restored);
         let read = rig.next(|_| true).await;
-        assert!(read.devices[0].handle() == of.device);
+        assert_eq!(read.devices[0].handle(), of.device);
         let blocked = read.devices[0].facts.trust == Trust::Blocked;
         assert_eq!(blocked, matches!(act, BlockAct::Set), "act {id}");
         assert_eq!(read.devices[0].reads == DeviceReads::Blocked, blocked);

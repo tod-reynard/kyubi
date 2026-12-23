@@ -31579,7 +31579,7 @@ this specification):
 | `device.own_user` | `user_id`, through the same `Deref`, is the client's own |
 | `device.this` | the user ID and the device ID are the client's own. matrix-sdk-crypto's `Device::is_our_own_device` is not reachable: matrix-sdk's `Device` dereferences to `DeviceData`, which lacks it |
 
-For PV-18 to PV-29 the shell, being written at the same time, supplies:
+For PV-18 to PV-29 the shell supplies:
 
 - `accounts`, of `looked_through` and `shared_rooms`: every account of
   the window's profile and no other's, in the order of the rail, since a
@@ -31637,7 +31637,8 @@ For PV-18 to PV-29 the shell, being written at the same time, supplies:
 - `accounts` of `next_account`: those of one `SharedRoom`, and `at` what
   `opens_as` answers for it now. What it answers becomes `chosen`.
 
-For PV-30 to PV-38 the shell, not written yet, is to supply:
+For PV-30 to PV-38 the shell (`account/device_blocks.rs` and
+`workspace/device_blocks.rs`) supplies:
 
 - `device` of `block_button`: the facts of `device_reads`, read through
   the panel's account, with `accounts` as for `looked_through`. The

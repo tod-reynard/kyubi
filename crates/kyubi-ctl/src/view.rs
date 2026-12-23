@@ -907,6 +907,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms_asked,
             rooms_note,
             selected,
+            device: selected_device,
+            block,
             chat,
             report,
         } => {
@@ -937,8 +939,28 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.clone());
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
+                    .with_ref(device.reference.clone())
                     .attr("reads", device.reads.clone())
-                    .flag("this", device.this);
+                    .flag("this", device.this)
+                    .attr_opt("button", device.button.clone())
+                    .flag(
+                        "selected",
+                        selected_device.as_ref() == Some(&device.reference),
+                    );
+                for (what, accounts) in [
+                    ("blocked_by", &device.blocked_by),
+                    ("blocking", &device.blocking),
+                ] {
+                    let joined = (!accounts.is_empty()).then(|| accounts.join(" "));
+                    item = item.attr_opt(what, joined);
+                }
+                for failed in &device.block_failed {
+                    item = item.child(
+                        Node::new("status", "not blocked")
+                            .attr("account", failed.account.clone())
+                            .attr("why", failed.why.clone()),
+                    );
+                }
                 item.text.clone_from(&device.name);
                 panel = panel.child(item);
             }
@@ -958,6 +980,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("selected", selected.as_ref() == Some(&room.reference));
                 item.text = Some(room.name.clone());
                 panel = panel.child(item);
+            }
+            if let Some(ask) = block {
+                panel = panel.child(
+                    Node::new("alertdialog", ask.text.clone())
+                        .attr("device", ask.device.clone())
+                        .attr("act", ask.act.clone())
+                        .attr("all", ask.all.join(" "))
+                        .attr("others", ask.others.join(" ")),
+                );
             }
             if let Some(chat) = chat {
                 panel = panel.child(

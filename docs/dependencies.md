@@ -65,6 +65,7 @@ open to revision before code depends on it) or **open**.
   - [Dev-only crates: automation and end-to-end tests](#dev-only-crates-automation-and-end-to-end-tests)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
+- [matrix-sdk-crypto: a patched copy](#matrix-sdk-crypto-a-patched-copy)
 - [SQLite: bundled](#sqlite-bundled)
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
@@ -505,7 +506,7 @@ releases, never git `main`.
 | `matrix-sdk` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; `kyubi-feature-*` through `kyubi-matrix` | keep defaults (`e2e-encryption`, `automatic-room-key-forwarding`, `sqlite`, `rustls-aws-lc-rs`). Add `bundled-sqlite`, `qrcode` (QR login), `sso-login` (legacy SSO; starts a local `axum` server). Add `unstable-msc4388` and `unstable-msc4354` only when a default-set feature module needs them ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `socks` not needed: it only forwards to `reqwest/socks`, which `kyubi-net` enables | API; [research/matrix-sdk.md](research/matrix-sdk.md#1-versions-and-msrv-verified-source) (R). Every matrix-sdk crate moved from 0.20.0 to 0.20.1 on 2026-12-21 for RUSTSEC-2026-0699 to RUSTSEC-2026-0704 (patched in `>= 0.20.1`, which `cargo deny` reported that day), inside the publish-age cooldown, which was waived for that one `cargo update -p matrix-sdk --precise 0.20.1`; the manifests' `0.20.0` requirements already allow it. Its CHANGELOG lists two security fixes and the base and UI crates none; the source diff from 0.20.0 changes no public item (read 2026-12-21) |
 | `matrix-sdk-ui` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; dev, since 2026-12-13, `kyubi-ui` (the custom-event T0 test) | default `rustls-aws-lc-rs` (= `matrix-sdk/rustls-aws-lc-rs`), kept. `experimental-search` (= `matrix-sdk/experimental-search`) left on 2026-12-22 with `matrix-sdk-search`, tantivy and some forty crates below them: the search view reads the event cache instead (D360). Its `unstable-msc4354` forwards to matrix-sdk's; other opt-ins are `unstable-msc3956`, `unstable-msc4274`, `unstable-msc4426`, `unstable-msc4546` | API |
 | `matrix-sdk-base` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`, directly: the crypto settings types matrix-sdk does not re-export ([crate map](architecture.md#crate-map)) | none of its own. Its default set is empty, and `e2e-encryption` arrives through matrix-sdk's default (API, read 2026-11-29). `testing` only as a dev feature | API. Since 2026-12-21 the workspace requires `0.20.1` of `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` and `matrix-sdk-test`, the release that fixes RUSTSEC-2026-0699 to RUSTSEC-2026-0704 ([bug-ledger.md](bug-ledger.md), B91), so no resolve can fall back to 0.20.0 |
-| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API |
+| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API. Since 2026-12-23 `matrix-sdk-crypto` is [a patched copy](#matrix-sdk-crypto-a-patched-copy) (D444) |
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
@@ -1079,6 +1080,18 @@ A ring provider is the alternative: matrix-sdk and matrix-sdk-ui with
 defaults off, reqwest with `rustls-no-provider`, and kyubi installing
 ring itself. Its Windows build needs and whether matrix-sdk works that
 way have not been checked, so it is not proposed.
+
+## matrix-sdk-crypto: a patched copy
+
+Since 2026-12-23 ([D444](architecture.md#decision-records))
+`[patch.crates-io]` of the root workspace puts
+[crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
+place of `matrix-sdk-crypto` 0.20.1: upstream's source with four
+changes, each marked "Kyubi (D444)", so that a device the user blocked
+is given no room key under any setting. A bump of matrix-sdk copies the
+crate again with the same four, and the `device_block` tests of
+`kyubi-matrix` fail if one is forgotten. It goes when an upstream
+release keeps all four.
 
 ## SQLite: bundled
 

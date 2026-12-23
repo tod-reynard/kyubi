@@ -3389,10 +3389,12 @@ and copied, and are in no label, accessibility ID or snapshot (D92).
 #### Profile
 
 *Built (2026-12-22):* who somebody is
-([D440 to D443](architecture.md#decision-records),
-`workspace/person.rs` and, for what the other accounts of the profile
-add, `workspace/shared_rooms.rs`; `kyubi-matrix`'s `account/person.rs`;
-what it asks, lists and says is decided by `kyubi-core::person`,
+([D440 to D444](architecture.md#decision-records),
+`workspace/person.rs`, for what the other accounts of the profile add
+`workspace/shared_rooms.rs`, and for blocking a device
+`workspace/device_blocks.rs`; `kyubi-matrix`'s `account/person.rs` and
+`account/device_blocks.rs`; what it asks, lists and says is decided by
+`kyubi-core::person`,
 [verification.md §111](verification.md#111-person-panel)). It opens for
 the sender of a message or for a member of a room, with a click on their
 avatar or name, *Show profile* in the menu, `u`, or the palette. It
@@ -3432,6 +3434,21 @@ not keep their list up to date by itself (D441). Names of devices that
 the panel's account was not given come through an account of yours on
 the person's homeserver, if there is one, and the view says which.
 
+Since 2026-12-23 each device of another person has a **Block** button
+(D444). It asks first, under the device, and says what a block does and
+what it does not: the device gets no key from the next message on, keeps
+what it could read, is told, and the person's other devices can pass on
+what they read. Where the profile has several accounts the question
+names the view's own and has a second answer, for every account of the
+profile that shares a room with the person and does not block the device
+yet, and it names those too. Where the accounts differ, a third answer
+does the reverse for the others alone. A blocked device is shown as
+blocked and has *Unblock* in the button's place, which asks the same
+way; a line under it names the other accounts that block it, those that
+first have to ask for the device, and those that could not block it,
+with the reason. An act goes on when the view closes; what fails then is
+said in the status line. The user's own devices have no button.
+
 | Keys | Action |
 |---|---|
 | `m` | open the direct chat with them, or ask whether to start one (`person::Message`): `enter` starts it (`person::StartChat`), `escape` drops the question (`person::CancelChat`) |
@@ -3445,18 +3462,21 @@ the person's homeserver, if there is one, and the view says which.
 | `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a shared room or space (`person::SelectNextRoom`, `SelectPreviousRoom`) |
 | `enter` | open the selected one (`person::OpenRoom`), as a click on it does |
 | `a` | have the selected one open as the next of your accounts in it (`person::NextAccount`); a click on a badge opens it as that account at once |
+| `]` / `[`, `alt-shift-down` / `alt-shift-up` | select a device (`person::SelectNextDevice`, `SelectPreviousDevice`); the keys are on a device or on a room, never on both |
+| `shift-b`, `shift-delete` | block the selected device or lift its block (`person::BlockDevice`), which asks: `enter` or `y` for this account (`person::BlockHere`), `a` or `alt-enter` for all of them (`person::BlockForAll`), `o` or `shift-enter` for the reverse for the others alone (`person::BlockForOthers`), `escape` or `n` for neither (`person::CancelBlock`) |
 | `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
 | `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
 
-Key context `Navigation Person`, and `Navigation Person chat_asking`
-while it asks about the chat. The snapshot's `person` model (automation
-protocol 51; the accounts, the roles and the spaces since 64) names the
-person by key and the shared rooms by numbers of the window's own, and
-has the texts, redacted unless values are asked for. The user ID and the
-device IDs are drawn and copied and are in no label, accessibility ID or
-snapshot, and the snapshot only counts the fields kyubi does not know
-(D92). A saved window names the person by their user ID, in the sealed
-file alone, as it names rooms.
+Key context `Navigation Person`, `Navigation Person chat_asking` while
+it asks about the chat, and `Navigation Person block_asking` while it
+asks about a device. The snapshot's `person` model (automation protocol
+51; the accounts, the roles and the spaces since 64, the blocks since
+65) names the person by key, the shared rooms and the devices by numbers
+of the window's own, and has the texts, redacted unless values are asked
+for. The user ID and the device IDs are drawn and copied and are in no
+label, accessibility ID or snapshot, and the snapshot only counts the
+fields kyubi does not know (D92). A saved window names the person by
+their user ID, in the sealed file alone, as it names rooms.
 
 #### Verification panel
 

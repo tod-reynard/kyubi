@@ -5,6 +5,10 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A vendored copy whose own tests need files and crates it does not bring
+# (D444). It is built as a dependency alone, and no check of the workspace
+# compiles its tests.
+exclude = ["crates/matrix-sdk-crypto"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.

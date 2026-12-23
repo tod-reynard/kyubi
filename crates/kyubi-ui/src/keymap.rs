@@ -904,8 +904,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::person_actions as person;
         const FROM: &str = "(Timeline || ThreadPanel && !send_confirming || EventPanel || Members && !chat_asking) \
              && !Input";
-        const PERSON: &str = "Person && !Input && !chat_asking";
+        const PERSON: &str = "Person && !Input && !chat_asking && !block_asking";
         const ASKING: &str = "Person && chat_asking && !Input";
+        const BLOCKING: &str = "Person && block_asking && !Input";
         rows.extend([
             bare("u", person::Open::default(), FROM),
             bare("shift-u", person::OpenRight::default(), FROM),
@@ -935,6 +936,20 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PERSON),
             all("enter", person::StartChat, ASKING),
             all("escape", person::CancelChat, ASKING),
+            bare("]", person::SelectNextDevice, PERSON),
+            all("alt-shift-down", person::SelectNextDevice, PERSON),
+            bare("[", person::SelectPreviousDevice, PERSON),
+            all("alt-shift-up", person::SelectPreviousDevice, PERSON),
+            bare("shift-b", person::BlockDevice::default(), PERSON),
+            all("shift-delete", person::BlockDevice::default(), PERSON),
+            all("enter", person::BlockHere, BLOCKING),
+            bare("y", person::BlockHere, BLOCKING),
+            bare("a", person::BlockForAll, BLOCKING),
+            all("alt-enter", person::BlockForAll, BLOCKING),
+            bare("o", person::BlockForOthers, BLOCKING),
+            all("shift-enter", person::BlockForOthers, BLOCKING),
+            all("escape", person::CancelBlock, BLOCKING),
+            bare("n", person::CancelBlock, BLOCKING),
         ]);
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line

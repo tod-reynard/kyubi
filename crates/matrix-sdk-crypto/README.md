@@ -26,7 +26,8 @@ that make the block of a single device hold (D444 in
   need no crate kyubi has no other use for. The dependencies of
   upstream's tests are left out, and those tests are not built here;
   `crates/kyubi-matrix/tests/device_block.rs` holds the changes to their
-  promise.
+  promise. The root workspace excludes the copy, so that no check of the
+  workspace compiles them.
 - **How it takes effect:** `[patch.crates-io]` in the root `Cargo.toml`.
 - **Re-vendoring:** with each new matrix-sdk version, copy the crate
   again and make the same four changes, unless upstream has them.

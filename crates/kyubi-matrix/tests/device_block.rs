@@ -252,6 +252,10 @@ impl World {
     }
 
     /// Hands `client` what was sent to it, and whether it can then read.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "what the library itself reads of an invented room is what is tested"
+    )]
     async fn reads(&self, client: &Client, event: &Raw<AnySyncTimelineEvent>) -> bool {
         self.deliver(client).await;
         let room = client.get_room(tea()).expect("Bob is in it");

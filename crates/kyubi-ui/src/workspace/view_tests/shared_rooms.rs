@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
-use kyubi_core::person::DeviceReads;
+use kyubi_core::person::{DeviceReads, Trust};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
@@ -26,8 +26,8 @@ use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 use super::super::person::actions as person;
 use super::super::{PanelKind, Workspace};
 use super::person::{
-    HANA, Heard, details, focused, in_room_of, knowing, model, said, seen, settle, status, tell,
-    text,
+    HANA, Heard, details, facts, focused, in_room_of, knowing, model, said, seen, settle, status,
+    tell, text,
 };
 use crate::snapshot::{ModelSnap, PersonRoomSnap};
 
@@ -51,7 +51,7 @@ fn without(room: SeenRoom) -> SeenRoom {
 }
 
 /// What an account that asked nothing yet knows: that it is in `rooms`.
-fn knows(rooms: Vec<SeenRoom>) -> Seen {
+pub(super) fn knows(rooms: Vec<SeenRoom>) -> Seen {
     Seen {
         own: false,
         rooms: Arc::new(rooms),
@@ -59,11 +59,12 @@ fn knows(rooms: Vec<SeenRoom>) -> Seen {
         follows: false,
         names: Arc::default(),
         names_asked: Asked::No,
+        blocks: Arc::default(),
     }
 }
 
 /// The view of the first of `count` accounts on Hana, opened by key.
-fn viewed(
+pub(super) fn viewed(
     cx: &mut TestAppContext,
     count: usize,
 ) -> (Entity<Workspace>, Vec<Heard>, &mut VisualTestContext) {
@@ -80,7 +81,7 @@ fn viewed(
 
 /// What the first account knows of Hana, whose devices have names, in
 /// `rooms`.
-fn in_rooms(rooms: Vec<SeenRoom>) -> PersonDetails {
+pub(super) fn in_rooms(rooms: Vec<SeenRoom>) -> PersonDetails {
     PersonDetails {
         rooms: Arc::new(rooms),
         ..details()
@@ -96,7 +97,12 @@ fn nameless(rooms: Vec<SeenRoom>) -> PersonDetails {
     read
 }
 
-fn looked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, account: usize, seen: Seen) {
+pub(super) fn looked(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    account: usize,
+    seen: Seen,
+) {
     workspace.update(cx, |ws, cx| {
         let event = PersonEvent::Looked {
             who: who(),
@@ -107,7 +113,7 @@ fn looked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, account: us
     settle(cx);
 }
 
-fn wait(cx: &mut VisualTestContext, time: Duration) {
+pub(super) fn wait(cx: &mut VisualTestContext, time: Duration) {
     cx.executor().advance_clock(time);
     settle(cx);
 }
@@ -154,7 +160,7 @@ fn names(
     }
 }
 
-fn click(cx: &mut VisualTestContext, selector: String) {
+pub(super) fn click(cx: &mut VisualTestContext, selector: String) {
     let selector: &'static str = selector.leak();
     let at = cx
         .debug_bounds(selector)
@@ -451,6 +457,7 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
         id: "THIRD".to_owned(),
         reads: DeviceReads::Reads,
         this: false,
+        facts: facts(Trust::Unset),
     });
     tell(&workspace, cx, read);
     for account in [1, 2] {
@@ -492,6 +499,7 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
             id: "THIRD".to_owned(),
             reads: DeviceReads::Reads,
             this: false,
+            facts: facts(Trust::Unset),
         });
         read
     });

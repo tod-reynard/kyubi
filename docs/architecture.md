@@ -9526,8 +9526,11 @@ D440's *No blocking of single devices yet*.
   given no key of the account that blocks it, in any room, whatever
   `send_to` says. It keeps what it could already read, and the person's
   other devices, or anybody else in the room, can still pass on what
-  they read. The question says so in plain words, and that the block is
-  no secret: the device is told that it was blocked
+  they read. Some apps do so by themselves: a client built on matrix-sdk
+  gives a key its user received to that user's other verified devices
+  when they ask, and puts it in the user's key backup, which those
+  devices read. The question says so in plain words, and that the block
+  is no secret: the device is told that it was blocked
   (`m.room_key.withheld` with the code `m.blacklisted`), as every client
   with such a block does.
 - **The key changes first.** A room key the device already has is not

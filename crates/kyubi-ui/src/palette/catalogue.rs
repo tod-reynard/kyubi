@@ -950,6 +950,48 @@ pub(crate) const ROWS: &[Row] = &[
         "person::CancelChat",
         "Do not start the direct chat",
     ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectNextDevice",
+        "Select this person's next device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectPreviousDevice",
+        "Select this person's previous device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::BlockDevice",
+        "Block the selected device, or lift its block",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockHere",
+        "Block or unblock the device for this account",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForAll",
+        "Block or unblock the device for all of your accounts",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForOthers",
+        "Do the reverse for your other accounts alone",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::CancelBlock",
+        "Leave the device as it is",
+    ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
     one(

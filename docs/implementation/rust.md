@@ -668,7 +668,9 @@ Each sanctioned function carries
   and by the requesting account in its own client under an
   `OwnReadPermit` (KS-45, D114). `clippy.toml` holds the entry since
   2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
-  use in its reason since D114.
+  use in its reason since D114. Dev-only exception (2026-12-23): the
+  `reads` of `kyubi-matrix/tests/device_block.rs`, by which an invented
+  account shows whether it got the key of an invented message.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,

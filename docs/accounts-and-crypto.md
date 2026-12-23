@@ -1767,6 +1767,14 @@ pooled results the account shows
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
 
+Under every value of `encryption.send_to` a device the user blocked in
+its owner's [profile view](ui-and-keyboard.md#profile) gets no key
+([D444][dr], built 2026-12-23): not with a message, not when it asks for
+one, and not with a room's shared history. Upstream's
+`IdentityBasedStrategy` does not look at the block, so kyubi builds with
+a patched copy of matrix-sdk-crypto
+([dependencies.md](dependencies.md#matrix-sdk-crypto-a-patched-copy)).
+
 ### Shields
 
 **Status: decided ([D135][dr]) for the non-strict shield; strict mode

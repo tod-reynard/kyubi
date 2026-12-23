@@ -201,7 +201,7 @@ impl Blocks {
             turn,
             _busy: self.busy.raise(),
         };
-        tasks.spawn(run.to_its_end().in_current_span());
+        tasks.spawn(run.carry_out().in_current_span());
     }
 }
 
@@ -222,7 +222,7 @@ struct Run {
 }
 
 impl Run {
-    async fn to_its_end(self) {
+    async fn carry_out(self) {
         let mut asked = DevicesAsked::Not;
         let said = loop {
             match self.step(asked).await {

@@ -1703,19 +1703,16 @@ What M6 built is under Done. What is left of the rules in
       ([D89](docs/architecture.md#decision-records)) and amended the
       same day; the verus-prover proved the bodies and every lemma that
       day (ledger entry "Person panel (blocking one device), verified").
-      Left: the test `a_signed_device_reads_until_it_is_blocked` of
-      `kyubi-matrix`, which still expects upstream's answer and fails on
-      the new body of `device_reads`; the shell's side, in the same
-      feature; the owner's reading of the top-level statements (the
-      component is on the high-stakes list); and the independent
-      mutation pass ([D84](docs/architecture.md#decision-records)), of
-      which the prover ran mutants 124 and 129 to 133. Done when all
-      four are, and the ledger says so.
+      The shell's side landed with it. Left: the owner's reading of the
+      top-level statements (the component is on the high-stakes list);
+      and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), of which the
+      prover ran mutants 124 and 129 to 133. Done when both are, and the
+      ledger says so.
 
 - [ ] What the profile view leaves out
-      ([D440 to D443](docs/architecture.md#decision-records), built
+      ([D440 to D444](docs/architecture.md#decision-records), built
       2026-12-22 and 2026-12-23). Proposed, each on its own:
-  - blocking one device ([Q740](docs/open-questions.md#for-the-user));
   - the person's permalink, and moderation (kick, ban, change of role)
     where the account may;
   - the profile from a mention in a message, a reader's avatar, a
@@ -10180,6 +10177,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] One device of a person can be blocked (2026-12-23,
+      [D444](docs/architecture.md#decision-records), Q740). The profile
+      view's *Block* button and `shift-b` ask first, for one account or
+      for all of the profile's that share a room with the person, and
+      the device gets no key from the next message on under every value
+      of `encryption.send_to`, for which `crates/matrix-sdk-crypto`
+      patches upstream. Evidence: `kyubi-matrix`'s `device_block` tests
+      with real keys and the four of `person` that block a device, and
+      `kyubi-ui`'s `view_tests::device_blocks`.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are

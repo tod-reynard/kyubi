@@ -22,7 +22,8 @@
 //! or built again) is dropped.
 //!
 //! The accounts a person view looks through take their turns here too (D442,
-//! `shared_rooms.rs`).
+//! `shared_rooms.rs`), and those that ask for a device to block it (D444,
+//! `device_blocks.rs`).
 
 use std::time::{Duration, Instant};
 
@@ -134,6 +135,12 @@ impl Workspace {
                 }
                 self.person_turn(account, whom, cause, cx);
             }
+            Ask::Block {
+                account,
+                of,
+                id,
+                parts,
+            } => self.block_turn(account, (*of, id), &parts, cx),
         }
     }
 

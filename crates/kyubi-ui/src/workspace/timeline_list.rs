@@ -88,9 +88,11 @@ use kyubi_core::timeline_list::{
     move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
+use kyubi_matrix::account::device_blocks::BlockOf;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
+use super::device_blocks::{Part, Parts, Why};
 use super::page_turns::AskedBy;
 use super::person::Whom;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
@@ -326,6 +328,14 @@ pub(super) enum Ask {
         cause: Cause,
         act: Weak<Act>,
     },
+    /// An account's, about a person whose device it is to block and does not
+    /// know (D444), for the user's act `id`.
+    Block {
+        account: usize,
+        of: Box<BlockOf>,
+        id: u64,
+        parts: Weak<Parts>,
+    },
 }
 
 impl Ask {
@@ -333,7 +343,8 @@ impl Ask {
         match self {
             Self::Timeline { account, .. }
             | Self::Event { account, .. }
-            | Self::Person { account, .. } => *account,
+            | Self::Person { account, .. }
+            | Self::Block { account, .. } => *account,
         }
     }
 
@@ -344,6 +355,7 @@ impl Ask {
         match self {
             Self::Timeline { watch, .. } | Self::Event { watch, .. } => watch.strong_count() > 0,
             Self::Person { act, .. } => act.strong_count() > 0,
+            Self::Block { parts, .. } => parts.strong_count() > 0,
         }
     }
 
@@ -358,6 +370,12 @@ impl Ask {
             Self::Person { account, act, .. } => {
                 if let Some(act) = act.upgrade() {
                     act.ends(*account, true);
+                }
+            }
+            Self::Block { account, parts, .. } => {
+                if let Some(parts) = parts.upgrade() {
+                    let failed = Part::Failed(Why::NoTurn);
+                    parts.borrow_mut().insert(*account, failed);
                 }
             }
         }

@@ -9,7 +9,9 @@
 //! profile, whether they are verified, their devices and which of them can
 //! read what the account sends. The rooms and the spaces they share are those
 //! of every account of the profile (`shared_rooms.rs`, D442), each with the
-//! person's role in it: the view belongs to no single room (D443).
+//! person's role in it: the view belongs to no single room (D443). A device can
+//! be blocked, for one account or for all that could reach it
+//! (`device_blocks.rs`, D444).
 //!
 //! `person::Open` (`u` on a message or a member, a click on a name or an
 //! avatar) opens it where the layout core's open rules place it, and
@@ -40,9 +42,10 @@ use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
 };
 use kyubi_core::navigator::{Step, move_selection};
-use kyubi_core::person::{Cause, DeviceReads, Unsent, next_account};
+use kyubi_core::person::{BlockAct, Cause, DeviceReads, Trust, Unsent, next_account};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::device_blocks::act_name;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, chat_reply};
 use kyubi_matrix::account::person::{
     Asked, CutText, DeviceOf, PersonCommand, PersonDetails, PersonEvent, PersonIn, ProfileFields,
@@ -50,6 +53,7 @@ use kyubi_matrix::account::person::{
 };
 use kyubi_matrix::account::rows::UserKey;
 
+use super::device_blocks::{BlockAnswer, BlockAsk};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::labels::time_text;
@@ -135,6 +139,17 @@ pub mod actions {
         pub account: Option<usize>,
     }
 
+    /// Block a device of the person, so that it gets no key to what you send
+    /// any more, or lift its block. It asks first. With no arguments, the
+    /// selected device.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = person)]
+    pub struct BlockDevice {
+        /// The device's number, as the snapshot gives it.
+        #[serde(default)]
+        pub device: Option<u64>,
+    }
+
     actions!(
         person,
         [
@@ -173,6 +188,19 @@ pub mod actions {
             CancelChat,
             /// Ask the person to verify each other.
             Verify,
+            /// Select the person's next device.
+            SelectNextDevice,
+            /// Select the person's previous device.
+            SelectPreviousDevice,
+            /// Block the device the person view asks about, or lift its block,
+            /// for the view's own account.
+            BlockHere,
+            /// The same for every account of yours it could be done for.
+            BlockForAll,
+            /// Do the reverse for your other accounts alone.
+            BlockForOthers,
+            /// Leave the device the person view asks about as it is.
+            CancelBlock,
         ]
     );
 }
@@ -221,7 +249,11 @@ struct View {
     selected: Option<u64>,
     /// The account the user chose for a room, by the room's number.
     chosen: HashMap<u64, usize>,
+    /// The device the keys are on instead, by the window's number for it.
+    device: Option<u64>,
     chat: Chat,
+    /// The question about a device, while it waits.
+    block: Option<BlockAsk>,
 }
 
 /// Whom a view shows: the account's index, and the person.
@@ -278,7 +310,7 @@ const fn reads_text(reads: DeviceReads) -> &'static str {
         DeviceReads::OnRequest => "Gets the keys when it asks for them",
         DeviceReads::NotSigned => "Cannot read: its owner has not confirmed it",
         DeviceReads::NotVerified => "Cannot read: you have not verified it",
-        DeviceReads::Blocked => "Cannot read: blocked on this device",
+        DeviceReads::Blocked => "Blocked: it gets no key to what you send",
         DeviceReads::IdentityChanged => "Cannot read until you verify each other again",
         DeviceReads::NothingSent(Unsent::NoOwnIdentity) => {
             "Nothing is sent until your account has set up verification"
@@ -289,6 +321,15 @@ const fn reads_text(reads: DeviceReads) -> &'static str {
         DeviceReads::NothingSent(Unsent::OwnerChanged) => {
             "Nothing is sent until you verify each other again"
         }
+    }
+}
+
+/// Whether a device can read, as the view says it: a block is said even where
+/// nothing is sent to anybody just now.
+const fn shown_reads(device: &DeviceOf) -> DeviceReads {
+    match device.facts.trust {
+        Trust::Blocked => DeviceReads::Blocked,
+        _ => device.reads,
     }
 }
 
@@ -532,6 +573,7 @@ impl Workspace {
         self.person.opened.retain(|whom| whom.0 != index);
         self.person.views.retain(|(_, whom), _| whom.0 != index);
         self.forget_looks_of(index);
+        self.forget_blocks_of(index);
     }
 
     /// Follows everybody a person view shows, and stops following those none
@@ -575,6 +617,7 @@ impl Workspace {
         }
         self.person.opened.clear();
         self.reconcile_looks();
+        self.reconcile_blocks();
         self.reconcile_clock(cx);
     }
 
@@ -619,11 +662,17 @@ impl Workspace {
                 self.person_looked(account, who, seen);
                 return cx.notify();
             }
+            PersonEvent::Block { of, id, said } => {
+                return self.block_said(account, (of, id, said), cx);
+            }
         };
         let whom = (account, person);
         let Some(held) = self.person.people.get_mut(&whom) else {
             return;
         };
+        if let Some(details) = &details {
+            self.blocks.number(details);
+        }
         let asked = details.as_ref().map(|details| details.devices_asked);
         let before = std::mem::replace(held, details.map_or(Followed::Unknown, Followed::Read));
         self.reconcile_looks();
@@ -848,10 +897,140 @@ impl Workspace {
         };
         if let Some(view) = self.person.views.get_mut(&key) {
             view.selected = Some(next);
+            view.device = None;
         }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// The devices person view `key` draws, each with the window's number for
+    /// it.
+    fn drawn_devices(&self, key: (u64, Whom)) -> Vec<(u64, &DeviceOf)> {
+        let Some(details) = self.person_details(key.1) else {
+            return Vec::new();
+        };
+        let all = self.person.views.get(&key).is_some_and(|view| view.devices);
+        let most = if all { usize::MAX } else { FIRST };
+        let drawn = details.devices.iter().take(most);
+        drawn
+            .map(|device| (self.blocks.number_of(details, device), device))
+            .collect()
+    }
+
+    /// The selected device's place among those drawn.
+    fn selected_device(&self, key: (u64, Whom)) -> Option<usize> {
+        let selected = self.person.views.get(&key)?.device?;
+        let mut drawn = self.drawn_devices(key).into_iter();
+        drawn.position(|(number, _)| number == selected)
+    }
+
+    /// `person::SelectNextDevice` and `SelectPreviousDevice`.
+    pub(super) fn step_device(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        let Some((panel, whom, _)) = self.chosen_person(cx) else {
+            return;
+        };
+        let key = (panel, whom);
+        let drawn = self.drawn_devices(key);
+        let at = self
+            .selected_device(key)
+            .and_then(|at| u32::try_from(at).ok());
+        let next = u32::try_from(drawn.len())
+            .ok()
+            .and_then(|len| move_selection(at, len, step))
+            .and_then(|at| drawn.get(usize::try_from(at).ok()?))
+            .map(|(number, _)| *number);
+        let Some(next) = next else {
+            return self.say("Refused: no device is listed", cx);
+        };
+        self.select_device(key, next);
+        self.status = None;
+        cx.notify();
+    }
+
+    /// Puts the keys on device `number` of view `key`, and on no room.
+    fn select_device(&mut self, key: (u64, Whom), number: u64) {
+        if let Some(view) = self.person.views.get_mut(&key) {
+            view.device = Some(number);
+            view.selected = None;
+            self.data_revision += 1;
+        }
+    }
+
+    /// `person::BlockDevice`: asks whether to block the device numbered
+    /// `device`, or the selected one, or to lift its block.
+    pub(super) fn ask_to_block(&mut self, device: Option<u64>, cx: &mut Context<'_, Self>) {
+        let Some((panel, whom, details)) = self.chosen_person(cx) else {
+            return;
+        };
+        let key = (panel, whom);
+        // A question of another kind keeps the keys. One about a device gives
+        // way to this one.
+        if self.person_chat_asking(panel) || self.report_snap(panel, cx).is_some() {
+            return self.say(super::link_opener::LINK_WAITS, cx);
+        }
+        let device = device.or_else(|| self.person.views.get(&key)?.device);
+        let found = device.and_then(|number| {
+            let mut devices = details.devices.iter();
+            let device = devices.find(|d| self.blocks.number_of(&details, d) == number)?;
+            Some((number, device))
+        });
+        let Some((number, device)) = found else {
+            return self.say("Refused: no device selected", cx);
+        };
+        let Some(ask) = self.block_ask(whom, &details, device) else {
+            return self.say(
+                "Refused: this is a device of your own, which you can sign out instead",
+                cx,
+            );
+        };
+        self.select_device(key, number);
+        if let Some(view) = self.person.views.get_mut(&key) {
+            view.block = Some(ask);
+        }
+        self.status = None;
+        cx.notify();
+    }
+
+    /// Answers the focused view's question about a device.
+    pub(super) fn answer_block(&mut self, answer: BlockAnswer, cx: &mut Context<'_, Self>) {
+        let key = self.focused_person();
+        let ask = key.and_then(|key| {
+            let ask = self.person.views.get_mut(&key)?.block.take()?;
+            Some((key, ask))
+        });
+        let Some((key, ask)) = ask else {
+            return self.say("Refused: this panel asks about no device", cx);
+        };
+        let (_, (account, _)) = key;
+        if self.block_offers(account, &ask, answer) {
+            self.block_answered(account, &ask, answer, cx);
+            return;
+        }
+        if let Some(view) = self.person.views.get_mut(&key) {
+            view.block = Some(ask);
+        }
+        self.say("Refused: the question has no such answer", cx);
+    }
+
+    /// `person::CancelBlock`: drops the focused view's question about a
+    /// device.
+    pub(super) fn cancel_block(&mut self, cx: &mut Context<'_, Self>) {
+        if self
+            .person_view()
+            .and_then(|view| view.block.take())
+            .is_some()
+        {
+            self.status = None;
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// Whether person view `panel` asks about a device.
+    pub(super) fn person_block_asking(&self, panel: u64) -> bool {
+        let mut views = self.person.views.iter();
+        views.any(|((p, _), view)| *p == panel && view.block.is_some())
     }
 
     /// `person::NextAccount`: has the selected room open as the next of the
@@ -954,6 +1133,9 @@ impl Workspace {
         if details.own {
             return self.say("Refused: that is this account", cx);
         }
+        if self.person_block_asking(panel) {
+            return self.say(super::link_opener::LINK_WAITS, cx);
+        }
         match self.person.views.get(&(panel, whom)).map(|v| v.chat) {
             Some(Chat::Asking) => return self.say(super::link_opener::LINK_WAITS, cx),
             Some(Chat::Starting) => return self.say(CHAT_STARTING, cx),
@@ -1038,8 +1220,9 @@ impl Workspace {
                         this.status = Some("The direct chat was started".into());
                     }
                     Ok(Err(ChatError::NoChat)) if here && !create => {
-                        // A report that opened meanwhile keeps the keys.
-                        if this.report_snap(panel, cx).is_some() {
+                        // A question that opened meanwhile keeps the keys.
+                        if this.report_snap(panel, cx).is_some() || this.person_block_asking(panel)
+                        {
                             this.status = Some(super::link_opener::LINK_WAITS.into());
                         } else {
                             this.set_chat(key, Chat::Asking);
@@ -1063,6 +1246,7 @@ impl Workspace {
         self.person.views.iter().any(|((p, whom), view)| {
             *p == panel
                 && view.chat != Chat::Asking
+                && view.block.is_none()
                 && self.person_details(*whom).is_some_and(|d| !d.own)
         })
     }
@@ -1102,7 +1286,20 @@ impl Workspace {
             many_devices: details.devices.len() > FIRST,
             many_rooms: self.many_shared(key.1),
             rooms: !self.drawn_shared(key).0.is_empty(),
+            devices: !details.devices.is_empty(),
+            blocks: self.selected_device(key).is_some_and(|at| {
+                let device = self.drawn_devices(key).get(at).map(|(_, device)| *device);
+                device.is_some_and(|device| self.block_act(details, device).is_some())
+            }),
+            asks_all: self.block_offered(key, BlockAnswer::All),
+            asks_others: self.block_offered(key, BlockAnswer::Others),
         }
+    }
+
+    /// Whether view `key` asks about a device, with the answer `answer`.
+    fn block_offered(&self, key: (u64, Whom), answer: BlockAnswer) -> bool {
+        let ask = self.person.views.get(&key).and_then(|v| v.block.as_ref());
+        ask.is_some_and(|ask| self.block_offers(key.1.0, ask, answer))
     }
 
     /// Whether more rooms or spaces are shared than are drawn at first.
@@ -1174,10 +1371,26 @@ impl Workspace {
                         )
                     }))
                     .child(self.person_facts(p, whom, details))
-                    .child(self.person_devices(p, whom, details, view.is_some_and(|v| v.devices)))
-                    .children(self.person_others(p, details, view.is_some_and(|v| v.fields)))
-                    .children(self.mutual_head(p, whom, details)),
+                    .child(self.devices_head(p, whom, details)),
             );
+        // The devices and the question about one stand after `top`, what
+        // follows them after those, and the rooms last, each a child of the
+        // body, so that the one the keys are on can be brought into view.
+        let (devices, mut follow) = self.device_lines(key, details);
+        let after = devices.len() + 1;
+        let mut children: Vec<Div> = devices
+            .into_iter()
+            .map(|line| column().child(line))
+            .collect();
+        children.push(
+            column()
+                .flex()
+                .flex_col()
+                .gap(scaled(16.))
+                .child(self.devices_foot(p, details, view.is_some_and(|v| v.devices)))
+                .children(self.person_others(p, details, view.is_some_and(|v| v.fields)))
+                .children(self.mutual_head(p, whom, details)),
+        );
         let selected = self.selected_mutual(key);
         let (drawn, rooms) = self.drawn_shared(key);
         let name = details.name.as_deref().map(plain_name);
@@ -1212,14 +1425,16 @@ impl Workspace {
             let head = self.person_heading(p, "spaces", "Spaces you share", Some(spaces));
             lines.insert(rooms, column().pt(scaled(16.)).child(head));
         }
-        // They stand after the one child of all the rest, the spaces after
-        // their heading.
-        let at = selected.map(|at| if at < rooms { at + 1 } else { at + 2 });
+        // The spaces stand after their heading.
+        if let Some(at) = selected {
+            follow = Some(after + if at < rooms { at + 1 } else { at + 2 });
+        }
+        children.append(&mut lines);
         let body = div()
             .id(SharedString::from(format!("person-{p}-body")))
             .pb(scaled(16.))
             .child(top)
-            .children(lines)
+            .children(children)
             .children(self.many_shared(whom).then(|| {
                 let all = view.is_some_and(|v| v.rooms);
                 column().pt(scaled(8.)).flex().child(self.info_button(
@@ -1243,7 +1458,7 @@ impl Workspace {
             div().flex_grow(1.).min_h_0(),
             body,
         )
-        .follow(at);
+        .follow(follow);
         let body = match self.person.scroll_of(p, account, person) {
             Some(handle) => body.track(handle),
             None => body,
@@ -1607,8 +1822,8 @@ impl Workspace {
         their_time(&zone.text, Timestamp::now(), &super::labels::system_zone())
     }
 
-    /// The devices the account knows of.
-    fn person_devices(&self, p: u64, whom: Whom, details: &PersonDetails, all: bool) -> Div {
+    /// The heading over the devices, and what is being done about them.
+    fn devices_head(&self, p: u64, whom: Whom, details: &PersonDetails) -> Div {
         let note = match details.devices_asked {
             Asked::Running => Some("Asking for the devices"),
             Asked::Failed | Asked::Missing => Some("The homeserver did not say which devices"),
@@ -1630,59 +1845,95 @@ impl Workspace {
                 .py(scaled(4.))
                 .child(id_text(drawn, &ids))
         });
-        let most = if all { usize::MAX } else { FIRST };
-        let drawn = details.devices.get(..most).unwrap_or(&details.devices);
         div()
             .flex()
             .flex_col()
             .child(self.person_heading(p, "devices", "Devices", Some(details.devices.len())))
             .children(note.map(|note| self.person_note(p, "devices_state", note).py(scaled(4.))))
             .children(names)
-            .children(
-                drawn
-                    .iter()
-                    .enumerate()
-                    .map(|(at, device)| self.device_line(p, whom, (at, device))),
-            )
-            .child(
-                div()
-                    .pt(scaled(8.))
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(scaled(6.))
-                    .children((details.devices.len() > FIRST).then(|| {
-                        self.info_button(
-                            (PERSON_VIEW, p),
-                            "all_devices",
-                            if all {
-                                Icon::ChevronDown
-                            } else {
-                                Icon::ChevronRight
-                            },
-                            if all {
-                                "Show fewer devices"
-                            } else {
-                                "Show all devices"
-                            },
-                            Box::new(actions::ToggleDevices),
-                        )
-                    }))
-                    .children(details.devices_askable.then(|| {
-                        self.info_button(
-                            (PERSON_VIEW, p),
-                            "check_devices",
-                            Icon::Key,
-                            "Ask for the devices",
-                            Box::new(actions::CheckDevices),
-                        )
-                    })),
-            )
     }
 
-    /// One device: its name, its ID, and whether it reads what the account
-    /// sends. The ID is drawn, and in no label (D92).
-    fn device_line(&self, p: u64, whom: Whom, (at, device): (usize, &DeviceOf)) -> AnyElement {
+    /// The devices view `key` draws, the question about one of them after it,
+    /// and which child of the view's body the keys are on: these stand after
+    /// its first one.
+    fn device_lines(
+        &self,
+        key: (u64, Whom),
+        details: &PersonDetails,
+    ) -> (Vec<AnyElement>, Option<usize>) {
+        let (p, whom) = key;
+        let selected = self.selected_device(key);
+        let ask = self.person.views.get(&key).and_then(|v| v.block.as_ref());
+        let mut lines = Vec::new();
+        let mut follow = None;
+        let mut asked = false;
+        for (at, (number, device)) in self.drawn_devices(key).into_iter().enumerate() {
+            let on = selected == Some(at);
+            lines.push(self.device_line(p, whom, details, (at, number, device), on));
+            if on {
+                follow = Some(lines.len());
+            }
+            if let Some(ask) = ask.filter(|ask| ask.is_about(details, device)) {
+                lines.push(self.draw_block_ask(p, whom, details, ask));
+                follow = Some(lines.len());
+                asked = true;
+            }
+        }
+        // Of a device that is not drawn, or not listed any more.
+        if let Some(ask) = ask.filter(|_| !asked) {
+            lines.push(self.draw_block_ask(p, whom, details, ask));
+            follow = Some(lines.len());
+        }
+        (lines, follow)
+    }
+
+    /// The buttons under the devices.
+    fn devices_foot(&self, p: u64, details: &PersonDetails, all: bool) -> Div {
+        div()
+            .pt(scaled(8.))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(scaled(6.))
+            .children((details.devices.len() > FIRST).then(|| {
+                self.info_button(
+                    (PERSON_VIEW, p),
+                    "all_devices",
+                    if all {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    if all {
+                        "Show fewer devices"
+                    } else {
+                        "Show all devices"
+                    },
+                    Box::new(actions::ToggleDevices),
+                )
+            }))
+            .children(details.devices_askable.then(|| {
+                self.info_button(
+                    (PERSON_VIEW, p),
+                    "check_devices",
+                    Icon::Key,
+                    "Ask for the devices",
+                    Box::new(actions::CheckDevices),
+                )
+            }))
+    }
+
+    /// One device: its name, its ID, whether it reads what the account sends
+    /// and which accounts block it, and the button that blocks it. The ID is
+    /// drawn, and in no label (D92).
+    fn device_line(
+        &self,
+        p: u64,
+        whom: Whom,
+        details: &PersonDetails,
+        (at, number, device): (usize, u64, &DeviceOf),
+        selected: bool,
+    ) -> AnyElement {
         let t = &self.tokens;
         let name = self.device_name(whom, device).map(|(name, _)| name);
         let name = name.unwrap_or_else(|| "Device without a name".to_owned());
@@ -1691,13 +1942,20 @@ impl Workspace {
         } else {
             name
         };
+        let name_of_button = name.clone();
         let words = if device.this {
             "This is where you are"
         } else {
-            reads_text(device.reads)
+            reads_text(shown_reads(device))
         };
-        let good =
-            device.this || matches!(device.reads, DeviceReads::Reads | DeviceReads::OnRequest);
+        let notes = self.block_notes(whom, details, device);
+        let mut said = vec![format!("{name}: {words}")];
+        said.extend(notes.iter().map(|(note, _)| note.label.clone()));
+        let good = device.this
+            || matches!(
+                shown_reads(device),
+                DeviceReads::Reads | DeviceReads::OnRequest
+            );
         let (mark, ink) = if good {
             (Icon::Lock, t.success)
         } else {
@@ -1705,9 +1963,14 @@ impl Workspace {
         };
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
+            .debug_selector(|| format!("person-{p}-device-{number}"))
             .role(Role::Paragraph)
-            .aria_label(format!("{name}: {words}"))
+            .aria_label(said.join(". "))
             .accessibility_id(format!("kyubi.panel.{PERSON_VIEW}.{p}.device.{at}"))
+            // The keys stay on the panel; a screen reader hears the device.
+            .when(selected, StatefulInteractiveElement::aria_active_descendant)
+            .when(selected, |d| d.bg(t.selection))
+            .px(scaled(6.))
             .py(scaled(7.))
             .flex()
             .flex_row()
@@ -1741,8 +2004,64 @@ impl Workspace {
                                     .font_family(MONO)
                                     .child(id_text(device.id.clone(), &[&device.id])),
                             ),
-                    ),
+                    )
+                    .children(notes.into_iter().map(|(note, accounts)| {
+                        div()
+                            .text_size(scaled(11.5))
+                            .text_color(t.text_muted)
+                            .child(id_text(note.drawn, &self.drawn_ids(accounts)))
+                    })),
             )
+            .children(
+                self.block_act(details, device)
+                    .map(|act| self.block_button(p, (at, number), &name_of_button, act)),
+            )
+            .into_any_element()
+    }
+
+    /// The button that blocks a device called `name`, or lifts its block.
+    fn block_button(
+        &self,
+        p: u64,
+        (at, number): (usize, u64),
+        name: &str,
+        act: BlockAct,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let (words, tip) = match act {
+            BlockAct::Set => ("Block", "Block this device"),
+            BlockAct::Lift => ("Unblock", "Lift the block of this device"),
+        };
+        let action = actions::BlockDevice {
+            device: Some(number),
+        };
+        // The key works on the selected device, wherever the button is.
+        let tip = self.key_tip(
+            Words::say(tip),
+            Some(p),
+            Box::new(actions::BlockDevice::default()),
+        );
+        div()
+            .id(SharedString::from(format!("person-{p}-block-{number}")))
+            .debug_selector(|| format!("person-{p}-block-{number}"))
+            .role(Role::Button)
+            .aria_label(format!("{words} {name}"))
+            .tooltip(tip)
+            .pressable(
+                format!("kyubi.panel.{PERSON_VIEW}.{p}.device.{at}.block"),
+                crate::a11y::click_handler(Some(p), Box::new(action)),
+            )
+            .cursor_pointer()
+            .flex_none()
+            .px(scaled(8.))
+            .py(scaled(3.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.divider)
+            .hover(|d| d.border_color(t.border))
+            .text_size(scaled(12.))
+            .text_color(t.text_muted)
+            .child(words)
             .into_any_element()
     }
 
@@ -1887,10 +2206,18 @@ impl Workspace {
             devices: details.map_or_else(Vec::new, |d| {
                 d.devices
                     .iter()
-                    .map(|device| PersonDeviceSnap {
-                        name: self.device_name(whom, device).map(|(name, _)| name),
-                        reads: reads_name(device.reads),
-                        this: device.this,
+                    .map(|device| {
+                        let (blocking, block_failed) = self.block_parts(d, device);
+                        PersonDeviceSnap {
+                            device: self.blocks.number_of(d, device),
+                            name: self.device_name(whom, device).map(|(name, _)| name),
+                            reads: reads_name(shown_reads(device)),
+                            this: device.this,
+                            button: self.block_act(d, device).map(act_name),
+                            blocked_by: self.blockers(whom, d, device),
+                            blocking,
+                            block_failed,
+                        }
                     })
                     .collect()
             }),
@@ -1908,6 +2235,12 @@ impl Workspace {
             selected: self
                 .selected_mutual(key)
                 .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),
+            device: self
+                .selected_device(key)
+                .and_then(|at| self.drawn_devices(key).get(at).map(|(number, _)| *number)),
+            block: details
+                .zip(view.and_then(|v| v.block.as_ref()))
+                .map(|(details, ask)| self.block_ask_snap(whom, details, ask)),
             chat: self.person_chat_asking(panel.raw()).then(|| ChatAskSnap {
                 member: person.user.0,
                 text: CHAT_ASK.to_owned(),
@@ -1948,6 +2281,14 @@ pub(super) struct PersonOffers {
     pub many_rooms: bool,
     /// A room is listed.
     pub rooms: bool,
+    /// A device is listed.
+    pub devices: bool,
+    /// The selected device has a button that blocks it or lifts its block.
+    pub blocks: bool,
+    /// The question about a device has an answer for all accounts.
+    pub asks_all: bool,
+    /// It has one for the others alone.
+    pub asks_others: bool,
 }
 
 #[cfg(test)]

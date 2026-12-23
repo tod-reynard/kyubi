@@ -5,9 +5,9 @@
 [package]
 name = "matrix-sdk-crypto"
 version = "0.20.1"
-edition.workspace = true
-rust-version.workspace = true
-publish.workspace = true
+edition = "2024"
+rust-version = "1.96"
+publish = false
 authors = ["Damir Jelić <poljar@termina.org.uk>"]
 description = "Matrix encryption library"
 license = "Apache-2.0"
