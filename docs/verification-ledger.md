@@ -47544,3 +47544,68 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answering `Full` always, which the contracts allow, put on top of
   those, fails 19 of the 20. The mutants listed above are still to be
   run.
+
+### 2026-12-22, Appearance resolution (the system's contrast), not verified
+
+- **Component and properties**:
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  four new properties, AP-3 to AP-6, in `kyubi-core::appearance`
+  (`use_high_contrast`, `ContrastSetting`, `OsContrast`). Specified and
+  frozen; not audited; not proved. AP-1, AP-2 and `resolve` are as they
+  were (entry "2026-11-29, Appearance resolution, verified").
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D401 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+- **Size**: one specification function, two enums and one exec function,
+  whose stub is two lines.
+- **Effort**: one session. No Verus run: the machine has none, and the
+  session that asked for the spec starts CI. So whether Verus finds the
+  spec well formed is not known at this commit. Plain
+  `cargo check -p kyubi-core --locked` passed without a warning.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: AP-3: the two literal `ensures` clauses for
+  `Normal` and `High`. AP-4: the three literal clauses for `System`, one
+  for each `OsContrast`. The first statement of both is
+  `spec_use_high_contrast`, one condition, which the clauses do not
+  name. AP-5 and AP-6: the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus. Misreadings, applied to the body and to
+  `spec_use_high_contrast` together: (1) AP-4, `Unknown` counts as high
+  (`os is Normal` read as the only no): the clause for `System` and
+  `Unknown`; (2) AP-3, `normal` gives way to an OS that wants high
+  contrast: the clause for `Normal`; (3) AP-3, `high` gives way to an OS
+  that reports it is not wanted: the clause for `High`; (4) AP-4,
+  `system` is another name for `normal`: the clause for `System` and
+  `High`; (5) AP-4, the OS's two answers swapped: the clauses for
+  `System` with `High` and with `Normal`. Slips, the body alone: (6) the
+  `System` arm answers `true` for `Unknown`; (7) the `High` arm answers
+  `false`. AP-5 has no mutant of a body: its misreading, contrast taken
+  into `resolve` or light and dark into `use_high_contrast`, changes a
+  signature.
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, over all nine
+  inputs, for neither Verus role (D77). It has no `TODO.md` item at this
+  commit: the brief kept that file out of the specifier's hands, and the
+  item is the asking session's to add.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D400, Q62 and the
+  brief of the session that writes D401, which was not written yet. A
+  transcription of the contract in Python, run once outside the
+  repository, compared the two statements over all nine inputs: each
+  alone admits exactly one answer, and it is the same one; the literal
+  clauses reject the stub, which always answers no, a body that always
+  answers yes, and misreadings (1) to (5). Not yet audited (D89). Not on
+  the high-stakes list: it decides which theme is drawn. Not reviewed by
+  a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `use_high_contrast`, the
+  verus-prover's; reading the operating system's setting and converting
+  it, a failed read to `Unknown` included, in the shell.
+- **Notes**: the two enums have no `Debug` yet; it belongs in `fmt.rs`
+  (D30), which the brief left out, and a test that prints them needs it.
