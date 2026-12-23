@@ -818,8 +818,16 @@ impl Workspace {
             items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
             items.line();
         }
+        let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
+            items.on_chosen("react", "React", accounts::PickReaction);
+            if !row.reactions.is_empty() {
+                items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+            }
+            if has_emoji {
+                items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+            }
             if super::completion::may_mention(row) {
                 items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
             }
@@ -846,10 +854,7 @@ impl Workspace {
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
         }
-        if self
-            .messages_of(panel)
-            .is_some_and(|at| !self.emoji_of(panel, at, row).is_empty())
-        {
+        if has_emoji {
             items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);

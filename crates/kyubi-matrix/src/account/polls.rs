@@ -1432,7 +1432,7 @@ impl Polls {
         let items = timeline.items().await;
         let item = items
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == row)
+            .find(|i| self.keys.row(room, generation, i) == row)
             .ok_or(PollError::NoSuchPoll)?;
         let event = item.as_event().ok_or(PollError::NoSuchPoll)?;
         let converted = super::rows::row(&self.keys, room, generation, item, None);

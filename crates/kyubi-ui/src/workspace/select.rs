@@ -209,6 +209,16 @@ impl Workspace {
                         }
                     }
                 }
+                PanelKind::Thread(..) => {
+                    for (name, button) in RowButton::ALL {
+                        let keys_of = button
+                            .action(cx)
+                            .and_then(|action| shortcut(&*action, handle, window, cx));
+                        if let Some(text) = keys_of {
+                            keys.row_buttons.insert((p, name), text);
+                        }
+                    }
+                }
                 PanelKind::Settings(_) => {
                     let action = crate::settings_editor::FocusSearch;
                     if let Some(text) = shortcut(&action, handle, window, cx) {

@@ -274,7 +274,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const COMPLETING: &str = "(Composer && completing) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "Timeline && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
@@ -681,8 +681,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
         bare("g +", accounts::ShowReactions, TL),
+        bare("g +", accounts::ShowReactions, THREAD_ROW),
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
+        bare("g e", accounts::ShowEmoji, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -699,6 +701,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("end", source::ScrollToBottom, SOURCE),
         bare("g r", accounts::SelectThreadRoot::default(), TL),
         bare("+", accounts::PickReaction, ROW),
+        bare("+", accounts::PickReaction, THREAD_ROW),
         all("enter", accounts::pooled_row::Continue, CONFIRM),
         bare("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         all("escape", accounts::pooled_row::Cancel, CONFIRM),
@@ -791,12 +794,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
-    rows.extend(
-        DIGITS
-            .into_iter()
-            .zip(1..)
-            .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, ROW)),
-    );
+    for row in [ROW, THREAD_ROW] {
+        rows.extend(
+            DIGITS
+                .into_iter()
+                .zip(1..)
+                .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, row)),
+        );
+    }
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).
     rows.push(bare(
@@ -1768,7 +1773,7 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
         kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for row in [ROW, VIEWER] {
+    for row in [ROW, THREAD_ROW, VIEWER] {
         rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
             let action = accounts::React {
                 key: quick.reaction.to_owned(),
