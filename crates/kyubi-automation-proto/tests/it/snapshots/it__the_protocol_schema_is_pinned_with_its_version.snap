@@ -3906,10 +3906,29 @@ expression: schema
             "type": "boolean"
           },
           "reason_chars": {
-            "description": "How many characters their reason has.",
+            "description": "How many characters of their reason are shown.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "verified": {
+            "description": "Whether the account has verified them: `yes`, `no`, `changed` or\n`unknown`; none until the invitation was read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encrypted": {
+            "description": "Whether the invitation says that the room is encrypted.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "The rooms the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
+          },
+          "spaces": {
+            "description": "The spaces the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
             "description": "`accept`, `decline` or `withdraw` while that request is out.",
@@ -3923,7 +3942,33 @@ expression: schema
           "as",
           "space",
           "inviter",
-          "reason_chars"
+          "reason_chars",
+          "encrypted",
+          "rooms",
+          "spaces"
+        ]
+      },
+      "InCommonSnapshot": {
+        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "type": "object",
+        "properties": {
+          "all": {
+            "description": "How many there are.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed": {
+            "description": "`room:<k>`: those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
         ]
       },
       "SettingsTargetSnapshot": {

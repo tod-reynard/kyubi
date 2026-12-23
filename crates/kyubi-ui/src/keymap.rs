@@ -923,11 +923,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ]);
     }
     // The person view (ui-and-keyboard.md, Person): `u` opens it from a
-    // message and from a member, wherever either is shown.
+    // message, from a member and from the sender of an invitation.
     {
         use crate::workspace::person_actions as person;
-        const FROM: &str = "(Timeline || ThreadPanel && !send_confirming || EventPanel || Members && !chat_asking) \
-             && !Input";
+        const FROM: &str = "(Timeline || Invitation || ThreadPanel && !send_confirming || EventPanel \
+             || Members && !chat_asking) && !Input";
         const PERSON: &str = "Person && !Input && !chat_asking";
         const ASKING: &str = "Person && chat_asking && !Input";
         rows.extend([
@@ -1161,6 +1161,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-backspace", room::DeclineInvitation, PAGE),
             bare("shift-d", room::DeclineWithReason, PAGE),
             all("secondary-shift-backspace", room::DeclineWithReason, PAGE),
+            bare("j", source::ScrollDown, PAGE),
+            all("down", source::ScrollDown, PAGE),
+            bare("k", source::ScrollUp, PAGE),
+            all("up", source::ScrollUp, PAGE),
+            bare("g g", source::ScrollToTop, PAGE),
+            all("home", source::ScrollToTop, PAGE),
+            bare("shift-g", source::ScrollToBottom, PAGE),
+            all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
             vim("space i s", room::LeaveSpace, NAV),

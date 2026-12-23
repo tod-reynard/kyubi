@@ -1278,7 +1278,19 @@ What M6 built is under Done. What is left of the rules in
       in none, direct or not. The test of RL-17 there expects only
       `room_facts`' own answer for such a space, since the proof
       (2026-12-22). Done when the tests exist, fail on the frozen spec's
-      stubs and pass on the proved bodies.
+      stubs and pass on the proved bodies. Since 2026-12-23 also JL-8 to
+      JL-10, from [D282](docs/architecture.md#decision-records): texts
+      of each kind at, below and above each limit, in characters and in
+      lines, with characters of more than one byte; and lists of rooms
+      of every join rule, the sender in them or not, of none to more
+      than five of each kind, against a plain filter and sort.
+
+- [ ] What an invitation's page still leaves out
+      ([D282](docs/architecture.md#decision-records)): the rooms the
+      sender shares with the profile's other accounts, once the profile
+      view has them (D442), each marked with its account; and the same
+      facts in short in the inbox's list of invitations, with their
+      answers. Done when both use the page's own functions.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -6952,6 +6964,18 @@ to a verified rule begins with the verus-specifier.
       `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
+
+- [x] An invitation says what this device knows of its sender
+      ([D282](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-23: the page says whether the account has verified
+      the sender, whether the room is encrypted and which rooms and
+      spaces are shared, cuts what the sender wrote, asks no server, and
+      opens the profile on `u` or a click. The core cuts and picks (JL-8
+      to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
+      items: the independent tests of component 95, and other accounts
+      and the inbox.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

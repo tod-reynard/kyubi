@@ -60428,3 +60428,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 148 lists under *Not proved*.
 - **Notes**: none.
+
+### 2026-12-23, What an invitation shows of its sender, verified
+
+- **Component and properties**:
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  JL-8 to JL-10, added to `kyubi-core::membership`: `words_cut` and
+  `common` with their types. Frozen in the commit "Freeze the spec of
+  what an invitation shows of its sender" (`1986d1d6`), audited, and
+  frozen again as "Freeze the revised spec of what an invitation shows
+  of its sender"; proved the same day. JL-1 to JL-7 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D282 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: 511 lines added to `membership.rs`, 236 of them with the
+  frozen specification.
+
+- **Effort**: one proof attempt. CI run 51371987454 (`check-verus`)
+  verified the crate at the first try: 8,130 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: JL-8, the limits as numbers and what they mean
+  for the characters shown, clauses of `words_cut`. JL-9, the literal
+  clauses of `common`, `lemma_jl9_which_rooms_are_guarded` and
+  `lemma_jl9_the_list_by_example`. JL-10, its literal clause.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) JL-8, a reason in a list cut like a reason; (2) JL-8, the
+  body cuts one character later; (3) JL-9, a restricted room counts as
+  guarded; (4) JL-9, the two kinds change places; (5) JL-9, a room the
+  sender is not in is listed; (6) JL-9, the list keeps the last five;
+  (7) JL-10, `all` counts the listed rooms only.
+
+- **Second check**: missing. `TODO.md`'s "The tests of joining and
+  leaving a room, and of an invitation to a space" holds it, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-23, on
+  `1986d1d6`. It found no clause wrong. Its remarks, and what became of
+  each: which join rules count as guarded was the shell's choice, and is
+  now the core's (`Met::rule`); a restricted room counted as guarded,
+  though the room it takes members from may take anybody, and no longer
+  does; line breaks other than `\n` are not the specification's, so
+  section 95 now says that the shell turns them into `\n` first; the
+  five was an argument, and is a constant of the core; and that a user
+  ID and an address are never cut is now said, as a duty of the shell.
+  The revised specification was not audited again. The owner has not
+  read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell gives `common` the rooms the
+  account has joined and in the order of their names, that what it knows
+  of who is in them is what its store holds, and that every text of a
+  stranger goes through `words_cut`; tested in `kyubi-matrix`'s
+  `membership` tests.
+
+- **Notes**: none.

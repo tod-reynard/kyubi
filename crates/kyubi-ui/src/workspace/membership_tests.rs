@@ -13,22 +13,27 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use kyubi_core::membership::{LeaveNotice, Return};
+use kyubi_core::person::Cause;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::members::MembersEvent;
 use kyubi_matrix::account::membership::{
-    ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
+    ChangeMembership, CommonRoom, InCommon, Invitation, MembershipAsk, MembershipChange,
+    MembershipError,
 };
+use kyubi_matrix::account::person::{CutText, PersonCommand, Verified};
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
-use super::context_menu_tests::click;
+use super::context_menu_tests::{bounds, click};
 use super::membership::actions as room;
 use super::open_by_mouse_tests::{BACK, side_button};
 use super::view_tests::workspace_in;
-use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu};
+use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu, sender_facts};
 use crate::a11y::Pressables;
 use crate::accounts::navigator;
 use crate::snapshot::ModelSnap;
@@ -38,6 +43,9 @@ enum Asked {
     Change(ChangeMembership),
     Read(RoomKey, oneshot::Sender<Option<Invitation>>),
     Timeline(RoomKey),
+    Opened(Cause),
+    /// Anything else, as `Command` prints it.
+    Other(String),
 }
 
 type Inbox = Arc<Mutex<Vec<Asked>>>;
@@ -57,7 +65,8 @@ impl AccountHandle for Keeping {
             Command::ChangeMembership(change) => Asked::Change(change),
             Command::ReadInvitation { room, done } => Asked::Read(room, done),
             Command::OpenTimeline { room, .. } => Asked::Timeline(room),
-            _ => return Ok(()),
+            Command::Person(PersonCommand::Open { cause, .. }) => Asked::Opened(cause),
+            other => Asked::Other(format!("{other:?}")),
         };
         if let Ok(mut inbox) = self.inbox.lock() {
             inbox.push(asked);
@@ -148,11 +157,32 @@ fn window(
     (workspace, own, other, cx)
 }
 
-/// Takes what the account was asked since the last call.
-fn take(inbox: &Inbox) -> Vec<Asked> {
+/// Takes everything the account was asked since the last call.
+fn take_all(inbox: &Inbox) -> Vec<Asked> {
     inbox
         .lock()
         .map_or_else(|_| Vec::new(), |mut all| std::mem::take(&mut *all))
+}
+
+/// Takes what the account was asked since the last call that these tests are
+/// about.
+fn take(inbox: &Inbox) -> Vec<Asked> {
+    let mut asked = take_all(inbox);
+    asked.retain(|asked| !matches!(asked, Asked::Other(_)));
+    asked
+}
+
+/// Takes the one read of the invitation asked for since the last call.
+fn read_out(inbox: &Inbox) -> Option<oneshot::Sender<Option<Invitation>>> {
+    let mut reads: Vec<_> = take(inbox)
+        .into_iter()
+        .filter_map(|asked| match asked {
+            Asked::Read(INVITED, done) => Some(done),
+            _ => None,
+        })
+        .collect();
+    assert!(reads.len() <= 1, "one read at a time");
+    reads.pop()
 }
 
 /// The one change of membership asked for since the last call.
@@ -263,11 +293,62 @@ fn invitation(reason: &str) -> Invitation {
             id: Some("@ada:example.org".to_owned()),
             face: Face::default(),
         },
-        reason: Some(reason.to_owned()),
+        verified: Verified::No,
+        reason: Some(cut(reason)),
+        listed_reason: Some(cut(reason)),
         space: false,
         direct: false,
+        encrypted: false,
         members: Some(3),
+        rooms: InCommon::default(),
+        spaces: InCommon::default(),
     }
+}
+
+fn cut(text: &str) -> CutText {
+    CutText {
+        text: text.to_owned(),
+        cut: false,
+    }
+}
+
+/// A room or a space both are in.
+fn common(room: RoomKey, name: &str, public: bool) -> CommonRoom {
+    CommonRoom {
+        room,
+        name: name.to_owned(),
+        face: Face::default(),
+        public,
+    }
+}
+
+/// Opens the page of the invited room and answers its read with `read`.
+fn page_of(
+    workspace: &Entity<Workspace>,
+    inbox: &Inbox,
+    cx: &mut VisualTestContext,
+    read: Invitation,
+) {
+    open(workspace, cx, INVITED);
+    let Some(Asked::Read(INVITED, done)) = take(inbox).pop() else {
+        panic!("the invitation is read");
+    };
+    done.send(Some(read)).expect("it waits");
+    cx.run_until_parked();
+}
+
+/// The facts the page states of `read`, by name.
+fn said(read: &Invitation) -> Vec<(&'static str, String)> {
+    let facts = sender_facts::facts(read).into_iter();
+    facts.map(|fact| (fact.name, fact.words)).collect()
+}
+
+/// Whether the page draws the shared room `room`.
+fn draws(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: u64) -> bool {
+    let panel = workspace.update(cx, |ws, _| ws.layout.focused_panel().raw());
+    let name = format!("invitation-{panel}-common-{room}");
+    // `debug_bounds` takes a `&'static str`; a test leaks a few bytes.
+    cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some()
 }
 
 /// The panel of an invited room shows who invited the account and why, and
@@ -332,6 +413,282 @@ fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppConte
     assert!(focused(&workspace, cx).0.is_none());
     assert_eq!(timelines(&workspace, cx), [INVITED]);
     assert!(take(&other).is_empty(), "no other account is asked");
+}
+
+/// The page says what the device knows of the sender: a verification, the
+/// rooms and spaces shared with them, and the encryption the invitation
+/// names. Where it knows nothing it says that, and not that there is nothing.
+#[gpui::test]
+fn an_invitation_shows_what_the_device_knows_of_its_sender(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!((page.verified, page.encrypted), (Some("no"), false));
+    assert_eq!((page.rooms.0, page.spaces.0), (0, 0));
+    assert!(!draws(&workspace, cx, HOME.0));
+    assert_eq!(
+        said(&invitation("Join us")),
+        [
+            (
+                "encryption",
+                "The invitation does not say whether this room is encrypted".to_owned()
+            ),
+            (
+                "common",
+                "This device knows of no room or space you share with them. Opening their profile asks your server".to_owned()
+            ),
+        ]
+    );
+
+    // The rooms changed, so it is read again.
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(INVITED, Membership::Invited),
+        ],
+    );
+    let Some(Asked::Read(INVITED, done)) = take(&inbox).pop() else {
+        panic!("the invitation is read again");
+    };
+    let known = Invitation {
+        verified: Verified::Yes,
+        encrypted: true,
+        rooms: InCommon {
+            listed: vec![common(HOME, "Home", false), common(OTHER, "Square", true)],
+            all: 7,
+        },
+        spaces: InCommon {
+            listed: vec![common(RoomKey(8), "Club", false)],
+            all: 1,
+        },
+        ..invitation("Join us")
+    };
+    done.send(Some(known)).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!((page.verified, page.encrypted), (Some("yes"), true));
+    assert_eq!(page.rooms, (7, vec![HOME.0, OTHER.0]));
+    assert_eq!(page.spaces, (1, vec![8]));
+    for room in [HOME.0, OTHER.0, 8] {
+        assert!(draws(&workspace, cx, room), "{room}");
+    }
+}
+
+/// What is known of a sender in words: a verification that was lost is said
+/// so, and a space is not said to be encrypted or not.
+#[test]
+fn a_senders_verification_and_a_space_are_put_in_words() {
+    let read = |verified, space| Invitation {
+        verified,
+        space,
+        encrypted: true,
+        spaces: InCommon {
+            listed: Vec::new(),
+            all: 1,
+        },
+        ..invitation("Join us")
+    };
+    let encrypted = "The invitation says that this room is encrypted";
+    assert_eq!(
+        said(&read(Verified::Yes, false)),
+        [
+            ("verified", "This account has verified Ada".to_owned()),
+            ("encryption", encrypted.to_owned()),
+        ]
+    );
+    let changed = "This account had verified Ada, whose identity has changed since";
+    assert_eq!(
+        said(&read(Verified::Changed, true)),
+        [("verified", changed.to_owned())]
+    );
+    assert_eq!(said(&read(Verified::Unknown, true)), []);
+}
+
+/// An invitation longer than its panel is read to its end by key, and back.
+#[gpui::test]
+fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
+    let rooms = (10..15).map(|key| common(RoomKey(key), "A room", false));
+    page_of(
+        &workspace,
+        &inbox,
+        cx,
+        Invitation {
+            rooms: InCommon {
+                listed: rooms.collect(),
+                all: 5,
+            },
+            ..invitation(&"line\n".repeat(60))
+        },
+    );
+    let at = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            let panel = ws.layout.focused_panel().raw();
+            let handle = ws.membership.scroll_of(panel, (0, INVITED));
+            let handle = handle.expect("the page scrolls");
+            (handle.offset().y, -handle.max_offset().y)
+        })
+    };
+    let (top, end) = at(cx);
+    assert!(end < top, "it is longer than its panel");
+    press(cx, "down");
+    let (down, _) = at(cx);
+    assert!(down < top && end < down);
+    press(cx, "end");
+    assert_eq!(at(cx).0, end);
+    press(cx, "home");
+    assert_eq!(at(cx).0, top);
+
+    // The question before a decline comes into view.
+    cx.dispatch_action(room::DeclineWithReason);
+    cx.run_until_parked();
+    let (offset, end) = at(cx);
+    let left = f32::from(offset - end);
+    assert!(end < top && left < 2., "{left} px are left below it");
+}
+
+/// While an invitation is being read, any number of changes ask for one more
+/// read after the answer, which is shown meanwhile. A change of somebody's
+/// identity is one of them.
+#[gpui::test]
+fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    let first = read_out(&inbox).expect("the invitation is read");
+    let rooms = vec![
+        entry(HOME, Membership::Joined),
+        entry(INVITED, Membership::Invited),
+    ];
+    for _ in 0..3 {
+        list(&workspace, cx, rooms.clone());
+    }
+    assert!(read_out(&inbox).is_none(), "one read is out");
+    first.send(Some(invitation("one"))).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, 3, "an answer is never thrown away");
+    let next = read_out(&inbox).expect("the changes are read");
+    next.send(Some(invitation("another"))).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, 7);
+    assert!(read_out(&inbox).is_none(), "and nothing more");
+
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, AccountEvent::Identities, cx);
+    });
+    cx.run_until_parked();
+    let changed = Invitation {
+        verified: Verified::Changed,
+        ..invitation("another")
+    };
+    let read = read_out(&inbox).expect("a changed identity is read");
+    read.send(Some(changed)).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.verified, Some("changed"));
+}
+
+/// A member list opened beside an invitation knows only whom the invitation
+/// names, so it is read whole once the account has joined.
+#[gpui::test]
+fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    let event = AccountEvent::Members(MembersEvent::List {
+        room: INVITED,
+        outcome: Ok(Vec::new()),
+        rights: None,
+    });
+    workspace.update(cx, |ws, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.show_sidebar(panel, SidebarList::Members, 0, INVITED, cx);
+        ws.account_event(0, event, cx);
+    });
+    cx.run_until_parked();
+    let refreshes = |inbox: &Inbox| {
+        let asked = take_all(inbox).into_iter();
+        asked
+            .filter(|asked| matches!(asked, Asked::Other(c) if c.contains("Refresh")))
+            .count()
+    };
+    assert_eq!(refreshes(&inbox), 0);
+    let joined = vec![
+        entry(HOME, Membership::Joined),
+        entry(INVITED, Membership::Joined),
+    ];
+    list(&workspace, cx, joined);
+    assert_eq!(refreshes(&inbox), 1);
+}
+
+/// The answer to a page that was closed is not taken for the answer to the
+/// page opened since.
+#[gpui::test]
+fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    let older = read_out(&inbox).expect("the invitation is read");
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    assert_eq!(timelines(&workspace, cx), []);
+    open(&workspace, cx, INVITED);
+    let newer = read_out(&inbox).expect("it is read for the new page");
+    older.send(Some(invitation("Older"))).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, 0, "nothing was read for this page yet");
+    newer
+        .send(Some(invitation("Newer reason")))
+        .expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, "Newer reason".len());
+}
+
+/// `u` and the button open the sender's profile, and only that asks about
+/// them: showing the invitation asked its own account's store alone.
+#[gpui::test]
+fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
+    for by_key in [true, false] {
+        let (workspace, inbox, other, cx) = window(cx, KeymapPreset::VimLike);
+        open(&workspace, cx, INVITED);
+        // Nobody is named before the invitation was read.
+        press(cx, "u");
+        assert_eq!(
+            status(&workspace, cx).as_deref(),
+            Some("Refused: the panel names nobody")
+        );
+        let Some(Asked::Read(INVITED, done)) = take(&inbox).pop() else {
+            panic!("the invitation is read and nobody is asked for");
+        };
+        done.send(Some(invitation("Join us"))).expect("it waits");
+        cx.run_until_parked();
+        let more: Vec<String> = take_all(&inbox)
+            .into_iter()
+            .map(|asked| match asked {
+                Asked::Other(command) => command,
+                _ => "one of those above".to_owned(),
+            })
+            .collect();
+        assert!(more.is_empty(), "the page asks for more: {more:?}");
+        if by_key {
+            press(cx, "u");
+        } else {
+            let panel = workspace.update(cx, |ws, _| ws.layout.focused_panel().raw());
+            let at = bounds(cx, &format!("invitation-{panel}-inviter")).center();
+            click(cx, at);
+        }
+        let shown = workspace.update(cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()));
+        let PanelKind::Person(0, person) = shown else {
+            panic!("the sender's profile");
+        };
+        assert_eq!((person.room, person.user), (INVITED, UserKey(9)));
+        let asked = take(&inbox);
+        assert!(matches!(asked.as_slice(), [Asked::Opened(Cause::Opened)]));
+        assert!(take(&other).is_empty(), "no other account is asked");
+    }
 }
 
 /// Declining asks nothing first. The panel of the declined room closes, and
