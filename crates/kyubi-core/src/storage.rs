@@ -84,8 +84,8 @@ pub const MOST_KDF_MEMORY_KIB: u32 = 1_048_576;
 /// (ST-21, D392).
 pub const MOST_KDF_PASSES_OR_LANES: u32 = 16;
 
-/// The days for which a `keys.enc.old` stays beside a keyring that holds the
-/// state key (ST-30, D634).
+/// The days for which a `keys.enc.old` stays at least while the keyring is the
+/// place of the keys (ST-30, D634).
 pub const OLD_KEYS_FILE_DAYS: u64 = 7;
 
 /// ST-3, ST-4, ST-19. Which store holds the secrets: the fixture file exactly
@@ -378,10 +378,11 @@ pub closed spec fn spec_forget_in_keyring(store: SecretStore, held: Held, keys_f
     store is Passphrase && held is Same && keys_file
 }
 
-/// ST-30. What becomes of a `keys.enc.old`. It is deleted once a week is over
-/// and the place the keys are in is known to hold all of them. Without a
-/// `keys.enc` it is put back where there are accounts and the keyring is not
-/// known to hold the state key. Otherwise it stays.
+/// ST-30. What becomes of a `keys.enc.old`. It is deleted where the place the
+/// keys are in is known to hold all of them, and where that is the keyring only
+/// once a week is over. Without a `keys.enc` it is put back where there are
+/// accounts and the keyring is known not to hold their state key. Otherwise it
+/// stays, so also where nothing is known.
 pub closed spec fn spec_old_keys_file_step(
     old_file: bool,
     keys_file: bool,
@@ -393,12 +394,12 @@ pub closed spec fn spec_old_keys_file_step(
     if !old_file {
         OldFileStep::Nothing
     } else if state_key == Some(true) {
-        if all_keys && days >= OLD_KEYS_FILE_DAYS {
+        if all_keys && (keys_file || days >= OLD_KEYS_FILE_DAYS) {
             OldFileStep::Delete
         } else {
             OldFileStep::Nothing
         }
-    } else if !keys_file && registry_exists {
+    } else if state_key == Some(false) && !keys_file && registry_exists {
         OldFileStep::PutBack
     } else {
         OldFileStep::Nothing
@@ -636,7 +637,8 @@ pub enum Held {
     Absent,
     /// The same key.
     Same,
-    /// Another one; or something the shell could not read or compare.
+    /// Another one; or something that the shell could not read, whose cause it
+    /// then reports or tries again.
     Different,
 }
 
@@ -1304,22 +1306,25 @@ pub fn forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> (r:
 }
 
 /// Decides what a start does with a `keys.enc.old`, the key file that a move to
-/// the keyring renamed, before it chooses its store. `old_file` says whether
-/// the root holds one, `keys_file` and `registry_exists` whether it holds a
-/// `keys.enc` and the account registry, `state_key` whether the keyring holds
-/// the installation's state key, `None` where no keyring opens or it could not
-/// be read, and `days` how many whole days ago the file was renamed. The shell
-/// asks at every start but a harness root's, also where no keyring opens, and
-/// chooses the store from what the root holds once the answer was carried out.
+/// the keyring renamed. `old_file` says whether the root holds one, `keys_file`
+/// and `registry_exists` whether it holds a `keys.enc` and the account registry.
+/// `state_key` says whether the place the keys are in, the `keys.enc` where
+/// there is one and the keyring otherwise, holds the key that opens the
+/// registry, `None` where that is not known: before the passphrase is typed,
+/// where no keyring opens, or where something could not be read. `all_keys` says
+/// whether it holds a key for each account of the registry as well, and `days`
+/// how many whole days ago the file was renamed. The shell asks at every start
+/// but a harness root's, before it chooses the store, which it then chooses from
+/// what the root holds once the answer was carried out; and again, at every
+/// start, once a passphrase has opened the `keys.enc`.
 ///
 /// ST-30: the file is put back exactly where there is no `keys.enc`, there are
-/// accounts, and the keyring does not hold the state key or cannot say. It is
-/// deleted exactly where the place the keys are in holds the state key and
-/// every account's, and a week is over. `state_key` is whether that place, the
-/// opened `keys.enc` where there is one and the keyring otherwise, holds the
-/// key that opens the registry, `None` where that is not known; `all_keys`
-/// whether it holds one for each account of the registry. ST-10: the function
-/// has no precondition and never panics.
+/// accounts, and the keyring is known not to hold their state key. One start in
+/// which the keyring does not open changes nothing: accounts that were added
+/// since the move have their keys in the keyring alone. The file is deleted
+/// exactly where the place the keys are in holds the state key and every
+/// account's, and that place is a `keys.enc` or a week is over. ST-10: the
+/// function has no precondition and never panics.
 #[expect(clippy::fn_params_excessive_bools, reason = "four independent facts of the disk")]
 pub fn old_keys_file_step(
     old_file: bool,
@@ -1339,29 +1344,32 @@ pub fn old_keys_file_step(
             days,
         ),
         // ST-30. Each answer, over the arguments.
-        r == OldFileStep::PutBack <==> old_file && !keys_file && registry_exists && (state_key
-            == Some(false) || state_key is None),
-        r == OldFileStep::Delete <==> old_file && state_key == Some(true) && all_keys && days >= 7,
+        r == OldFileStep::PutBack <==> old_file && !keys_file && registry_exists && state_key
+            == Some(false),
+        r == OldFileStep::Delete <==> old_file && state_key == Some(true) && all_keys && (keys_file
+            || days >= 7),
         r == OldFileStep::Nothing <==> {
             ||| !old_file
-            ||| state_key == Some(true) && (!all_keys || days < 7)
-            ||| state_key != Some(true) && (keys_file || !registry_exists)
+            ||| state_key is None
+            ||| state_key == Some(true) && (!all_keys || !keys_file && days < 7)
+            ||| state_key == Some(false) && (keys_file || !registry_exists)
         },
 {
     if !old_file {
         return OldFileStep::Nothing;
     }
     match state_key {
-        Some(true) => if all_keys && days >= OLD_KEYS_FILE_DAYS {
+        Some(true) => if all_keys && (keys_file || days >= OLD_KEYS_FILE_DAYS) {
             OldFileStep::Delete
         } else {
             OldFileStep::Nothing
         },
-        Some(false) | None => if !keys_file && registry_exists {
+        Some(false) => if !keys_file && registry_exists {
             OldFileStep::PutBack
         } else {
             OldFileStep::Nothing
         },
+        None => OldFileStep::Nothing,
     }
 }
 
@@ -2208,13 +2216,16 @@ pub proof fn lemma_st25_a_move_back_forgets_nothing(
 }
 
 /// ST-30. An old key file keeps the accounts. Over every start that finds one
-/// beside a registry, once the answer was carried out: the store is chosen from
-/// what the root holds then (ST-3, ST-4, ST-19, ST-24), the start is not
-/// refused for want of a `keys.enc` (ST-20), and the registry is not set aside
-/// (ST-8), whatever the setting and the keyring say and however old the file
-/// is. A file that was put back is asked its passphrase, and asking again finds
-/// nothing to do. `key_in_file` is what the store that is no keyring says of
-/// the state key.
+/// beside a registry, before a passphrase is typed and once the answer was
+/// carried out: the store is chosen from what the root holds then (ST-3, ST-4,
+/// ST-19, ST-24). Where the keyring says whether it holds the state key, or
+/// there is a `keys.enc`, the start is not refused for want of a `keys.enc`
+/// (ST-20), and the registry is not set aside (ST-8), whatever the setting says
+/// and however old the file is. Where the keyring says nothing and there is no
+/// `keys.enc`, nothing is changed, and a start without a keyring is refused, so
+/// that the next one finds everything as it was. A file that was put back is
+/// asked its passphrase, and asking again finds nothing to do. `key_in_file` is
+/// what the store that is no keyring says of the state key.
 pub proof fn lemma_st30_an_old_file_keeps_the_accounts(
     build: BuildKind,
     root: RootSource,
@@ -2235,7 +2246,7 @@ pub proof fn lemma_st30_an_old_file_keeps_the_accounts(
     ensures
         ({
             let step = spec_old_keys_file_step(true, keys_file, true, state_key, all_keys, days);
-            let old_after = step == OldFileStep::Nothing;
+            let old_after = step != OldFileStep::Delete && step != OldFileStep::PutBack;
             let file_after = keys_file || step == OldFileStep::PutBack;
             let store = spec_choose_secret_store(
                 build,
@@ -2250,31 +2261,88 @@ pub proof fn lemma_st30_an_old_file_keeps_the_accounts(
             } else {
                 key_in_file
             };
-            &&& store == SecretStore::Passphrase ==> spec_passphrase_start(file_after, true)
-                == PassphraseStart::AskExisting
-            &&& store == SecretStore::OsKeyring ==> key_present
-            &&& spec_state_key_action(store, key_present, true) != StateKeyAction::SetAsideRegistry
+            &&& keys_file || state_key is Some ==> {
+                &&& store == SecretStore::Passphrase ==> spec_passphrase_start(file_after, true)
+                    == PassphraseStart::AskExisting
+                &&& store == SecretStore::OsKeyring ==> key_present
+                &&& spec_state_key_action(store, key_present, true)
+                    != StateKeyAction::SetAsideRegistry
+            }
+            &&& state_key is None ==> step == OldFileStep::Nothing
+            &&& state_key is None && !keys_file && store == SecretStore::Passphrase
+                ==> !keyring_opens && spec_passphrase_start(file_after, true)
+                == PassphraseStart::Refuse
             &&& step == OldFileStep::PutBack ==> store != SecretStore::OsKeyring
-            &&& step == OldFileStep::Delete ==> state_key == Some(true) && all_keys
+            &&& step == OldFileStep::Delete ==> state_key == Some(true) && all_keys && days
+                >= OLD_KEYS_FILE_DAYS
             &&& step != OldFileStep::Nothing ==> spec_old_keys_file_step(
                 old_after,
                 file_after,
                 true,
-                state_key,
+                // What a file that was put back holds is not known before its
+                // passphrase.
+                if file_after {
+                    None
+                } else {
+                    state_key
+                },
                 all_keys,
                 days,
             ) == OldFileStep::Nothing
         }),
 {
+    if let Some(holds) = state_key {
+        assert(state_key == Some(true) || state_key == Some(false));
+    }
+}
+
+/// ST-30. The second question, once a passphrase has opened the `keys.enc`:
+/// the old file is never put over it, goes at once on any day where the
+/// `keys.enc` holds everything, and only then; and the next start asks for the
+/// `keys.enc`'s passphrase whatever was answered.
+pub proof fn lemma_st30_beside_an_opened_file(
+    build: BuildKind,
+    root: RootSource,
+    setting: KeyStorage,
+    keyring_opens: bool,
+    registry_exists: bool,
+    state_key: Option<bool>,
+    all_keys: bool,
+    days: u64,
+)
+    ensures
+        ({
+            let step = spec_old_keys_file_step(
+                true,
+                true,
+                registry_exists,
+                state_key,
+                all_keys,
+                days,
+            );
+            let store = spec_choose_secret_store(
+                build,
+                root,
+                false,
+                spec_key_storage_at_start(setting, registry_exists, true),
+                keyring_opens,
+                true,
+            ).store;
+            &&& step != OldFileStep::PutBack
+            &&& step == OldFileStep::Delete <==> state_key == Some(true) && all_keys
+            &&& store == SecretStore::Passphrase
+            &&& spec_passphrase_start(true, registry_exists) == PassphraseStart::AskExisting
+        }),
+{
 }
 
 /// ST-30. D634's starts in values: the root's old file, its `keys.enc`, its
-/// registry, what the keyring says of the state key, and the days. A keyring
-/// that kept the key, up to a week and after it; one that forgot, one that does
-/// not open, and either after a year; no accounts; a second move to a
-/// passphrase, before the new file opened, and after it did; a place that lacks
-/// one account's key; and no old file. And a relation: a file that is deleted on one
-/// day is on every later one.
+/// registry, what the place of the keys says of the state key and of the
+/// accounts' keys, and the days. A keyring that kept the keys, up to a week and
+/// after it; one that forgot, one that does not open, and either after a year;
+/// no accounts; a second move to a passphrase, before the new file opened, and
+/// after it did; a place that lacks one account's key; and no old file. And a
+/// relation: a file that is deleted on one day is on every later one.
 pub proof fn lemma_st30_starts_in_values(
     keys_file: bool,
     registry_exists: bool,
@@ -2292,14 +2360,15 @@ pub proof fn lemma_st30_starts_in_values(
         spec_old_keys_file_step(true, false, true, Some(true), true, 365) == OldFileStep::Delete,
         spec_old_keys_file_step(true, false, true, Some(false), true, 0) == OldFileStep::PutBack,
         spec_old_keys_file_step(true, false, true, Some(false), true, 365) == OldFileStep::PutBack,
-        spec_old_keys_file_step(true, false, true, None, true, 0) == OldFileStep::PutBack,
-        spec_old_keys_file_step(true, false, true, None, true, 365) == OldFileStep::PutBack,
+        spec_old_keys_file_step(true, false, true, None, true, 0) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, false, true, None, true, 365) == OldFileStep::Nothing,
         spec_old_keys_file_step(true, false, false, Some(false), true, 365) == OldFileStep::Nothing,
         spec_old_keys_file_step(true, false, false, None, true, 365) == OldFileStep::Nothing,
         spec_old_keys_file_step(true, false, false, Some(true), true, 7) == OldFileStep::Delete,
         spec_old_keys_file_step(true, true, true, Some(false), true, 365) == OldFileStep::Nothing,
         spec_old_keys_file_step(true, true, true, None, true, 365) == OldFileStep::Nothing,
-        spec_old_keys_file_step(true, true, true, Some(true), true, 6) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, true, true, Some(true), true, 0) == OldFileStep::Delete,
+        spec_old_keys_file_step(true, true, false, Some(true), true, 0) == OldFileStep::Delete,
         spec_old_keys_file_step(true, true, true, Some(true), true, 7) == OldFileStep::Delete,
         spec_old_keys_file_step(true, false, true, Some(true), false, 365) == OldFileStep::Nothing,
         spec_old_keys_file_step(true, true, true, Some(true), false, 365) == OldFileStep::Nothing,

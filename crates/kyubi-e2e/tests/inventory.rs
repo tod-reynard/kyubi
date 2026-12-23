@@ -221,6 +221,8 @@ const WRITES: &[&str] = &[
     "CreateFileW",
     "memfd_create",
     "get_media_file",
+    "save_with_format(",
+    "save_buffer",
 ];
 
 /// Every file outside the tests that holds one of [`WRITES`], with what it
@@ -272,24 +274,33 @@ const WRITERS: &[(&str, &str)] = &[
     ),
 ];
 
-/// `text` without its last module where that holds tests alone, and without
-/// comments.
+/// `text` without the modules that hold tests alone, and without comments.
 fn shipping_code(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let tests = lines.iter().enumerate().position(|(at, line)| {
-        *line == "#[cfg(test)]"
-            && lines
-                .iter()
-                .skip(at + 1)
-                .find(|line| !line.starts_with("#["))
+    let mut lines = text.lines().peekable();
+    let mut shipping = Vec::new();
+    while let Some(line) = lines.next() {
+        if line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test,") {
+            while lines.next_if(|line| line.starts_with("#[")).is_some() {}
+            // A module written here ends at the brace in the first column.
+            if lines
+                .next()
                 .is_some_and(|line| line.contains("mod ") && line.ends_with('{'))
-    });
-    lines
-        .into_iter()
-        .take(tests.unwrap_or(usize::MAX))
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n")
+            {
+                let _tests = lines.by_ref().find(|line| *line == "}");
+            }
+        } else if !line.trim_start().starts_with("//") {
+            shipping.push(line);
+        }
+    }
+    shipping.join("\n")
+}
+
+/// What follows a test module ships, and is looked at.
+#[test]
+fn code_after_a_test_module_ships() {
+    let text = "a\n#[cfg(test)]\n#[path = \"x.rs\"]\nmod tests {\n    b\n}\nc\n\
+                #[cfg(test)]\nmod more;\n// d\ne\n#[cfg(all(test, unix))]\nmod last {\nf\n}\ng";
+    assert_eq!(shipping_code(text), "a\nc\ne\ng");
 }
 
 /// Whether `path` is compiled for tests alone.

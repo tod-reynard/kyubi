@@ -416,7 +416,7 @@ impl PassphraseStore {
         };
         // Asked where no other kyubi can write in between: the window may
         // have stood open while another one was started (ST-20).
-        std::fs::create_dir_all(data).map_err(|e| KeyFileError::Io("made", e))?;
+        kyubi_platform::make_private_dir(data).map_err(|e| KeyFileError::Io("made", e))?;
         let _locked = store.lock_file()?;
         may(data)?;
         let open = store.lock().clone();
@@ -458,8 +458,8 @@ impl PassphraseStore {
         new: impl Into<Unlocking<'a>>,
         stretch: Stretch,
     ) -> Result<(), KeyFileError> {
-        let mut open = self.lock();
         let _locked = self.lock_file()?;
+        let mut open = self.lock();
         let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
         let keys = Seal::of(&bytes, old.into())?.opened(&bytes)?;
         let changed = Open {
@@ -477,7 +477,8 @@ impl PassphraseStore {
     }
 
     /// Waits until no other kyubi changes the key file, and keeps them out
-    /// until the returned file is dropped.
+    /// until the returned file is dropped. Always before the keys in memory
+    /// are locked, or two threads would wait for each other.
     pub(super) fn lock_file(&self) -> Result<std::fs::File, KeyFileError> {
         let locked = || {
             let file = std::fs::File::options()
@@ -518,9 +519,9 @@ impl PassphraseStore {
     /// the disk holds now, so that a second kyubi on the same data loses no
     /// key the first one has added since.
     fn change(&self, change: impl FnOnce(&mut Keys)) -> Result<(), StoreError> {
+        let _locked = self.lock_file().map_err(StoreError::KeyFile)?;
         let mut open = self.lock();
         let write = || {
-            let _locked = self.lock_file()?;
             // Another kyubi on the same data may have changed them.
             let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
             let mut changed = Open {

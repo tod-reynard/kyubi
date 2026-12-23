@@ -367,6 +367,12 @@ fn a_lost_passphrase_puts_the_accounts_aside(cx: &mut TestAppContext) {
     let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), cx);
     press(actions::StartOver, cx);
     assert_eq!(form(&shown, cx), Form::Over);
+    assert_eq!(said(&shown, cx), None);
+    press(actions::Back, cx);
+    // While the keyring may still have the keys, there is another way.
+    std::fs::write(dir.path().join("keyring-copies"), b"").expect("still owed");
+    press(actions::StartOver, cx);
+    assert!(said(&shown, cx).is_some_and(|text| text.contains("keys.enc")));
     press(actions::Back, cx);
     assert_eq!(form(&shown, cx), Form::Enter);
     assert!(key_file_exists(dir.path()).expect("a look"));

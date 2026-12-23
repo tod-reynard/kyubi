@@ -119,7 +119,8 @@ impl Writing {
     }
 
     /// Writes what is still in the ring, closes the file, and waits for that.
-    pub(crate) fn end(mut self) {
+    /// Once it has, there is nothing more to do.
+    pub(crate) fn end(&mut self) {
         self.files.0.told().ending = true;
         self.files.0.changed.notify_all();
         if let Some(thread) = self.thread.take() {
@@ -223,16 +224,14 @@ impl Run {
     /// Begins a file named by the time, and deletes the oldest ones over the
     /// number that is kept.
     fn begin(&self, key: &LogKey) -> io::Result<LogWriter> {
-        if !self.folder.try_exists()? {
-            fs::create_dir_all(&self.folder)?;
-            // `<cache>` is closed to others; this closes what an older or
-            // moved one is not.
-            let _tried = kyubi_platform::set_owner_only(&self.folder);
-        }
+        // `<cache>` is closed to others; this closes what an older or moved
+        // one is not.
+        kyubi_platform::make_private_dir(&self.folder)?;
         let now = jiff::Timestamp::now()
             .strftime("%Y%m%dT%H%M%SZ")
             .to_string();
         let mut made = Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        let mut own = OsString::new();
         for n in 0..10 {
             // After the plain name in the order of names, too.
             let name = if n == 0 {
@@ -240,7 +239,8 @@ impl Run {
             } else {
                 format!("{now}_{n}.{EXTENSION}")
             };
-            made = LogWriter::begin(&self.folder.join(name), key);
+            made = LogWriter::begin(&self.folder.join(&name), key);
+            own = name.into();
             match &made {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 _ => break,
@@ -248,7 +248,9 @@ impl Run {
         }
         let made = made?;
         let all = list(&self.folder)?;
-        for old in all.iter().take(files_to_delete(all.len())) {
+        // The new one is not the last by name where the clock went back.
+        let others = all.iter().filter(|name| **name != own);
+        for old in others.take(files_to_delete(all.len())) {
             fs::remove_file(self.folder.join(old))?;
         }
         Ok(made)

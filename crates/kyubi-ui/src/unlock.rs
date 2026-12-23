@@ -556,6 +556,9 @@ impl Unlock {
     fn start_over(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.form == Form::Enter && !self.working {
             self.show(Form::Over, window, cx);
+            if key_move::forgetting_owed(&self.data) {
+                self.say(COPIES_LEFT, cx);
+            }
         }
     }
 
@@ -732,6 +735,10 @@ impl Unlock {
             .into_any_element()
     }
 }
+
+/// What starting over says where a move to a passphrase has not yet deleted
+/// the keyring's copies: then the passphrase is not the only way.
+const COPIES_LEFT: &str = "The system's keyring may still hold a copy of your keys. To go back to it, move the file keys.enc out of Kyubi's data folder and start Kyubi again.";
 
 /// What the window says above its fields: a heading, then paragraphs.
 fn words(form: Form) -> (&'static str, &'static [&'static str]) {

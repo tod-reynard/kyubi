@@ -60,6 +60,22 @@ pub fn set_owner_only(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// Makes `dir` with everything above it, unless it is there, and closes it to
+/// other users from the start ([`set_owner_only`]). A drive that keeps no
+/// rights may refuse that; the folder is there all the same, and the check of
+/// kyubi's folders at the next start says what it found (D633).
+///
+/// # Errors
+///
+/// When it cannot be looked for or made.
+pub fn make_private_dir(dir: &Path) -> io::Result<()> {
+    if !dir.try_exists()? {
+        std::fs::create_dir_all(dir)?;
+        let _tried = set_owner_only(dir);
+    }
+    Ok(())
+}
+
 /// Who an access-control entry names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trustee {

@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 
 use zeroize::Zeroizing;
 
-pub use sealing::{MoveError, Moved, Outcome};
+pub use sealing::{MoveError, Moved, Outcome, flush_directory};
 
 /// What the page key is derived for, apart from every other use of an
 /// account's store key.

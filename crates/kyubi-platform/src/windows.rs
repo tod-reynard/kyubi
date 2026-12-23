@@ -65,8 +65,18 @@ fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// The system's own error of a call. `windows` hands out the `HRESULT` that
+/// its number is wrapped in (`HRESULT_FROM_WIN32`, `0x8007` and the number),
+/// which the standard library takes for a number of its own and knows no kind
+/// for: a missing file would not be [`io::ErrorKind::NotFound`].
 fn win_err(e: &windows::core::Error) -> io::Error {
-    io::Error::from_raw_os_error(e.code().0)
+    let code = e.code().0;
+    let number = code & 0xFFFF;
+    io::Error::from_raw_os_error(if code.cast_unsigned() >> 16 == 0x8007 {
+        number
+    } else {
+        code
+    })
 }
 
 // --- Console and dialog ------------------------------------------------------
@@ -952,6 +962,23 @@ mod tests {
 
     use super::{ACCESS_ALLOWED, OwnedSid, read_aces, well_known_sid};
     use crate::{AceFact, AceKind, Trustee};
+
+    /// A caller can tell a missing file from a refusal.
+    #[test]
+    fn an_error_keeps_its_kind() {
+        use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND};
+        for (number, kind) in [
+            (ERROR_FILE_NOT_FOUND, io::ErrorKind::NotFound),
+            (ERROR_ACCESS_DENIED, io::ErrorKind::PermissionDenied),
+        ] {
+            let e = super::win_err(&number.to_hresult().into());
+            assert_eq!(e.kind(), kind);
+            assert_eq!(e.raw_os_error(), i32::try_from(number.0).ok());
+        }
+        let other = windows::Win32::Foundation::E_UNEXPECTED;
+        let e = super::win_err(&other.into());
+        assert_eq!(e.raw_os_error(), Some(other.0));
+    }
 
     /// `S-1-5-18`, `NT AUTHORITY\SYSTEM`: revision 1, one sub-authority,
     /// authority 5, sub-authority 18.

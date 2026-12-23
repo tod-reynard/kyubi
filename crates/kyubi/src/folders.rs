@@ -57,22 +57,7 @@ pub(crate) fn check(dirs: &Dirs) -> Result<Vec<Finding>, String> {
 pub(crate) fn make(dirs: &Dirs) -> io::Result<()> {
     [&dirs.config, &dirs.data, &dirs.cache]
         .into_iter()
-        .try_for_each(|dir| make_one(dir))
-}
-
-/// Makes one folder if it is not there, the user's alone from the start.
-///
-/// # Errors
-///
-/// When it cannot be made.
-pub(crate) fn make_one(dir: &Path) -> io::Result<()> {
-    if !dir.try_exists()? {
-        std::fs::create_dir_all(dir)?;
-        // A drive that keeps no rights may refuse; the next start says what
-        // it found.
-        let _tried = kyubi_platform::set_owner_only(dir);
-    }
-    Ok(())
+        .try_for_each(|dir| kyubi_platform::make_private_dir(dir))
 }
 
 /// Checks one folder, mending it with `mend`. `None` when it is not there or

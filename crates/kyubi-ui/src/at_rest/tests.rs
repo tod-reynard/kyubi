@@ -6,12 +6,13 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::lock::LockCause;
 use kyubi_core::storage::SecretStore;
 
-use super::{Again, KeysGlobal, actions};
+use super::{Again, KeysGlobal, Touched, actions};
 use crate::stage::Stage;
 use crate::workspace::stage_tests::{Config, staged};
 
@@ -91,4 +92,50 @@ fn a_lock_needs_no_successor(cx: &mut TestAppContext) {
     });
     assert!(locked && quitting(&stage, cx));
     assert_eq!(*asked.borrow(), [Again::UseKeyring, Again::LockedItself]);
+}
+
+/// Nobody touched the window for as long as `privacy.at_rest.auto_lock_minutes`
+/// says: kyubi locks itself, and a key pressed in the meantime begins the
+/// time anew.
+#[gpui::test]
+fn it_locks_when_nobody_is_there(cx: &mut TestAppContext) {
+    let settings = r#"{"privacy.at_rest.auto_lock_minutes": 1}"#;
+    let (stage, asked, cx) = kept_in(SecretStore::Passphrase, settings, true, cx);
+    // The test's timers go by a clock of their own, the stage's by the
+    // machine's, which is told to have gone on.
+    let pass = |secs: u64, cx: &mut VisualTestContext| {
+        stage.update(cx, |stage, _| {
+            stage.idle.touched.set(Some(Touched {
+                at: Instant::now(),
+                clock: SystemTime::now() - Duration::from_secs(secs),
+            }));
+        });
+        cx.executor().advance_clock(Duration::from_secs(61));
+        cx.run_until_parked();
+    };
+    pass(50, cx);
+    assert!(!quitting(&stage, cx), "not yet");
+    pass(50, cx);
+    cx.simulate_keystrokes("a");
+    cx.executor().advance_clock(Duration::from_secs(61));
+    cx.run_until_parked();
+    assert!(!quitting(&stage, cx), "a key began it anew");
+    pass(61, cx);
+    assert!(quitting(&stage, cx));
+    assert_eq!(*asked.borrow(), [Again::LockedItself]);
+}
+
+/// Zero minutes, the default, never locks by itself.
+#[gpui::test]
+fn it_waits_for_ever_unless_told(cx: &mut TestAppContext) {
+    let (stage, asked, cx) = kept_in(SecretStore::Passphrase, "{}", true, cx);
+    stage.update(cx, |stage, _| {
+        stage.idle.touched.set(Some(Touched {
+            at: Instant::now(),
+            clock: SystemTime::UNIX_EPOCH,
+        }));
+    });
+    cx.executor().advance_clock(Duration::from_hours(24));
+    cx.run_until_parked();
+    assert!(!quitting(&stage, cx) && asked.borrow().is_empty());
 }

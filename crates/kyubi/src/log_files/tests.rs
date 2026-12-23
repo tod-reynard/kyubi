@@ -90,7 +90,7 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
 #[test]
 fn a_run_is_written_and_read() {
     let root = Root::new("run");
-    let writing = root.start();
+    let mut writing = root.start();
     let files = writing.files();
     root.push("before.the.key");
     files.set_to_file(true);
@@ -123,13 +123,13 @@ fn a_run_is_written_and_read() {
 #[test]
 fn nothing_is_written_unasked_or_without_a_key() {
     let root = Root::new("off");
-    let writing = root.start();
+    let mut writing = root.start();
     writing.files().unlocked(&root.state_key());
     root.push("a.record");
     writing.end();
     assert!(!root.dir.join("cache").exists());
 
-    let writing = root.start();
+    let mut writing = root.start();
     writing.files().set_to_file(true);
     writing.end();
     assert!(!root.dir.join("cache").exists());
@@ -145,7 +145,7 @@ fn the_newest_ten_are_kept() {
         fs::write(folder.join(format!("200001{n:02}T000000Z.kylog")), b"").expect("an old one");
     }
     fs::write(folder.join("notes.txt"), b"mine").expect("another's file");
-    let writing = root.start();
+    let mut writing = root.start();
     writing.files().set_to_file(true);
     writing.files().unlocked(&root.state_key());
     root.push("a.record");
@@ -154,6 +154,29 @@ fn the_newest_ten_are_kept() {
     assert_eq!(names.len(), 10);
     assert_eq!(names.first().expect("ten"), "20000103T000000Z.kylog");
     assert!(folder.join("notes.txt").exists());
+}
+
+/// A clock that went back: the files of a later date are not newer, and the
+/// one that was just begun is not deleted for them.
+#[test]
+fn the_file_of_this_run_stays() {
+    let root = Root::new("later");
+    let folder = root.dir.join("cache").join(FOLDER);
+    fs::create_dir_all(&folder).expect("a folder");
+    for n in 0..12 {
+        let name = format!("300001{:02}T000000Z.kylog", n + 1);
+        fs::write(folder.join(name), b"").expect("a later one");
+    }
+    let mut writing = root.start();
+    writing.files().set_to_file(true);
+    writing.files().unlocked(&root.state_key());
+    root.push("a.record");
+    writing.end();
+    let names = root.files();
+    assert_eq!(names.len(), 10);
+    let own = names.first().and_then(|name| name.to_str()).expect("ten");
+    assert!(!own.starts_with("3000"), "{own}");
+    assert!(root.logs(&[own]).contains("a.record"));
 }
 
 #[test]

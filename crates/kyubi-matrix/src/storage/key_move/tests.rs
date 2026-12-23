@@ -6,8 +6,8 @@
 //! has to find every key and every session.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use super::*;
@@ -39,11 +39,15 @@ impl Drop for TempDir {
     }
 }
 
-/// A keyring in memory, which fails from its `fails_at`th change on.
+/// A keyring in memory, which fails from its `fails_at`th change on, or at
+/// every look while it is `shut`.
 struct Keyring {
     held: Mutex<BTreeMap<String, Vec<u8>>>,
     changes: AtomicUsize,
     fails_at: AtomicUsize,
+    shut: AtomicBool,
+    /// What happens while it asks the user at the next look.
+    asking: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Keyring {
@@ -52,6 +56,8 @@ impl Keyring {
             held: Mutex::default(),
             changes: AtomicUsize::new(0),
             fails_at: AtomicUsize::new(usize::MAX),
+            shut: AtomicBool::new(false),
+            asking: Mutex::default(),
         }
     }
 
@@ -83,6 +89,13 @@ impl SecretStore for Keyring {
     }
 
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        let asking = self.asking.lock().expect("no test panicked with it").take();
+        if let Some(asking) = asking {
+            asking();
+        }
+        if self.shut.load(Ordering::Relaxed) {
+            return Err(StoreError::Unavailable(keyring_core::Error::NoDefaultStore));
+        }
         Ok(self.held().get(&name.user()).cloned().map(Zeroizing::new))
     }
 
@@ -283,7 +296,9 @@ fn week_ago(file: &Path) {
 }
 
 /// A second move to a passphrase: the first one's file stays until the new
-/// one has opened, holds everything, and a week is over.
+/// one has opened, and then goes at once, for it may open with a passphrase
+/// that was given up. It is asked about at every start, not only while the
+/// keyring still has copies.
 #[test]
 fn an_old_file_outlives_a_new_one_nobody_opened() {
     let made = installation();
@@ -296,8 +311,113 @@ fn an_old_file_outlives_a_new_one_nobody_opened() {
     assert_eq!(step, OldFileStep::Nothing);
     let store = made.open();
     let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
-    assert!(!old.exists(), "the new one opened");
-    assert!(!forgetting_owed(made.data()));
+    assert!(old.exists() && !forgetting_owed(made.data()));
+
+    // One that lacks an account's key does not replace it.
+    let gone = SecretName::StoreKey(made.accounts[1]);
+    store.delete(gone).expect("lost");
+    let step = see_to_old_file_beside(&made.open(), made.data()).expect("looked");
+    assert_eq!(step, OldFileStep::Nothing);
+    store.set(gone, &STORES[1]).expect("back");
+
+    // Nor does one that another kyubi has changed since it was opened.
+    let earlier = made.open();
+    let new = SecretName::StoreKey(AcctId::new_random());
+    store.set(new, &[5; 32]).expect("added");
+    let step = see_to_old_file_beside(&earlier, made.data()).expect("looked");
+    assert_eq!(step, OldFileStep::Nothing);
+
+    let step = see_to_old_file_beside(&made.open(), made.data()).expect("looked");
+    assert_eq!(step, OldFileStep::Delete);
+    assert!(!old.exists());
+    made.assert_whole();
+}
+
+/// A keyring that does not answer has not said that the keys are gone: they
+/// are asked for again until it has.
+#[test]
+fn a_keyring_that_does_not_answer_is_asked_again() {
+    let made = installation();
+    made.lock().expect("moved");
+    let store = made.open();
+    made.keyring.shut.store(true, Ordering::Relaxed);
+    assert!(forget(&store, &made.keyring, made.data()).is_err());
+    assert!(forgetting_owed(made.data()));
+    made.keyring.shut.store(false, Ordering::Relaxed);
+    for fails_at in 0..4 {
+        made.keyring.failing_at(fails_at);
+        let _error = forget(&store, &made.keyring, made.data());
+        assert!(made.keyring.names().is_empty() || forgetting_owed(made.data()));
+        made.assert_whole();
+    }
+    made.keyring.failing_at(usize::MAX);
+    let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
+    assert!(made.keyring.names().is_empty() && !forgetting_owed(made.data()));
+    made.assert_whole();
+}
+
+/// Nothing goes while the file on the disk is not the one that was opened.
+#[test]
+fn copies_stay_while_the_key_file_is_another() {
+    let made = installation();
+    made.lock().expect("moved");
+    let earlier = made.open();
+    let new = SecretName::StoreKey(AcctId::new_random());
+    made.open().set(new, &[5; 32]).expect("added");
+    let before = made.keyring.names();
+    assert_eq!(forget(&earlier, &made.keyring, made.data()).ok(), Some(0));
+    assert_eq!(made.keyring.names(), before);
+    assert!(forgetting_owed(made.data()));
+    std::fs::remove_file(made.data().join(KEYS_FILE)).expect("gone");
+    assert!(forget(&earlier, &made.keyring, made.data()).is_err());
+    assert_eq!(made.keyring.names(), before);
+}
+
+/// The keyring may ask the user for its password for as long as they like:
+/// an account that signs in meanwhile gets its key stored.
+#[test]
+fn an_account_is_added_while_the_keyring_asks() {
+    let made = installation();
+    made.lock().expect("moved");
+    let store = Arc::new(made.open());
+    let new = SecretName::StoreKey(AcctId::new_random());
+    let (added, waits) = mpsc::channel();
+    let adding = Arc::clone(&store);
+    *made.keyring.asking.lock().expect("nobody has it") = Some(Box::new(move || {
+        let _thread = std::thread::spawn(move || {
+            let _sent = added.send(adding.set(new, &[5; 32]).is_ok());
+        });
+        // Were it to wait for the keyring, this would end with an error.
+        let stored = waits.recv_timeout(Duration::from_secs(20));
+        assert_eq!(stored, Ok(true), "stored while the keyring asks");
+    }));
+    let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
+    assert!(made.keyring.names().is_empty());
+    assert!(made.open().get(new).expect("read").is_some());
+    made.assert_whole();
+}
+
+/// Storing a key and forgetting the copies take the same two locks, in the
+/// same order.
+#[test]
+fn storing_and_forgetting_do_not_wait_for_each_other() {
+    let made = installation();
+    made.lock().expect("moved");
+    let store = Arc::new(made.open());
+    let (done, waits) = mpsc::channel();
+    let adding = Arc::clone(&store);
+    let _thread = std::thread::spawn(move || {
+        for n in 0..200 {
+            let name = SecretName::StoreKey(AcctId::new_random());
+            adding.set(name, &[n; 32]).expect("stored");
+        }
+        let _sent = done.send(());
+    });
+    while waits.try_recv().is_err() {
+        let _step = see_to_old_file_beside(&store, made.data());
+        std::fs::write(made.data().join(OWED_FILE), []).expect("owed again");
+        let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
+    }
     made.assert_whole();
 }
 
@@ -377,10 +497,82 @@ fn the_old_file_comes_back_or_goes() {
     assert_eq!(look(&forgot), OldFileStep::PutBack);
     forgot.assert_whole();
 
-    let shut = moved();
-    let step = see_to_old_file(None, shut.data()).expect("looked");
-    assert_eq!(step, OldFileStep::PutBack, "no keyring opens");
-    shut.assert_whole();
+    // One that damage closes to every key: the file cannot do harm.
+    let damaged = moved();
+    std::fs::write(damaged.data().join(REGISTRY_FILE), b"KYS1 and no more").expect("damaged");
+    assert_eq!(look(&damaged), OldFileStep::PutBack);
+
+    // A list of accounts that this build does not read has its key.
+    let later = moved();
+    write_sealed(
+        &later.data().join(REGISTRY_FILE),
+        &STATE,
+        Purpose::Registry,
+        br#"{"version":4294967295}"#,
+    )
+    .expect("a later kyubi's");
+    week_ago(&later.data().join(OLD_KEYS_FILE));
+    assert_eq!(look(&later), OldFileStep::Nothing);
+}
+
+/// A start in which the keyring does not open, or does not answer, changes
+/// nothing: an account that was added since the move has its key in the
+/// keyring alone.
+#[test]
+fn a_keyring_that_does_not_open_once_costs_nothing() {
+    let made = installation();
+    made.lock().expect("moved");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
+    let new = SecretName::StoreKey(AcctId::new_random());
+    made.keyring.set(new, &[3; 32]).expect("an account more");
+    let old = made.data().join(OLD_KEYS_FILE);
+    week_ago(&old);
+    let step = see_to_old_file(None, made.data()).expect("looked");
+    assert_eq!(step, OldFileStep::Nothing);
+    made.keyring.shut.store(true, Ordering::Relaxed);
+    let step = see_to_old_file(Some(&made.keyring), made.data()).expect("looked");
+    assert_eq!(step, OldFileStep::Nothing);
+    made.keyring.shut.store(false, Ordering::Relaxed);
+    assert!(old.exists() && !key_file_exists(made.data()).expect("looked"));
+    assert!(made.keyring.get(new).expect("read").is_some());
+    made.assert_whole();
+}
+
+/// A move that a full or damaged disk stops leaves the keyring the place of
+/// the keys, and can be made later.
+#[test]
+fn a_move_whose_session_cannot_be_written_changes_nothing() {
+    let made = installation();
+    // A file where the account's folder has to be.
+    let accounts = made.data().join("accounts");
+    std::fs::write(&accounts, b"").expect("in the way");
+    assert!(matches!(made.lock(), Err(MoveError::Session(_))));
+    assert!(!key_file_exists(made.data()).expect("looked"));
+    std::fs::remove_file(&accounts).expect("out of the way");
+    made.assert_whole();
+    // And where the key file itself has to be.
+    std::fs::create_dir(made.data().join(KEYS_FILE)).expect("in the way");
+    assert!(made.lock().is_err());
+    std::fs::remove_dir(made.data().join(KEYS_FILE)).expect("out of the way");
+    made.assert_whole();
+    made.lock().expect("moved in the end");
+    made.assert_whole();
+}
+
+/// Putting the accounts aside, cut short and done again: every file is in one
+/// of the folders, and the key file went last.
+#[test]
+fn putting_aside_can_be_done_again() {
+    let made = installation();
+    made.lock().expect("moved");
+    let first = made.data().join("locked-cut-short");
+    std::fs::create_dir(&first).expect("a folder");
+    std::fs::rename(made.data().join("accounts"), first.join("accounts")).expect("moved");
+    assert!(key_file_exists(made.data()).expect("looked"));
+    let second = made.data().join(put_aside(made.data()).expect("put aside"));
+    assert!(second.join(REGISTRY_FILE).exists() && second.join(KEYS_FILE).exists());
+    assert!(!made.data().join(REGISTRY_FILE).exists());
+    assert!(!key_file_exists(made.data()).expect("looked"));
 }
 
 /// Starting over moves all that the passphrase locks, and leaves the rest.

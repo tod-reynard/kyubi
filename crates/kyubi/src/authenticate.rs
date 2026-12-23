@@ -17,7 +17,7 @@ use kyubi_core::storage::PassphraseStart;
 use kyubi_matrix::storage::{KeyFileError, KeyFiles, PassphraseStore, SecretStore, Unlocking};
 use zeroize::Zeroizing;
 
-use crate::{Dirs, Secrets, build_kind, choose_secrets, folders, key_storage, load_settings};
+use crate::{Dirs, For, Secrets, build_kind, choose_secrets, folders, key_storage, load_settings};
 
 /// Where a command takes the passphrase from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -78,7 +78,8 @@ pub(crate) fn open(
         let _findings = folders::check(dirs)?;
     }
     let wanted = key_storage(&load_settings(&dirs.config)?)?;
-    let (secrets, _old_file) = choose_secrets(build_kind(), source, dirs, harness, wanted)?;
+    let (secrets, _nothing) =
+        choose_secrets(build_kind(), source, dirs, harness, wanted, For::Reading)?;
     let ask = match secrets {
         Secrets::Open(store, _) => return Ok(store),
         Secrets::Passphrase(ask) => ask,

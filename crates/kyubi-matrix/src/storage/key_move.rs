@@ -15,7 +15,8 @@
 //! either not made or made, and may be begun again. What is left behind goes
 //! at a later start: the keyring's copies once the passphrase has opened the
 //! file ([`forget`], ST-25), the old file once the keyring has kept the keys
-//! for a week ([`see_to_old_file`], ST-30).
+//! for a week ([`see_to_old_file`]) or a new key file has opened that holds
+//! them all ([`see_to_old_file_beside`], ST-30).
 
 use kyubi_core::storage::{
     Held, KeyMove, KeyMoveRefusal, OldFileStep, forget_in_keyring, key_move_admitted,
@@ -28,11 +29,12 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use super::key_file::{KEYS_FILE, Keys};
-use super::sealed::{Purpose, SealError, write_sealed};
+use super::registry::REGISTRY_FILE;
+use super::sealed::{Purpose, SealError, flush_name, read_sealed, write_atomically, write_sealed};
 use super::session::session_path;
 use super::{
-    AcctId, KeyFileError, PassphraseStore, Registry, RegistryError, SecretName, SecretStore,
-    StateKey, StoreError, StoreKey, Stretch, Unlocking,
+    AcctId, KeyFileError, PassphraseStore, Registry, SecretName, SecretStore, StateKey, StoreError,
+    StoreKey, Stretch, Unlocking,
 };
 
 /// The key file that a move to the keyring left behind.
@@ -94,14 +96,18 @@ fn key(store: &dyn SecretStore, name: SecretName) -> Result<Option<KeyBytes>, St
 /// A key, wiped when dropped.
 type KeyBytes = Zeroizing<[u8; 32]>;
 
-/// What `keyring` holds under `name`, against `ours`. What cannot be read
-/// counts as another's.
-fn held(keyring: &dyn SecretStore, name: SecretName, ours: &KeyBytes) -> Held {
-    match key(keyring, name) {
-        Ok(None) => Held::Absent,
-        Ok(Some(theirs)) if theirs == *ours => Held::Same,
-        Ok(Some(_)) | Err(_) => Held::Different,
-    }
+/// What `keyring` holds under `name`, against `ours`.
+///
+/// # Errors
+///
+/// When the keyring does not say, which is no answer: taken for another's
+/// key, ours would be left there for good.
+fn held(keyring: &dyn SecretStore, name: SecretName, ours: &KeyBytes) -> Result<Held, StoreError> {
+    Ok(match keyring.get(name)? {
+        None => Held::Absent,
+        Some(theirs) if theirs.as_slice() == ours.as_slice() => Held::Same,
+        Some(_) => Held::Different,
+    })
 }
 
 /// Moves the keys of `accounts` and the state key out of `keyring` into a new
@@ -148,7 +154,7 @@ pub fn to_passphrase(
     let keys = Keys { state, stores };
     // Before the move is made, so that no copy is forgotten about. Where it
     // is not made, the file says nothing: the keyring is in use then.
-    std::fs::write(data.join(OWED_FILE), [])
+    write_atomically(&data.join(OWED_FILE), &[])
         .map_err(|e| MoveError::KeyFile(KeyFileError::Io("written", e)))?;
     PassphraseStore::take_over(data, with, stretch, keys.clone())?;
     // Read as the next start will. A file that does not open would shut the
@@ -184,7 +190,7 @@ pub fn to_keyring(
         store.kind(),
         KeyMove::ToKeyring,
         true,
-        held(keyring, SecretName::StateKey, &keys.state),
+        held(keyring, SecretName::StateKey, &keys.state).map_err(MoveError::Keyring)?,
     )
     .map_err(MoveError::Refused)?;
     let all = || {
@@ -200,15 +206,14 @@ pub fn to_keyring(
             .map_err(MoveError::Keyring)?;
     }
     for (name, key) in all() {
-        if held(keyring, name, key) != Held::Same {
+        if held(keyring, name, key).map_err(MoveError::Keyring)? != Held::Same {
             return Err(MoveError::ReadBack);
         }
     }
     // A session in the keyring is looked at first, and one there now is from
     // before the passphrase: older than the file's.
     for &acct in keys.stores.keys() {
-        if session_path(data, acct)
-            .try_exists()
+        if session_file_stands(data, acct)
             .map_err(|e| MoveError::KeyFile(KeyFileError::Io("looked for", e)))?
         {
             keyring
@@ -217,6 +222,17 @@ pub fn to_keyring(
         }
     }
     retire(data).map_err(|e| MoveError::KeyFile(KeyFileError::Io("renamed", e)))
+}
+
+/// Whether the session of `acct` is in its own file, there to stay, so that a
+/// copy elsewhere may go.
+fn session_file_stands(data: &Path, acct: AcctId) -> std::io::Result<bool> {
+    let file = session_path(data, acct);
+    let there = file.try_exists()?;
+    if there {
+        flush_name(&file)?;
+    }
+    Ok(there)
 }
 
 /// Renames the key file to the old one's name, and has its time of change
@@ -229,15 +245,20 @@ fn retire(data: &Path) -> std::io::Result<()> {
         .write(true)
         .open(&file)?
         .set_modified(SystemTime::now())?;
-    std::fs::rename(file, old)
+    std::fs::rename(file, old)?;
+    // The keys are in both places: whichever name is there after a power
+    // cut, one of them counts and is whole.
+    let _tried = flush_name(&data.join(OLD_KEYS_FILE));
+    Ok(())
 }
 
 /// Sees to what a move to the keyring left behind, before the secret store
 /// is chosen: puts the old file back where the keyring forgot the keys, or
 /// deletes it after a week in which it did not (ST-30). `keyring` is `None`
-/// where none opens. A file beside a new key file stays until [`forget`]
-/// asks again, when that one has opened. Not for a harness root, whose keys
-/// are in no keyring.
+/// where none opens, and then nothing changes: an account that was added since
+/// the move has its key in the keyring alone. A file beside a new key file
+/// stays until that one has opened ([`see_to_old_file_beside`]). Not for a
+/// harness root, whose keys are in no keyring.
 ///
 /// # Errors
 ///
@@ -252,6 +273,33 @@ pub fn see_to_old_file(
     old_file_step(keyring, data, keys_file)
 }
 
+/// Asks again at every start in which a passphrase has opened the key file,
+/// now `store`: an old one beside it, which may open with a passphrase that
+/// was given up, goes once this one holds every key on the disk (ST-30).
+///
+/// # Errors
+///
+/// When the files cannot be read or changed; the old one stays then.
+pub fn see_to_old_file_beside(
+    store: &PassphraseStore,
+    data: &Path,
+) -> Result<OldFileStep, KeyFileError> {
+    if !old_file_left(data) {
+        return Ok(OldFileStep::Nothing);
+    }
+    let _locked = store.lock_file()?;
+    let place = store.is_as_on_disk()?.then_some(store as &dyn SecretStore);
+    flush_name(&data.join(KEYS_FILE)).map_err(|e| KeyFileError::Io("written", e))?;
+    old_file_step(place, data, true).map_err(|e| KeyFileError::Io("deleted", e))
+}
+
+/// Whether a move to the keyring left a key file. A window that says why
+/// kyubi does not open has more to say then.
+#[must_use]
+pub fn old_file_left(data: &Path) -> bool {
+    data.join(OLD_KEYS_FILE).try_exists().unwrap_or(true)
+}
+
 /// Asks the core what becomes of the old key file, and does it. `place` is
 /// where the keys are, as far as it can be read.
 fn old_file_step(
@@ -263,13 +311,19 @@ fn old_file_step(
     if !old.try_exists()? {
         return Ok(OldFileStep::Nothing);
     }
-    let registry = data.join(super::registry::REGISTRY_FILE).try_exists()?;
+    let registry = data.join(REGISTRY_FILE).try_exists()?;
     let (state_key, all_keys) = match place {
         Some(place) => holds(place, data),
         None => (None, false),
     };
-    let days = days_since(&old)?;
-    let step = old_keys_file_step(true, keys_file, registry, state_key, all_keys, days);
+    let step = old_keys_file_step(
+        true,
+        keys_file,
+        registry,
+        state_key,
+        all_keys,
+        days_since(&old),
+    );
     match step {
         OldFileStep::PutBack => std::fs::rename(old, data.join(KEYS_FILE))?,
         OldFileStep::Delete => std::fs::remove_file(old)?,
@@ -279,23 +333,31 @@ fn old_file_step(
 }
 
 /// Whether `place` holds the key that opens the registry, `None` where that
-/// cannot be told, and whether it holds one for each account in it.
+/// cannot be told, and whether it holds one for each account in it. The old
+/// file itself is closed, so nobody can ask whether every key *it* has is
+/// there: an account that lost its key everywhere keeps it until that account
+/// is removed.
 fn holds(place: &dyn SecretStore, data: &Path) -> (Option<bool>, bool) {
     let state = match StateKey::read(place) {
         Ok(Some(state)) => state,
         Ok(None) => return (Some(false), false),
         Err(_) => return (None, false),
     };
-    match Registry::load(data, &state) {
+    let file = data.join(REGISTRY_FILE);
+    match read_sealed(&file, state.as_bytes(), Purpose::Registry) {
         Ok(None) => (Some(true), true),
-        Ok(Some(registry)) => {
+        Ok(Some(_)) => {
             let has = |acct| matches!(StoreKey::read(place, acct), Ok(Some(_)));
-            let all = registry.accounts.iter().all(|entry| has(entry.acct));
+            // One of a later version opens, and does not say its accounts.
+            let all = matches!(
+                Registry::load(data, &state),
+                Ok(Some(registry)) if registry.accounts.iter().all(|entry| has(entry.acct))
+            );
             (Some(true), all)
         }
         // Sealed under another key, or damaged; the old file's key may open
         // it.
-        Err(RegistryError::Unreadable) => (Some(false), false),
+        Err(SealError::Unreadable) => (Some(false), false),
         Err(_) => (None, false),
     }
 }
@@ -326,7 +388,7 @@ pub fn put_aside(data: &Path) -> std::io::Result<String> {
     for name in [
         "session",
         "accounts",
-        super::registry::REGISTRY_FILE,
+        REGISTRY_FILE,
         OLD_KEYS_FILE,
         KEYS_FILE,
     ] {
@@ -338,12 +400,15 @@ pub fn put_aside(data: &Path) -> std::io::Result<String> {
     Ok(folder)
 }
 
-/// Whole days since `file` was changed; none where the clock went back.
-fn days_since(file: &Path) -> std::io::Result<u64> {
-    let then = std::fs::metadata(file)?.modified()?;
-    Ok(SystemTime::now()
-        .duration_since(then)
-        .map_or(0, |since| since.as_secs() / 86_400))
+/// Whole days since `file` was changed by this computer's clock; none where
+/// it went back or nothing says when that was. A clock that jumps ahead ends
+/// the week early, while the keyring holds every key.
+fn days_since(file: &Path) -> u64 {
+    std::fs::metadata(file)
+        .and_then(|about| about.modified())
+        .ok()
+        .and_then(|then| SystemTime::now().duration_since(then).ok())
+        .map_or(0, |since| since.as_secs() / 86_400)
 }
 
 /// Whether a move to a passphrase left copies in the keyring that were not
@@ -358,14 +423,17 @@ pub fn forgetting_owed(data: &Path) -> bool {
 /// a move to a passphrase left there. Which entry goes is the core's answer
 /// (ST-25), and it asks whether the file on the disk holds the keys now, not
 /// only this run's memory. A session goes once its account's `session.enc`
-/// is there. An old key file from an earlier move is seen to as well
-/// (ST-30). Does nothing where no move owes it ([`forgetting_owed`]). Answers
-/// how many keys went.
+/// is there. Does nothing where no move owes it ([`forgetting_owed`]), and
+/// owes it on until the keyring has said of every key that it is gone or is
+/// not ours. Answers how many keys went.
+///
+/// The keyring may ask the user something first, so nothing is locked while
+/// it is read: an account can be added meanwhile.
 ///
 /// # Errors
 ///
-/// When the keyring or the disk does not delete one; the rest is tried at
-/// the next start.
+/// When the keyring or the disk does not answer or delete one; the rest is
+/// tried at the next start.
 pub fn forget(
     store: &PassphraseStore,
     keyring: &dyn SecretStore,
@@ -374,33 +442,44 @@ pub fn forget(
     if !forgetting_owed(data) {
         return Ok(0);
     }
-    let _locked = store.lock_file().map_err(StoreError::KeyFile)?;
-    // A file that is gone, or was changed since, holds nothing for sure.
-    let on_disk = store.is_as_on_disk().unwrap_or(false);
-    let goes = |held| forget_in_keyring(store.kind(), held, on_disk);
     let keys = store.keys();
     let mut gone = 0;
-    for (&acct, ours) in &keys.stores {
-        let name = SecretName::StoreKey(acct);
-        if goes(held(keyring, name, ours)) {
-            // The session first: the key beside it is what says that both
-            // are copies.
-            if session_path(data, acct).try_exists().unwrap_or(false) {
-                keyring.delete(SecretName::Session(acct))?;
-            }
-            keyring.delete(name)?;
-            gone += 1;
+    let mut all_asked = true;
+    let state = (SecretName::StateKey, &keys.state, None);
+    let accounts = keys
+        .stores
+        .iter()
+        .map(|(&acct, key)| (SecretName::StoreKey(acct), key, Some(acct)));
+    // The state key last: the others are nothing without the registry.
+    for (name, ours, acct) in accounts.chain([state]) {
+        let held = held(keyring, name, ours)?;
+        if held != Held::Same {
+            continue;
         }
-    }
-    if goes(held(keyring, SecretName::StateKey, &keys.state)) {
-        keyring.delete(SecretName::StateKey)?;
+        let _locked = store.lock_file().map_err(StoreError::KeyFile)?;
+        // A file that was changed since holds nothing for sure, nor does one
+        // whose account was removed while the keyring asked.
+        let on_disk = store.is_as_on_disk().map_err(StoreError::KeyFile)?
+            && self::held(store, name, ours)? == Held::Same;
+        all_asked &= on_disk;
+        if !forget_in_keyring(store.kind(), held, on_disk) {
+            continue;
+        }
+        let flushed = |e| StoreError::File("written", e);
+        flush_name(&data.join(KEYS_FILE)).map_err(flushed)?;
+        // The session first: the key beside it is what says that both are
+        // copies.
+        if let Some(acct) = acct
+            && session_file_stands(data, acct).map_err(flushed)?
+        {
+            keyring.delete(SecretName::Session(acct))?;
+        }
+        keyring.delete(name)?;
         gone += 1;
     }
-    if on_disk {
-        let _step =
-            old_file_step(Some(store), data, true).map_err(|e| StoreError::File("deleted", e))?;
+    if all_asked {
+        std::fs::remove_file(data.join(OWED_FILE)).map_err(|e| StoreError::File("deleted", e))?;
     }
-    std::fs::remove_file(data.join(OWED_FILE)).map_err(|e| StoreError::File("deleted", e))?;
     Ok(gone)
 }
 

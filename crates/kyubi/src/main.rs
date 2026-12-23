@@ -708,6 +708,16 @@ enum Secrets {
     Passphrase(PassphraseStart),
 }
 
+/// Who asks for the secret store.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    /// The app's start, which also sees to what a move of the keys left.
+    Start,
+    /// A command that reads beside a running kyubi, or none: it changes
+    /// nothing.
+    Reading,
+}
+
 /// Opens or finds the secret store. `wanted` is the setting, which counts
 /// only for an installation without accounts (ST-24). With it is what became
 /// of the old key file of a move to the keyring (ST-30).
@@ -717,12 +727,13 @@ fn choose_secrets(
     dirs: &Dirs,
     harness: Option<&[String]>,
     wanted: KeyStorage,
+    who: For,
 ) -> Result<(Secrets, OldFileStep), String> {
     let look = |e: std::io::Error| format!("could not look into the data directory: {e}");
     let own = harness.is_none();
-    let keyring = keyring_of(source, dirs, own)?;
+    let keyring = keyring_of(source, dirs, own, who)?;
     let mut old_file = OldFileStep::Nothing;
-    if own {
+    if own && who == For::Start {
         // What a move of the keys left behind, before it is asked where they
         // are (ST-30).
         old_file = key_move::see_to_old_file(
@@ -774,6 +785,7 @@ fn keyring_of(
     source: RootSource,
     dirs: &Dirs,
     own: bool,
+    who: For,
 ) -> Result<Result<OsKeyring, StoreError>, String> {
     let keyring = OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
     let Ok(keyring) = keyring else {
@@ -782,9 +794,11 @@ fn keyring_of(
     if source == RootSource::PlatformDefaults || !own {
         return Ok(Ok(keyring));
     }
-    // The first thing that is written there may be the key's name.
-    folders::make_one(&dirs.data).map_err(|e| format!("could not create Kyubi's folder: {e}"))?;
-    match keyring.of_installation(&dirs.data) {
+    let ours = match who {
+        For::Start => keyring.of_installation(&dirs.data),
+        For::Reading => keyring.of_installation_as_it_is(&dirs.data),
+    };
+    match ours {
         Err(e @ (StoreError::File(..) | StoreError::BadName)) => Err(format!(
             "it could not be told which key in the keyring is this folder's: {e}"
         )),
@@ -882,16 +896,21 @@ fn main() -> ExitCode {
     // build.
     let hardened = (!cfg!(debug_assertions))
         .then(|| kyubi_platform::harden_process(kyubi_platform::Program::App));
+    let run = parse_args(std::env::args_os().skip(1));
+    // Before anything touches the standard streams, which connecting to a
+    // console may replace on Windows: standard input is what tells.
+    let waited = match &run {
+        Ok(Run::App(args)) if args.again.is_some() => start_again::wait(),
+        _ => Ok(()),
+    };
     connect_console();
-    let args = match parse_args(std::env::args_os().skip(1)) {
+    let args = match run {
         Ok(Run::App(args)) => args,
         Ok(Run::Logs(command)) => return log_files::run(command),
         Ok(Run::Config { data_root, command }) => return config::run(data_root, command),
         Err(reason) => return refuse(&reason),
     };
-    if args.again.is_some()
-        && let Err(e) = start_again::wait()
-    {
+    if let Err(e) = waited {
         return refuse(&format!(
             "could not tell whether the Kyubi before this one has ended: {e}"
         ));
@@ -940,8 +959,9 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
-    let secrets = key_storage(&settings)
-        .and_then(|wanted| choose_secrets(build, source, &dirs, harness.as_deref(), wanted));
+    let secrets = key_storage(&settings).and_then(|wanted| {
+        choose_secrets(build, source, &dirs, harness.as_deref(), wanted, For::Start)
+    });
     let (secrets, old_file) = match secrets {
         Ok(chosen) => chosen,
         Err(reason) => return refuse(&reason),
@@ -1023,7 +1043,7 @@ fn main() -> ExitCode {
         OldFileStep::Delete => Some("deleted"),
     });
     let writing = match log_files::LogFiles::start(ring.clone(), &dirs.cache) {
-        Ok(writing) => writing,
+        Ok(writing) => Rc::new(std::cell::RefCell::new(writing)),
         Err(e) => return refuse(&format!("could not start the log files' thread: {e}")),
     };
 
@@ -1052,7 +1072,7 @@ fn main() -> ExitCode {
         harness,
         runtime: handle.clone(),
         redactor,
-        log_files: writing.files(),
+        log_files: writing.borrow().files(),
         modules,
         presence,
         profile: args.profile,
@@ -1072,12 +1092,17 @@ fn main() -> ExitCode {
         },
         (Some(ask), _) => Ready::Locked(ask, note, Box::new(start), Box::new(settings)),
         (None, Secrets::Passphrase(ask)) => {
+            let note = note.or_else(|| {
+                (ask == PassphraseStart::Refuse && key_move::old_file_left(&start.dirs.data))
+                    .then_some(OLD_FILE_HELPS)
+            });
             Ready::Locked(Ask::Start(ask), note, Box::new(start), Box::new(settings))
         }
     };
     let mut ready = Some(ready);
     let left = Rc::new(Left::default());
     let left_in_app = Rc::clone(&left);
+    let writing_in_app = Rc::clone(&writing);
     // An automation session leaves the machine's notification state alone:
     // no identity, no toast, no history cleared (kyubi_ui::notify). Only a
     // development build with the `automation` feature gets here with an
@@ -1092,6 +1117,15 @@ fn main() -> ExitCode {
         kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
+        // Quitting ends the process on macOS (`terminate:`), and what follows
+        // `run` below never happens there: the log is closed here.
+        if cfg!(target_os = "macos") {
+            cx.on_app_quit(move |_| {
+                let writing = Rc::clone(&writing_in_app);
+                async move { writing.borrow_mut().end() }
+            })
+            .detach();
+        }
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
@@ -1111,13 +1145,19 @@ fn main() -> ExitCode {
     }
     drop(runtime);
     // Last, so that the file has what the end of the accounts logged.
-    writing.end();
+    writing.borrow_mut().end();
     if left.failed.get() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     }
 }
+
+/// What the window adds where the keyring did not open and the key file from
+/// before the keys moved there is still kept (D634). Kyubi does not go back to
+/// it by itself: accounts that were added since have their keys in the keyring
+/// alone.
+const OLD_FILE_HELPS: &str = "If the keyring is gone for good: the file keys.enc.old in Kyubi's data folder still opens with your earlier passphrase. Rename it to keys.enc, and Kyubi asks for that at its next start.";
 
 /// What the application leaves for the end of the process.
 #[derive(Default)]
@@ -1384,7 +1424,7 @@ fn ask_again(
             (Some(Ask::Change), None)
         }
         (Again::UseKeyring, Secrets::Passphrase(PassphraseStart::AskExisting)) => {
-            match keyring_of(source, dirs, true) {
+            match keyring_of(source, dirs, true, For::Start) {
                 Ok(Ok(keyring)) => {
                     let keyring = Arc::new(keyring);
                     (Some(Ask::ToKeyring { keyring }), None)
@@ -1401,10 +1441,17 @@ fn ask_again(
     }
 }
 
-/// Deletes the copies that a move to the passphrase left in the keyring, now
-/// that the passphrase has opened the keys (ST-25). On a thread of its own:
-/// the keyring may ask the user something first.
+/// Deletes what moves of the keys left elsewhere, now that the passphrase has
+/// opened them: an old key file (ST-30), and the copies in the keyring
+/// (ST-25). Those on a thread of its own: the keyring may ask the user
+/// something first.
 fn forget_copies(store: &Arc<PassphraseStore>, source: RootSource, dirs: &Dirs) {
+    match key_move::see_to_old_file_beside(store, &dirs.data) {
+        Ok(OldFileStep::Delete) => log_leftover(Some("deleted")),
+        Ok(OldFileStep::Nothing | OldFileStep::PutBack) => {}
+        // It stays, and is asked about again at the next start.
+        Err(_) => log_leftover(Some("failed")),
+    }
     if !key_move::forgetting_owed(&dirs.data) {
         return;
     }
@@ -1412,10 +1459,10 @@ fn forget_copies(store: &Arc<PassphraseStore>, source: RootSource, dirs: &Dirs) 
     let begun = std::thread::Builder::new()
         .name("keyring".to_owned())
         .spawn(move || {
-            let forgotten = match keyring_of(source, &dirs, true) {
-                Ok(Ok(keyring)) => key_move::forget(&store, &keyring, &dirs.data).is_ok(),
-                Ok(Err(_)) | Err(_) => false,
-            };
+            if let Ok(Ok(keyring)) = keyring_of(source, &dirs, true, For::Start) {
+                let _outcome = key_move::forget(&store, &keyring, &dirs.data);
+            }
+            let forgotten = !key_move::forgetting_owed(&dirs.data);
             log_leftover(Some(if forgotten { "forgotten" } else { "failed" }));
         });
     if begun.is_err() {
@@ -1674,7 +1721,6 @@ mod tests {
 
     /// The names of all files and directories under `root`, with each
     /// file's bytes.
-    #[cfg(debug_assertions)]
     fn tree(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
         let mut found = Vec::new();
         let mut left = vec![root.to_owned()];
@@ -1695,7 +1741,6 @@ mod tests {
     }
 
     /// Directories under a scratch root of the test `name`, emptied.
-    #[cfg(debug_assertions)]
     fn scratch_root(name: &str) -> (PathBuf, Dirs) {
         let root = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&root);
@@ -1715,7 +1760,7 @@ mod tests {
     fn open_with_harness(dirs: &Dirs, harness: Option<&[String]>) -> Result<Accounts, String> {
         let wanted = KeyStorage::Keyring;
         let build = BuildKind::Development;
-        match choose_secrets(build, RootSource::Flag, dirs, harness, wanted)?.0 {
+        match choose_secrets(build, RootSource::Flag, dirs, harness, wanted, For::Start)?.0 {
             Secrets::Open(store, allowlist) => open_accounts(dirs, store, allowlist),
             Secrets::Passphrase(_) => Err("a harness root asks for no passphrase".to_owned()),
         }
@@ -1756,6 +1801,86 @@ mod tests {
                 )
                 .expect("an account is recorded");
         }
+        let _removed = std::fs::remove_dir_all(&root);
+    }
+
+    /// What the window asks after a start for a move of the keys (D634), and
+    /// that a start goes on as any other where the keys are not where the
+    /// move expects them.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_start_for_a_move_asks_for_it() {
+        use kyubi_matrix::storage::{AcctId, FileStore};
+        let (root, dirs) = scratch_root("ask-again");
+        let ask = |again, secrets: &Secrets| {
+            let (ask, note) = ask_again(again, secrets, RootSource::Flag, &dirs);
+            assert_eq!(note, None);
+            ask
+        };
+        let store: Arc<dyn SecretStore> = Arc::new(FileStore::at(&root.join("a-keyring")));
+        let open = Secrets::Open(Arc::clone(&store), Vec::new());
+        let behind = Secrets::Passphrase(PassphraseStart::AskExisting);
+        assert!(matches!(
+            ask(Again::Set, &open),
+            Some(Ask::Start(PassphraseStart::AskNew))
+        ));
+        let book = AccountBook::open(store.as_ref(), &dirs.data).expect("accounts");
+        let acct = AcctId::new_random();
+        let direct = kyubi_matrix::storage::NetworkPolicy::Direct;
+        let profile = kyubi_core::settings::DEFAULT_PROFILE;
+        let _added = book
+            .add(acct, "https://example.org", direct, profile)
+            .expect("an account is recorded");
+        let Some(Ask::Protect { accounts, .. }) = ask(Again::Set, &open) else {
+            panic!("it asks to protect them");
+        };
+        assert_eq!(accounts, [acct]);
+        assert!(matches!(ask(Again::Change, &behind), Some(Ask::Change)));
+        for (again, secrets) in [
+            (Again::Set, &behind),
+            (Again::Change, &open),
+            (Again::UseKeyring, &open),
+            (Again::Locked, &open),
+            (Again::Locked, &behind),
+            (Again::LockedItself, &behind),
+            (Again::StartedOver, &behind),
+        ] {
+            assert!(ask(again, secrets).is_none());
+        }
+        // A list that does not open is for the ordinary start to report.
+        std::fs::write(dirs.data.join("accounts.enc"), b"damaged").expect("damaged");
+        assert!(ask(Again::Set, &open).is_none());
+        let _removed = std::fs::remove_dir_all(&root);
+    }
+
+    /// A command that reads beside a running kyubi leaves an old key file as
+    /// it is (ST-30), whatever the keyring says; and once a passphrase has
+    /// opened the keys, the start deletes it.
+    #[test]
+    fn a_reader_changes_nothing_and_a_start_forgets_the_old_file() {
+        let (root, dirs) = scratch_root("old-key-file");
+        std::fs::create_dir_all(&dirs.data).expect("the data directory");
+        let old = dirs.data.join(key_move::OLD_KEYS_FILE);
+        std::fs::write(&old, b"an earlier one").expect("written");
+        std::fs::write(dirs.data.join("accounts.enc"), b"sealed").expect("a registry");
+        let before = tree(&root);
+        let _whatever = choose_secrets(
+            BuildKind::Release,
+            RootSource::Flag,
+            &dirs,
+            None,
+            KeyStorage::Keyring,
+            For::Reading,
+        );
+        assert_eq!(tree(&root), before);
+
+        std::fs::remove_file(dirs.data.join("accounts.enc")).expect("no accounts");
+        let store = PassphraseStore::create(&dirs.data, "seven paper cranes").expect("made");
+        store
+            .set(kyubi_matrix::storage::SecretName::StateKey, &[7; 32])
+            .expect("stored");
+        forget_copies(&Arc::new(store), RootSource::Flag, &dirs);
+        assert!(!old.exists());
         let _removed = std::fs::remove_dir_all(&root);
     }
 

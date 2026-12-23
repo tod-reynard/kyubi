@@ -78,10 +78,14 @@ fn program(running: PathBuf) -> PathBuf {
 ///
 /// When the system starts no process; nothing changed then.
 pub(crate) fn start(again: Again) -> io::Result<()> {
-    let mut next = Command::new(program(std::env::current_exe()?))
-        .args(arguments(std::env::args_os().skip(1), again))
-        .stdin(Stdio::piped())
-        .spawn()?;
+    let mut next = Command::new(program(std::env::current_exe()?));
+    next.args(arguments(std::env::args_os().skip(1), again));
+    hand_over(next)
+}
+
+/// Starts `next` with the pipe that says when this process is gone.
+fn hand_over(mut next: Command) -> io::Result<()> {
+    let mut next = next.stdin(Stdio::piped()).spawn()?;
     // Held until this process is gone, and nothing is ever written to it.
     if let Some(end) = next.stdin.take() {
         let _held: &'static mut _ = Box::leak(Box::new(end));
@@ -113,6 +117,69 @@ mod tests {
         assert_eq!(program(marked.into()), running);
         let gone = PathBuf::from("/nowhere/kyubi (deleted)");
         assert_eq!(program(gone), PathBuf::from("/proc/self/exe"));
+    }
+
+    /// Which of the two processes a test program is that
+    /// [`the_next_one_waits_for_the_end`] started, and their folder.
+    const ROLE: &str = "KYUBI_TEST_START_AGAIN";
+
+    /// This test program again, as the process `role`.
+    fn as_process(role: &str, folder: &std::path::Path) -> Command {
+        let mut next = Command::new(std::env::current_exe().expect("this test's file"));
+        next.args(["--exact", "start_again::tests::one_of_two_processes"])
+            .env(ROLE, format!("{role} {}", folder.display()))
+            .stdout(Stdio::null());
+        next
+    }
+
+    /// Not a test by itself: what each of the two processes does.
+    #[test]
+    fn one_of_two_processes() {
+        let Ok(role) = std::env::var(ROLE) else {
+            return;
+        };
+        let (role, folder) = role.split_once(' ').expect("a role and a folder");
+        let folder = PathBuf::from(folder);
+        if role == "first" {
+            hand_over(as_process("second", &folder)).expect("started");
+            // The last thing it does, long after the next one runs.
+            std::thread::park_timeout(std::time::Duration::from_secs(1));
+            std::fs::write(folder.join("first"), b"").expect("written");
+            // As a crash or a kill would end it, with nothing closed.
+            std::process::abort();
+        }
+        wait().expect("told");
+        let told = if folder.join("first").exists() {
+            "after"
+        } else {
+            "before"
+        };
+        std::fs::write(folder.join("part"), told).expect("written");
+        std::fs::rename(folder.join("part"), folder.join("second")).expect("renamed");
+    }
+
+    /// D634, D636 with two real processes: the next one goes on only when
+    /// the one that started it is gone, however it ended.
+    #[test]
+    fn the_next_one_waits_for_the_end() {
+        let name = format!("kyubi-start-again-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let ended = as_process("first", &folder)
+            .stderr(Stdio::null())
+            .status()
+            .expect("it ran");
+        assert!(!ended.success(), "it aborted");
+        let begun = std::time::Instant::now();
+        let told = loop {
+            if let Ok(told) = std::fs::read_to_string(folder.join("second")) {
+                break told;
+            }
+            assert!(begun.elapsed().as_secs() < 20, "the next one never went on");
+            std::thread::park_timeout(std::time::Duration::from_millis(20));
+        };
+        let _removed = std::fs::remove_dir_all(&folder);
+        assert_eq!(told, "after");
     }
 
     #[test]
