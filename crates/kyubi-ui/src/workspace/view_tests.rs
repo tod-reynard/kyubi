@@ -3493,19 +3493,27 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
-/// A small text file called `name` as the processing step leaves it, for a
-/// [`Review`] made by hand.
-///
-/// [`Review`]: kyubi_matrix::account::attachments::Review
-fn reviewed(name: &str) -> kyubi_matrix::account::attachments::Reviewed {
-    use kyubi_matrix::account::attachments::{Reviewed, settings};
-    let step = settings(
+/// The SHA-256 of the small text file [`note`].
+const NOTE_HASH: [u8; 32] = [
+    212, 124, 216, 9, 181, 90, 203, 185, 31, 39, 246, 129, 128, 54, 125, 15, 223, 105, 151, 172,
+    176, 150, 146, 189, 35, 65, 252, 108, 68, 7, 218, 138,
+];
+
+/// A small text file as the processing step leaves it.
+fn note() -> kyubi_media::Prepared {
+    let step = kyubi_matrix::account::attachments::settings(
         RoomAttachments::DEFAULTS,
         None,
         kyubi_core::egress::NetworkPolicy::Direct,
     );
-    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
-    Reviewed::new(name, [0; 32], item)
+    kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step")
+}
+
+/// [`note`] called `name`, for a [`Review`] made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed(name: &str) -> kyubi_matrix::account::attachments::Reviewed {
+    kyubi_matrix::account::attachments::Reviewed::new(name, [0; 32], note())
 }
 
 /// What a fake actor saw of attachment commands: the original names and

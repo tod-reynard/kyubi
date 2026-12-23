@@ -238,6 +238,10 @@ fn refused(review: &Review) -> bool {
         || (!review.findings.is_empty() && review.room.unstrippable == Unstrippable::Refuse)
 }
 
+/// What is said of a file that is to have a random name where the system gave
+/// no random bytes.
+const NO_NAME: &str = "Refused: the system gave no random name. Choose another way to name it";
+
 /// How a file can be named, from the safest (D583), as its button says.
 const NAMES: [(NameMode, &str); 4] = [
     (NameMode::Neutral, "By type"),
@@ -344,6 +348,14 @@ impl ReviewDraft {
     fn asks(&self) -> bool {
         matches!(&self.stage, Stage::Ready(review)
             if review.parse_ok && !review.findings.is_empty() && !refused(review))
+    }
+
+    /// What the dialog says of the name chosen, beside it.
+    fn name_note(&self) -> Option<&'static str> {
+        match &self.stage {
+            Stage::Ready(review) => name_note(self.naming, review.unchanged()),
+            Stage::Preparing | Stage::Failed(_) => None,
+        }
     }
 
     /// Whether a send of the item as it stands could go out.
@@ -733,6 +745,10 @@ impl Workspace {
         if draft.sending || !review.parse_ok {
             return;
         }
+        if review.sent_name(draft.naming).is_none() {
+            self.say_attaching(NO_NAME, cx);
+            return;
+        }
         let confirmed = if draft.confirmed {
             review.findings.iter().map(|f| f.id).collect()
         } else {
@@ -811,6 +827,7 @@ impl Workspace {
                 self.open_file_broadcast(panel, file, caption, window, cx);
                 return;
             }
+            Stage::Ready(review) if review.sent_name(draft.naming).is_none() => NO_NAME,
             Stage::Ready(review) if review.parse_ok && !refused(review) => {
                 "Refused: confirm what was found in the file first"
             }
@@ -875,6 +892,12 @@ impl Workspace {
             Stage::Ready(review) => review.sent_name(draft.naming),
             Stage::Preparing | Stage::Failed(_) => None,
         }
+    }
+
+    /// What the panel's dialog says of the name chosen.
+    #[cfg(test)]
+    pub(super) fn review_name_note(&self, p: u64) -> Option<&'static str> {
+        self.review_dialogs.dialogs.get(&p)?.name_note()
     }
 
     /// The panel's review dialog, while it is open.
@@ -1061,7 +1084,7 @@ impl Workspace {
                     |name| format!("Sent as the file {name}"),
                 );
                 lines.push(line("name", name.into()).into_any_element());
-                if let Some(note) = name_note(draft.naming, review.unchanged()) {
+                if let Some(note) = draft.name_note() {
                     lines.push(quiet("name_note", note.to_owned()));
                 }
                 lines.push(quiet("type", what_it_is(review)));
@@ -1297,6 +1320,8 @@ fn review_status(draft: &ReviewDraft, review: &Review) -> String {
         "Being sent as shown"
     } else if refused(review) {
         "Metadata was found and privacy.attachments.unstrippable refuses it: nothing will be sent"
+    } else if review.sent_name(draft.naming).is_none() {
+        "Choose another way to name the file to send it"
     } else if !review.findings.is_empty() {
         if draft.confirmed {
             "You confirmed sending what was found"

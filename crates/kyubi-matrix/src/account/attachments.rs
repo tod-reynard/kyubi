@@ -9,7 +9,7 @@
 //!
 //! An attachment goes out in two commands. `PrepareAttachment` reads the
 //! room's attachment settings (`privacy.attachments.strip`,
-//! `.original_quality`, `.keep_filenames`, `.unstrippable`, `.review`,
+//! `.original_quality`, `.filename_mode`, `.unstrippable`, `.review`,
 //! `.max_dimension` and `.jpeg_quality`, `room_attachments`), runs `kyubi-media`'s processing step under them
 //! on the bytes the user gave, on a
 //! blocking thread, keeps the [`Prepared`] item under its handle together
@@ -764,4 +764,35 @@ pub async fn upload(
         .send_attachment(permit.name(), mime, item.bytes().to_vec(), config)
         .await
         .map_err(|_refused| SendError::Queue(Box::new(Error::FailedSendingAttachment)))
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::attachment::{NameMode, Unstrippable};
+    use kyubi_core::egress::NetworkPolicy;
+    use kyubi_media::Prepared;
+
+    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, settings};
+    use crate::account::rows::RoomKey;
+    use crate::storage::AcctId;
+
+    /// Without random bytes a file that is to have a random name gets no
+    /// permit, and no other name stands in for it (AT-46).
+    #[test]
+    fn no_other_name_stands_in_for_a_random_one() {
+        let step = settings(RoomAttachments::DEFAULTS, None, NetworkPolicy::Direct);
+        let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
+        let reviewed = Reviewed::new("note.txt", [0; 32], item);
+        let place = (AcctId::new_random(), RoomKey(1));
+        let permit = |drawn| {
+            let way = (NameMode::Random, drawn);
+            reviewed.permit(place, None, way, &[], Unstrippable::Ask)
+        };
+        assert!(matches!(
+            permit(None),
+            Err(SendError::NotSent(NotSent::NoName))
+        ));
+        let permit = permit(Some(Drawn([0x0a; 8]))).expect("a permit");
+        assert_eq!(permit.name(), "0a0a0a0a0a0a0a0a.txt");
+    }
 }

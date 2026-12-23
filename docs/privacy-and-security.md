@@ -2990,8 +2990,10 @@ file came from.
   - `hash`: the first sixteen hexadecimal digits of the SHA-256 of the
     bytes that are sent, after stripping, orientation and re-encoding,
     never of the original file, which would let anyone who holds the
-    original check for a match. A file that is sent unchanged has the
-    hash of the original, and the review dialog says so (Q871).
+    original check for a match. Whoever holds the original and writes it
+    again as kyubi does, with the same settings, can still check. A file
+    that is sent unchanged has the hash of the original, and the review
+    dialog says so (Q871).
   - `original`: the file's own name.
 
   A hash is the same wherever the same file is sent. Whoever sees the

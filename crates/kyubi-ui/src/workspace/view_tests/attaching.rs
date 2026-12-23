@@ -20,7 +20,9 @@ use kyubi_core::layout::{Axis, Side};
 use kyubi_matrix::account::actor::{
     AccountHandle, ActorGone, Command, PrepareOutcome, SendError, SendOutcome,
 };
-use kyubi_matrix::account::attachments::{AttachmentSend, Done, Drawn, Review, RoomAttachments};
+use kyubi_matrix::account::attachments::{
+    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments,
+};
 use kyubi_matrix::account::previews::PreviewPixels;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -409,6 +411,33 @@ fn a_file_is_named_by_keys_or_by_clicks(cx: &mut TestAppContext) {
     assert!(held(&asked).sent[0].name == NameMode::Random);
 }
 
+/// Under a hash the dialog says what the name tells, and more where the file
+/// is sent as the user gave it: the name is then that file's own hash
+/// (Q871).
+#[gpui::test]
+fn what_a_hash_tells_is_said_beside_it(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let note =
+        |cx: &mut VisualTestContext| workspace.read_with(cx, |ws, _| ws.review_name_note(panel));
+    for unchanged in [false, true] {
+        attach(&workspace, cx, panel, "fox.jpg");
+        let made = picture(1, "fox.jpg", false);
+        // The hash of the file as given: of the bytes sent, or of others.
+        let given = if unchanged { super::NOTE_HASH } else { [0; 32] };
+        let reviewed = Reviewed::new("fox.jpg", given, super::note());
+        answer(&asked, cx, Review { reviewed, ..made });
+        assert_eq!(note(cx), None, "the neutral name tells nothing");
+        cx.simulate_keystrokes("alt-3");
+        settle(cx);
+        let said = note(cx).expect("a hash tells something");
+        assert!(said.starts_with("Whoever sees this name twice"));
+        assert_eq!(said.contains("whoever has the file already"), unchanged);
+        cx.dispatch_action(review::Cancel);
+        settle(cx);
+    }
+}
+
 /// A way the system gave no random bytes for cannot be sent: nothing stands
 /// in for the name.
 #[gpui::test]
@@ -425,7 +454,13 @@ fn a_file_without_random_bytes_is_not_sent_at_random(cx: &mut TestAppContext) {
     cx.dispatch_action(review::Send);
     settle(cx);
     assert_eq!(held(&asked).sent.len(), 0);
-    assert_eq!(dialog(&workspace, cx).expect("it stays").naming, "random");
+    let shown = dialog(&workspace, cx).expect("it stays");
+    assert_eq!((shown.naming, shown.sending), ("random", false));
+    let said = "Refused: the system gave no random name. Choose another way to name it";
+    let status = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
+    };
+    assert_eq!(status(cx).as_deref(), Some(said));
     cx.dispatch_action(review::NameHash);
     cx.dispatch_action(review::Send);
     settle(cx);
