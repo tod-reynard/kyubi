@@ -57852,3 +57852,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with several seeds: the probe's `choose` of a differing byte ran out.
   The lemma of WR-4 needs `lemma_neutral` for the digits of both ways
   and both formats.
+
+### 2026-12-23, Attachment decisions (the ways of naming a file), verified
+
+- **Component and properties**: AT-2, AT-4, AT-7 and AT-42 to AT-46 of
+  [17. Attachment decisions](verification.md#17-attachment-decisions)
+  and WR-4 of
+  [component 96](verification.md#96-what-a-re-encoded-picture-is-written-with),
+  against the spec frozen in `82414537`: the bodies of `naming` and
+  `outbound_name`, `lemma_at42_a_name_of_digits`,
+  `lemma_at42_names_in_values`,
+  `lemma_at43_different_bytes_different_names`,
+  `lemma_at45_each_way_reads_its_own` and
+  `lemma_wr4_the_name_sent_says_the_format`. Proved: all of them. Not
+  proved: none. The lemmas of AT-2, AT-4, AT-44 and AT-46 verify with
+  the bodies they were frozen with. The entry of the specification is
+  the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D583 (Claude Code harness, in a cloud container
+    without Verus), at a reasoning-effort setting of 8. No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: by `git diff --numstat` against `82414537`, 343 lines added
+  and 3 removed in `attachment.rs`, and 9 added and 1 removed in
+  `attachment/written.rs`. The exec side is the two bodies and two
+  private functions, `hex_digit` and `hex_name`. The proof side is ten
+  private lemmas, one private specification function (`spec_ending`) and
+  the five bodies. About 70 lines are the digits of four names, one a
+  line.
+
+- **Effort**: one session, Verus on CI alone, over `on-ci.yml` with the
+  uncommitted files in the command. The first run of the two modules had
+  104 verified and 1 error; the second had none.
+  - The one failure, `lemma_hex_name_reads_back`: the alphabet of the
+    ending was said of a `match`, and Z3 takes no `if` in a pattern
+    ("'if' cannot be used in patterns", a warning), so the fact never
+    fired. A specification function for the ending gave it a term.
+  - One run ended before Verus started, by a slip in the script that
+    makes the trims.
+  - Two runs tried 44 changes to the hints, each judged by the units of
+    its own function under two or three seeds. Those that were needed or
+    saved units stay; the rest went. Most of the `hide`s had made their
+    functions dearer: AT-45's lemma went from 1.1 million rlimit units
+    to 63,000 without them, and AT-43's from 1.4 million to 96,000.
+  - The trimmed text, both modules, whole, from `lib.rs`, with
+    `-V spinoff-all` and the random seeds 0 to 7: every function of this
+    entry verified under all eight. The dearest is WR-4's lemma, 1.2 to
+    1.3 million units of the 30 million limit; then
+    `lemma_hex_name_reads_back`, 0.33 to 0.40 million, and AT-42's
+    values, 0.30 to 0.32 million. Every other is below 0.35 million, and
+    no function has a resource limit of its own.
+  - Clippy with warnings denied and rustdoc passed on the crate in the
+    container, and verusfmt 0.7.4 on CI changed nothing.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. The launching session asked for them; the
+  prover's own instructions and D84 leave them to an independent pass,
+  which is due.
+
+- **Second check**: as in the entry above; the `TODO.md` item "The
+  property test of the ways of naming a file" stays open, for neither
+  Verus role (D77).
+
+- **Human help**: none. The specifier's notes named the shape of the
+  proof: the lemma that a name reads back, `compute_only` on the digits
+  of each value, and AT-45 from AT-43.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The amended specification has not been audited
+  again, and the owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 17 lists under
+  *What the shell must do*, above all that the bytes are random and that
+  the hash is of what is sent.
+
+- **Notes**: AT-43 needs no search for a byte that differs. Both names
+  read back, so if they were one name each byte would be the same number
+  read from the same two characters; `lemma_reads_back_one_way` says
+  that with an empty body, for 17,000 units. Calling it is still needed:
+  without the call AT-43 fails. A digest's first eight bytes are tied to
+  a literal by `lemma_first_eight`, which speaks of every digest that
+  begins with them, so that the 32 bytes need not be written again.
+  `lemma_name_of_every_digit` took 2.6 to 5.3 million units until
+  `spec_hex` was hidden in it, and 71,000 after; `compute_only`
+  evaluates the hidden function all the same.
