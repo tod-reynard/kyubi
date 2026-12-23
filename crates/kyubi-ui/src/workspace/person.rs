@@ -982,6 +982,9 @@ impl Workspace {
                             this.status = None;
                         }
                     }
+                    Ok(Err(ChatError::NoChat(_))) if create => {
+                        this.status = Some("No direct chat was started".into());
+                    }
                     Ok(Ok(_) | Err(ChatError::NoChat(_))) => {}
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),

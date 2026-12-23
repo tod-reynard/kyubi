@@ -13,13 +13,15 @@
 //!
 //! The manager records an account's user ID as soon as it reads the
 //! account's session: at a restore, before the start delay, and after a
-//! login. An entry stays while the account is paused or stopped, and goes
-//! when a removal finishes. An account whose session kyubi has not read in
-//! this run, a locked one or one paused since kyubi started, has no entry:
-//! the list holds the accounts whose user ID kyubi can read, and is given
-//! to the core as read. That leaves such an account's user to the rule
-//! for anyone else, which is what kyubi did before the list existed; the
-//! design's reading that a locked account makes the list unread waits on
+//! login. Before the first account of any profile starts it reads the
+//! sessions of all the others too, paused ones and those of profiles that
+//! are not active. An entry stays while the account is paused or stopped,
+//! moves with it to another profile, and goes when a removal finishes. A
+//! locked account, whose session cannot be read, has no entry: the list
+//! holds the accounts whose user ID kyubi can read, and is given to the
+//! core as read. That leaves such an account's user to the rule for anyone
+//! else, which is what kyubi did before the list existed; the design's
+//! reading that a locked account makes the list unread waits on
 //! [Q258](../../../../docs/open-questions.md#for-the-user) (2).
 //!
 //! User IDs are identifiers: nothing here logs them, and `Debug` gives
@@ -81,6 +83,19 @@ impl OwnUsers {
                 profile: profile.to_owned(),
                 user: user.to_owned(),
             });
+        }
+    }
+
+    /// Whether the list holds `acct`.
+    #[must_use]
+    pub fn holds(&self, acct: AcctId) -> bool {
+        self.lock().iter().any(|e| e.acct == acct)
+    }
+
+    /// Notes that `acct`, if the list holds it, is `profile`'s now.
+    pub fn moved(&self, acct: AcctId, profile: &str) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.acct == acct) {
+            profile.clone_into(&mut entry.profile);
         }
     }
 

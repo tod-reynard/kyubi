@@ -986,6 +986,13 @@ impl Run<'_> {
                 Ok(Ok((ActStep::Do(_), _))) if self.dry => return Answer::Ready,
                 Ok(Ok((ActStep::Do(permit), room))) => (permit, room),
             };
+            // Again right before it goes: the homeserver may have taken long,
+            // and the person have become the user's own meanwhile.
+            match self.asks_own(pair) {
+                Ok(None) => {}
+                Ok(Some(asked)) => return Answer::AsksOwn(asked),
+                Err(failure) => return Answer::Failed(failure),
+            }
             match self.send(permit, pair, &room, &mut tries).await {
                 Ok(Sent::Got(())) => return Answer::Done,
                 Ok(Sent::Paused) => {}

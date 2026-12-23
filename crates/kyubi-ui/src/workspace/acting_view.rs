@@ -139,13 +139,14 @@ impl Workspace {
         let own = question
             .own_accounts()
             .filter(|_| question.stage == Stage::Asked)
-            .map(|(count, asked, other)| {
+            .map(|(count, asked, others)| {
                 let text = if count == 1 {
-                    self.own_text(question.account, asked, other)
+                    self.own_text(question.account, asked, others.first().copied())
                 } else {
-                    self.own_text_of_several(question.account, count)
+                    self.own_text_of_several(question.account, count, &others)
                 };
-                let ids = self.own_ids(question.account, other.filter(|_| count == 1));
+                let mut ids = self.own_ids(question.account, None);
+                ids.extend(others);
                 (text, ids)
             });
         let label = format!(

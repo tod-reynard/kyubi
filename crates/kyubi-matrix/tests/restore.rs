@@ -36,7 +36,7 @@ use kyubi_matrix::storage::{
 use matrix_sdk::SessionMeta;
 use matrix_sdk::authentication::SessionTokens;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{owned_device_id, owned_user_id};
+use matrix_sdk::ruma::{OwnedUserId, UserId, owned_device_id, owned_user_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
@@ -146,9 +146,13 @@ impl SecretStore for MemoryStore {
 
 /// A synthetic session, which no server ever issued.
 fn session() -> StoredSession {
+    session_of(owned_user_id!("@restore:hs.test"))
+}
+
+fn session_of(user_id: OwnedUserId) -> StoredSession {
     StoredSession::Matrix(MatrixSession {
         meta: SessionMeta {
-            user_id: owned_user_id!("@restore:hs.test"),
+            user_id,
             device_id: owned_device_id!("RESTORED"),
         },
         tokens: SessionTokens {
@@ -287,8 +291,8 @@ pub(crate) fn run(test: impl Future<Output = ()>) {
 }
 
 /// AS-9: every entry is listed in `order`, in the state the core gives it.
-/// An entry that is not enabled is paused and its keys are not read; an
-/// enabled one without its keys is locked. Neither has an actor, so its
+/// An entry that is not enabled is paused, and of its keys only the session
+/// is read, once, for whose it is (D793); an enabled one without its keys is locked. Neither has an actor, so its
 /// handle refuses commands. Only the starting account gets a wait.
 #[test]
 fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
@@ -330,8 +334,8 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
         assert_eq!(
             store.reads_of(SecretName::StoreKey(paused))
                 + store.reads_of(SecretName::Session(paused)),
-            reads_before,
-            "a paused account's keys are not read"
+            reads_before + 2,
+            "read once, for the list of the user's own accounts"
         );
         for restored in &mut listed[1..] {
             assert_eq!(
@@ -486,11 +490,11 @@ fn an_account_waits_its_own_delay_only_where_its_settings_ask_for_one() {
     });
 }
 
-/// D134: activating a profile lists, reads the keys of and starts that
-/// profile's accounts and no other's. A profile is activated again only once
+/// D134: activating a profile lists and starts that profile's accounts and no
+/// other's. Of the others kyubi reads once whose they are (D793). A profile is activated again only once
 /// its stop was reported, and its accounts then start anew.
 #[test]
-fn only_the_activated_profiles_accounts_are_read_and_started() {
+fn only_the_activated_profiles_accounts_are_started() {
     run(async {
         let temp = Temp::new("one-profile");
         let store = Arc::new(MemoryStore::default());
@@ -527,8 +531,8 @@ fn only_the_activated_profiles_accounts_are_read_and_started() {
         assert_eq!(listed.iter().map(|r| r.acct).collect::<Vec<_>>(), [here]);
         assert_eq!(
             reads(other),
-            before,
-            "the other profile's keys are not read"
+            before + 2,
+            "the other profile's account is read once, for whose it is"
         );
 
         let _closed = activate(DEFAULT_PROFILE).await.unwrap_err();
@@ -549,6 +553,91 @@ fn only_the_activated_profiles_accounts_are_read_and_started() {
         let running = again.first_mut().expect("the account");
         assert_eq!(running.acct, here);
         while next_state(&mut running.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D821, D793: a paused account and one of a profile that was never activated
+/// are the user's own from the first start on, and one that moved to such a
+/// profile stays so: a direct chat with each is asked about first, and no
+/// request names them.
+#[test]
+fn accounts_that_do_not_run_are_the_users_own_too() {
+    use kyubi_matrix::account::links::{LinkCommand, LinkTarget, link_reply};
+
+    run(async {
+        let temp = Temp::new("own-everywhere");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+        let paused = user_id!("@paused:hs.test");
+        let elsewhere = user_id!("@elsewhere:hs.test");
+        let moves = user_id!("@moves:hs.test");
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for (user, profile) in [
+            (paused, DEFAULT_PROFILE),
+            (moves, DEFAULT_PROFILE),
+            (elsewhere, "other"),
+        ] {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            let session = session_of(user.to_owned());
+            let bytes = session.to_bytes().expect("session bytes");
+            store
+                .set(SecretName::Session(acct), &bytes)
+                .expect("session");
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        pause_entry(&store, &temp, made[0]);
+        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let mut listed = step(
+            "the restore lists",
+            manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![1; 4])),
+        )
+        .await
+        .expect("the list");
+        let (_acct, handle, _events) = add_synced(&manager, &homeserver).await;
+        let asks = async |user: &UserId| {
+            let (done, answer) = link_reply();
+            let open = Command::Links(LinkCommand::Open {
+                href: format!("https://matrix.to/#/{user}"),
+                confirmed: true,
+                reason: None,
+                own: None,
+                done,
+            });
+            handle.command(open).expect("the actor runs");
+            let target = step("the link is judged", answer).await.expect("answered");
+            matches!(target, Ok(LinkTarget::AskChat { own: Some(_) }))
+        };
+        for user in [paused, elsewhere, moves] {
+            assert!(asks(user).await, "asked about first");
+        }
+        let mover = listed.remove(1);
+        let moved = manager.move_account(Arc::new(mover.handle), "third");
+        assert_eq!(step("it moves", moved).await, Ok(true));
+        assert!(asks(moves).await, "still the user's own");
+        let requests = server.server().received_requests().await;
+        assert!(
+            requests
+                .expect("recorded")
+                .iter()
+                .all(|r| !r.url.path().ends_with("/createRoom")),
+            "nothing was started"
+        );
+        stop("the account stops", &handle).await;
     });
 }
 

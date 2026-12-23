@@ -600,9 +600,11 @@ holds nothing back. Then the keys are read when the window opens, before
 the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
-accounts the core puts in `Starting` are scheduled. A paused entry's
-keys are not read. The restore runs once per run: a second call gives no
-answer, and the window then neither restores nor saves its layout
+accounts the core puts in `Starting` are scheduled. Of a paused entry,
+and of the accounts of other profiles, only the session is read, for the
+user ID ([D793](architecture.md#decision-records)). The restore runs
+once per run: a second call gives no answer, and the window then neither
+restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
 account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from

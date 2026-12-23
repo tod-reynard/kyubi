@@ -236,6 +236,10 @@ const WRITES: &[&str] = &[
 /// kyubi writes, where a reviewer sees it.
 const WRITERS: &[(&str, &str)] = &[
     (
+        "crates/kyubi/src/data_move.rs",
+        "copies the data directory as it is, encrypted files and all (D792)",
+    ),
+    (
         "crates/kyubi-automation/src/lib.rs",
         "a development build's automation socket and the file that names it",
     ),

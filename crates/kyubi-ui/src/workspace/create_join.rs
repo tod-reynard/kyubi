@@ -968,7 +968,14 @@ fn submit_word(dialog: &CreateJoin, cx: &App) -> &'static str {
     match dialog.page {
         Page::Room => "Create room",
         Page::Space => "Create space",
-        Page::Address => address_verb(&dialog.address.read(cx).value()),
+        Page::Address => {
+            let typed = dialog.address.read(cx).value();
+            if dialog.agrees(typed.trim()).is_some() {
+                "Chat with my account"
+            } else {
+                address_verb(&typed)
+            }
+        }
     }
 }
 

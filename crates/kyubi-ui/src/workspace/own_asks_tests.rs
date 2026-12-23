@@ -292,14 +292,26 @@ fn the_address_dialog_asks_before_it_starts_a_chat(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab tab");
     cx.run_until_parked();
     write(cx, OTHER);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    let release = |cx: &mut VisualTestContext| {
+        let keystroke = gpui::Keystroke::parse("enter").expect("a key");
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    };
+    // Held down, the key asks once and does not answer.
+    release(cx);
+    for _ in 0..3 {
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    }
     assert_eq!(problem(cx), Some(Some("own_account")));
     assert_eq!(counts(&heard, "link"), (1, 0));
+    let button = cx.update(|_, cx| workspace.read(cx).create_snap(cx).map(|snap| snap.submit));
+    assert_eq!(button, Some("Chat with my account"));
+    release(cx);
     write(cx, "@third:example.org");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(counts(&heard, "link"), (2, 0), "a yes is for one address");
+    release(cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(counts(&heard, "link"), (2, 1));
@@ -416,4 +428,30 @@ fn a_command_that_invites_asks_despite_yes(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(counts(&heard, "batch"), (3, 1));
     assert_eq!(question(&workspace, cx), None, "all is done");
+}
+
+/// Several own accounts are named to the eye, the first three at least, and
+/// counted in the label.
+#[gpui::test]
+fn a_question_about_several_own_accounts_names_them(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = room(cx);
+    let text = |cx: &mut VisualTestContext, count: usize, ids: &[&str]| {
+        cx.update(|_, cx| workspace.read(cx).own_text_of_several(0, count, ids))
+    };
+    let two = text(cx, 2, &["@a:one.test", "@b:two.test"]);
+    assert!(
+        two.drawn
+            .starts_with("2 of them are other accounts of yours (@a:one.test, @b:two.test)."),
+        "{}",
+        two.drawn
+    );
+    assert!(!two.label.contains('@'), "{}", two.label);
+    let five = text(cx, 5, &["@a:t", "@b:t", "@c:t", "@d:t"]);
+    assert!(
+        five.drawn.contains("(@a:t, @b:t, @c:t and 2 more)"),
+        "{}",
+        five.drawn
+    );
+    let unknown = text(cx, 2, &[]);
+    assert_eq!(unknown.drawn.matches('(').count(), 0);
 }

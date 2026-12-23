@@ -19,6 +19,10 @@ use super::navigator_view::id_wrap;
 use crate::accounts::{Reader, Text};
 use crate::theme::scaled;
 
+/// How many own accounts a question about several names; the list below it
+/// marks them all.
+const NAMED: usize = 3;
+
 impl Workspace {
     /// What `asked` means for account `account`, which would invite the
     /// account whose user ID is `other`, where the dialog has it.
@@ -47,15 +51,27 @@ impl Workspace {
     }
 
     /// What going on means for account `account`, which would invite `count`
-    /// other accounts of the user's; the list marks them.
-    pub(super) fn own_text_of_several(&self, account: usize, count: usize) -> Text {
+    /// other accounts of the user's. The first of `others`, the user IDs the
+    /// dialog has of them, are named, and the list marks them all.
+    pub(super) fn own_text_of_several(
+        &self,
+        account: usize,
+        count: usize,
+        others: &[&str],
+    ) -> Text {
         Text::new(|reader| {
             let acting = self
                 .accounts
                 .get(account)
                 .map_or("this account", |model| model.name(reader));
+            let named = &others[..others.len().min(NAMED)];
+            let which = match count.saturating_sub(named.len()) {
+                _ if reader != Reader::Eye || named.is_empty() => String::new(),
+                0 => format!(" ({})", named.join(", ")),
+                more => format!(" ({} and {more} more)", named.join(", ")),
+            };
             format!(
-                "{count} of them are other accounts of yours. Invitations from {acting} show \
+                "{count} of them are other accounts of yours{which}. Invitations from {acting} show \
                  their homeservers that they belong together."
             )
         })

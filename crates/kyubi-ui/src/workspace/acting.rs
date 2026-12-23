@@ -321,15 +321,20 @@ impl Acting {
     }
 
     /// What there is to ask of the user's own accounts among the listed
-    /// ones: how many they are, with the first one and its user ID.
-    pub(super) fn own_accounts(&self) -> Option<(usize, OwnAsked, Option<&str>)> {
+    /// ones: how many they are, the first question, and the user IDs that
+    /// the list has.
+    pub(super) fn own_accounts(&self) -> Option<(usize, OwnAsked, Vec<&str>)> {
         let own = || {
             let asked = |l: &'_ Listed| l.own_asked();
             self.listed.iter().filter_map(move |l| Some((l, asked(l)?)))
         };
-        let (first, asked) = own().next()?;
-        let people: BTreeSet<u64> = own().map(|(l, _)| l.target.user.0).collect();
-        Some((people.len(), asked, first.target.id.as_deref()))
+        let (_first, asked) = own().next()?;
+        let mut seen = BTreeSet::new();
+        let ids = own()
+            .filter(|(l, _)| seen.insert(l.target.user.0))
+            .filter_map(|(l, _)| l.target.id.as_deref())
+            .collect();
+        Some((seen.len(), asked, ids))
     }
 
     /// The power levels offered by name, highest first.

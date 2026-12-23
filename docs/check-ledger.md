@@ -6438,3 +6438,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `key_verification.rs` exports it with the module's
   other types, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the inventory of what writes files and sends, slip
+
+- **Check**: `cargo test -p kyubi-e2e --test it inventory`, in a cloud
+  container, on the changes of one branch together.
+- **Change under test**: the move of the data directory (D792) and the
+  question between own accounts (D821).
+- **What failed**: `every_place_that_writes_a_file_is_listed`, which did
+  not know `data_move.rs`, and `inventory_rows_name_code_that_exists`,
+  as row 47 named `links::start_chat`, whose work `carry_out` does now.
+- **Cause**: each change ran the tests of its own crates and not this
+  one.
+- **Bug**: none.
+- **Follow-up**: both listed as they are, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
