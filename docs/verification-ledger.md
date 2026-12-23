@@ -61406,3 +61406,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-23, What a feature switch turns off, not verified
+
+- **Component and properties**:
+  [133. What a feature switch turns off](verification.md#133-what-a-feature-switch-turns-off),
+  a new component, SW-1 to SW-6, in a new module, `kyubi-core::switch`
+  (`switch_value`, `offered_in_room`, `fallback_setting`), for
+  [D650](architecture.md#decision-records). `gate` gains one lemma,
+  `lemma_gt4_the_room_check_is_last`, which SW-3 needs, since the gate's
+  specification functions are closed. Specified with stub bodies and
+  frozen in the commit that adds this entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `switch.rs` 265 lines, 161 without blank and comment lines:
+  four specification functions, five lemmas and three exec functions,
+  all stubs. In `gate.rs` one lemma. No new type.
+
+- **Effort**: one session. Verus was not run: there is none in the
+  container, and the session that asked for the spec starts the run on
+  CI. So it is not known yet that the specification is well formed; the
+  plain build does not check erased code. `cargo check`, clippy and
+  rustdoc of `kyubi-core` passed, and the API scan. verusfmt was not at
+  hand, so the layout inside `verus!` is by hand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SW-1: the clauses of `switch_value`, and
+  `lemma_sw1_only_a_switch_turns_a_module_off`. SW-2: the clauses of
+  `offered_in_room`, and `lemma_sw2_pinned_messages_by_example`. SW-3:
+  it is a relation itself,
+  `lemma_sw3_every_check_but_the_room_predicate`. SW-4: the clauses of
+  `fallback_setting`. SW-5: a relation too,
+  `lemma_sw5_an_inactive_modules_event_leaves_a_trace` and
+  `lemma_sw5_hide_still_hides_the_unknown`. SW-6: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. SW-1, a value `false` left in a file turns off a module without a
+     switch: `switch_value`'s first clause, and SW-1's lemma;
+  2. SW-1, a switch that was not read is on, as a default would be:
+     `switch_value`'s last two clauses, and SW-1's lemma;
+  3. SW-2, the list is offered only where the module is active, so it
+     goes with the power to pin: the clause for a room resolution, and
+     the lemmas of SW-2 and SW-3;
+  4. SW-2, the account must be active as well as the room: the same
+     clause, and the lemmas of SW-2 and SW-3;
+  5. SW-2, a room that is not active falls back to the account's answer:
+     the same;
+  6. SW-2, nothing is offered until the room's resolution arrives: the
+     clause for no room resolution, and the lemmas of SW-2 and SW-3;
+  7. SW-3, a room is offered whatever fails but its switch (`reason` is
+     not `Flag`): the clause for a room resolution, and the lemmas of
+     SW-2 and SW-3;
+  8. SW-4, `hide` counts as `show` for an inactive module: the clauses
+     on `Show` and `Stub`, and SW-5's first lemma;
+  9. SW-4, `hide` counts as `stub` for every reason: the clauses on
+     `Hide` and `Stub`, and SW-5's second lemma;
+  10. SW-4, `show` counts as `stub` too for an inactive module: the
+      clauses on `Show` and `Stub`, and SW-5's first lemma.
+
+  Slips, the body alone: (11) SW-1, `has_switch` negated; (12) SW-1,
+  `NotBoolean` answered with `true`; (13) SW-2, the two resolutions
+  exchanged; (14) SW-3, `Capability` in the place of `Room`; (15) SW-4,
+  `ParseFailed` in the place of `Inactive`; (16) SW-5, the setting
+  returned unchanged, which is the stub.
+
+- **Second check**: the row "What a feature switch turns off" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the text of D650 as
+  the task gave it, before the record stood in architecture.md, and
+  against the contracts of `flag_value` (GT-8), `resolve` (GT-1 to GT-4)
+  and `fallback_row` (RN-4 to RN-8). The shell functions that will call
+  it were read first, for what they need of the contracts; section 133
+  lists what that showed under *Readings chosen* and *Not proved*. The
+  stubs do not meet the contracts: always off fails for a module without
+  a switch, never offered fails for an active module, and the setting
+  unchanged fails for `Inactive` under `hide`. Audited the same day by
+  the verus-auditor (`claude-fable-5-2`, D89): it may be proved as it
+  stands; a sentence of the component table said "never" where the
+  account's answer stands in until the room's arrives, and *Not proved*
+  did not name a list that is already open. Both are mended here. Not on
+  the high-stakes list: it decides nothing that leaves the machine or is
+  kept secret. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the lemmas; what section 133
+  lists under *Not proved*.
+
+- **Notes**: for the prover. The lemmas already call what they are
+  thought to need from `gate` and `renderer`; the others have empty
+  bodies. `GateReason` is imported for the specification alone, and the
+  body of `offered_in_room` will want it in the plain build.
