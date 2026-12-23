@@ -120,6 +120,8 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 image: None,
                 file: None,
                 utd: None,
+                replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+                unsent: None,
             })
         }),
         fallback: json.map(|j| Arc::new(FallbackText::from_json(j))),

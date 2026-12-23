@@ -59,6 +59,8 @@ pub(in crate::workspace) fn shielded(shield: Shield) -> Arc<RowSource> {
         image: None,
         file: None,
         utd: None,
+        replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+        unsent: None,
     })
 }
 

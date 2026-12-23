@@ -4635,6 +4635,160 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, clippy on `message_edit`'s stubs, slip
+
+- **Check**: `check` on the thread's branch, type check and clippy, on
+  Linux, jobs 51104944807 and 51106416618.
+- **Change under test**: the draft of the frozen spec of component 93
+  (D250), whose bodies are stubs.
+- **What failed**: `let_underscore_drop` on a stub that named its unused
+  argument, then `needless_pass_by_value` on `begin_edit`.
+- **Cause**: a stub takes arguments by value that only its proved body
+  uses up.
+- **Bug**: none.
+- **Follow-up**: `d62389b5` and `11987579`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `kyubi-ui` after deleting joined the pool's actions, slip
+
+- **Check**: `check` on the thread's branch, type check, on Linux, job
+  51108115684.
+- **Change under test**: component 93's branch, which added a variant to
+  the core's actions on a message.
+- **What failed**: `workspace/pool_confirm.rs` did not build: a `match`
+  lacked the new variant.
+- **Cause**: only the core crate had been built before the push.
+- **Bug**: none.
+- **Follow-up**: the same branch.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_edit::a_deletion_asks_first`, slip
+
+- **Check**: view test, in a cloud container, before the first push of
+  the window's side.
+- **Change under test**: editing and deleting in the window (D250).
+- **What failed**: the timeline panel took the deletion question's keys
+  but did not draw the question; the thread panel did.
+- **Cause**: the timeline's list of questions was not given the new one.
+- **Bug**: none; it was never pushed.
+- **Follow-up**: `render_confirms` draws it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_edit`'s test of what can't be edited, wrong check
+
+- **Check**: view test, in a cloud container.
+- **Change under test**: as above.
+- **What failed**: the test expected `e` to refuse a message that is
+  still being sent, and it opened.
+- **Cause**: the test's. D250 lets a waiting message be edited; only one
+  that failed can't be.
+- **Bug**: none.
+- **Follow-up**: the test uses a failed message.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `an_action_is_offered_wherever_a_key_runs_it`, slip
+
+- **Check**: view test of the palette, in a cloud container.
+- **Change under test**: as above.
+- **What failed**: `composer::EditLast` and `timeline::CopyText` have
+  keys where the palette did not offer them.
+- **Cause**: the catalogue's rows named the timeline alone, and `y` had
+  just been bound in thread panels.
+- **Bug**: none.
+- **Follow-up**: both rows name every context their keys have.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a thread's question before a deletion, after a merge
+
+- **Check**: `kyubi-ui`'s
+  `view_tests::message_edit::a_thread_panel_edits_and_deletes`, run in
+  the cloud container.
+- **Change under test**: the merge of message edits and deletions (D250)
+  with received files and the image viewer (D300, D301).
+- **What failed**: `enter` in the question "delete this message?" of a
+  thread panel deleted nothing.
+- **Cause**: the new key that opens a message's image had a key context
+  of its own for thread panels, which did not know of the question, so
+  the key went to the message behind it.
+- **Bug**: none on master; it needs both changes.
+- **Follow-up**: the key uses the keymap's one context for a thread's
+  rows, `THREAD_ROW`, which excludes the question.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, forwarding a message with a spoiler to a room not opened yet
+
+- **Check**: `kyubi-ui`'s
+  `view_tests::forward::a_spoiler_is_not_shown_by_forwarding_it`, run in
+  the cloud container.
+- **Change under test**: forwarding messages (D252).
+- **What failed**: a message with a spoiler was refused in a room whose
+  composer reads Markdown, and would hide it again.
+- **Cause**: a room's settings are read when it is first opened, so
+  right after opening it the composer was taken for one without
+  Markdown.
+- **Bug**: none on master; fixed before the first commit of the code.
+- **Follow-up**: a text waits until the room's settings are read.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two tests of sends that failed, beside the retries, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `message_edits::taking_back_what_waits_sends_nothing` and a test that
+  a start alone sends nothing, in a cloud container, on a merge.
+- **Change under test**: what was not sent (D251), merged with the send
+  queue's own retries (D320).
+- **What failed**: more requests than the tests allowed.
+- **Cause**: they expected what failed on the way to wait for the user,
+  and the account now sends it again after a delay and at its first step
+  into `Syncing`. The bar over the composer said the same thing.
+- **Bug**: none; the two were never on `master` together.
+- **Follow-up**: the bar says when Kyubi keeps trying, the tests set the
+  delays, and one holds that a send goes by itself.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, forwarding under the accessibility contract, slip
+
+- **Check**: the contract every view test's frames are held to (D400),
+  in a cloud container, on a merge: 17 tests of `view_tests/forward.rs`.
+- **Change under test**: forwarding a message (D252), whose room list is
+  the quick switcher's.
+- **What failed**: "the focus on TextInput "Filter rooms" says nothing
+  of the selected ListBoxOption".
+- **Cause**: `Palette::chosen_name` asked for the switcher's own listing
+  where it meant any listing of places.
+- **Bug**: none; it was never on `master`.
+- **Follow-up**: it asks `Listing::lists_places`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `key_pool_decrypts_for_another_account_of_the_profile`, slip
+
+- **Check**: end-to-end test (T1a), run in a cloud container before the
+  landing.
+- **Change under test**: deleting messages (D250).
+- **What failed**: "an unconfirmed deletion of a pooled row is refused":
+  it was, but as a send to confirm (`ConfirmSend`).
+- **Cause**: the account asked its send-as check before the key pool's
+  question, as replies did until B57 was fixed: a session could count as
+  confirmed by a deletion that is then refused.
+- **Bug**: none; it was never on `master`.
+- **Follow-up**: a deletion asks the key pool first
+  (`check_and_change`), and again under the permit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `message_edits::a_thread_s_row_is_changed`
+
+- **Check**: integration test of `kyubi-matrix`.
+- **Change under test**: editing messages (D250), fitted to read-only
+  rooms (D350).
+- **What failed**: deleting a row that a thread does not hold was
+  refused as held back instead of as no such row.
+- **Cause**: the test's own settings route answers the settings it names
+  and `None` for any other, and the new gate rightly refuses while it
+  cannot read `composer.read_only`.
+- **Bug**: none.
+- **Follow-up**: the route answers that setting too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the read-only gate's tests hang when their server goes
 
 - **Check**: `kyubi-matrix`'s `it` tests, run by two other threads on a

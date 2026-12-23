@@ -15,8 +15,8 @@
 use gpui::{Context, Window};
 use kyubi_core::gate::Resolution;
 use kyubi_core::key_pool::{
-    OwnDecryption, PoolResult, RowAction, RowKind, UtdReason, needs_confirmation, row_provenance,
-    selectable,
+    OwnDecryption, PoolResult, Provenance, RowAction, RowKind, UtdReason, needs_confirmation,
+    row_provenance, selectable,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_core::renderer::{UnsupportedEvents, fallback_kind};
@@ -171,6 +171,35 @@ pub(super) struct Pending {
     pub(super) by: AcctId,
     /// The room in that account's interner.
     pub(super) by_room: RoomKey,
+}
+
+/// Which client decrypted a row, by the core's `row_provenance` (KS-33), and
+/// for a row another account's key decrypted, that account and the room in
+/// its interner.
+pub(super) fn provenance(row: &TimelineRow) -> (Provenance, Option<(AcctId, RoomKey)>) {
+    // What the row carries, as the core's facts. The actor marks a row
+    // from the pool only where the core's `row_standing` stands it as
+    // pooled or hidden, which it does only while the account's own
+    // client is known to lack the row's key (KS-33): a missing session
+    // stands for that answer. A row with no mark shows as the client
+    // holds it: an undecryptable one has no answer the panel knows.
+    let (own, result, by) = match row.pool {
+        Some(RowPool::Shown { by, room, .. }) => (
+            OwnDecryption::Failed(UtdReason::MissingSession),
+            PoolResult::Shown,
+            Some((by, room)),
+        ),
+        Some(RowPool::Hidden { .. }) => (
+            OwnDecryption::Failed(UtdReason::MissingSession),
+            PoolResult::Hidden,
+            None,
+        ),
+        None if row.content == RowContent::Undecryptable => {
+            (OwnDecryption::Unknown, PoolResult::Nothing, None)
+        }
+        None => (OwnDecryption::Decrypted, PoolResult::Nothing, None),
+    };
+    (row_provenance(own, result), by)
 }
 
 /// How a view draws the rows the core timeline does not draw itself.
@@ -361,7 +390,9 @@ impl Workspace {
     /// clipboard, with its spoilers masked as a quote has them, or the
     /// selected text where that takes in some of the message (D207).
     pub(super) fn copy_text(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.chosen_row(cx) else {
+        // From a thread panel too, whose rows are the thread's.
+        let focused = self.focused_message().map(|(_, row)| row.clone());
+        let Some(row) = focused.or_else(|| self.chosen_row(cx)) else {
             return;
         };
         let panel = self.layout.focused_panel().raw();
@@ -418,29 +449,7 @@ impl Workspace {
     /// the panel's confirmation is set, and `confirm_continue` carries the
     /// action out.
     pub(super) fn asks_first(&mut self, panel: u64, act: &Act, row: &TimelineRow) -> bool {
-        // What the row carries, as the core's facts. The actor marks a row
-        // from the pool only where the core's `row_standing` stands it as
-        // pooled or hidden, which it does only while the account's own
-        // client is known to lack the row's key (KS-33): a missing session
-        // stands for that answer. A row with no mark shows as the client
-        // holds it: an undecryptable one has no answer the panel knows.
-        let (own, result, by) = match row.pool {
-            Some(RowPool::Shown { by, room, .. }) => (
-                OwnDecryption::Failed(UtdReason::MissingSession),
-                PoolResult::Shown,
-                Some((by, room)),
-            ),
-            Some(RowPool::Hidden { .. }) => (
-                OwnDecryption::Failed(UtdReason::MissingSession),
-                PoolResult::Hidden,
-                None,
-            ),
-            None if row.content == RowContent::Undecryptable => {
-                (OwnDecryption::Unknown, PoolResult::Nothing, None)
-            }
-            None => (OwnDecryption::Decrypted, PoolResult::Nothing, None),
-        };
-        let provenance = row_provenance(own, result);
+        let (provenance, by) = provenance(row);
         if !needs_confirmation(act.core(), provenance) {
             return false;
         }
@@ -745,6 +754,7 @@ impl Workspace {
 mod tests {
     use std::sync::Arc;
 
+    use kyubi_matrix::account::edits::Replaces;
     use kyubi_matrix::account::rows::{RowSource, Shield, Utd};
 
     use super::{UNDECRYPTABLE_TEXT, undecryptable_text};
@@ -766,6 +776,8 @@ mod tests {
                 image: None,
                 file: None,
                 utd,
+                replaces: Replaces::Nothing,
+                unsent: None,
             }));
             row
         };

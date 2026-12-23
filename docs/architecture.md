@@ -6154,6 +6154,218 @@ Reason: a broadcast is watched less closely than one message, so what it
 reports must be final, and nothing it leaves behind may act later on its
 own.
 
+### D250. A message is edited in the composer and deleted after a question (accepted; the choices listed as proposed are proposed)
+
+[ui-and-keyboard.md](ui-and-keyboard.md#the-composer) has promised both
+since the first keymap: `e` and `up` edit, `shift-d` deletes. Built on
+2026-12-22 as follows.
+
+- **What may be edited.** The account's own text messages and emotes,
+  and the captions of its own files, images, audio and video, while the
+  account's own client reads them. Not a notice, a poll, a sticker or a
+  message that failed to send. A message that still waits to be sent is
+  edited before it goes out; one on the wire at that moment goes out
+  first and is replaced after.
+- **An edit starts from what the composer can send again.** The draft of
+  an edit is the message's `body`, where sending that would give the
+  formatting the message has; else the Markdown kyubi writes from its
+  formatting, on the same condition; else `body`, which loses formatting
+  the composer has no way to write. A message that hides text (a
+  spoiler) is never opened from a `body` that does not hide it: where
+  neither draft gives the message again, the edit is refused and says
+  why.
+- **The earlier draft waits.** An edit puts the composer's draft and its
+  reply target aside. Sending the edit, or `escape`, brings them back.
+  Going from one edit straight to another keeps the first draft aside,
+  not the unfinished edit.
+- **An edit that changes nothing is not sent**, and one emptied of its
+  text asks to delete the message (**proposed**). Emptying a caption
+  takes the caption away.
+- **An edit is a send.** It takes the send-as check's permit, asks where
+  `composer.confirm_send` asks, and acts only on a message of the
+  panel's own context. While an edit is open a leading `/` is text and
+  runs no command.
+- **An edit goes with its composer.** While it waits for the actor or
+  for a confirmation no other edit begins in the panel. Cancelling it
+  takes its question away, so that a cancelled edit is never sent. A
+  loaded layout carries it with the composer and the draft it put aside.
+- **An edit is read as it was written for.** It says whether the room's
+  composer read Markdown when it began, and the account refuses it where
+  `composer.markdown` is something else by now: the marks of a spoiler
+  sent as typed would show what they hide.
+- **An edit keeps what the user did not touch**: an emote stays an
+  emote, a reply a reply, and the message's mentions stay as they were
+  (**proposed**, until the composer has mentions of its own).
+- **Who may delete.** The account's own messages, where the room lets it
+  redact, and other people's where its power level allows. The entry is
+  offered only then. A message that has not reached the homeserver is
+  dropped from the send queue instead.
+- **Deleting always asks**, in a dialog that names the account and says
+  that the homeserver removes the message for everybody. For a message
+  read with another account's key the same dialog carries that warning
+  (D46): one question, not two. The answer holds for what the question
+  said: it confirms no other send of the session
+  (`composer.confirm_send = first-in-session` still asks), and one that
+  said the message has not been sent yet never redacts it. No reason is
+  asked for (**proposed**); a moderator's reason can be added later.
+- **Keys and the mouse.** `e` edits and `shift-d` or `delete` deletes
+  the selected message, `up` in an empty composer edits the account's
+  latest message that can be edited, and the message's menu has both.
+
+Reason: `Timeline::edit` replaces the whole message, so an edit that
+started from a text without the message's formatting would drop it
+without a word, and with a spoiler would publish what it hid. Setting
+the draft aside is what the design already promised, and the one rule
+that keeps a half-written message safe from a stray `up`.
+
+### D251. What was not sent is said over the composer, and a moderator may give a reason (accepted; the choices listed as proposed are proposed)
+
+Built on 2026-12-22, on top of [D250](#decision-records).
+
+- **The failure is said where the next message is written, for the whole
+  room.** matrix-sdk sends a room's requests one after another: its
+  messages, edits, deletions, reactions and poll answers, and those of
+  its threads. One the homeserver refused stays at the head until the
+  user decides, and one that failed on the way, such as on a lost
+  connection, switches the room's queue off until the account switches
+  it on again by itself (D320); nothing after either goes out meanwhile.
+  The request may be of a message no panel shows: an edited message
+  already shows the edit, a deleted one is not drawn, and a thread or an
+  older message may not be open. So the account follows its whole send
+  queue (`kyubi-matrix::account::held`), and while something holds a
+  room back, a bar over the composer of each timeline and thread of that
+  room names it and the reason, with a button for each way out. A row
+  whose edit or deletion waits or failed says so too, as an icon and in
+  its label.
+- **Whether the account tries again by itself** is said too. What failed
+  on the way goes again with D320's delays, and the bar, in the warning
+  colour, says that Kyubi keeps trying; "Send again" is then for not
+  waiting. What was refused is sent again only when the user asks.
+- **Which request** it is, is the core's (ME-10): the one refused for
+  good, or, with the queue off, the one that failed last. The SDK's list
+  is not in sending order where a file is being uploaded, so the first
+  of the list may be a message that never failed. Where it is not known,
+  the bar offers to send again and nothing else.
+- **What an earlier run left refused** is looked at when its room or one
+  of its threads is opened. The SDK gives out a room's queue only by
+  starting it, so looking at every room when the account starts would
+  send what else waits there before the room list is complete, which
+  D320 waits for. Opening the room starts its queue in any case. What
+  failed on the way in an earlier run goes out by D320, and is said if
+  it fails again.
+- **Not said: a homeserver that answers a deletion with a fault of its
+  own** (5xx or 429). The SDK repeats a redaction for up to 15 minutes
+  before it calls it failed, and the room's other sends wait as
+  "sending" meanwhile (B208, open).
+- **Send again** repeats that request and switches the room's queue on.
+  It is a send, so it takes the send-as permit and asks where
+  `composer.confirm_send` asks. A request whose connection was lost may
+  have arrived: it goes out under the same transaction ID, by which the
+  homeserver knows it again.
+- **Give up** drops it and switches the queue on, so that what was
+  written after it goes out. An edit, a deletion, a reaction or a vote
+  is dropped at once and without a question, since the message stays as
+  everybody else has it; a message is taken back after the question
+  every deletion asks. What had arrived before the connection was lost
+  stays with the homeserver, and the next sync shows it.
+- **Taken back another way**, by deleting its message or pressing its
+  reaction again, what failed switches the queue on as well. Taking back
+  something that only waited does not: the other request keeps the delay
+  D320 gave it.
+- **Deleting a message drops its waiting edits first.** The SDK forgets
+  them once the message is shown as deleted, and a refused one would
+  hold the deletion back for good.
+- **Keys**: `g a` ("again") and `g x`, in a timeline and in a thread;
+  also in the message's menu and the palette (**proposed**). `shift-r`
+  marks a thread read, so it was not free.
+- **A reason for a deletion.** The question before deleting somebody
+  else's message has an optional field for a reason, which takes the
+  keys: `enter` deletes with or without one. A redaction's reason is
+  never encrypted, in an encrypted room either, so the question says
+  that the room's members and servers can read it. No field is shown for
+  the account's own messages (**proposed**). The reason is not logged,
+  and a snapshot gives its length alone.
+
+Reason: a refused request that nobody sees keeps every later message
+from going out, which looks like a client that stopped sending. The SDK
+offers both ways out (`SendHandle::unwedge`, `SendHandle::abort`), and
+only the user can say which is meant. The first version of this record's
+code, never landed, read the failures off the rows a panel had loaded; a
+review found that a room could still be held back without a word.
+
+### D252. A message is forwarded into the other room's composer, and the user sends it (accepted; the choices listed as proposed are proposed)
+
+Built on 2026-12-22. The design had promised it since the picker rule of
+[Never sending from the wrong account](accounts-and-crypto.md#never-sending-from-the-wrong-account).
+
+- **Nothing is sent by forwarding.** `timeline::Forward` asks for a
+  room, opens it, and puts the message there: a text into the composer,
+  a file into the attachment review. The user reads it, changes it and
+  sends it as any other message, so the send-as check, "ask before
+  sending", the metadata report of a picture and the choice of Markdown
+  apply as they always do. Forwarding to the wrong room costs a deleted
+  draft (**proposed**; other clients send at once).
+- **Any room of any account in the window.** The quick switcher's list
+  ([D370](#decision-records)) asks, with the rooms alone: no spaces,
+  views or invitations. Where the window has several accounts each entry
+  carries the account's marker, and the room opens in a panel of that
+  account, whose composer names it.
+- **Nothing in the copy names where it came from:** no sender, no room,
+  no link, no "forwarded" mark, and no such key in the event. A room's
+  members would otherwise learn which other rooms the account is in. An
+  emote becomes an ordinary text, since `/me` would say it of the
+  forwarder (**proposed**).
+- **What is forwarded** is the core's (ME-11,
+  [verification.md §93](verification.md#93-message-edits-and-deletions)):
+  a message with a file goes as the file, with its caption where it has
+  one and never with its file name as one; any other message as its
+  text. Polls, stickers, state events and undecryptable messages are not
+  forwarded.
+- **A file is fetched by the account that shows it and uploaded anew by
+  the account that sends it,** with new keys where the room is
+  encrypted. Reusing the address or the key would tie the copy to the
+  original for both homeservers. The bytes are the same, so whoever has
+  both files can still tell.
+- **A message that another local account's key opened** (D46) is not
+  forwarded from this account's panel. The refusal says to forward it
+  from the panel of an account that read it itself. The pool gives such
+  a row its text alone: whether that is a file's name, or holds a
+  spoiler, is not known, and a guess could show in clear what the sender
+  hid. `key_pool.confirm = allow` does not lift this, since it answers
+  another question. This replaces the confirmation that
+  accounts-and-crypto.md proposed beyond D46. The core keeps
+  `RowAction::Forward`, whose rule (KS-24, KS-41) is unchanged, and
+  nothing in the shell asks it.
+- **A message that hides something** goes as text that hides it again,
+  or not at all. Whether it can depends on whether the other room's
+  composer reads Markdown, which is a setting of that room, read when
+  the room is opened. So a text for a room that was not open yet waits
+  until the setting is there, and the status line says so. A caption is
+  sent as typed, whatever the setting, so a caption that hides something
+  is refused, and its file with it: sending the file without the words
+  would leave them out unsaid. A draft that would undo the hiding, such
+  as one with an unclosed code block, refuses the text as well.
+- **It goes behind a draft,** after an empty line, and replaces nothing.
+  A text that begins the draft with a `/` gets a second one, which a
+  send takes off again (SL-2), or it would run as a command. An open
+  edit or a message still on its way refuses a text, and another open
+  review refuses a file; the status line names which, the edit first
+  (ME-12).
+- **The row is read when the room is chosen,** so a message deleted or
+  edited while the list was open is refused or taken as it is then.
+- **Keys**: `g f` on a selected message, in a timeline, a thread and an
+  event panel; "Forward" in the message's menu and in the palette
+  (**proposed**).
+
+Not built: several messages at once, several rooms at once
+([D230](#decision-records) sends one *new* message to several), and a
+copy that says who wrote the original.
+
+Reason: a forward is the send in which the room and the account are both
+easiest to get wrong, and it moves words their writer meant for one room
+into another. Having it wait in the composer shows both before anything
+leaves.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction

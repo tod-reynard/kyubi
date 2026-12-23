@@ -62,6 +62,8 @@ const MARKS: [Mark; 11] = [
 struct Drawn {
     /// The draft.
     text: SharedString,
+    /// Whether it is an edit of a message.
+    editing: bool,
     /// The theme's styles of [`MARKS`], or `None` when nothing is coloured.
     styles: Option<[HighlightStyle; MARKS.len()]>,
 }
@@ -100,12 +102,18 @@ fn mark_style(mark: Mark, t: &Tokens) -> HighlightStyle {
 
 /// The marks of `draft` as it stands in the composer: none for a slash
 /// command, and an escaped message's one byte further on, past the `/` that
-/// is not sent.
-fn draft_marks(draft: &str) -> Vec<(Range<usize>, Mark)> {
+/// is not sent. An edit has no slash command.
+fn draft_marks(draft: &str, editing: bool) -> Vec<(Range<usize>, Mark)> {
     if draft.len() > MAX_COLOURED {
         return Vec::new();
     }
-    let Ok(message) = slash::split(draft) else {
+    // An edit is sent as it stands, a `/` at its start too.
+    let split = if editing {
+        Ok(draft.to_owned())
+    } else {
+        slash::split(draft)
+    };
+    let Ok(message) = split else {
         return Vec::new();
     };
     let skipped = draft.len().saturating_sub(message.len());
@@ -119,7 +127,7 @@ impl Workspace {
     /// Colours every timeline and thread composer whose draft, setting or
     /// theme changed since the last frame, and forgets those that closed.
     pub(super) fn colour_composers(&mut self, cx: &mut Context<'_, Self>) {
-        let composers: Vec<(Entity<TextareaState>, usize, RoomKey, LookupFor)> = self
+        let composers: Vec<(Entity<TextareaState>, usize, RoomKey, LookupFor, bool)> = self
             .layout
             .panels()
             .into_iter()
@@ -129,12 +137,14 @@ impl Workspace {
                     account,
                     room,
                     LookupFor::Room,
+                    self.is_editing(panel.raw()),
                 )),
                 PanelKind::Thread(account, room, _) => Some((
                     self.thread_composer(panel)?,
                     account,
                     room,
                     LookupFor::Thread,
+                    self.is_editing(panel.raw()),
                 )),
                 _ => None,
             })
@@ -142,9 +152,10 @@ impl Workspace {
         self.composer_marks
             .0
             .retain(|id, _| composers.iter().any(|(c, ..)| c.entity_id() == *id));
-        for (composer, account, room, target) in composers {
+        for (composer, account, room, target, editing) in composers {
             let now = Drawn {
                 text: composer.read(cx).value(),
+                editing,
                 styles: self
                     .features
                     .composer_markdown(account, room, target)
@@ -154,7 +165,7 @@ impl Workspace {
                 continue;
             }
             let decorations = if now.styles.is_some() {
-                draft_marks(&now.text)
+                draft_marks(&now.text, now.editing)
                     .into_iter()
                     .map(|(range, mark)| TextDecoration::new(range, mark_style(mark, &self.tokens)))
                     .collect()

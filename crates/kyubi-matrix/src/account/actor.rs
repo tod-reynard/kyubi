@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -68,9 +68,11 @@ use super::crypto::{
 };
 use super::device::{self, RenameCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
+use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
+use super::held::{self, Held, HeldSends};
 use super::links::{self, LinkCommand};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
@@ -93,7 +95,7 @@ use super::room_settings::{
 };
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::search::{SearchCommand, SearchEvent, Searches};
-use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
+use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
 use super::space_children::space_children;
 use super::space_edits::{self, EditorLocal, SpaceEdit, SpaceEditError};
@@ -446,6 +448,9 @@ pub enum Command {
         /// Answered when the reaction is queued or removed.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// Edit or delete a message of a room's or a thread's open timeline
+    /// (`super::edits`, D250), under the send-as check.
+    ChangeMessage(ChangeMessage),
     /// Read the account's server facts again and send
     /// [`AccountEvent::ServerFacts`] if they differ from the last ones sent
     /// (features-and-mscs.md, When the gate is re-evaluated). The UI sends
@@ -875,6 +880,22 @@ pub enum AccountEvent {
         /// Who.
         people: Vec<Person>,
     },
+    /// What the account may redact in a room whose timeline is open, when
+    /// the timeline opens and when the room's power levels change (D250).
+    RedactRights {
+        /// The room.
+        room: RoomKey,
+        /// The rights.
+        rights: RedactRights,
+    },
+    /// What holds back a room's sends changed (D251): a request that
+    /// failed, or nothing any more. Said for every room, open or not.
+    Held {
+        /// The room.
+        room: RoomKey,
+        /// What holds it back.
+        held: Option<Held>,
+    },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
     /// what the navigator's room tree nests by. Each space's children are
@@ -1018,6 +1039,23 @@ pub enum SendError {
     /// The row is not in the open timeline, or is not an event.
     #[error("the row is not in the timeline")]
     NoSuchRow,
+    /// The message is not one the account may edit.
+    #[error("this message cannot be edited")]
+    NotEditable,
+    /// The message is not one the account may delete.
+    #[error("this account may not delete this message")]
+    NotDeletable,
+    /// What was to be sent again or given up holds nothing back any more.
+    #[error("it no longer waits to be sent")]
+    NothingFailed,
+    /// The user was asked about a message that had not been sent, and it
+    /// has been since; nothing was redacted.
+    #[error("it has been sent meanwhile, so deleting it asks again")]
+    SentMeanwhile,
+    /// `composer.markdown` is not what it was when the edit began, so its
+    /// text would go out in a form it was not written for; nothing was sent.
+    #[error("composer.markdown has changed since the edit began: cancel it and edit again")]
+    MarkdownChanged,
     /// `composer.confirm_send` asks the user to confirm the send, in a
     /// dialog that names the account, and the command carried no
     /// confirmation for its own account.
@@ -1621,6 +1659,18 @@ pub async fn start_prepared(
         },
         span.clone(),
     );
+    // What holds back a room's sends (D251), whatever is open.
+    let (held, looks) = HeldSends::new();
+    let watch = held::Watch {
+        client: client.clone(),
+        keys: keys.clone(),
+        events: events.clone(),
+        held: held.clone(),
+        looks,
+        failures: HashMap::new(),
+        made: HashSet::new(),
+    };
+    tasks.push(tokio::spawn(watch.run().instrument(span.clone())));
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
     // requests between devices, and in-room requests from other users.
@@ -1812,6 +1862,7 @@ pub async fn start_prepared(
             receipts,
             quiet,
             send_checks,
+            held,
             read_only,
             avatars,
             previews,
@@ -1911,6 +1962,8 @@ struct Actor {
     quiet: Quiet,
     /// The send-as check's state.
     send_checks: SendChecks,
+    /// What holds back each room's sends (D251).
+    held: HeldSends,
     /// The gate of read-only rooms (D350).
     read_only: ReadOnly,
     /// The avatars the UI asks for.
@@ -2149,6 +2202,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::OpenTimeline { room, claims } => {
                 let _busy = actor.busy.raise();
                 actor.open_timeline(room, claims).await;
+                actor.look_at_sends(room);
             }
             Command::CloseTimeline { room } => {
                 let _busy = actor.busy.raise();
@@ -2399,6 +2453,27 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
+            Command::ChangeMessage(ChangeMessage {
+                send_as,
+                target,
+                place,
+                change,
+                done,
+            }) => {
+                let _busy = actor.busy.raise();
+                let scope = match change {
+                    Change::Edit { .. } | Change::SendAgain { .. } => Confirms::Session,
+                    Change::Delete { .. } | Change::GiveUp { .. } => Confirms::Itself,
+                };
+                let asked = Asked {
+                    scope,
+                    target: LookupFor::of(place.thread.as_ref()),
+                };
+                let result = actor
+                    .check_and_change(send_as, asked, target, place, change)
+                    .await;
+                let _answered = done.send(sent_logged(result));
+            }
             Command::RefreshServerFacts {
                 policy,
                 capabilities,
@@ -2615,6 +2690,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 };
                 match checked {
                     Ok(send) => {
+                        if let ThreadCommand::Open { room, .. } = &command {
+                            actor.look_at_sends(*room);
+                        }
                         let timelines = &actor.timelines;
                         actor
                             .threads
@@ -2943,6 +3021,11 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Queue(_) => "queue",
             SendError::NeedsConfirmation => "needs_confirmation",
             SendError::NoSuchRow => "no_such_row",
+            SendError::NotEditable => "not_editable",
+            SendError::NotDeletable => "not_deletable",
+            SendError::NothingFailed => "nothing_failed",
+            SendError::SentMeanwhile => "sent_meanwhile",
+            SendError::MarkdownChanged => "markdown_changed",
             SendError::ConfirmSend => "confirm_send",
             SendError::Refused(SendRefusal::NotOwnAccount) => "not_own_account",
             SendError::Refused(SendRefusal::NotJoined) => "not_joined",
@@ -3497,6 +3580,15 @@ impl Actor {
             .recover(key.expose_secret())
             .await
             .map_err(CryptoError::at("recovery"))
+    }
+
+    /// Has the account say what holds back the sends of `room`, which was
+    /// just opened (D251).
+    fn look_at_sends(&self, room: RoomKey) {
+        let room_id = self.keys.room_id(room);
+        if let Some(room) = room_id.and_then(|id| self.client.get_room(&id)) {
+            self.held.look(&room);
+        }
     }
 
     /// Opens a room's live timeline once and streams its rows from one
@@ -4093,6 +4185,141 @@ impl Actor {
     }
 }
 
+impl Actor {
+    /// Checks and carries out a change of a message. The key pool's
+    /// question comes before the send-as check, as in
+    /// [`Self::check_and_act`] and for the same reason;
+    /// [`Self::change_message`] asks it again under the permit. A row that
+    /// is gone is left to the check and to `change_message` to refuse.
+    async fn check_and_change(
+        &mut self,
+        send_as: SendAs,
+        asked: Asked,
+        target: Target,
+        place: edits::Place,
+        change: Change,
+    ) -> Result<(), SendError> {
+        if matches!(
+            change,
+            Change::Delete {
+                confirmed: false,
+                ..
+            }
+        ) && let Ok((_, item)) = self.message_at(place.room, place).await
+            && self.pool_asks_deletion(&item)
+        {
+            return Err(SendError::NeedsConfirmation);
+        }
+        let permit = self
+            .send_checks
+            .check_for(
+                asked,
+                &self.client,
+                &self.keys,
+                send_as,
+                place.room,
+                Some(target),
+            )
+            .await?;
+        self.change_message(permit, place, change).await
+    }
+
+    /// Whether deleting `item` asks the user first, because the key pool
+    /// decrypted it (KS-24).
+    fn pool_asks_deletion(&self, item: &EventTimelineItem) -> bool {
+        let provenance = key_pool::provenance_of(
+            self.seat.as_ref(),
+            item.event_id(),
+            item.content().is_unable_to_decrypt(),
+        );
+        let delete = kyubi_core::key_pool::RowAction::Delete;
+        kyubi_core::key_pool::needs_confirmation(delete, provenance)
+    }
+
+    /// The message at `place`, in the room or in its thread's timeline, and
+    /// that timeline.
+    async fn message_at(
+        &self,
+        room: RoomKey,
+        place: edits::Place,
+    ) -> Result<(Arc<Timeline>, EventTimelineItem), SendError> {
+        let (timeline, generation) = match place.thread {
+            None => {
+                let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+                (Arc::clone(&open.timeline), open.generation)
+            }
+            Some(thread) => (
+                self.threads
+                    .open_timeline(room, thread)
+                    .ok_or(SendError::NotOpen)?,
+                threads::row_generation(thread),
+            ),
+        };
+        let item = timeline
+            .items()
+            .await
+            .iter()
+            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == place.row)
+            .and_then(|i| i.as_event().cloned())
+            .ok_or(SendError::NoSuchRow)?;
+        Ok((timeline, item))
+    }
+
+    /// Edits or deletes the message at `place`, a row of a timeline of the
+    /// room `permit` names, under the send-as check's permit, taken by value
+    /// (SA-7). Deleting a row the key pool decrypted is refused without the
+    /// user's confirmation (KS-24).
+    async fn change_message(
+        &self,
+        permit: SendPermit,
+        place: edits::Place,
+        change: Change,
+    ) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
+        let sdk_room = || {
+            let id = self.keys.room_id(room);
+            id.and_then(|id| self.client.get_room(&id))
+                .ok_or(SendError::NotOpen)
+        };
+        match change {
+            Change::SendAgain { held } => {
+                return self.held.send_again(room, &sdk_room()?, held).await;
+            }
+            Change::GiveUp { held } => {
+                return self.held.give_up(room, &sdk_room()?, held).await;
+            }
+            Change::Edit { .. } | Change::Delete { .. } => {}
+        }
+        let (timeline, item) = self.message_at(room, place).await?;
+        match change {
+            Change::Edit { text, markdown } => {
+                let target = LookupFor::of(place.thread.as_ref());
+                let read = self
+                    .send_checks
+                    .markdown(&self.client, &self.keys, room, target)
+                    .await?;
+                if read != markdown {
+                    return Err(SendError::MarkdownChanged);
+                }
+                let text = read_as(read, &text)?;
+                edits::edit(&timeline, &item, text).await
+            }
+            Change::Delete {
+                confirmed,
+                unsent,
+                reason,
+            } => {
+                if self.pool_asks_deletion(&item) && !confirmed {
+                    return Err(SendError::NeedsConfirmation);
+                }
+                edits::delete(&timeline, &item, unsent, reason.as_deref()).await
+            }
+            // Answered above, since they are of no row.
+            Change::SendAgain { .. } | Change::GiveUp { .. } => Err(SendError::NoSuchRow),
+        }
+    }
+}
+
 /// The one writer of an open timeline's rows: it converts the SDK's diffs,
 /// keeps a mirror of the items and of the rows it sent, reports the rows the
 /// account could not decrypt to the key pool's asker, and sends a row again
@@ -4316,6 +4543,8 @@ impl Forward {
         // goes with the guard when this task ends.
         let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
         let mut typing = Some(typing);
+        // And what the account may redact, which the power levels say.
+        let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         let mut mirror = items;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
@@ -4329,6 +4558,7 @@ impl Forward {
         }
         if !self.refresh_roots(&mirror, &mut shown, false).await
             || !self.name_readers(&mirror, &mut shown).await
+            || !rights.say().await
         {
             return;
         }
@@ -4386,6 +4616,11 @@ impl Forward {
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
                         && !self.send(self.reconvert(&mirror, &mut shown))
                     {
+                        break;
+                    }
+                }
+                () = rights.changed() => {
+                    if !rights.say().await {
                         break;
                     }
                 }

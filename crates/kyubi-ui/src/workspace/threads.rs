@@ -469,6 +469,34 @@ impl ThreadsUi {
         self.data.get(&account)?.timelines.get(&(room, thread))
     }
 
+    /// Whether thread panel `panel`'s draft waits for the actor's answer.
+    pub(super) fn sending(&self, panel: u64) -> bool {
+        self.panels.get(&panel).is_some_and(|u| u.sending)
+    }
+
+    /// Whether a send waits for the user in thread panel `panel`.
+    pub(super) fn waits(&self, panel: u64) -> bool {
+        self.panels
+            .get(&panel)
+            .is_some_and(|u| u.send_confirm.is_some())
+    }
+
+    /// Drops an edit that waits for the user in thread panel `panel`.
+    pub(super) fn drop_waiting_edit(&mut self, panel: u64) {
+        if let Some(ui) = self.panels.get_mut(&panel)
+            && matches!(&ui.send_confirm, Some(ThreadWaiting::Send(send)) if send.is_edit())
+        {
+            ui.send_confirm = None;
+        }
+    }
+
+    /// Puts `pending` behind thread panel `panel`'s confirmation, as
+    /// [`hold_thread`] does. Whether another send waits there, which stays.
+    pub(super) fn hold(&mut self, panel: u64, pending: PendingSend) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
+    }
+
     fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
     }
@@ -1033,6 +1061,22 @@ impl Workspace {
             list.pause_following_tail();
             list.scroll_to_reveal_item(at.place);
         }
+    }
+
+    /// Selects row `key` of `thread` in the thread panel of `at` and shows
+    /// it.
+    pub(super) fn select_in_thread(
+        &mut self,
+        at: super::messages_at::MessagesAt,
+        thread: ThreadKey,
+        key: RowKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = at.panel.raw();
+        self.threads.panels.entry(panel).or_default().row = Some(key);
+        self.reveal_thread_row(panel, at.account, at.room, thread, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// `thread::SelectRow`: selects row `row` of the focused thread panel,
@@ -1995,6 +2039,9 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Module { kind, .. }) => {
                 Some((*kind, super::send_as::confirm_text(label)))
             }
+            ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
+                Some((change.name(), super::send_as::confirm_text(label)))
+            }
             ThreadWaiting::Send(
                 PendingSend::Text { .. }
                 | PendingSend::React { .. }
@@ -2104,6 +2151,9 @@ impl Workspace {
                 if let Some(held) = taken {
                     (held.resend)(window, cx);
                 }
+            }
+            ThreadWaiting::Send(PendingSend::Change { at, row, change }) => {
+                self.send_change(at, row, change, true, window, cx);
             }
             // A thread panel holds no reaction and no attachment.
             ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
@@ -2265,7 +2315,7 @@ impl Workspace {
                 .id(SharedString::from(format!("thread-composer-{p}")))
                 .role(Role::Group)
                 .aria_label(format!("Composer, replying in thread as {}", model.label))
-                .key_context("Composer")
+                .key_context(self.composer_context(p, state, cx))
                 .border_t_1()
                 .border_color(t.divider)
                 .pt_1()
@@ -2286,6 +2336,7 @@ impl Workspace {
                             model.drawn_id().as_slice(),
                         )),
                 )
+                .children(self.render_edit_bar(p))
                 .child(self.hinted_input(
                     model,
                     (room, format!("kyubi.panel.{THREAD_VIEW}.{p}.composer")),
@@ -2352,6 +2403,8 @@ impl Workspace {
                     .contain_text_selection("text"),
             )
             .children(send_confirm)
+            .children(self.render_held(p))
+            .children(self.render_deletion(p))
             .children(self.render_link_ask(p))
             .children(self.render_paste_ask(THREAD_VIEW, panel))
             .children(if self.reads_only(panel) {
@@ -2463,6 +2516,10 @@ impl Workspace {
                 label.push_str(failure.text());
             }
             _ => {}
+        }
+        if let Some((text, _)) = super::unsent::change_note(r) {
+            label.push_str(", ");
+            label.push_str(&text);
         }
         let frame = RowFrame {
             view: THREAD_VIEW,
@@ -2723,6 +2780,9 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
+                    editing: self.edits.editing(panel.raw()).map(|k| k.0),
+                    deletion: self.deletion_snap(panel.raw(), cx),
+                    unsent: self.held_snap(panel.raw()),
                     link: self.link_snap(panel.raw()),
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)

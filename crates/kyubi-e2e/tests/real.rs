@@ -368,6 +368,8 @@ impl Kyubi {
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Typing { .. }
+                | AccountEvent::RedactRights { .. }
+                | AccountEvent::Held { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }

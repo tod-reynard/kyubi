@@ -41,6 +41,8 @@ fn long_message(key: u64) -> kyubi_matrix::account::rows::TimelineRow {
         image: None,
         file: None,
         utd: None,
+        replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+        unsent: None,
     }));
     row
 }

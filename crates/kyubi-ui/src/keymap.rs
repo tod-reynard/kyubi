@@ -231,12 +231,21 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 /// list beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
 const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
-                   && !send_confirming && !link_asking && !dialog_open \
+                   && !send_confirming && !link_asking && !dialog_open && !deleting \
                    && !paste_asking";
+
+/// [`ROW`] in a thread panel.
+const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
+                          && !paste_asking";
+
+/// The same in an event panel.
+const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
+    use crate::workspace::message_edit_actions as edits;
+    use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
@@ -523,7 +532,30 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             "Composer > Input",
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
+        all("up", edits::EditLast, "(Composer && empty) > Input"),
     ]);
+    // Editing and deleting the selected message (ui-and-keyboard.md, Default
+    // keymap: TimelineEvent; D250), and the question before a deletion,
+    // which the panel's context names `deleting` while it waits.
+    for row in [ROW, THREAD_ROW] {
+        rows.extend([
+            bare("e", edits::EditMessage, row),
+            bare("shift-d", edits::DeleteMessage, row),
+            all("delete", edits::DeleteMessage, row),
+            bare("g a", unsent::SendAgain, row),
+            bare("g x", unsent::GiveUp, row),
+        ]);
+    }
+    for asking in [
+        "Timeline && deleting && !Input",
+        "ThreadPanel && deleting && !Input",
+        "DeleteReason > Input",
+    ] {
+        rows.extend([
+            all("enter", edits::Confirm, asking),
+            all("escape", edits::Cancel, asking),
+        ]);
+    }
     // The navigator's dialog that creates or joins (D177), whose field
     // pushes `Input` inside `CreateJoinField`.
     rows.extend(
@@ -632,6 +664,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("shift-f10", menu::Open::default(), WS),
             all("menu", menu::Open::default(), WS),
             bare(".", menu::Open::default(), ROW),
+            bare(".", menu::Open::default(), THREAD_ROW),
             bare(".", menu::Open::default(), NAV),
             bare(".", menu::Open::default(), "Members && !Input"),
             all("down", menu::SelectNext, MENU),
@@ -644,7 +677,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", menu::Close, MENU),
         ]);
     }
-    rows.extend(media_rows(ROW, "EventPanel && !Input && !link_asking"));
+    rows.extend(media_rows(ROW, EVENT_ROW));
+    // The selected message put into another room, for the user to send
+    // (ui-and-keyboard.md, Forwarding a message; D252).
+    for row in [ROW, THREAD_ROW, EVENT_ROW] {
+        rows.push(bare("g f", crate::workspace::forward_actions::Forward, row));
+    }
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
@@ -679,6 +717,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", message_text::Copy, "MessageText > Input"),
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
+    rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     rows.extend(
         DIGITS
             .into_iter()
@@ -1219,8 +1258,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const THREAD: &str =
-        "ThreadPanel && !Input && !send_confirming && !link_asking && !paste_asking";
     const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
@@ -1254,7 +1291,7 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
-    for context in [timeline, THREAD, event] {
+    for context in [timeline, THREAD_ROW, event] {
         rows.push(classic("enter", media::Open::default(), context));
         rows.push(bare("o", media::Open::default(), context));
         rows.push(all("secondary-s", media::Save::default(), context));

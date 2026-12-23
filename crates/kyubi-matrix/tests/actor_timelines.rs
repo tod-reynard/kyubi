@@ -22,7 +22,9 @@ use kyubi_matrix::account::actor::{
     SendError, SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
@@ -30,7 +32,7 @@ use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
-use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
@@ -44,18 +46,18 @@ use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-const ROOM: &str = "!history:hs.test";
+pub(crate) const ROOM: &str = "!history:hs.test";
 const SENDER: &str = "@carol:hs.test";
 
 /// How long one awaited step may take before the test fails.
-const STEP: Duration = Duration::from_secs(60);
+pub(crate) const STEP: Duration = Duration::from_secs(60);
 
 /// How long the actor's events must stay quiet for a step to count as
 /// settled.
 const QUIET: Duration = Duration::from_millis(750);
 
 /// The room's `m.room.create`.
-fn create() -> Value {
+pub(crate) fn create() -> Value {
     json!({
         "type": "m.room.create",
         "state_key": "",
@@ -237,14 +239,22 @@ pub(crate) async fn client_and_writer(
 
 /// A started actor whose account has joined [`ROOM`], and what the test
 /// has seen of the room's live timeline.
-struct Account {
-    server: MatrixMockServer,
-    handle: ActorHandle,
+pub(crate) struct Account {
+    pub(crate) server: MatrixMockServer,
+    pub(crate) handle: ActorHandle,
+    /// The actor's own client, for what a test does behind its back.
+    pub(crate) client: Client,
     events: Events,
     dir: std::path::PathBuf,
-    room: RoomKey,
+    pub(crate) room: RoomKey,
     /// The room's rows, as the actor's diffs built them.
-    rows: Vector<TimelineRow>,
+    pub(crate) rows: Vector<TimelineRow>,
+    /// The rows of the one thread a test opens.
+    pub(crate) thread_rows: Vector<TimelineRow>,
+    /// What the account may redact in the room, as the actor said it.
+    pub(crate) rights: Vec<RedactRights>,
+    /// What holds back the room's sends, as the actor said it last.
+    pub(crate) held: Option<Held>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -259,6 +269,21 @@ impl Account {
 
     /// [`Self::start`], with the actor's options.
     async fn start_with(name: &str, history: u64, synced: u64, options: Options) -> Self {
+        let syncs = Syncs {
+            first: std::sync::Mutex::new(Some(first_sync(history, synced))),
+        };
+        Self::start_over(name, syncs, options, async |_| {}).await
+    }
+
+    /// Starts an actor with `options` against a server that answers sliding
+    /// sync with `syncs`, whose first answer lists the room, once `earlier`
+    /// has done to the client what an earlier run left.
+    pub(crate) async fn start_over(
+        name: &str,
+        syncs: impl Respond + 'static,
+        options: Options,
+        earlier: impl AsyncFnOnce(&Client),
+    ) -> Self {
         let server = MatrixMockServer::new().await;
         server
             .mock_versions()
@@ -268,13 +293,7 @@ impl Account {
             .await;
         // The room once, to the room list's connection; then answers that
         // hold nothing new (`Syncs`).
-        server
-            .mock_sliding_sync()
-            .respond_with(Syncs {
-                first: std::sync::Mutex::new(Some(first_sync(history, synced))),
-            })
-            .mount()
-            .await;
+        server.mock_sliding_sync().respond_with(syncs).mount().await;
         // The prebuilt mock expects the mock server's default access token,
         // and this client was restored with its own.
         server
@@ -284,7 +303,8 @@ impl Account {
             .mount()
             .await;
         let (client, dir, writer) = client_and_writer(&server, name).await;
-        let (handle, mut events) = actor::start_with(writer.acct, client, writer, options)
+        earlier(&client).await;
+        let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
         let room = tokio::time::timeout(STEP, async {
@@ -305,18 +325,39 @@ impl Account {
         Self {
             server,
             handle,
+            client,
             events,
             dir,
             room,
             rows: Vector::new(),
+            thread_rows: Vector::new(),
+            rights: Vec::new(),
+            held: None,
             resets: Vec::new(),
         }
     }
 
     /// Takes one of the actor's events into the rows.
     fn take(&mut self, event: AccountEvent) {
-        let AccountEvent::Timeline { room, diffs, .. } = event else {
-            return;
+        if let AccountEvent::RedactRights { room, rights } = &event
+            && *room == self.room
+        {
+            self.rights.push(*rights);
+        }
+        if let AccountEvent::Held { room, held } = &event
+            && *room == self.room
+        {
+            self.held = *held;
+        }
+        let (room, diffs) = match event {
+            AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
+            AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
+                for diff in diffs {
+                    diff.apply(&mut self.thread_rows);
+                }
+                return;
+            }
+            _ => return,
         };
         if room != self.room {
             return;
@@ -334,7 +375,7 @@ impl Account {
     }
 
     /// Takes the actor's events until none came for [`QUIET`].
-    async fn settle(&mut self) {
+    pub(crate) async fn settle(&mut self) {
         tokio::time::timeout(STEP, async {
             while let Ok(event) = tokio::time::timeout(QUIET, self.events.recv()).await {
                 self.take(event.expect("the actor runs"));
@@ -345,7 +386,7 @@ impl Account {
     }
 
     /// Takes the actor's events until `answer` comes.
-    async fn answer<T>(&mut self, mut answer: oneshot::Receiver<T>) -> T {
+    pub(crate) async fn answer<T>(&mut self, mut answer: oneshot::Receiver<T>) -> T {
         tokio::time::timeout(STEP, async {
             loop {
                 tokio::select! {
@@ -359,7 +400,7 @@ impl Account {
         .expect("the answer comes")
     }
 
-    fn command(&self, command: Command) {
+    pub(crate) fn command(&self, command: Command) {
         self.handle.command(command).expect("the actor runs");
     }
 
@@ -377,7 +418,7 @@ impl Account {
 
     /// Opens the room's live timeline with `claims`, as the UI does, and
     /// waits until the actor has built it and filled its first screen.
-    async fn open(&mut self, claims: TimelineClaims) {
+    pub(crate) async fn open(&mut self, claims: TimelineClaims) {
         self.command(Command::OpenTimeline {
             room: self.room,
             claims,
@@ -443,7 +484,7 @@ impl Account {
     }
 
     /// Stops the actor and removes the temporary directory.
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let (done, stopped) = oneshot::channel();
         self.command(Command::Stop { done });
         tokio::time::timeout(STEP, stopped)
@@ -451,6 +492,7 @@ impl Account {
             .expect("the actor stops in time")
             .expect("the actor stopped");
         drop(self.events);
+        drop(self.client);
         let _removed = std::fs::remove_dir_all(&self.dir);
     }
 }

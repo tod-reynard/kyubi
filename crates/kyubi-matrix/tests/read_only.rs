@@ -17,6 +17,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
+use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::new_room::{CreateRoom, NewRoomKind};
@@ -262,6 +263,15 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 done
             })),
         ),
+        ("edit", change(r, gate, room, None, edit()).await),
+        (
+            "deletion",
+            change(r, gate, room, None, deletion(false)).await,
+        ),
+        (
+            "sending again",
+            change(r, gate, room, None, Change::SendAgain { held: 1 }).await,
+        ),
         (
             "message to several rooms",
             put!(r, gate, |done| Command::Broadcast(BroadcastCommand::Send(
@@ -438,6 +448,56 @@ async fn a_thread_block_refuses_in_threads_alone() {
         done
     }));
     assert_eq!(vote, refused);
+    let thread = Some(ThreadKey(1));
+    assert_eq!(change(&r, &gate, r.open, thread, edit()).await, refused);
+}
+
+fn edit() -> Change {
+    Change::Edit {
+        text: "hello".to_owned(),
+        markdown: true,
+    }
+}
+
+fn deletion(unsent: bool) -> Change {
+    Change::Delete {
+        confirmed: true,
+        unsent,
+        reason: None,
+    }
+}
+
+/// What the gate does with `change` of a message of `room`, or of a thread
+/// of it.
+async fn change(
+    r: &Rooms,
+    gate: &ReadOnly,
+    room: RoomKey,
+    thread: Option<ThreadKey>,
+    change: Change,
+) -> Answer {
+    put!(r, gate, |done| Command::ChangeMessage(ChangeMessage {
+        send_as: SendAs::new(r.acct),
+        target: Target { acct: r.acct, room },
+        place: Place {
+            room,
+            thread,
+            row: RowKey(1),
+        },
+        change,
+        done,
+    }))
+}
+
+/// A message that was never sent may be taken back in a read-only room,
+/// and what failed given up: nobody else hears of either.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_never_sent_is_taken_back() {
+    let r = rooms().await;
+    let gate = r.gate(Some(one_room()));
+    for dropped in [deletion(true), Change::GiveUp { held: 1 }] {
+        assert_eq!(change(&r, &gate, r.quiet, None, dropped).await, Ok(()));
+    }
     r.end().await;
 }
 

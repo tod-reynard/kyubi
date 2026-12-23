@@ -29,21 +29,21 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot,
     BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot,
     BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
-    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot,
-    FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InvitationSnapshot,
-    InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot,
-    MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot,
-    PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
-    ViewerSnapshot,
+    DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
+    LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
+    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
+use kyubi_ui::snapshot::{ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap};
 use kyubi_ui::{ActionAnswer, Workspace};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -1092,6 +1092,15 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     }
 }
 
+/// What holds back the sends of a panel's room, for the wire.
+fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
+    UnsentSnapshot {
+        what: unsent.what.to_owned(),
+        failure: unsent.failure.to_owned(),
+        retried: unsent.retried,
+    }
+}
+
 /// Display text as the snapshot shows it: in clear only under the core's
 /// permit to show a snapshot's text, otherwise a length marker.
 fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
@@ -1323,6 +1332,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             report,
             reply_to,
             confirm,
+            editing,
+            deletion,
+            unsent,
             send_as,
             read_only,
             paste,
@@ -1392,6 +1404,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 by: c.by.map(|n| format!("acct:{n}")),
                 text: shown(&c.text, clear),
             }),
+            editing: editing.map(|k| format!("msg:{k}")),
+            deletion: deletion.as_ref().map(|d| {
+                Box::new(DeletionSnapshot {
+                    row: d.row.map_or_else(String::new, |k| format!("msg:{k}")),
+                    unsent: d.unsent,
+                    text: shown(&d.text, clear),
+                    reason_chars: d.reason_chars,
+                })
+            }),
+            unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1607,6 +1629,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark,
             count,
             mentions,
+            editing,
+            deletion,
+            unsent,
             send_as,
             read_only,
             paste,
@@ -1649,6 +1674,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark: (*mark).to_owned(),
             count: *count,
             mentions: *mentions,
+            editing: editing.map(|k| format!("msg:{k}")),
+            deletion: deletion.as_ref().map(|d| {
+                Box::new(DeletionSnapshot {
+                    row: d.row.map_or_else(String::new, |k| format!("msg:{k}")),
+                    unsent: d.unsent,
+                    text: shown(&d.text, clear),
+                    reason_chars: d.reason_chars,
+                })
+            }),
+            unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),

@@ -125,6 +125,14 @@ impl ReceivedFile {
         &self.name
     }
 
+    /// The file's bytes and its name, to send it again from another room's
+    /// attachment review (D252).
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<u8>, String) {
+        let bytes = Arc::try_unwrap(self.bytes).unwrap_or_else(|shared| shared.as_ref().clone());
+        (bytes, self.name)
+    }
+
     /// Writes the file to `target`, whole or not at all, marked as from the
     /// internet, as one of `writes`. A file already there is replaced only
     /// with `replace`. This waits for the disk.

@@ -46,6 +46,9 @@ const IN_VIEW: f32 = 12.;
 /// What the palette says when nothing it lists has the query in it.
 const NOTHING: &str = "Nothing here matches";
 
+/// What [`How::Here`] does where a message is forwarded.
+const FORWARD_HERE: &str = "put it in that room";
+
 /// What the switcher does with the chosen place, by its key, in the words
 /// under its list.
 const WAYS: [(How, &str); 3] = [
@@ -117,15 +120,23 @@ pub enum Listing {
     Reactions,
     /// The places to go to (`switcher::Open`).
     Places,
+    /// The rooms to forward a message to (`timeline::Forward`, D252).
+    Forward,
 }
 
 impl Listing {
+    /// Whether it lists places, not actions.
+    pub(crate) fn lists_places(self) -> bool {
+        matches!(self, Self::Places | Self::Forward)
+    }
+
     /// What the query field says while it is empty.
     fn placeholder(self) -> &'static str {
         match self {
             Self::Actions => "What do you want to do?",
             Self::Reactions => "Pick a reaction",
             Self::Places => "Go to a room, a space or a view",
+            Self::Forward => "Forward to which room?",
         }
     }
 
@@ -135,6 +146,7 @@ impl Listing {
             Self::Actions => "Filter actions",
             Self::Reactions => "Filter reactions",
             Self::Places => "Filter places",
+            Self::Forward => "Filter rooms",
         }
     }
 
@@ -143,6 +155,7 @@ impl Listing {
         match self {
             Self::Actions | Self::Reactions => "Command palette",
             Self::Places => "Quick switcher",
+            Self::Forward => "Forward a message",
         }
     }
 
@@ -151,6 +164,7 @@ impl Listing {
         match self {
             Self::Actions | Self::Reactions => "Actions",
             Self::Places => "Places",
+            Self::Forward => "Rooms",
         }
     }
 
@@ -158,7 +172,7 @@ impl Listing {
     fn key_context(self) -> &'static str {
         match self {
             Self::Actions | Self::Reactions => "Palette mode=commands",
-            Self::Places => "Palette mode=switcher",
+            Self::Places | Self::Forward => "Palette mode=switcher",
         }
     }
 }
@@ -238,7 +252,7 @@ pub struct Offer {
     pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
-    /// The places, for [`Listing::Places`]; empty for the others.
+    /// The places it lists; empty for the actions and the reactions.
     pub(crate) places: Places,
     /// The accounts of the navigator's rail.
     pub accounts: Vec<(usize, Text)>,
@@ -367,8 +381,8 @@ pub struct Palette {
     input: Entity<InputState>,
     entries: Vec<Entry>,
     places: Places,
-    /// Indices into `entries`, or into `places` for [`Listing::Places`], in
-    /// the core's order.
+    /// Indices into `entries`, or into `places` where it lists places, in the
+    /// core's order.
     order: Vec<usize>,
     /// The place in `order` of the entry `enter` runs.
     selected: usize,
@@ -423,7 +437,7 @@ impl Palette {
         let entries = match listing {
             Listing::Actions => commands(&offer, window, cx),
             Listing::Reactions => reactions(),
-            Listing::Places => Vec::new(),
+            Listing::Places | Listing::Forward => Vec::new(),
         };
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -488,7 +502,7 @@ impl Palette {
         self.order
             .iter()
             .filter_map(|i| match self.listing {
-                Listing::Places => self.places.get(*i).map(place_id),
+                Listing::Places | Listing::Forward => self.places.get(*i).map(place_id),
                 _ => self.entries.get(*i).map(Entry::accessibility_id),
             })
             .collect()
@@ -500,7 +514,7 @@ impl Palette {
         self.order
             .iter()
             .filter_map(|i| match self.listing {
-                Listing::Places => self.places.title(*i),
+                Listing::Places | Listing::Forward => self.places.title(*i),
                 _ => self.entries.get(*i).map(|e| &e.title),
             })
             .map(|title| title.label.clone())
@@ -545,7 +559,7 @@ impl Palette {
 
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let query = self.input.read(cx).value();
-        self.order = if self.listing == Listing::Places {
+        self.order = if self.listing.lists_places() {
             self.places.order(&query)
         } else {
             let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
@@ -577,7 +591,11 @@ impl Palette {
             .get(self.selected)
             .and_then(|i| self.places.get(*i));
         if let (Some(to), Some(workspace)) = (chosen, self.workspace.upgrade()) {
+            let forward = self.listing == Listing::Forward;
             workspace.update(cx, |w, cx| {
+                if forward {
+                    return w.forward_to(to, how, window, cx);
+                }
                 w.close_palette(window, cx);
                 w.go_to(to, how, window, cx);
             });
@@ -585,7 +603,7 @@ impl Palette {
     }
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.listing == Listing::Places {
+        if self.listing.lists_places() {
             return self.go(How::Here, window, cx);
         }
         let chosen = self
@@ -643,7 +661,7 @@ impl Palette {
                 id,
                 cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.selected = row;
-                    if this.listing == Listing::Places {
+                    if this.listing.lists_places() {
                         this.go(How::of_click(event, cx), window, cx);
                     } else {
                         this.confirm(window, cx);
@@ -690,7 +708,7 @@ impl Palette {
     /// What the entry the keys chose is called, for a screen reader.
     fn chosen_name(&self, cx: &App) -> Option<String> {
         let index = *self.order.get(self.selected)?;
-        if self.listing != Listing::Places {
+        if !self.listing.lists_places() {
             return Some(self.entries.get(index)?.title.label.clone());
         }
         let (to, title) = (self.places.get(index)?, self.places.title(index)?);
@@ -705,7 +723,8 @@ impl Palette {
         WAYS.iter()
             .filter_map(|(how, what)| {
                 let keys = crate::a11y::shortcut(how.action().as_ref(), &field, window, cx)?;
-                Some((keys, *what))
+                let here = self.listing == Listing::Forward && *how == How::Here;
+                Some((keys, if here { FORWARD_HERE } else { *what }))
             })
             .collect()
     }
@@ -791,7 +810,7 @@ impl Palette {
         window: &Window,
         cx: &Context<'_, Self>,
     ) -> Option<AnyElement> {
-        if self.listing == Listing::Places {
+        if self.listing.lists_places() {
             return self.render_place(row, cx);
         }
         let t = &self.tokens;
@@ -910,7 +929,7 @@ impl Render for Palette {
                 cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
-            .when(self.listing == Listing::Places, |d| {
+            .when(self.listing.lists_places(), |d| {
                 d.on_action(cx.listener(|this, _: &actions::switcher::OpenTab, w, cx| {
                     this.go(How::Tab, w, cx);
                 }))
@@ -951,7 +970,7 @@ impl Render for Palette {
             )
             .children(nothing)
             .children(chosen)
-            .when(self.listing == Listing::Places, |d| {
+            .when(self.listing.lists_places(), |d| {
                 d.child(self.render_ways(window, cx))
             })
     }

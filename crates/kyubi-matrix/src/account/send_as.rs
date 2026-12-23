@@ -101,6 +101,39 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
     kyubi_core::key_pool::AcctId::new(acct.as_u128())
 }
 
+/// What the user's confirmation of a command confirms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirms {
+    /// The session's sends, where `composer.confirm_send` asks once.
+    Session,
+    /// The command alone: the question before a deletion does not ask
+    /// whether to send as the account (D250).
+    Itself,
+}
+
+/// How a send is asked about: what the user's confirmation counts for, and
+/// whether the room's settings or a thread's say if one is needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// What a confirmation counts for.
+    pub scope: Confirms,
+    /// Whose settings are read.
+    pub target: LookupFor,
+}
+
+/// What `text` is sent as, read as Markdown or as typed.
+///
+/// # Errors
+///
+/// [`SendError::SpoilerTooLong`] as [`markdown::render`] says.
+pub(crate) fn read_as(markdown: bool, text: &str) -> Result<Outgoing, SendError> {
+    if markdown {
+        Ok(markdown::render(text)?)
+    } else {
+        Ok(Outgoing::plain(text))
+    }
+}
+
 /// The actor's side of the send-as check: its own account, its settings
 /// route, and the core's record of whether a send has been confirmed this
 /// session. Public so tests can drive it against a mock server without a
@@ -142,6 +175,30 @@ impl SendChecks {
         target: LookupFor,
         relation: Option<Target>,
     ) -> Result<SendPermit, SendError> {
+        let asked = Asked {
+            scope: Confirms::Session,
+            target,
+        };
+        self.check_for(asked, client, keys, as_, room, relation)
+            .await
+    }
+
+    /// [`Self::check`], where the user's confirmation counts for the scope
+    /// `asked` says.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::check`].
+    pub async fn check_for(
+        &mut self,
+        asked: Asked,
+        client: &Client,
+        keys: &Keys,
+        as_: SendAs,
+        room: RoomKey,
+        relation: Option<Target>,
+    ) -> Result<SendPermit, SendError> {
+        let Asked { scope, target } = asked;
         let sdk_room = keys.room_id(room).and_then(|id| client.get_room(&id));
         let joined = sdk_room
             .as_ref()
@@ -163,10 +220,12 @@ impl SendChecks {
         };
         // The core notes the session's confirmation with the permit it
         // issues for a confirmed command (SA-12).
-        match self
-            .session
-            .check(facts, core_acct(self.acct), joined, read)
-        {
+        let mut itself = SendSession::unconfirmed();
+        let session = match scope {
+            Confirms::Session => &mut self.session,
+            Confirms::Itself => &mut itself,
+        };
+        match session.check(facts, core_acct(self.acct), joined, read) {
             SendAnswer::Permit(permit) => Ok(permit),
             SendAnswer::NeedsConfirmation => Err(SendError::ConfirmSend),
             SendAnswer::Refused(Refusal::SettingUnread) => Err(SendError::SettingUnread),
@@ -202,8 +261,7 @@ impl SendChecks {
     /// What the message `text` is sent to `room`, or to a thread of it, as:
     /// read as Markdown when
     /// the room's `composer.markdown` is on, and as typed when it is off
-    /// (D180). An actor started without a settings route takes the
-    /// registered default, on.
+    /// (D180).
     ///
     /// # Errors
     ///
@@ -218,27 +276,37 @@ impl SendChecks {
         target: LookupFor,
         text: &str,
     ) -> Result<Outgoing, SendError> {
-        let on = match &self.lookups {
-            None => true,
-            Some(lookups) => {
-                let sdk_room = keys
-                    .room_id(room)
-                    .and_then(|id| client.get_room(&id))
-                    .ok_or(SendError::MarkdownUnread)?;
-                let inputs = room_settings::read_inputs_for(client, &sdk_room, target).await;
-                lookups
-                    .ask(&self.acct.to_string(), &inputs, &[MARKDOWN.to_owned()])
-                    .await
-                    .and_then(|values| values.into_iter().next().flatten())
-                    .and_then(|value| value.as_bool())
-                    .ok_or(SendError::MarkdownUnread)?
-            }
+        read_as(self.markdown(client, keys, room, target).await?, text)
+    }
+
+    /// The `composer.markdown` of the room, or of a thread of it. An actor started without a settings
+    /// route takes the registered default, on.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::MarkdownUnread`] when the setting cannot be read for the
+    /// room, so that nothing goes out in a form the user did not choose.
+    pub(crate) async fn markdown(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Result<bool, SendError> {
+        let Some(lookups) = &self.lookups else {
+            return Ok(true);
         };
-        if on {
-            Ok(markdown::render(text)?)
-        } else {
-            Ok(Outgoing::plain(text))
-        }
+        let sdk_room = keys
+            .room_id(room)
+            .and_then(|id| client.get_room(&id))
+            .ok_or(SendError::MarkdownUnread)?;
+        let inputs = room_settings::read_inputs_for(client, &sdk_room, target).await;
+        lookups
+            .ask(&self.acct.to_string(), &inputs, &[MARKDOWN.to_owned()])
+            .await
+            .and_then(|values| values.into_iter().next().flatten())
+            .and_then(|value| value.as_bool())
+            .ok_or(SendError::MarkdownUnread)
     }
 
     /// What reading `composer.confirm_send` for `room` gave: its value,

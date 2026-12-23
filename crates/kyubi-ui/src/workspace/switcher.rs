@@ -152,6 +152,28 @@ impl Places {
         switcher_order(&fold(query.trim()), &self.facts, &self.been, self.here)
     }
 
+    /// The same places without those `keep` does not name.
+    fn only(self, keep: impl Fn(Destination) -> bool) -> Self {
+        let mut kept = Self {
+            namesakes: self.namesakes,
+            ..Self::default()
+        };
+        // Where each place stands among the kept ones.
+        let mut now = Vec::with_capacity(self.to.len());
+        for ((to, title), facts) in self.to.into_iter().zip(self.titles).zip(self.facts) {
+            now.push(keep(to).then_some(kept.to.len()));
+            if keep(to) {
+                kept.to.push(to);
+                kept.titles.push(title);
+                kept.facts.push(facts);
+            }
+        }
+        let place = |at: usize| now.get(at).copied().flatten();
+        kept.been = self.been.into_iter().filter_map(place).collect();
+        kept.here = self.here.and_then(place);
+        kept
+    }
+
     /// The place at `index`.
     pub(crate) fn get(&self, index: usize) -> Option<Destination> {
         self.to.get(index).copied()
@@ -287,6 +309,15 @@ impl Workspace {
                 .and_then(|facts| at(facts.context.raw()))
         };
         places
+    }
+
+    /// The rooms a message can be forwarded to: those of every live account
+    /// that the account is in (D252).
+    pub(super) fn rooms_to_forward_to(&self) -> Places {
+        self.places().only(|to| {
+            let entry = self.place_entry(to);
+            entry.is_some_and(|room| !room.space && membership_mark(room).is_none())
+        })
     }
 
     /// Goes to `to` as `how` says. A place that is gone since it was listed

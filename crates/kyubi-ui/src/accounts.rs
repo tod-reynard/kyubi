@@ -26,6 +26,8 @@ use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
 use kyubi_matrix::account::avatars::Profile;
+use kyubi_matrix::account::edits::RedactRights;
+use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
@@ -524,6 +526,12 @@ pub struct AccountModel {
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// What the account may redact in each room whose timeline is open
+    /// (D250), as the actor last said it.
+    pub redact_rights: HashMap<RoomKey, RedactRights>,
+    /// What holds back a room's sends (D251), for each room where something
+    /// does.
+    pub held: HashMap<RoomKey, Held>,
     /// Its top-level joined spaces, as the actor's batches leave them:
     /// what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
@@ -638,6 +646,13 @@ impl AccountModel {
                 } else {
                     self.typing.insert(room, people);
                 }
+            }
+            AccountEvent::RedactRights { room, rights } => {
+                self.redact_rights.insert(room, rights);
+            }
+            AccountEvent::Held { room, held } => {
+                self.held.remove(&room);
+                self.held.extend(held.map(|held| (room, held)));
             }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before

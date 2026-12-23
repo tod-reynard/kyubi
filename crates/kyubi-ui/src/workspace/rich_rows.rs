@@ -449,7 +449,7 @@ const SPOILER_MASK_TEXT: &str = "(spoiler)";
 /// entity in one, so every spoiler the sanitizer keeps passes this test;
 /// text that merely mentions the name passes it too, which only hides
 /// more.
-fn may_hold_spoiler(html: &str) -> bool {
+pub(super) fn may_hold_spoiler(html: &str) -> bool {
     const NAME: &[u8] = b"data-mx-spoiler";
     html.as_bytes()
         .windows(NAME.len())
@@ -2524,6 +2524,8 @@ mod tests {
                 image: None,
                 file: None,
                 utd: None,
+                replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+                unsent: None,
             })),
             fallback: None,
             poll: None,
@@ -2605,6 +2607,8 @@ mod tests {
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         };
         let row = |source: RowSource| TimelineRow {
             key: RowKey(1),

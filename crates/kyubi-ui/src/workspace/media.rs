@@ -326,7 +326,7 @@ impl Workspace {
     }
 
     /// Puts `text` in the status line.
-    fn say(&mut self, text: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {
+    pub(super) fn say(&mut self, text: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {
         self.status = Some(text.into());
         self.data_revision += 1;
         cx.notify();

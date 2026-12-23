@@ -33,6 +33,7 @@ use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
+use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
 use kyubi_matrix::account::rows::{
@@ -291,6 +292,8 @@ impl Account {
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::RedactRights { .. }
+            | AccountEvent::Held { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -1988,6 +1991,33 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     assert!(
         matches!(refused, Err(SendError::NeedsConfirmation)),
         "an unconfirmed reaction to a pooled row is refused"
+    );
+    // So does deleting it (D250), before its rights are looked at.
+    let refused: SendOutcome = second
+        .ask(|done| {
+            Command::ChangeMessage(ChangeMessage {
+                send_as: SendAs::new(as_b),
+                target: Target {
+                    acct: as_b,
+                    room: at_b,
+                },
+                place: Place {
+                    room: at_b,
+                    thread: None,
+                    row,
+                },
+                change: Change::Delete {
+                    confirmed: false,
+                    unsent: false,
+                    reason: None,
+                },
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::NeedsConfirmation)),
+        "an unconfirmed deletion of a pooled row is refused"
     );
     // Pinning, unpinning and reporting it ask first too (D56, KS-24).
     let refused: PinOutcome = second

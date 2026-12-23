@@ -49383,3 +49383,775 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks. On the bodies as they were, the three for B274 and B275 that
   existed then failed and no other. `shape_only` in the panel table's
   order fails the case written for it.
+
+### 2026-12-22, Message edits and deletions, not verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  a new component, ME-1 to ME-9, in a new module,
+  `kyubi-core::message_edit` (`may_edit`, `last_editable`, `edit_draft`,
+  `begin_edit`, `end_edit`, `submit_edit` and `deletion`). Specified and
+  frozen; not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D250 (Claude
+  Code harness). The agent definition names Opus 5.5 at `high`; the
+  session ran as Opus 5.6 and is not shown its effort setting. No switch
+  of model; no subagent was started.
+
+- **Size**: `message_edit.rs` 544 lines, 335 without blank and comment
+  lines, counted by `grep`; eight specification functions, six lemmas
+  with empty bodies, seven exec functions with stubs of one to eight
+  lines. And `Debug` impls in `fmt.rs`: `Mode`'s prints the row and
+  never the draft put aside, which is the user's text.
+
+- **Effort**: one session. Draft commits `eac249bd`, `d62389b5` and
+  `11987579`, of which the last two change `begin_edit`'s stub and the
+  layout of one clause. Runs on CI: `check-verus` 51104944817,
+  51106416624 and 51108115732, one for each, well formed, 5,524 verified
+  and 9 errors each time, every one in `message_edit.rs`: the seven
+  stubs, each failing its first clause and a literal one, and
+  `lemma_me2_in_values` and `lemma_me5_the_first_draft_comes_back`; the
+  other four lemmas verified with their empty bodies. No run failed on a
+  type, a mode, a trigger or a parse. `check` refused the first stub of
+  `begin_edit`, which dropped its argument in a wildcard
+  (`let_underscore_drop`), and the second, which left one unused
+  (clippy's `needless_pass_by_value`). On `11987579`, `check`
+  51108115684 passed `just lint` with verusfmt, and clippy on
+  `kyubi-core`; its one failure is `kyubi-matrix`'s `pool_confirm.rs`
+  (the next entry). The frozen commit's `kyubi-core` is `11987579`'s.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  ME-1: the clause by the values that allow an edit, and
+  `lemma_me1_what_may_be_edited_can_be_sent`. ME-2: the clauses on the
+  row answered and those after it, and `lemma_me2_in_values`. ME-3: a
+  clause for each answer, and `lemma_me3_in_values`. ME-4: the two
+  clauses on `hides`, and the same lemma. ME-5:
+  `lemma_me5_the_first_draft_comes_back`, over runs of any length. ME-6:
+  the three literal clauses, and the same lemma. ME-7: a clause for each
+  answer, and `lemma_me7_in_values`. ME-8: a clause for each answer, and
+  `lemma_me8_each_right_counts_for_its_own`. ME-9: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) ME-1, a message that failed to send may be
+  edited: the literal clause; (2) ME-1, `readable` not asked, so an own
+  message only another account's keys show may be edited: the same
+  clause; (3) ME-1, a message on its way may not be edited: the clause,
+  and the lemma's second statement; (4) ME-1, no caption may be edited
+  (`Media` refused): the clause, and the lemma's first statement; (5)
+  ME-2, the first row that may be edited: the clause that no row after
+  it may, and the values; (6) ME-2, the last row if it may be edited,
+  else none: the clause on `None`, and the values; (7) ME-3, the rebuilt
+  Markdown before `body`: the clauses for both, and the values; (8)
+  ME-4, `body` where neither draft gives a hiding message again: the
+  clause for `Refused`, the clause on `hides` and `Body`, and the
+  values; (9) ME-4, every message that hides text refused: the clauses
+  and the values; (10) ME-3, a message that hides nothing refused where
+  neither draft gives it again: the clauses and the values; (11) ME-5,
+  the unfinished edit's draft put aside in place of the first: the
+  clause for another edit, and the lemma; (12) ME-5, an edit begun from
+  another ignored, so the row stays the old one: the clause on the row,
+  and the lemma's second statement; (13) ME-6, ending gives the draft
+  and stays in the edit, so a second end gives it again:
+  `r.0 is Message`, and the lemma's last statement; (14) ME-7, blank
+  asked before unchanged: the clauses for `Leave` and `AskDelete`, and
+  the value of an unchanged blank caption only through the first; (15)
+  ME-7, an emptied caption asks to delete the message: the clauses and
+  the values; (16) ME-7, an emptied text is sent: the same; (17) ME-8,
+  the right over other people's messages enough for the account's own:
+  the clause for `Redact`, and the lemma's first statement; (18) ME-8, a
+  message in the send queue dropped only with the right to redact: the
+  clause for `Discard`, and the lemma's third and fourth statements;
+  (19) ME-8, a message that failed to send not dropped: the clause for
+  `Discard`; (20) ME-8, `deletable` not asked: the last clause. Slips,
+  the body alone: (21) `last_editable` stopping its search before row 0:
+  the clause on `None`; (22) it answering a place one too high: that the
+  row is in the list; (23) `rebuilt_same` and `body_same` swapped in
+  `edit_draft`: its clauses; (24) `begin_edit` keeping the old row: the
+  clause on the row; (25) `end_edit` giving nothing back: the clause for
+  an edit; (26) `Emote` left out of the kinds that ask to delete: the
+  clause for `AskDelete`; (27) the two rights swapped in `deletion`: the
+  clause for `Redact`.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, and is an open `TODO.md` item ("The
+  property test of message edits and deletions"), for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Clone`, `Copy`, `PartialEq` and
+  `Eq` derived on a generic enum (`Mode<D>`) are accepted, which no
+  module here had tried.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D250, "The composer"
+  and the `TimelineEvent` and `Composer` tables of ui-and-keyboard.md,
+  and against the brief of the session that writes the shell, with each
+  wrong rule of *Mutants* traced to the clause that rejects it. Read in
+  matrix-sdk-ui 0.20.1: `EventTimelineItem::is_editable`, `is_own` and
+  `handle`, `EventSendState`, `Timeline::edit` and `Timeline::redact`;
+  in ruma-events 0.36.0, the two redaction rights. The caller is the
+  timeline view and its composer, written in parallel in the same change
+  against these signatures; every function has one planned. Not on the
+  high-stakes list, though ME-4 keeps hidden text from being sent in
+  clear. The audit (D89) is to come. Not reviewed by a person. Audited
+  on 2026-12-22 by the verus-auditor (Claude Fable 5.2, `high`) at the
+  frozen commit: no contract was found wrong. Five findings, all
+  answered in comments and in section 93 without touching a contract:
+  the SDK takes an edit of a message that is being sent, where the
+  section said it refuses one (corrected, and D250 with it); the slash
+  rule and the kept emote and mentions were not listed as not proved
+  (listed; `composer.rs` now names the exception); the warning of a
+  pooled row was given to two functions (`needs_confirmation` until the
+  shell reads the setting, then `asks_first`); the last clause of
+  `lemma_me8_each_right_counts_for_its_own` promised more than it says
+  (reworded); nothing ties `begin_edit` to `edit_draft`'s answer (kept:
+  the facts come from the shell either way, and it is listed as not
+  proved).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and two lemmas, the
+  verus-prover's; what the shell reads for `hides`, `body_same`,
+  `rebuilt_same` and `unchanged`; the race between an answer and the
+  send queue.
+
+- **Notes**: for the prover. `lemma_me2_in_values` needs
+  `spec_last_editable` unfolded with fuel and the sequences' `drop_last`
+  written out. `lemma_me5_the_first_draft_comes_back` is an induction on
+  `begun`'s length by `drop_last`, whose first and third statements need
+  each other only through `spec_begin_edit`; `begun[0]` is unchanged by
+  `drop_last` while two entries are left.
+
+### 2026-12-22, Key-pool policy (the deletion of a pooled row), verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), KS-24 and
+  KS-41, amended for [D250](architecture.md#decision-records): a new
+  variant, `RowAction::Delete`, which needs the confirmation on a pooled
+  row as a pin does. The other properties are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification and body, `claude-opus-5-6`, as
+  the verus-specifier (Claude Code harness; the session is not shown its
+  effort setting). One arm of a `match` was added, so no prover followed
+  (the brief of the session that started this task).
+
+- **Size**: one variant, one arm in `needs_confirmation`, one clause in
+  its contract, one name in its exact clause and in `asks_first`'s; in
+  `lemma_ks24_confirmation_only_for_acting_on_a_pooled_row` one name and
+  one line, and four lines in `lemma_ks41_cases`. No proof line.
+  `spec_needs_confirmation` names the read receipt alone, so it is
+  unchanged.
+
+- **Effort**: one attempt, no failed run. `check-verus` 51104944817 on
+  `eac249bd`, with `--no-cheating`: no error in `key_pool.rs`; the run's
+  nine errors are the stubs and open lemmas of `message_edit.rs` (the
+  entry above), so the gate as a whole passes only with their proof.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: KS-24, the clause that names the actions, the
+  new clause on a deletion, and the lemma's value for one; KS-41, the
+  clause over its three arguments, and `lemma_ks41_cases`, a deletion
+  under `allow`, `ask`, a failed read and an unread setting.
+
+- **Mutants**: planned, none run: (1) a deletion that never asks, in
+  `spec_needs_confirmation` and the body together: the exact clause, the
+  clause on a deletion and both lemmas; (2) the body's arm for `Delete`
+  answering `false`: the first clause.
+
+- **Second check**: partial. `kyubi-matrix`'s `tests/pool_confirm.rs`
+  lists every action through a `match` with no wildcard, so it does not
+  build until `Delete` is given its place and its expected answers from
+  D250; that is the shell's.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D250 and D46. No
+  existing clause was weakened: each list of actions grew by one, and
+  every other action's answer is as it was. A reading: under
+  `key_pool.confirm` `allow` this answer is no for a deletion as for the
+  rest, and the deletion's own dialog still asks, without the warning.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the shell asks with `Delete` before it
+  deletes a pooled row, and puts the warning in the same dialog.
+
+- **Notes**: none.
+
+### 2026-12-22, Message edits and deletions, verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-1 to ME-9, against the spec frozen in `119a2eed`; `a672b4e0`
+  answered the audit in comments and prose and changed no contract.
+  Proved: the whole contracts of `may_edit`, `last_editable`,
+  `edit_draft`, `begin_edit`, `end_edit`, `submit_edit` and `deletion`,
+  and the two lemmas the frozen spec left failing, `lemma_me2_in_values`
+  and `lemma_me5_the_first_draft_comes_back`. The other four lemmas
+  verified before with their empty bodies and are unchanged. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "Message edits and deletions, not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D250 (Claude Code harness); the agent definition
+    names Opus 5.5 at `high`, and the task is not shown its effort
+    setting. No switch of model; no subagent was started; no escalation
+    to the specifier.
+
+- **Size**: `message_edit.rs` grows from 551 to 597 lines; the diff
+  against `a672b4e0` removes only the stubs' lines. It adds 70 lines, by
+  `git diff --numstat`, none of them blank or a comment: exec, 58 (the
+  seven bodies); proof, 12, counted by hand (the loop's invariant and
+  `decreases`, two assertions, one `reveal_with_fuel`, and the induction
+  of ME-5's lemma with its `decreases`). Ratio of proof to exec about 1
+  to 5. The whole module, without blank and comment lines, is 389 lines
+  by `grep`, against 335.
+
+- **Effort**: one session, about a quarter of an hour, with CI's queue.
+  The proof went through at the first Verus run; no run of Verus failed.
+  On `64dca0dc`: `check-verus` 51113053373, `kyubi-core` with
+  `--no-cheating` and `--check-toolchain`, 5,534 verified, 0 errors; and
+  `on-ci.yml` run 51113051226, the `verus` binary on `message_edit.rs`
+  alone, 22 verified, 0 errors, 34 ms in the solver and 0.25 million
+  rlimit units. That run then took out each of the seven hints in turn,
+  leaving out what the module verified without: four assertions on the
+  lengths of ME-2's lists went, and both assertions of `last_editable`
+  and the fuel of ME-2's lemma are needed. The induction of ME-5's lemma
+  was not tried without its call. On `91653f31`, without those four:
+  `check-verus` 51114545528 gave the same count, with the erasure build,
+  and the crate's stage took 3 min 27 s. `scripts/verus-api-check.py`: 0
+  findings. `check` 51113053391 and 51114545497 passed lint with
+  verusfmt; their clippy job fails on `kyubi-matrix`'s `pool_confirm.rs`
+  alone, which the shell's part of the change mends (the entry above).
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry "Message edits and deletions,
+  not verified"; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing. The test is described in the component's
+  row in verification.md's *Property tests in the shell*, and is an open
+  `TODO.md` item ("The property test of message edits and deletions"),
+  for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. No slip or misreading was noticed that the spec
+  lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the functions' arguments and does with their answers, as section
+  93's *Not proved* says.
+
+- **Notes**: the plan of the proof. `last_editable` walks down from the
+  end, with the invariant that the specification function answers for
+  the rows not yet looked at what it answers for all of them; each step
+  unfolds it once over `take(at)`, whose `drop_last` is `take(at - 1)`.
+  ME-5's lemma is an induction over the run without its last edit. The
+  other six bodies are case splits and need no hint.
+
+### 2026-12-22, Message edits and deletions (what holds a room's sends back), not verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-10, a new property for [D251](architecture.md#decision-records), in
+  `kyubi-core::message_edit` (`held_by` and `Holding`), and ME-9, which
+  now counts eight functions. ME-1 to ME-8 are unchanged. Specified and
+  frozen, then audited (D89); proved in
+  [the entry after this](#2026-12-22-message-edits-and-deletions-what-holds-a-rooms-sends-back-verified).
+  The component as it stood before is proved
+  ([Message edits and deletions, verified](#2026-12-22-message-edits-and-deletions-verified)).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D251 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. An earlier task of the same
+  role looked at a version without `failed` and froze nothing
+  (*Spec review*).
+
+- **Size**: two specification functions, the contract of `held_by` and
+  one lemma with an empty body: 115 lines added to `message_edit.rs` and
+  19 removed, by `git diff --numstat`. The exec body, 16 lines, was
+  there before and is unchanged. A `Debug` impl in `fmt.rs`, and
+  `Clone`, `Copy`, `PartialEq` and `Eq` derived on `Holding`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally, unpacked outside the repository after its SHA-256 was
+  checked. `cargo verus focus` on the module: 24 verified, 3 errors, in
+  `held_by`, whose loop has no invariant yet, and
+  `lemma_me10_in_values`, which needs `spec_first_refused` unfolded. An
+  earlier wording of two clauses did not resolve: a name bound by
+  `matches` is out of scope after `&& .. ==>`, so they are written
+  `matches .. ==> .. ==> ..`. On a copy that was thrown away, an
+  invariant and one `reveal_with_fuel` proved the whole module, 27
+  verified, 0 errors, also without the clause that names `spec_held_by`;
+  so the statements are true of the body. The literal clauses alone were
+  proved there to allow one answer only.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: ME-10: a clause for each answer, four clauses
+  on the request that is named, and `lemma_me10_in_values`, ten cases.
+  ME-9: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each on the copy above, with the throwaway proof; Verus
+  rejected all. Misreadings, applied to `spec_held_by` or
+  `spec_first_refused` and the body together: (1) with the queue off and
+  no failure known, the first of the list: the clauses for `Request` and
+  `Unknown`, the clause that what is named and not refused is `failed`,
+  and the value of two requests with none known; (2) the first of the
+  list although `failed` is known: the same clause on what is named, and
+  the value of two requests of which the second failed; (3) a refusal
+  that counts only with the queue off: the values with the queue on (in
+  the body, the throwaway proof's invariant failed before a clause was
+  reached); (4) the failed one before a refused one: the clauses that
+  none was refused before or at all, and the value of three; (5) the
+  failed one named with the queue on: the clauses for each answer, and
+  the value; (6) `Unknown` for an empty list with the queue off: the
+  clauses for `Nothing` and `Unknown`, and the two values of an empty
+  list; (7) `Nothing` for a `failed` past the end: the same clauses, and
+  its value; (8) `Nothing` with the queue off and no failure known: the
+  same, and its value; (9) the last refused in place of the first: the
+  value of three (tried in the specification alone; in the body, the
+  clause that none was refused before it is to catch it). Slips, the
+  body alone: (10) the loop skipping every second request; (11)
+  `f <= refused.len()`: that the request is in the list; (12) `on` not
+  asked: the clauses for each answer; (13) a place one too high: that it
+  is in the list; (14) always `Nothing`, and (15) always `Unknown`: the
+  clauses for each answer.
+
+- **Second check**: partial. `kyubi-ui`'s `message_edit_tests.rs` does
+  not cover `held_by`; the test owed is described in the component's row
+  in verification.md's *Property tests in the shell*, for neither Verus
+  role (D77). Its `TODO.md` item is left to the session that wrote D251.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D251 and the caller,
+  `Watch::look_at` in `kyubi-matrix`'s `account/held.rs`, and against
+  matrix-sdk 0.20.1's `send_queue/mod.rs` (`sending_task`,
+  `peek_next_to_send`, `local_echoes`, `is_enabled`). The earlier pass
+  found the rule wrong for its caller: it answered the first of the list
+  whenever the queue was off, and the SDK lists a file that is uploading
+  after the messages written later, so a message that never failed could
+  have been offered to be dropped. `failed` and `Unknown` answer that.
+  The body and D251 were written before this specification, by the
+  session that asked for it; the rule was given with the task, and the
+  readings are the specifier's (section 93). Not on the high-stakes
+  list. The audit (D89), the same day, had no finding against the spec.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet. The assumptions on the send queue's
+  order and on what switches it off are matrix-sdk's inner workings, to
+  be read again when it is updated.
+
+- **Left unverified**: the invariant and the lemma, the verus-prover's;
+  what the shell reads for the arguments and does with the answer
+  (section 93, *Not proved*).
+
+- **Notes**: for the prover. The loop runs forward and
+  `spec_first_refused` takes the first entry off, so the invariant
+  relates its answer for the whole list to the one for `skip(i)`, moved
+  up by `i`.
+
+### 2026-12-22, Message edits and deletions (what holds a room's sends back), verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-10, and ME-9 for the eighth function, in
+  `kyubi-core::message_edit`, against the spec frozen in `0403daff`.
+  Proved: the whole contract of `held_by` and `lemma_me10_in_values`,
+  the two items the frozen spec left failing. ME-1 to ME-8 and their
+  proofs are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D251 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: 10 lines added to `message_edit.rs` and none removed, by
+  `git diff --numstat`, all of them proof: the loop's invariant (7), two
+  assertions and one `reveal_with_fuel`. The exec body is the frozen
+  one, 16 lines, so the ratio of proof to exec is about 0.6 to 1,
+  contracts and specification functions not counted.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally, unpacked outside the repository after its SHA-256 was
+  checked, and was removed afterwards. The proof went through at the
+  first run; no run of the proof failed. The `verus` binary on
+  `message_edit.rs` alone: 27 verified, 0 errors, 0.5 million rlimit
+  units, of which `held_by` takes 0.15 million and the lemma 0.09
+  million. The hints were then taken out one at a time on a copy: both
+  assertions, the bound and the `forall` of the invariant, and the
+  `reveal_with_fuel` are needed (the invariant's clause on
+  `spec_first_refused` was not tried without); a fuel of 3 does where 4
+  was written first. The gate on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,602 verified, 0 errors, in 3 min 34 s with the dependencies built.
+  `scripts/verus-api-check.py`: 0 findings. `verusfmt --check` 0.7.4 on
+  the file and clippy on `kyubi-core` with all targets are clean. Not
+  run on CI for this entry.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: partial, as in the entry above: the test of
+  `held_by` is owed, by neither Verus role (D77).
+
+- **Human help**: none. The specifier's entry named the invariant and
+  the `reveal_with_fuel`; the proof follows it.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit is in the entry above, recorded as the
+  session that wrote D251 reported it. The prover changed no
+  specification function, `requires`, `ensures` or public signature,
+  found no statement false or unprovable, and noticed no slip or
+  misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answer, as section 93's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof. `held_by` walks forward, with the
+  invariant that `spec_first_refused` answers for the whole list what it
+  answers for `skip(i)`, moved up by `i`, and that no request before `i`
+  was refused. Each step unfolds it once over `skip(i)`, whose
+  `drop_first` is `skip(i + 1)`. At the end the rest is empty, so none
+  was refused, and the other answers are case splits.
+
+### 2026-12-22, Message edits and deletions (forwarding), not verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-11 and ME-12, new properties for D252, in
+  `kyubi-core::message_edit` (`forwarded_as` with `Forwarded`,
+  `place_forward` with `Placed`), and ME-9, which now counts ten
+  functions. ME-1 to ME-8 and ME-10 are unchanged. Specified and frozen;
+  not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D252 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: two specification functions, two contracts over stubs and
+  three lemmas with empty bodies: 204 lines added to `message_edit.rs`
+  and 5 removed, by `git diff --numstat`. Two `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally, unpacked outside the repository after its SHA-256 was
+  checked. The `verus` binary on `message_edit.rs` alone: 32 verified, 2
+  errors, the stubs of `forwarded_as` and `place_forward`. The three
+  lemmas verify as they stand, with the specification functions unfolded
+  once. On a copy that was thrown away, bodies that branch as the
+  specification functions do proved the whole module, 34 verified, 0
+  errors, also without the two clauses that name those functions; so the
+  statements can be met. The gate was not run in the crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: ME-11: a clause for each answer, and
+  `lemma_me11_in_values`, all eight inputs. ME-12: a clause for each
+  answer, `lemma_me12_in_values`, and, on both together,
+  `lemma_me12_a_file_never_reaches_the_composer`. ME-9: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each on the copy above; Verus rejected all. Misreadings,
+  applied to the specification function and the body together: (1)
+  ME-11, every file's text goes as its caption: the two clauses for a
+  file, and the value of a file without a caption; (2) ME-11, a file
+  without a caption goes as a text, its name: the clauses for a file
+  without one and for `Text`, its value, and the lemma on both
+  functions; (3) ME-11, a file with a caption goes as that text alone:
+  the same, for a file with one; (4) ME-11, a file is forwarded of a row
+  that shows no message: the clauses for a file and for `Nothing`, and
+  two values; (5) ME-12, `Waits` named before `Editing`: the clauses for
+  both, and the value where both hold; (6) ME-12, an open review holds a
+  text back: the clauses for `Draft` and `Reviewing`, a value, and the
+  lemma on both; (7) ME-12, an edit holds a file back: the clauses for
+  `Editing`, `Review` and `Reviewing`, two values, and the lemma on
+  both; (8) ME-12, a file takes an open review's place: the clauses for
+  `Review` and `Reviewing`, and two values; (9) ME-12, a waiting message
+  does not hold a text back: the clauses for `Draft` and `Waits`, and a
+  value; (10) ME-12, an edit does not hold a text back: the clauses for
+  `Draft`, `Editing` and `Waits`, and two values. Slips, the body alone,
+  each caught by the clauses of its function: (11) `!captioned` for
+  `captioned`; (12) `message` not asked where there is a file; (13)
+  `Review` and `Reviewing` swapped; (14) `Editing` answered where a
+  message waits; (15) always `Nothing`, the two stubs.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of forwarding").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the design of D252
+  as the task gave it, before that record was written, and against the
+  shell that the caller will be built on: `send_as.rs`, `threads.rs`,
+  `message_edit.rs`, `attachment_review.rs` and `slash.rs` in
+  `kyubi-ui`'s workspace, `rows.rs` in `kyubi-matrix`, and ruma's
+  `media_caption.rs`. No caller exists yet. What reading them changed:
+  `message` excludes a row the key pool shows, since such a row does not
+  say whether its text is a file's name; and the reason a text is held
+  back from a waiting composer is that both messages would stay there,
+  not that the forward would be cleared, as the task had it. Not on the
+  high-stakes list: neither function sends anything. The audit (D89) is
+  to come. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies, the verus-prover's; what the
+  shell reads for the arguments and does with the answer (section 93,
+  *Not proved*).
+
+- **Notes**: for the prover. No hint was needed beyond the bodies.
+
+### 2026-12-22, Message edits and deletions (forwarding), amended after the audit, not verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-11 and ME-12 in `kyubi-core::message_edit`. The spec of the entry
+  above, changed after its audit and before any proof: `forwarded_as`
+  has a fourth input, `pooled`, and `Forwarded` a fourth answer,
+  `Elsewhere`, which `place_forward` places nowhere. Frozen again; not
+  proved, and the amendment not audited by itself.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the amendment, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D252 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. The audit, the
+  verus-auditor, Claude Fable 5.2, started by that session.
+
+- **Size**: 89 lines added to `message_edit.rs` and 46 removed, by
+  `git diff --numstat`; no new function or lemma. One line in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, with the
+  release unpacked outside the repository after its SHA-256 was checked.
+  The `verus` binary on `message_edit.rs` alone: 32 verified, 2 errors,
+  the stubs of `forwarded_as` and `place_forward`, as before. On a copy
+  that was thrown away, bodies that branch as the specification
+  functions do proved the whole module, 34 verified, 0 errors, also
+  without the two clauses that name those functions. Each went through
+  at the first run. The gate was not run in the crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: ME-11: a clause for each of the five answers,
+  and `lemma_me11_in_values`, now all sixteen inputs. ME-12: a clause
+  for each answer, that of `Nothing` with `Elsewhere` in it;
+  `lemma_me12_in_values`, with two cases of `Elsewhere`; and
+  `lemma_me12_a_file_never_reaches_the_composer`, which says of a pooled
+  message that it reaches neither the composer nor the review. No clause
+  is weaker than it was: with `pooled` false each says what it said.
+
+- **Mutants**: planned for the independent mutation pass (D84), and run
+  by the specifier on the copy above; Verus rejected all. The fifteen of
+  the entry above, on the amended text, each still caught as told there.
+  New misreadings, applied to the specification function and the body
+  together: (16) ME-11, `Elsewhere` before `Nothing`: the clauses for
+  both, and four values; (17) ME-11, `pooled` not asked, so that a
+  pooled file's name goes as a text: the clauses for a file, `Text` and
+  `Elsewhere`, four values, and the lemma on both functions; (18) ME-11,
+  a pooled row is refused only where it says that it holds a file: the
+  clauses for `Text` and `Elsewhere`, two values, and the lemma on both;
+  (19) ME-11, a pooled row answered `Nothing`: the clauses for
+  `Elsewhere` and `Nothing`, and four values; (20) ME-12, `Elsewhere`
+  placed as a text, and (21) as a file: the clauses for those answers
+  and for `Nothing`, two values, and the lemma on both. New slips, the
+  body alone, each caught by the clauses of its function: (22) `!pooled`
+  for `pooled`; (23) `Elsewhere` answered with `Draft`.
+
+- **Second check**: missing, as above. The `TODO.md` item ("The property
+  test of forwarding") names the new input and the new answer.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit (D89) of the entry above found nothing
+  wrong. Its remarks, and the answers: (1) the shell refuses a pooled
+  row, since its text may be a file's name, and the reason had no answer
+  in the core: changed, as above. `Nothing` goes before `Elsewhere`,
+  since a row that shows no message has nothing to point to. (2) That a
+  forwarded text and a caption are taken with ME-4's `edit_draft` was
+  not said: ME-11 says it. Reading the shell for it showed that the
+  attachment review sends its caption as typed
+  (`TextMessageEventContent::plain` in `attachments.rs`), so that a
+  caption checked as Markdown would pass a spoiler that then goes out in
+  clear; ME-11 says that a caption is checked without. (3) When
+  `place_forward` is asked, whose review `reviewing` means and that
+  `waits` is strict were not said, and a reading allowed a loose
+  `waits`: ME-12 and the shell's inputs say them, and the reading is
+  changed. (4) The doubling of a leading slash is named as outside the
+  contract. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry above; and that a text or a
+  caption is put through `edit_draft` with the facts of the place it
+  goes to.
+
+- **Notes**: for the prover. No hint was needed beyond the bodies. No
+  caller exists yet.
+
+### 2026-12-22, Message edits and deletions (forwarding), verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-11 and ME-12, and ME-9 for the ninth and tenth functions, in
+  `kyubi-core::message_edit`, against the amended spec frozen in
+  `0ffb607c`. Proved: the whole contracts of `forwarded_as` and
+  `place_forward`, the two items the frozen spec left failing. ME-1 to
+  ME-8 and ME-10 and their proofs are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes D252 (Claude Code harness, cloud container), at
+    a reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: 17 lines added to `message_edit.rs` and 6 removed, by
+  `git diff --numstat`: the two bodies in place of their stubs, all of
+  it exec code. No proof line, so the ratio of proof to exec is 0,
+  contracts and specification functions not counted.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally from the unpacked release. The proof went through at the
+  first run; no run failed. The `verus` binary on `message_edit.rs`
+  alone, with `--no-cheating`: 34 verified, 0 errors, in 1.3 s and 0.5
+  million rlimit units. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,872 verified, 0 errors, in 4 min 25 s, the dependencies' build
+  included. `scripts/verus-api-check.py`: 0 findings. `verusfmt --check`
+  0.7.4 on the file and clippy on `kyubi-core` with all targets are
+  clean. Not run on CI for this entry.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the two entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the two entries above. The prover was
+  asked to write the test with the proof and did not: D77 leaves it to
+  neither Verus role. The `TODO.md` item ("The property test of
+  forwarding") stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of the first spec and the answers to it are
+  in the entry above. An audit of the amendment by itself
+  (`claude-fable-5-2`, as the verus-auditor) was running while this was
+  proved. It found nothing wrong and nothing weak, and left four remarks
+  on the words around the spec, which section 93 and D252 now answer:
+  when `forwarded_as` is asked, that a pooled message stays refused
+  under `key_pool.confirm = allow`, when the slash is doubled, and that
+  a caption that hides something refuses its file too. The prover
+  changed no specification function, `requires`, `ensures` or public
+  signature, found no statement false or unprovable, and noticed no slip
+  or misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the two functions; what the shell
+  reads for the arguments and does with the answer, as section 93's
+  *Not proved* says. No caller exists yet.
+
+- **Notes**: no hint was needed. `forwarded_as` asks its inputs in the
+  order of the specification function; `place_forward` is one `match`
+  with guards and no wildcard arm.

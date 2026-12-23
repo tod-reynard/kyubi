@@ -50,6 +50,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
+use super::edits::RightsWatch;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
@@ -1765,6 +1766,9 @@ impl ForwardThread {
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // What the account may redact, which the room's own timeline may
+        // not be open to say.
+        let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         // Where the account uses subscriptions, the thread's answer is
         // fetched once when it opens (MSC4306): the local store may not
         // hold it.
@@ -1794,7 +1798,7 @@ impl ForwardThread {
             return;
         }
         let first = self.info(&mirror).await;
-        if !self.send(first) {
+        if !self.send(first) || !rights.say().await {
             return;
         }
         let mut stream = std::pin::pin!(stream);
@@ -1831,6 +1835,12 @@ impl ForwardThread {
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
                         && !self.resend(&mirror, &mut shown)
                     {
+                        break;
+                    }
+                    continue;
+                }
+                () = rights.changed() => {
+                    if !rights.say().await {
                         break;
                     }
                     continue;
