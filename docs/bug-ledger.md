@@ -8229,6 +8229,23 @@ found is answered under I or V, which would have come before it.
   and the random runs.
 - **Fixed by**: this entry's commit.
 
+### B528. 2026-12-23, `reason::Leave` takes the keys from a new tab's filter
+
+- **Found by**: the workspace walk, on the merge of two landings.
+- **Where**: `kyubi-ui`'s `workspace/reason_field.rs`, unverified shell.
+- **What goes wrong**: the action that leaves a question's field for a
+  reason gave the keys to the focused panel wherever they were. Run by
+  name in a new tab, it took them from the filter, and what was typed
+  next went nowhere.
+- **Since**: reasons for leaving and joining, earlier the same day.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), which did, once another feature's
+  actions had changed which ones its fixed seed picks.
+- **Regression test**: `kyubi-ui`'s
+  `workspace::walk_tests::leaving_a_reason_that_is_not_there_moves_no_keys`.
+- **Fixed by**: this entry's commit: it moves the keys only out of the
+  field.
+
 ### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
 
 - **Found by**: the `shell-reviewer`, before the landing of D540 to

@@ -6144,3 +6144,17 @@ Backfilled on 2026-12-19 (issue 2).
   comes once the room is open, and the harness keeps the listed spaces,
   in this entry's commit; 72 of 72 runs passed under the same load.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `the_workspace_holds_under_a_random_walk`, bug
+
+- **Check**: the workspace walk, run on the merge of D520's landing with
+  the reasons for leaving and joining.
+- **Change under test**: D520 and D521, whose new actions changed which
+  ones the walk's seed picks.
+- **What failed**: "focus rests on panel 1's own handle, and the panel's
+  rule gives its keys to another element", after a new tab and
+  `reason::Leave`.
+- **Cause**: the action moved the keys although no question was open.
+- **Bug**: B528.
+- **Follow-up**: a walk of its own for these two steps.
+- **Model**: Claude Opus 5.6 in Claude Code.
