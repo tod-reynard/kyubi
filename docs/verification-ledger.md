@@ -53546,6 +53546,162 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
+### 2026-12-23, Notification levels, not verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels), a
+  new component, NL-1 to NL-7, in a new module, `kyubi-core::levels`
+  (`room_level`, `matched`, `lets_through`, `why_rule`, `room_push`,
+  `level_marks`, `total_marks`, `notifying`), for
+  [D500 to D502](architecture.md#decision-records). Specified and frozen
+  with stub bodies in `a2ebb88`, audited, amended and frozen again the
+  same day; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that builds the levels (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The audit: the verus-auditor, a subagent of that session, whose
+  definition names Claude Fable 5.2.
+
+- **Size**: as frozen again, twelve specification functions, five lemmas
+  and eight exec functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. Two runs of
+  the module by itself, about two minutes each with the dependencies'
+  build: the first found the text well formed, the second is of what was
+  frozen, 9 verified and 8 errors, all postconditions of the seven stubs
+  and of `lemma_nl5_a_space_in_values`. Each stub fails the clause on
+  its specification function and a literal one. The first draft had two
+  functions more, for the inbox's counts; they went when the inbox's own
+  component was to ask for the level itself. As frozen again: 10
+  verified and 9 errors, all postconditions of the eight stubs and of
+  the same lemma.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NL-1: the literal clauses of `room_level` and
+  `lemma_nl1_a_room_defers_outward`. NL-2: the clauses of `matched` and
+  `lemma_nl3_what_mentions_lets_through`. NL-3: the clauses of
+  `lets_through` by level, that lemma and
+  `lemma_nl3_lower_levels_let_less_through`. NL-4: the clauses of
+  `level_marks` and `lemma_nl4_the_marks_in_values`. NL-5: the clauses
+  of `total_marks` and `lemma_nl5_a_space_in_values`. NL-6: the clauses
+  of `notifying`. NL-7: the clauses of `why_rule` and of `room_push`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): NL-1, the homeserver's rule before
+  the room's own level; the default for direct messages before the
+  homeserver's rule. NL-2, a rule for the text taken as ordinary; an
+  underride the user made taken as ordinary. NL-3, `quiet` letting
+  ordinary messages through; a thread's reply passing at `mute`. NL-4,
+  the number taken from the badge's count; `mentions` without its dot.
+  NL-5, the dot only where a room has a number; a room counted in each
+  of its rows. NL-6, `quiet` counting as `mute`. NL-7, the mute named
+  before the rule that turns everything off. Slips in the body alone:
+  the level of the rule with `Mentions` and `Mute` exchanged; a sum that
+  wraps.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the notification levels").
+
+- **Human help**: the owner's words behind D500 and D501; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D500 to D502 by its author. The audit (D89)
+  found one thing wrong and five weak, and left three remarks. Wrong:
+  `matched` told an ordinary message from a loud one by the rule's kind
+  alone, so an underride the user made was ordinary and the default rule
+  for followed threads loud; it now takes whether the rule is a default
+  one. Weak: `why_rule` took the rule's meaning and what it makes of the
+  message as two inputs that could disagree (it takes the rule once); a
+  room's own "Does this notify?" had no function (`room_push`); each
+  room counted once was assumed (`total_marks` takes the rooms' keys);
+  that `notifying` can be 0 for a message that notified, and that an
+  invitation is not `level_marks`'s, are said in section 117 and stay.
+  Remarks: a policy did not pin the level (`pinned`); how matrix-sdk
+  reads a rule that is turned off (said in section 117); an unused
+  parameter of a lemma (gone).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 117's *Not proved*
+  lists.
+
+- **Notes**: for the prover: `total_marks` needs a loop with the sum so
+  far held at the largest `u64`, and one inside it that looks for an
+  earlier row of the room; and `lemma_nl5_a_space_in_values` the
+  recursive function unfolded over two and three rooms.
+
+### 2026-12-23, Notification levels, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-1 to NL-7, in `kyubi-core::levels`, against the amended spec frozen
+  in `f7967cc`. Proved: the whole contracts of the eight exec functions
+  and the five lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the levels, at a
+  reasoning-effort setting of 8. A subagent for the proof could not be
+  started, so specifier and prover are one here.
+
+- **Size**: nine exec functions (`stands_first` is new and private), two
+  loops with nine lines of invariants, and a proof of 14 lines for
+  `lemma_nl5_a_space_in_values`.
+
+- **Effort**: one session. The first run ended before the proof, on a
+  match arm with both an or-pattern and a guard, which Verus does not
+  support; the second verified everything, 22 of the module by itself in
+  2 min 17 s, the dependencies' build included. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,601 verified, 0 errors, in 8 min 20 s beside other builds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, each in the body
+  and its specification function together, and `quiet` taken as a mute
+  by `room_push` besides. Verus rejected every one, by a literal clause
+  of the function or a lemma in values; a room counted in each of its
+  rows by `lemma_nl5_a_space_in_values` alone. Both slips in the body
+  alone were rejected too. None survived. They ran several to a run, in
+  different functions, and each function's own errors were read.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: an or-pattern and a guard in one match
+  arm.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: `total_marks` looks for an earlier row only for a room with
+  mentions, so a space of many quiet rooms costs one pass.
+
 ### 2026-12-23, Image packs, not verified
 
 - **Component and properties**:
@@ -58877,6 +59033,84 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   carries the walks alone (`spec_so_far`). The property that costs most
   text is `spec_first_met` (`lemma_first_met`).
 
+### 2026-12-23, Notification levels, decision and quiet (an account is muted by its level), verified
+
+- **Component and properties**: NL-1 of
+  [117. Notification levels](verification.md#117-notification-levels),
+  amended; NT-11 and NT-12 of
+  [10. Notification decision](verification.md#10-notification-decision),
+  amended, NT-30, new, and NT-20, withdrawn; QT-7 and QT-9 of
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons)
+  and IB-1 of [110. The inbox](verification.md#110-the-inbox), each
+  without the setting that is gone. For
+  [D503 and D504](architecture.md#decision-records). Proved: all. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification and proof, `claude-opus-5-6`, in
+  the verus-specifier's and the verus-prover's roles, by the session
+  that built the levels, at a reasoning-effort setting of 8. The audit:
+  the verus-auditor, a subagent.
+
+- **Size**: `LevelFacts` gains a field and `room_level` a branch, three
+  literal clauses and two lemmas; `counts_as_encrypted` an argument.
+  Removed: `NotifySettings.muted`, `Silence::Muted`, `muted_as_read`,
+  `muted_for_badge` and `account_is_muted` with their specification
+  functions and lemmas.
+
+- **Effort**: part of one session. No proof needed a hint.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `room_level` and
+  `counts_as_encrypted`; `lemma_nl1_a_muted_account_is_silent`, in
+  values; and `lemma_nl1_muting_makes_nothing_louder`, a relation.
+
+- **Mutants**, run on the module `levels`: (1) in a muted account a
+  direct room keeps the level of direct rooms where its space is louder,
+  in the body and the specification function together; (2) a muted
+  account silences the rooms of a louder space too, in both; (3) `quiet`
+  taken for `mute`, in the body alone. Verus rejected all three, by
+  literal clauses and the lemma in values.
+
+- **Second check**: the levels' is missing, as in the entry
+  "Notification levels, verified". For NT-11 `kyubi-matrix`'s
+  `tests/notify.rs` has the table and a message decrypted in a room that
+  the homeserver calls unencrypted.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the first draft had been proved, not
+  before (D89): it found no contract that admits a wrong body, and three
+  doubts of the design. (1) Muting an account could make a room louder:
+  the first draft let what is set outside the room stand before the rule
+  of another client, so a room muted there under a space at `all` began
+  to notify. The rule was changed, and the relation that forbids it is
+  now a lemma. (2) A direct room in a louder space notified in a muted
+  account: it is silent now. (3) A condition block of the settings can
+  say something louder for a room of a muted account: kept, and stated
+  among the assumptions. The amended draft has not been audited again.
+  NT-30 came after the audit, from the review of the shell: the
+  specification let an empty text through (bug B502). Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell asks for the account's level at
+  account scope, and what stands in for a level that cannot be read
+  (section 117, *Not proved*).
+
+- **Notes**: a relation between two calls found what the clauses of each
+  call by itself did not say.
+
 ### 2026-12-23, Encrypted databases, not verified
 
 - **Component and properties**:
@@ -59150,98 +59384,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
-
-### 2026-12-23, Notification levels, not verified
-
-- **Component and properties**:
-  [117. Notification levels](verification.md#117-notification-levels), a
-  new component, NL-1 to NL-7, in a new module, `kyubi-core::levels`
-  (`room_level`, `matched`, `lets_through`, `why_rule`, `room_push`,
-  `level_marks`, `total_marks`, `notifying`), for
-  [D500 to D502](architecture.md#decision-records). Specified and frozen
-  with stub bodies in `a2ebb88`, audited, amended and frozen again the
-  same day; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, in the
-  verus-specifier's role, by the session that builds the levels (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8.
-  The audit: the verus-auditor, a subagent of that session, whose
-  definition names Claude Fable 5.2.
-
-- **Size**: as frozen again, twelve specification functions, five lemmas
-  and eight exec functions, all stubs.
-
-- **Effort**: one session, with Verus in its own container. Two runs of
-  the module by itself, about two minutes each with the dependencies'
-  build: the first found the text well formed, the second is of what was
-  frozen, 9 verified and 8 errors, all postconditions of the seven stubs
-  and of `lemma_nl5_a_space_in_values`. Each stub fails the clause on
-  its specification function and a literal one. The first draft had two
-  functions more, for the inbox's counts; they went when the inbox's own
-  component was to ask for the level itself. As frozen again: 10
-  verified and 9 errors, all postconditions of the eight stubs and of
-  the same lemma.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: NL-1: the literal clauses of `room_level` and
-  `lemma_nl1_a_room_defers_outward`. NL-2: the clauses of `matched` and
-  `lemma_nl3_what_mentions_lets_through`. NL-3: the clauses of
-  `lets_through` by level, that lemma and
-  `lemma_nl3_lower_levels_let_less_through`. NL-4: the clauses of
-  `level_marks` and `lemma_nl4_the_marks_in_values`. NL-5: the clauses
-  of `total_marks` and `lemma_nl5_a_space_in_values`. NL-6: the clauses
-  of `notifying`. NL-7: the clauses of `why_rule` and of `room_push`.
-
-- **Mutants** (planned, each to be put into the body and the
-  specification function together): NL-1, the homeserver's rule before
-  the room's own level; the default for direct messages before the
-  homeserver's rule. NL-2, a rule for the text taken as ordinary; an
-  underride the user made taken as ordinary. NL-3, `quiet` letting
-  ordinary messages through; a thread's reply passing at `mute`. NL-4,
-  the number taken from the badge's count; `mentions` without its dot.
-  NL-5, the dot only where a room has a number; a room counted in each
-  of its rows. NL-6, `quiet` counting as `mute`. NL-7, the mute named
-  before the rule that turns everything off. Slips in the body alone:
-  the level of the rule with `Mentions` and `Mute` exchanged; a sum that
-  wraps.
-
-- **Second check**: missing: an open item of `TODO.md` ("The property
-  test of the notification levels").
-
-- **Human help**: the owner's words behind D500 and D501; none with the
-  specification.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: against D500 to D502 by its author. The audit (D89)
-  found one thing wrong and five weak, and left three remarks. Wrong:
-  `matched` told an ordinary message from a loud one by the rule's kind
-  alone, so an underride the user made was ordinary and the default rule
-  for followed threads loud; it now takes whether the rule is a default
-  one. Weak: `why_rule` took the rule's meaning and what it makes of the
-  message as two inputs that could disagree (it takes the rule once); a
-  room's own "Does this notify?" had no function (`room_push`); each
-  room counted once was assumed (`total_marks` takes the rooms' keys);
-  that `notifying` can be 0 for a message that notified, and that an
-  invitation is not `level_marks`'s, are said in section 117 and stay.
-  Remarks: a policy did not pin the level (`pinned`); how matrix-sdk
-  reads a rule that is turned off (said in section 117); an unused
-  parameter of a lemma (gone).
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: everything; and what section 117's *Not proved*
-  lists.
-
-- **Notes**: for the prover: `total_marks` needs a loop with the sum so
-  far held at the largest `u64`, and one inside it that looks for an
-  earlier row of the room; and `lemma_nl5_a_space_in_values` the
-  recursive function unfolded over two and three rooms.

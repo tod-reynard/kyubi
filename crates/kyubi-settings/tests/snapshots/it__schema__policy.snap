@@ -318,8 +318,8 @@ expression: s
     "appearance.identity_colours.room_list_unread": {
       "type": "boolean",
       "title": "Room list unread",
-      "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-      "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+      "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+      "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1142,7 +1142,7 @@ expression: s
       ]
     },
     "notifications.content": {
-      "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
       "enum": [
         "generic",
@@ -1152,15 +1152,15 @@ expression: s
       "enumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
       ],
       "markdownEnumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
       ],
       "title": "Notification content",
-      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "default": "generic",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1175,6 +1175,37 @@ expression: s
           "full"
         ]
       }
+    },
+    "notifications.direct_level": {
+      "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute",
+        "same"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "title": "Which direct messages notify",
+      "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+      "default": "all",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "notifications.enabled": {
       "type": "boolean",
@@ -1213,13 +1244,31 @@ expression: s
         "safe": false
       }
     },
-    "notifications.muted": {
-      "type": "boolean",
-      "title": "Mute this account",
-      "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "default": false,
-      "x-kyubi-max-scope": "account",
+    "notifications.level": {
+      "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "title": "Which messages notify",
+      "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+      "default": "mentions",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -1374,6 +1423,38 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "notifications.show_encrypted_text": {
+      "type": "boolean",
+      "title": "Show the text of encrypted messages",
+      "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "notifications.show_room": {
+      "type": "boolean",
+      "title": "Name the room",
+      "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
     },
     "privacy.attachments.ffmpeg_path": {
       "type": "string",
@@ -2126,8 +2207,8 @@ expression: s
         "identity_colours.room_list_unread": {
           "type": "boolean",
           "title": "Room list unread",
-          "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-          "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+          "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+          "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -2556,8 +2637,8 @@ expression: s
             "room_list_unread": {
               "type": "boolean",
               "title": "Room list unread",
-              "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-              "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+              "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+              "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -3550,7 +3631,7 @@ expression: s
       "type": "object",
       "properties": {
         "content": {
-          "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
           "enum": [
             "generic",
@@ -3560,15 +3641,15 @@ expression: s
           "enumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
           ],
           "markdownEnumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
           ],
           "title": "Notification content",
-          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "default": "generic",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3583,6 +3664,37 @@ expression: s
               "full"
             ]
           }
+        },
+        "direct_level": {
+          "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute",
+            "same"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "title": "Which direct messages notify",
+          "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+          "default": "all",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "enabled": {
           "type": "boolean",
@@ -3621,13 +3733,31 @@ expression: s
             "safe": false
           }
         },
-        "muted": {
-          "type": "boolean",
-          "title": "Mute this account",
-          "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "default": false,
-          "x-kyubi-max-scope": "account",
+        "level": {
+          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "title": "Which messages notify",
+          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+          "default": "mentions",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3782,6 +3912,38 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "show_encrypted_text": {
+          "type": "boolean",
+          "title": "Show the text of encrypted messages",
+          "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "show_room": {
+          "type": "boolean",
+          "title": "Name the room",
+          "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         }
       },
       "additionalProperties": false

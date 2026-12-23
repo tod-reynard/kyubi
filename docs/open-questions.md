@@ -917,7 +917,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-06:* a new account-scope setting,
   `notifications.muted` (default off): no notifications and no badge
   count for that account, push rules untouched. Recorded as
-  [D66](architecture.md#decision-records).
+  [D66](architecture.md#decision-records). Since 2026-12-23 an account
+  is muted by its level instead
+  ([D504](architecture.md#decision-records)).
 
 - **Q149. Are the readings of a poll toggle right?** Where MSC3381
   leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
@@ -2183,6 +2185,11 @@ document in brackets at the end of an entry is the one that raised it.
   name the room list shows? The window passes `""` today, so nothing
   rests on either reading; NT-22 should settle it before the actor
   reports a name.
+
+  *Built 2026-12-23* ([D503](architecture.md#decision-records)): both
+  settings are read, and (7) is read as the `m.room.name` alone, so a
+  direct room without a name is not named. The seven readings are still
+  the owner's to confirm.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -4626,6 +4633,10 @@ document in brackets at the end of an entry is the one that raised it.
   The first needs one more fact in each decision's input.
   [verification.md, privacy-and-security.md]
 
+  *(a) built 2026-12-23* ([D503](architecture.md#decision-records),
+  proposed): the notification's rule holds back every event that came
+  encrypted, whatever the room's state (NT-11). (b) is open.
+
 - **Q386. Does `network.direct.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
@@ -5432,9 +5443,9 @@ document in brackets at the end of an entry is the one that raised it.
   nothing is set. Taken word for word, a direct message would then not
   notify unless it names the user. As built, direct rooms have a default
   of their own, `notifications.direct_level`, set to "All messages"; set
-  to `same`, they follow the one level. The price: a space or an account
-  whose level is "Mute" does not mute its direct messages; muting the
-  account does (`notifications.muted`). Recommended: keep it.
+  to `same`, they follow the one level. The price: a space whose level
+  is "Mute" does not mute its direct messages. An account's does
+  ([D504](architecture.md#decision-records)). Recommended: keep it.
   [configuration.md]
 
 - **Q791. Should a room's level reach the user's other clients?**

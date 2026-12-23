@@ -301,6 +301,7 @@ impl Account {
             | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
+            | AccountEvent::Levels(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)

@@ -1947,7 +1947,7 @@ notify on every login. The timestamp is the sending server's claim; an
 event dated in the future by a wrong clock may still notify, which is
 the lesser fault.
 
-### D66. An account's mute is the setting `notifications.muted` (accepted)
+### D66. An account's mute is the setting `notifications.muted` (superseded by D504 on 2026-12-23)
 
 The owner chose it on 2026-12-06, answering
 [Q148](open-questions.md#for-the-user). `notifications.muted` is a new
@@ -7447,6 +7447,8 @@ itself is among the most wanted features of Element
   through. A room two accounts are in notifies through the other one.
 - **`notifications.muted` stays** as the account's lasting mute (D66).
   An account is muted while either holds.
+  *Superseded on 2026-12-23 by D504:* the lasting mute is the account's
+  level.
 
 Reason: writing `m.push_rules` would tell the homeserver, and a mute
 with an end has no form there (the specification's push rules have no
@@ -10054,6 +10056,14 @@ the next scope outside it, and "Mentions and keywords" outermost.
   through; `mentions` and `quiet` those that a rule names for another
   reason than being a message: mentions, `@room`, keywords and rules the
   user made; `mute` none.
+- **A message whose key is not here yet** says nothing of whom it
+  mentions. At `mentions` and `quiet` it waits, and is asked about again
+  once matrix-sdk has decrypted it, unless the user has read it
+  elsewhere or it was deleted by then. At `all` it notifies at once as
+  an encrypted one, as D432 has it for every room. At most 256 messages
+  of an account wait, and none is asked for over the network.
+- **An event is asked about once.** A sync brings some again, as when a
+  room is opened; a level raised since then does not make them notify.
 - **Threads.** A reply in a thread is left to `threads.notify`, which
   says which threads are followed, under every level but `mute`
   (**proposed**). Otherwise the default level would silence the threads
@@ -10068,6 +10078,10 @@ the next scope outside it, and "Mentions and keywords" outermost.
   dialog with the levels, the one in force marked and where it comes
   from said. `notifications::SetLevel` sets one directly. The settings
   editor has both settings, for each scope.
+
+*Changed the same day by D504:* `notifications.muted` is gone. An
+account at `mute` is silent for direct messages too, and for rooms that
+another client set to notify.
 
 Which level applies and what it lets through are `kyubi-core`'s
 (`kyubi_core::levels`, component 117 of
@@ -10086,7 +10100,8 @@ space rail and in the room list.
 - **A room** shows a number while messages in it mention the user or
   hold a keyword, and the number counts those alone, at every level. It
   shows a dot while anything else is unread, but not at `quiet`. A room
-  at `mute` shows neither. D451's column, colours and sizes stay.
+  at `mute` shows neither, and has the crossed-out bell of a timed mute.
+  D451's column, colours and sizes stay.
 - **A space** on the rail and a folded subspace in the list show the sum
   over the rooms in them, through all their subspaces, each room counted
   once however many ways lead to it; and a dot where there is no number
@@ -10113,6 +10128,106 @@ reason. It names the level instead where that decides, and says where it
 comes from: the room, a rule another client set, the default for direct
 messages, or the setting outside the room. The answer offers the dialog
 of D500.
+
+### D503. A notification may show the text of encrypted messages and the room's name, by two settings (accepted; the choices listed as proposed are proposed)
+
+The two settings that the owner chose on 2026-12-12 (Q136,
+[D78](architecture.md#decision-records)) are built, after the owner
+asked on 2026-12-23 for a choice about encrypted messages beside
+`notifications.content`.
+
+- **`notifications.show_encrypted_text`** (max scope `room`, on by
+  default) says whether a notification at `full` shows the text of
+  encrypted messages. It has no effect at `generic`, the default, or at
+  `sender`, since neither shows any text.
+- **`notifications.show_room`** (max scope `room`, off by default) says
+  whether a notification names its room, at every content level.
+- **What the operating system learns.** What a notification shows is
+  handed to the operating system in the clear. It can keep it in a
+  history and pass it on to a phone or a cloud service. The descriptions
+  of both settings and of `full` say so, and that `full` includes
+  encrypted messages. The safe value of both is off, which stands in for
+  one that cannot be read.
+- **An encrypted message is one that came encrypted** or that is in a
+  room not known to be unencrypted (**proposed**, answers
+  [Q385](open-questions.md#for-the-user) (a)). A homeserver that leaves
+  out a room's encryption state cannot make kyubi hand over text that
+  the setting holds back.
+- **The room's name is `m.room.name` alone** (**proposed**, answers
+  [Q265](open-questions.md#for-the-user) (7)). For a room without one,
+  matrix-sdk computes a name from its members. A `generic` notification
+  of a direct message would then name the sender, which `generic` leaves
+  out. So a direct room without a name is not named.
+- **What was shown stays.** Turning a setting off changes later
+  notifications. Those the operating system holds already stay until
+  Kyubi quits or notifications are turned off (D62).
+
+Reason: the settings were chosen and proved in the core and read by
+nothing, so `full` said nothing about encrypted messages and could not
+be narrowed for them.
+
+### D504. An account is muted by its level (accepted; supersedes D66; the choices listed as proposed are proposed)
+
+The owner agreed on 2026-12-23. With D500 an account could be silenced
+in two ways, `notifications.muted` and the level `mute`, beside
+`notifications.enabled`. `notifications.muted` is gone, and muting an
+account means setting `notifications.level` to `mute` for it.
+
+- **It silences the whole account.** While the level of the account as a
+  whole is `mute`, whether set for the account, its profile or all
+  profiles, direct messages are silent too, and so are rooms that
+  another client set to notify.
+- **What still notifies.** A room that has a louder level of its own in
+  kyubi keeps it, and so do the rooms of a space that has one, but for
+  direct rooms (**proposed**). No room becomes louder: one that another
+  client muted stays muted. `notifications.muted` silenced those as
+  well; that is the price, and it lets the user mute an account but for
+  one room.
+- **The window's title** leaves a muted account's mentions out, as D66
+  had it, but counts those of a room with a louder level of its own.
+  Until the account has reported its levels, a moment after the start,
+  its rooms count as at `mentions` (D501).
+- **A timed mute** (D340) still silences everything in the account, for
+  as long as it holds. "Mute this account" offers its lengths and leads
+  to the account's level for a lasting mute (**proposed**).
+- **`notifications.enabled` stays** as the switch over all levels, which
+  "Do not disturb" uses.
+- **No migration.** A `notifications.muted` left in a settings file is a
+  key kyubi does not know: the file is read, the key is kept and named
+  in the diagnostics, and it has no effect (D147).
+
+Reason: one setting fewer for the same thing, and the level says more:
+it can be set for a profile or for one room, and leaves exceptions.
+
+### D505. A tab shows what is unread in its room (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the unread dot and the number on tabs
+as well.
+
+- **A room's tab** shows the mark of its row in the room list, the same
+  number or dot by the same level (D501), after its name. The shown tab
+  has it too: what is unread there stays unread until it is read.
+- **A thread's tab** shows what is unread in the thread and not in its
+  room (**proposed**): a number for mentions, a dot where the thread
+  counts for the user (TH-1), and nothing in a room at `mute`.
+- **What else is open about a room**, such as its members, its settings
+  or a search, shows neither (**proposed**): nothing is read there, and
+  the room's own tab says it.
+- **A collapsed group** names one of its tabs at most, so its strip
+  shows the marks of all of them together, each room and thread once
+  (**proposed**).
+- **A room without a tab**, alone in its group, has its row in the room
+  list and no second mark in its header.
+- A tab's accessible label ends with the words the row has ("2
+  mentions", "unread"), and the automation's snapshot gives each panel
+  `unread` and `mentions` (protocol 64). The dot takes the room's colour
+  by the switch of the row's, `room_list_unread`.
+
+Which marks they are is `kyubi-core`'s (`level_marks`, `total_marks`,
+`thread_badge`).
+
+Reason: who keeps several rooms open looks at the tabs, and had to find
+each room in the list to see that something was written there.
 
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 

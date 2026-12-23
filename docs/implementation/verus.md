@@ -73,16 +73,16 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
-`command_search`, `account_edit`, `reactions`, `levels`, plus `trusted`.
-The names for components 8 to 18 are **proposed**. A new decision gets
-its own module, or a fold into an existing one as verification.md
-proposes, never a helper in the shell crate that needed it. Kept sends
-(component 99) are `send_queue`'s. Message edits and forwarding
-(component 93) are `message_edit`'s, completion (component 108) is
-`completion`'s, and a broadcast's message in its room's send queue
-(component 91) is `broadcast_queue`'s. Sealed settings (component 129)
-are `sealed_settings`'s.
+`message_text`, `command`, `levels`, `database`, `room_sidebar`,
+`image_packs`, `command_search`, `account_edit`, `reactions`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. Sealed settings (component
+129) are `sealed_settings`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -235,11 +235,11 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
-  room's sidebar), `IP-` (image packs), `PA-` (the palette's order),
-  `AE-` (editing an account), `RX-` (reactions of one meaning; `RG-` is
-  the registry's), `NL-` (notification levels). The ranges are in the
-  [summary table](../verification.md#summary).
+  `CL-` (the command language), `NL-` (notification levels), `DB-`
+  (encrypted databases), `RB-` (the room's sidebar), `IP-` (image
+  packs), `PA-` (the palette's order), `AE-` (editing an account), `RX-`
+  (reactions of one meaning; `RG-` is the registry's). The ranges are in
+  the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

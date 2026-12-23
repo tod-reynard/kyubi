@@ -6,7 +6,7 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-29. The account's actor
+//! properties NT-10 to NT-16 and NT-23 to NT-29. The account's actor
 //! and the window's notifier pass what they read, as it is, and the core
 //! picks what an
 //! unknown, unread or missing fact counts as (D15):
@@ -23,13 +23,10 @@
 //!   (NT-29). [`missed_events`] says which of the events that the requests
 //!   for one gap brought were missed (NT-28, D432).
 //! - [`counts_as_encrypted`] reads a room whose encryption state is not
-//!   known as encrypted.
+//!   known as encrypted, and so an event that came encrypted (D503).
 //! - [`settings_as_read`] gives the settings of an event's (account, room)
 //!   from what reading each gave: nothing when one could not be read, and
-//!   the registered default for one that is absent. [`muted_as_read`] does
-//!   the same for the account's mute, `notifications.muted` (D66), and
-//!   [`muted_for_badge`] says what a mute as read is for the badge total,
-//!   where a mute that could not be read hides nothing.
+//!   the registered default for one that is absent.
 //! - [`thread_rules_apply`] says whether a reply in a thread is put to the
 //!   thread rules: where the threads module is active for the room, and
 //!   where the room's own answer is not known, for the account.
@@ -152,10 +149,10 @@ pub closed spec fn spec_asks_again(
         0 <= i < batch.len() && spec_not_too_old(started, (#[trigger] batch[i]).sent))
 }
 
-/// NT-11. Whether a room counts as encrypted: always, unless it is known
-/// not to be.
-pub closed spec fn spec_counts_as_encrypted(state: RoomEncryption) -> bool {
-    !(state is NotEncrypted)
+/// NT-11. Whether an event counts as encrypted: always, unless it came in
+/// the clear in a room that is known not to be encrypted.
+pub closed spec fn spec_counts_as_encrypted(state: RoomEncryption, came_encrypted: bool) -> bool {
+    came_encrypted || !(state is NotEncrypted)
 }
 
 /// NT-12. What reading a setting gives the decision: its value, the
@@ -170,13 +167,11 @@ pub closed spec fn spec_read<T>(read: Read<T>, default: T) -> Option<T> {
 }
 
 /// NT-12. The settings of an event's (account, room) as they were read,
-/// with the account's mute and do-not-disturb as given; nothing when a
+/// with the account's do-not-disturb as given; nothing when a
 /// setting could not be read.
-pub closed spec fn spec_settings_as_read(
-    reads: NotifyReads,
-    muted: bool,
-    do_not_disturb: bool,
-) -> Option<AsRead> {
+pub closed spec fn spec_settings_as_read(reads: NotifyReads, do_not_disturb: bool) -> Option<
+    AsRead,
+> {
     match (
         spec_read(reads.enabled, true),
         spec_read(reads.content, ContentLevel::Generic),
@@ -203,7 +198,6 @@ pub closed spec fn spec_settings_as_read(
                         from_own_accounts,
                         encrypted_text,
                         show_room,
-                        muted,
                         do_not_disturb,
                     },
                     threads_notify,
@@ -213,12 +207,6 @@ pub closed spec fn spec_settings_as_read(
         },
         _ => None,
     }
-}
-
-/// NT-20. Whether an account is left out of the badge total: only when its
-/// mute was read and is on.
-pub closed spec fn spec_muted_for_badge(read: Read<bool>) -> bool {
-    read == Read::Value(true)
 }
 
 /// NT-13. Whether a reply in a thread is put to the thread rules: where
@@ -477,9 +465,8 @@ pub struct GapFacts {
     /// part. What came before the first is not something missed: a room just
     /// joined has a history, too.
     pub room_known: bool,
-    /// Whether the user has muted the room, by the room's own rule, or `None`
-    /// where the client does not know yet. The account's mute (D66) is not
-    /// meant and not looked at.
+    /// Whether the room's level is `mute`, by whatever sets it, or `None` where
+    /// it is not known yet. A timed mute of the room or the account is not meant.
     pub muted: Option<bool>,
     /// Whether a request of the account for a gap failed since the part was
     /// heard.
@@ -617,10 +604,8 @@ impl NotifySession {
     /// account failed since the part was heard. So the first part of a room in
     /// a session, one just joined for example, asks nothing, and neither does
     /// an event whose time cannot be read or a session whose start is not
-    /// known. A room whose mute is not known is asked, and the account's own
-    /// mute (D66) is not looked at, since the inbox lists what a muted account
-    /// hears. The session does not change. The function has no precondition
-    /// and never panics.
+    /// known. A room whose level is not known is asked. The session does not
+    /// change. The function has no precondition and never panics.
     pub fn asks_for_missed(&self, facts: GapFacts) -> (asks: bool)
         ensures
             asks == spec_asks_for_missed(self.synced(), self.started(), facts),
@@ -752,16 +737,20 @@ pub enum RoomEncryption {
 
 /// Decides whether a room counts as encrypted for a notification.
 ///
-/// NT-11: always, unless the room is known not to be encrypted. A room
-/// whose state is not known counts as encrypted, so its notification
-/// carries no message text at any content level (NT-2). The function has
-/// no precondition and never panics.
-pub fn counts_as_encrypted(state: RoomEncryption) -> (encrypted: bool)
+/// NT-11: always, unless the event came in the clear and the room is known
+/// not to be encrypted. An event that came encrypted counts whatever the
+/// room's state says, so a homeserver that leaves the state out does not
+/// change what a notification shows (D503). With
+/// `notifications.show_encrypted_text` off, the notification of an event
+/// that counts as encrypted carries no message text at any content level
+/// (NT-21). The function has no precondition and never panics.
+pub fn counts_as_encrypted(state: RoomEncryption, came_encrypted: bool) -> (encrypted: bool)
     ensures
-        encrypted == spec_counts_as_encrypted(state),
-        encrypted <==> state is Encrypted || state is Unknown,
+        encrypted == spec_counts_as_encrypted(state, came_encrypted),
+        came_encrypted ==> encrypted,
+        !came_encrypted ==> (encrypted <==> state is Encrypted || state is Unknown),
 {
-    !matches!(state, RoomEncryption::NotEncrypted)
+    came_encrypted || !matches!(state, RoomEncryption::NotEncrypted)
 }
 
 /// What reading one setting gave.
@@ -819,8 +808,8 @@ fn read_or<T>(read: Read<T>, default: T) -> (value: Option<T>)
 }
 
 /// Decides the settings of an event's (account, room) from what reading
-/// each gave. `muted` and `do_not_disturb` are the account's own switches,
-/// which pass through.
+/// each gave. `do_not_disturb` is the account's own switch, which passes
+/// through.
 ///
 /// NT-12: where the read of any setting failed the answer is none, and the
 /// event is not reported: no notification is shown under a setting that
@@ -835,11 +824,9 @@ fn read_or<T>(read: Read<T>, default: T) -> (value: Option<T>)
 /// shown (`notifications.show_encrypted_text`) and the room not named
 /// (`notifications.show_room`). The function has no precondition and never
 /// panics.
-pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -> (r: Option<
-    AsRead,
->)
+pub fn settings_as_read(reads: NotifyReads, do_not_disturb: bool) -> (r: Option<AsRead>)
     ensures
-        r == spec_settings_as_read(reads, muted, do_not_disturb),
+        r == spec_settings_as_read(reads, do_not_disturb),
         // NT-12, NT-23. A failed read reports nothing, and nothing else
         // does.
         r is None <==> reads.enabled is Failed || reads.content is Failed || reads.images is Failed
@@ -857,7 +844,6 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
             &&& (reads.threads_notify matches Read::Value(v) ==> read.threads_notify == v)
             &&& (reads.encrypted_text matches Read::Value(v) ==> read.settings.encrypted_text == v)
             &&& (reads.show_room matches Read::Value(v) ==> read.settings.show_room == v)
-            &&& read.settings.muted == muted
             &&& read.settings.do_not_disturb == do_not_disturb
         },
         // NT-12. An absent setting takes its registered default.
@@ -899,7 +885,6 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
                         from_own_accounts,
                         encrypted_text,
                         show_room,
-                        muted,
                         do_not_disturb,
                     },
                     threads_notify,
@@ -908,43 +893,6 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
             _ => None,
         },
         _ => None,
-    }
-}
-
-/// Decides the account's mute for an event's notification, the `muted` of
-/// [`settings_as_read`], from what reading `notifications.muted` gave
-/// (D66).
-///
-/// NT-20: a value read is the mute. Where there is nothing to read the
-/// account is not muted, the setting's registered default. Where the read
-/// failed the answer is none, and the event is not reported: no
-/// notification is shown under a mute that could not be read. The function
-/// has no precondition and never panics.
-pub fn muted_as_read(read: Read<bool>) -> (muted: Option<bool>)
-    ensures
-        muted == spec_read(read, false),
-        read matches Read::Value(value) ==> muted == Some(value),
-        read is Absent ==> muted == Some(false),
-        read is Failed <==> muted is None,
-{
-    read_or(read, false)
-}
-
-/// Decides the account's mute for the badge total, the `muted` of
-/// `AccountCounts`, from what reading `notifications.muted` gave (D66).
-///
-/// NT-20: a value read is the mute, and an account whose mute is absent or
-/// could not be read counts as not muted. So only a mute that was read
-/// leaves an account's highlights out of the total: a failed read hides
-/// none. The function has no precondition and never panics.
-pub fn muted_for_badge(read: &Read<bool>) -> (muted: bool)
-    ensures
-        muted == spec_muted_for_badge(*read),
-        muted <==> *read == Read::Value(true),
-{
-    match read {
-        Read::Value(value) => *value,
-        Read::Failed | Read::Absent => false,
     }
 }
 
@@ -1814,22 +1762,6 @@ pub proof fn lemma_nt29_in_values()
 {
 }
 
-/// NT-20. The mute as read: a value read is the mute, for the
-/// notification and for the badge alike, and an absent setting is its
-/// default, not muted. A failed read gives the notification path nothing,
-/// so no notification is shown, and counts as not muted for the badge, so
-/// no highlight is hidden.
-pub proof fn lemma_nt20_the_mute_as_read(value: bool)
-    ensures
-        spec_read(Read::Value(value), false) == Some(value),
-        spec_read(Read::<bool>::Absent, false) == Some(false),
-        spec_read(Read::<bool>::Failed, false) == None::<bool>,
-        spec_muted_for_badge(Read::Value(value)) == value,
-        !spec_muted_for_badge(Read::<bool>::Absent),
-        !spec_muted_for_badge(Read::<bool>::Failed),
-{
-}
-
 /// NT-14. Only a timeline event is reported: an invite's stripped state is
 /// reported in no session, and a state of the room list is never an event.
 pub proof fn lemma_nt14_an_invite_is_not_reported(synced: bool, state: ListState)
@@ -1841,8 +1773,8 @@ pub proof fn lemma_nt14_an_invite_is_not_reported(synced: bool, state: ListState
 }
 
 /// NT-11. A room whose encryption state is not known is read as an
-/// encrypted room: it counts as encrypted, and the notification of an event
-/// of a room that counts as encrypted carries the fixed text at every
+/// encrypted room, and an event that came encrypted counts in every room.
+/// The notification of an event that counts as encrypted carries the fixed text at every
 /// content level unless the context's `notifications.show_encrypted_text`
 /// is on (NT-21). Until 2026-12-12 the lemma was
 /// `lemma_nt11_an_unknown_room_shows_no_text`, and held without the setting.
@@ -1851,19 +1783,24 @@ pub proof fn lemma_nt11_an_unknown_room_counts_as_encrypted(
     s: NotifySettings,
     already: Seq<Shown>,
     state: RoomEncryption,
+    came_encrypted: bool,
 )
     requires
-        ev.encrypted == spec_counts_as_encrypted(state),
+        ev.encrypted == spec_counts_as_encrypted(state, came_encrypted),
     ensures
-        spec_counts_as_encrypted(RoomEncryption::Unknown),
-        spec_counts_as_encrypted(RoomEncryption::Encrypted),
-        !spec_counts_as_encrypted(RoomEncryption::NotEncrypted),
-        !(state is NotEncrypted) && !s.encrypted_text ==> spec_notification(ev, s, already).text
-            == spec_fixed_text(),
+        spec_counts_as_encrypted(RoomEncryption::Unknown, false),
+        spec_counts_as_encrypted(RoomEncryption::Encrypted, false),
+        !spec_counts_as_encrypted(RoomEncryption::NotEncrypted, false),
+        spec_counts_as_encrypted(RoomEncryption::NotEncrypted, true),
+        (came_encrypted || !(state is NotEncrypted)) && !s.encrypted_text ==> spec_notification(
+            ev,
+            s,
+            already,
+        ).text == spec_fixed_text(),
         forall|level: ContentLevel|
             !#[trigger] spec_shows_body(
                 level,
-                spec_counts_as_encrypted(RoomEncryption::Unknown),
+                spec_counts_as_encrypted(RoomEncryption::Unknown, false),
                 false,
             ),
 {
@@ -1874,7 +1811,7 @@ pub proof fn lemma_nt11_an_unknown_room_counts_as_encrypted(
 /// read is used as read; an absent setting takes its registered default,
 /// which for the content level is the least revealing one, for the text of
 /// an encrypted room is shown, and for the room's name is not shown.
-pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool)
+pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, do_not_disturb: bool)
     ensures
         forall|read: Read<bool>, default: bool|
             (#[trigger] spec_read(read, default)) == (match read {
@@ -1885,16 +1822,11 @@ pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_no
         reads.enabled is Failed || reads.content is Failed || reads.images is Failed
             || reads.show_account is Failed || reads.from_own_accounts is Failed
             || reads.threads_notify is Failed || reads.encrypted_text is Failed
-            || reads.show_room is Failed ==> spec_settings_as_read(
-            reads,
-            muted,
-            do_not_disturb,
-        ) is None,
+            || reads.show_room is Failed ==> spec_settings_as_read(reads, do_not_disturb) is None,
         reads.enabled is Absent && reads.content is Absent && reads.images is Absent
             && reads.show_account is Absent && reads.from_own_accounts is Absent
             && reads.threads_notify is Absent && reads.encrypted_text is Absent
-            && reads.show_room is Absent ==> spec_settings_as_read(reads, muted, do_not_disturb)
-            == Some(
+            && reads.show_room is Absent ==> spec_settings_as_read(reads, do_not_disturb) == Some(
             AsRead {
                 settings: NotifySettings {
                     enabled: true,
@@ -1904,7 +1836,6 @@ pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_no
                     from_own_accounts: false,
                     encrypted_text: true,
                     show_room: false,
-                    muted,
                     do_not_disturb,
                 },
                 threads_notify: ThreadNotify::Subscribed,
@@ -1921,7 +1852,6 @@ pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_no
 /// with them. And a failed read of either gives nothing.
 pub proof fn lemma_nt23_the_two_settings_as_read(
     reads: NotifyReads,
-    muted: bool,
     do_not_disturb: bool,
     text: bool,
     room: bool,
@@ -1934,12 +1864,10 @@ pub proof fn lemma_nt23_the_two_settings_as_read(
                     show_room: Read::Value(room),
                     ..reads
                 },
-                muted,
                 do_not_disturb,
             );
             let unset = spec_settings_as_read(
                 NotifyReads { encrypted_text: Read::Absent, show_room: Read::Absent, ..reads },
-                muted,
                 do_not_disturb,
             );
             &&& read is Some <==> unset is Some
@@ -1951,12 +1879,10 @@ pub proof fn lemma_nt23_the_two_settings_as_read(
         }),
         spec_settings_as_read(
             NotifyReads { encrypted_text: Read::Failed, ..reads },
-            muted,
             do_not_disturb,
         ) is None,
         spec_settings_as_read(
             NotifyReads { show_room: Read::Failed, ..reads },
-            muted,
             do_not_disturb,
         ) is None,
 {

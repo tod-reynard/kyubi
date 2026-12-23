@@ -1299,6 +1299,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     title: shown(&d.title, clear),
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    current: d.current.map(str::to_owned),
                     selected: d.selected,
                 }),
         },
@@ -1436,6 +1437,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         t.name.clone()
                     },
                     selected: t.selected,
+                    unread: t.unread,
+                    mentions: t.mentions,
                 })
                 .collect(),
             filter: (!filter.is_empty()).then(|| shown(filter, clear)),
@@ -1453,6 +1456,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     count: e.count,
                     mentions: e.mentions,
                     muted: e.muted,
+                    level: e.level.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -2470,6 +2474,8 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                         shown(&p.label, clear)
                     },
                     preview: p.preview,
+                    unread: p.unread,
+                    mentions: p.mentions,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),
                 })
                 .collect(),
@@ -3415,6 +3421,7 @@ mod reveal {
                 count: 0,
                 mentions: 0,
                 muted: false,
+                level: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

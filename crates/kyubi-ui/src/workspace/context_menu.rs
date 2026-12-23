@@ -630,6 +630,11 @@ impl Workspace {
                         super::members::actions::OpenSpaceMembers,
                     );
                     items.on_chosen("manage", "Manage space", super::manage::actions::OpenSpace);
+                    items.on_chosen(
+                        "levels",
+                        "Notifications…",
+                        quiet_actions::Levels { space: true },
+                    );
                     Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
@@ -917,6 +922,7 @@ impl Workspace {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
+            items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
@@ -949,6 +955,7 @@ impl Workspace {
 
     /// The entries for how loud the chosen room is.
     fn quiet_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
         if self.room_is_muted(account, room) {
             let unmute = quiet_actions::Unmute::default();
             items.on_chosen("unmute", "Take the mute off", unmute);

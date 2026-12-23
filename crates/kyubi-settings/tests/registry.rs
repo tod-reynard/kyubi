@@ -68,10 +68,11 @@ fn inventory_collects_every_first_setting() {
         "network.tor.detect_environment",
         "notifications.enabled",
         "notifications.content",
+        "notifications.show_encrypted_text",
+        "notifications.show_room",
         "notifications.images",
         "notifications.show_account",
         "notifications.from_own_accounts",
-        "notifications.muted",
         "notifications.quiet_hours",
         "notifications.quiet_from",
         "notifications.quiet_to",
@@ -169,10 +170,11 @@ fn defaults_are_the_documented_ones() {
         ("network.tor.bridges", json!([])),
         ("notifications.enabled", json!(true)),
         ("notifications.content", json!("generic")),
+        ("notifications.show_encrypted_text", json!(true)),
+        ("notifications.show_room", json!(false)),
         ("notifications.images", json!(false)),
         ("notifications.show_account", json!(true)),
         ("notifications.from_own_accounts", json!(false)),
-        ("notifications.muted", json!(false)),
         ("notifications.quiet_hours", json!(false)),
         ("notifications.quiet_from", json!("22:00")),
         ("notifications.quiet_to", json!("08:00")),
@@ -315,12 +317,16 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);
     assert_eq!(meta("notifications.images").max_scope, Scope::Room);
     assert_eq!(
+        meta("notifications.show_encrypted_text").max_scope,
+        Scope::Room
+    );
+    assert_eq!(meta("notifications.show_room").max_scope, Scope::Room);
+    assert_eq!(
         meta("notifications.from_own_accounts").max_scope,
         Scope::Room
     );
     assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
     // D66: an account's mute is set at account scope.
-    assert_eq!(meta("notifications.muted").max_scope, Scope::Account);
     // D341: quiet hours can be set for one room, and a more specific set of
     // days replaces the wider one.
     for key in [

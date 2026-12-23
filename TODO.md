@@ -4745,24 +4745,11 @@ What M6 built is under Done. What is left of the rules in
       decision (the text of an encrypted room and the room's name are
       settings), verified"): the three bodies and the lemmas. Left: the
       mutants the ledger entry plans, which under D84 the independent
-      mutation pass runs, not the prover. For the shell: the settings
-      `notifications.show_encrypted_text` (**`true`**, `false`; room
-      scope; `replace`; ordered `false` ⊑ `true`) and
-      `notifications.show_room` (**`false`**, `true`; room scope;
-      `replace`; ordered `false` ⊑ `true`) in `kyubi-settings` and in
-      configuration.md's registry; the actor's lookup reading both,
-      where `kyubi-matrix`'s `account/notify.rs` passes each as absent
-      today; and the room's name reported by the actor and passed by
-      `kyubi-ui`'s notifier, which passes an empty one today. Two design
-      passages still state the rule before the answer and change with
-      the behaviour: accounts-and-crypto.md ("no content for encrypted
-      rooms") and item 4 of the notification egress review in
-      privacy-and-security.md ("never an encrypted room's text"), a
-      review (D16) to make again before the shell passes the setting.
-      Tests that pin the old rule through the whole path, such as the
-      notifier's
-      `an_encrypted_room_never_carries_the_text`, run with the setting
-      off and need a twin with it on. Then the tests of the item after
+      mutation pass runs, not the prover. The shell's part was
+      built on 2026-12-23 ([D503](docs/architecture.md#decision-records)):
+      both settings are registered and read for each event, the actor
+      reports the room's `m.room.name`, and the egress review was made
+      again. Left: the tests of the item after
       next, and the owner's word on the readings
       ([Q265](docs/open-questions.md#for-the-user)).
 
@@ -5683,6 +5670,60 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] **Turning off what notifications show leaves what was shown.** On
+      Windows, with `notifications.content` at `full`, turning off
+      `notifications.show_encrypted_text`, choosing a lower content or
+      muting the account leaves earlier notifications with their text in
+      the system's history until kyubi quits; only turning notifications
+      off clears it (D62, D503). Wanted: the history is cleared when one
+      of these settings gets stricter, at any scope. Done when a view
+      test counts the clearing for each of them, and
+      privacy-and-security.md (item 15 of the notification review) says
+      so.
+
+- [ ] **A space's level says how many of its rooms follow it.** A room
+      follows a space's settings only if it names that space as its
+      canonical parent (Q31), and many rooms a space lists name none
+      (seen on 2026-12-23 in the running app). The dialog of the levels
+      says so in words, but not which rooms are meant. Intended outcome:
+      it names the number of listed rooms that follow and of those that
+      do not, and offers to set the latter at once. Done when a view
+      test covers a space with both kinds.
+
+- [ ] **The number on a room misses mentions from before the start.**
+      The number is matrix-sdk's `num_unread_mentions`, which counts
+      only messages the client has loaded, and the room list asks for
+      each room's newest one alone. A room with two unread mentions
+      showed 1 right after signing in, where the homeserver said 2
+      (2026-12-23, in the running app); had the newest message been no
+      mention, it would show a dot alone. D432 fills such gaps only
+      after a session's first sync. Intended outcome: the number is
+      right without opening the room, for encrypted rooms as far as the
+      messages can be read. Proposed: the homeserver's `highlight_count`
+      where it is higher and the room is not encrypted, decided in
+      `levels`, unless the account has read further than the homeserver
+      knows. Done when a mock-server test with a cut-short first sync
+      shows the full number, and reading the room takes it away at once.
+
+- [ ] **The property test of the notification levels** (NL-1 to NL-7,
+      [verification.md §117](docs/verification.md#117-notification-levels)),
+      by neither Verus role (D77), from D500 to D502 without reading
+      `levels`'s specification functions. Done when every combination of
+      the inputs of `room_level`, `lets_through` and `level_marks` is
+      checked against tables written from the records, and `total_marks`
+      against a sum over random rooms, the row in the property-test
+      table says so, and the tests fail on the frozen stubs.
+
+- [ ] **Edit keywords in kyubi.** A level of "Mentions and keywords"
+      (D500) counts and notifies for the keywords in the account's push
+      rules, and only another client can add or remove one. Intended
+      outcome: an account's settings list its keywords, with a field to
+      add one and a button to remove one, by mouse and by keys. They
+      stay push rules on the homeserver, where they are today, so every
+      client of the account shares them; the page says so. Done when a
+      word added there notifies in a room at "Mentions and keywords" and
+      is gone from the rules after it is removed.
+
 - [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
@@ -5750,15 +5791,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] **The property test of the notification levels** (NL-1 to NL-7,
-      [verification.md §117](docs/verification.md#117-notification-levels)),
-      by neither Verus role (D77), from D500 to D502 without reading
-      `levels`'s specification functions. Done when every combination of
-      the inputs of `room_level`, `lets_through` and `level_marks` is
-      checked against tables written from the records, and `total_marks`
-      against a sum over random rooms, the row in the property-test
-      table says so, and the tests fail on the frozen stubs.
 
 ## Testing and automation
 
