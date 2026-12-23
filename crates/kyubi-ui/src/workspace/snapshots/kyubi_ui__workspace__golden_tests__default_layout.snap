@@ -15,6 +15,7 @@ expression: regions
                         id: 0,
                         view: "start",
                         label: "Start",
+                        plain_label: true,
                         preview: false,
                         model: None,
                     },
@@ -36,6 +37,7 @@ expression: regions
                         id: 1,
                         view: "navigator",
                         label: "Navigator",
+                        plain_label: true,
                         preview: false,
                         model: Some(
                             Navigator {

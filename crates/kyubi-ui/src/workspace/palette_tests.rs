@@ -154,6 +154,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("emoji_picker::NextCategory", &[]),
     ("emoji_picker::PrevCategory", &[]),
     ("emoji_picker::NextTone", &[]),
+    ("emoji_picker::ToggleStickers", &[]),
     ("emoji_picker::Take", &[]),
     ("emoji_picker::Close", &[]),
     ("event::SelectNextRow", &[]),
@@ -545,6 +546,7 @@ fn window_at(
                     count: 1,
                     own: false,
                     others: Vec::new(),
+                    image: None,
                 });
             }
         }
@@ -743,11 +745,65 @@ fn the_first_entries_are_the_ones_everyone_needs(cx: &mut TestAppContext) {
         ("log out", "Open accounts"),
         ("reply", "Reply to the selected message"),
         ("quit", "Quit Kyubi"),
-        ("open_settings", ""),
+        ("open_settings", "Open settings"),
         ("OpenSettings", "Open settings"),
+        ("workspace::OpenSettings", "Open settings"),
+        ("open l", "Open the log"),
+        ("close", "Close this tab"),
+        // A slip of the finger.
+        ("setings", "Open settings"),
     ] {
         let best = titles(&workspace, query, cx).into_iter().next();
         assert_eq!(best.unwrap_or_default(), found, "for {query:?}");
+    }
+}
+
+/// The owner's report of 2026-12-23 (B550): `logs` listed two commands before
+/// "Open the log", and eight after it that only had the letters. What is
+/// listed has the word in its title, and then among the words that find it.
+#[gpui::test]
+fn a_word_lists_only_the_commands_that_have_it(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    assert_eq!(
+        titles(&workspace, "logs", cx),
+        ["Open the log", "Open accounts", "Add an account"]
+    );
+    // Not each command whose action is `workspace::`.
+    let found = titles(&workspace, "space", cx);
+    assert!(found.contains(&"Create or join a room or space".to_owned()));
+    assert!(!found.contains(&"Open the log".to_owned()), "{found:?}");
+}
+
+/// What a word is: white space and punctuation part words, an apostrophe does
+/// not, and letters of any script, their marks and symbols stay.
+#[test]
+fn a_text_is_cut_into_words() {
+    let words = |text: &str| -> Vec<String> {
+        crate::palette::words_of(text)
+            .into_iter()
+            .map(|word| word.into_iter().filter_map(char::from_u32).collect())
+            .collect()
+    };
+    for (text, cut) in [
+        ("Open the log", vec!["open", "the", "log"]),
+        ("  the room's\u{2019} own  ", vec!["the", "rooms", "own"]),
+        (
+            "tab_group::Close, 100 %",
+            vec!["tab", "group", "close", "100"],
+        ),
+        ("\u{201c}Caf\u{e9}\u{201d}\u{2026}", vec!["caf\u{e9}"]),
+        ("e\u{301}t\u{e9}", vec!["e\u{301}t\u{e9}"]),
+        (
+            "\u{96d1}\u{8ac7}\u{3001}\u{90e8}\u{5c4b}",
+            vec!["\u{96d1}\u{8ac7}", "\u{90e8}\u{5c4b}"],
+        ),
+        (
+            "React with \u{1f44d}\u{1f3fd}",
+            vec!["react", "with", "\u{1f44d}\u{1f3fd}"],
+        ),
+        (" - ", vec![]),
+    ] {
+        assert_eq!(words(text), cut, "for {text:?}");
     }
 }
 

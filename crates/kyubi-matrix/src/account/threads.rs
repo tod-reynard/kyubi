@@ -39,6 +39,7 @@ use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
 };
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
@@ -63,7 +64,7 @@ use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
-use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted_text};
+use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -276,6 +277,8 @@ pub(crate) enum ThreadMessage {
     Text(Box<RoomMessageEventContentWithoutRelation>),
     /// A file the user reviewed, under its permit.
     File(AttachmentPermit, Reviewed),
+    /// A sticker.
+    Sticker(Box<StickerEventContent>),
 }
 
 impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
@@ -953,15 +956,24 @@ impl Threads {
         else {
             return false;
         };
-        let Some(open) = self.timelines.get(&(*room, *thread)) else {
+        self.asks_at(*room, *thread, main(*room)).await
+    }
+
+    /// Whether a reply in `thread` of `room` asks the user first, because
+    /// the pool decrypted its root. `main` is the room's open live timeline.
+    pub(crate) async fn asks_at(
+        &self,
+        room: RoomKey,
+        thread: ThreadKey,
+        main: Option<Arc<Timeline>>,
+    ) -> bool {
+        let Some(open) = self.timelines.get(&(room, thread)) else {
             return false;
         };
-        let Some((_, root)) = self.ids.root(*thread) else {
+        let Some((_, root)) = self.ids.root(thread) else {
             return false;
         };
-        let provenance = self
-            .root_provenance(&open.timeline, main(*room), &root)
-            .await;
+        let provenance = self.root_provenance(&open.timeline, main, &root).await;
         needs_confirmation(RowAction::Reply, provenance)
     }
 
@@ -1014,6 +1026,10 @@ impl Threads {
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e)))?
             }
+            // The SDK adds the thread's relation.
+            ThreadMessage::Sticker(sticker) => Box::pin(open.timeline.send((*sticker).into()))
+                .await
+                .map_err(|e| ThreadError::Queue(Box::new(e)))?,
             ThreadMessage::File(file, item) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
@@ -1238,12 +1254,7 @@ impl Roots {
             let (latest_sender, latest_body) = match &summary.latest_event {
                 TimelineDetails::Ready(latest) => (
                     Some(profile_name(&latest.sender_profile, &latest.sender)),
-                    Some(
-                        latest
-                            .content
-                            .as_message()
-                            .map_or_else(String::new, |m| quoted_text(m.msgtype())),
-                    ),
+                    Some(quoted(&latest.content).unwrap_or_default()),
                 ),
                 _ => (None, None),
             };
@@ -1479,11 +1490,7 @@ fn person(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> Per
 
 /// An event's text, if it is a message.
 fn body(event: &ThreadListItemEvent) -> String {
-    event
-        .content
-        .as_ref()
-        .and_then(|c| c.as_message().map(|m| quoted_text(m.msgtype())))
-        .unwrap_or_default()
+    event.content.as_ref().and_then(quoted).unwrap_or_default()
 }
 
 /// The one writer of a thread list's entries and paging.
@@ -1838,10 +1845,7 @@ impl ForwardThread {
             if event.event_id() == Some(&*self.root) {
                 own_root = own;
                 let sender = person(&self.keys, event.sender(), event.sender_profile());
-                let text = event
-                    .content()
-                    .as_message()
-                    .map_or_else(String::new, |m| quoted_text(m.msgtype()));
+                let text = quoted(event.content()).unwrap_or_default();
                 root = Some((sender, text));
             } else if own {
                 own_reply = true;

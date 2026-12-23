@@ -39,6 +39,7 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::RenameSnap;
+use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
@@ -1893,6 +1894,11 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// What is marked by what is on screen and what was used last: docks'
+/// buttons, dimmed panels, the keys' row, fields and the way back
+/// (`view_tests/marks.rs`, D491, D493 to D495).
+mod marks;
+
 /// Addresses, actions and emoji alone in a message
 /// (`view_tests/message_text.rs`, D266).
 mod message_text;
@@ -2013,6 +2019,9 @@ mod commands;
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;
 
+/// Custom emoji and stickers (`custom_emoji.rs`, `stickers.rs`).
+mod custom_emoji;
+
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
@@ -2025,6 +2034,10 @@ mod announcements;
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
+
+/// The turns several accounts' requests for older rows take
+/// (`view_tests/page_turns.rs`).
+mod page_turns;
 
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
@@ -2887,7 +2900,7 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
 
     workspace.update(cx, |ws, cx| {
         let focused = ws.layout.focused_panel();
-        assert!(ws.select_key(focused, RowKey(3), cx));
+        assert!(ws.select_key(focused, RowKey(3), AskedBy::Press, cx));
     });
     feed(
         &workspace,

@@ -429,6 +429,19 @@ one.
 | Noto | `KyubiNotoEmoji.ttf` | Noto Emoji's SVGs (Emoji 18.0) from [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji) at `3f09871a`, `2D/svg` and `third_party/region-flags/waved-svg`, built by `scripts/build-noto-font.sh`: gradients and layers reduced to what COLRv0 holds by `scripts/flatten-noto-emoji.py`, the font made with nanoemoji 0.16.0, named by `scripts/name-emoji-font.py` and fitted as Twemoji is (D212); SHA-256 `5d8c4d8e0590970060b7356572b6cc7fa40fffecd2101450b93bc00ff189ea53` | [OFL-1.1](../LICENSES/OFL-1.1.txt) for its fonts, no reserved font name; its images are Apache-2.0 and its flags in the public domain or otherwise exempt (the project's `README.md`, read 2026-12-22) | 4.45 MB | Google Inc. and the Noto Emoji contributors |
 | Blobmoji2 | `Blobmoji2.ttf` | `fonts/Noto-COLRv0.ttf` (Emoji 18.0) of [DavidBerdik/blobmoji2](https://github.com/DavidBerdik/blobmoji2) at `9b35516a`, 2026-12-04 (SHA-256 `4436d2b4996777e62da490d5e3617f89bf08905b500db8e7cc799afbb661dbf7`), its drawings unchanged, named and fitted by `scripts/build-blobmoji-font.sh` in the same way (D212); SHA-256 `b439abf45f62426125674f833d9fda69940cdcb5034193e61210729c0967ac14` | [OFL-1.1](../LICENSES/OFL-1.1.txt), no reserved font name | 3.68 MB | Google Inc. and the Noto Emoji contributors; David Berdik and the Blobmoji2 contributors |
 
+One face is kyubi's own. `KyubiBlank.ttf` (2026-12-23,
+[D510](architecture.md#decision-records)) draws nothing: its one
+character keeps the place of a custom emoji in a line of text. It is
+built by `scripts/build-blank-font.py`, which reads the height of a line
+from Source Sans 3 and copies no glyph of it, is 1,032 bytes, and has
+the SHA-256
+`cf75e2cbdc6074aff6b65f276dd5b90b84b6fab0462f3de70be47979b48c6d0d`. To
+build it again:
+
+```sh
+uv run --with fonttools==4.60.1 scripts/build-blank-font.py crates/kyubi-ui/assets/fonts/SourceSans3-Regular.ttf crates/kyubi-ui/assets/fonts/KyubiBlank.ttf
+```
+
 ### Bundled icons
 
 The interface's icons ([D210](architecture.md#decision-records)), added

@@ -68,7 +68,8 @@ pub enum Contrast {
     High,
 }
 
-/// The colour of the focused panel's border, while the centre is split.
+/// How the focused panel is marked while the centre is split: by a border
+/// of this colour, by none, or by dimming the others.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum FocusBorder {
@@ -80,6 +81,11 @@ pub enum FocusBorder {
     Accent,
     /// A neutral grey.
     Neutral,
+    /// No border.
+    Off,
+    /// No border, and the other panels are dimmed. In a high-contrast theme
+    /// a border in the accent, and nothing is dimmed.
+    Dim,
 }
 
 /// The face emoji are drawn in (D133, D212): the system's, which is the
@@ -329,9 +335,10 @@ pub struct IdentityColours {
     /// An account's fallback avatar in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "avatar", "colour"])]
     pub account_rail_avatar: bool,
-    /// The dot on an account with a panel open, in the account rail.
-    #[setting(max_scope = "profile", keywords = ["account", "presence", "dot", "colour"])]
-    pub account_rail_presence: bool,
+    /// The dot on an account that has a room or another view open, in the
+    /// account rail.
+    #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
+    pub account_rail_open_panel: bool,
     /// The mark under the chosen account in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
@@ -382,6 +389,10 @@ pub struct IdentityColours {
     /// The mark over the active tab.
     #[setting(max_scope = "profile", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
+    /// The second half of that mark, where the tabs of a group are of more
+    /// than one account: the account's.
+    #[setting(max_scope = "profile", keywords = ["tab", "account", "indicator", "colour"])]
+    pub tab_account_indicator: bool,
     /// The room's name in its title bar.
     #[setting(max_scope = "profile", keywords = ["title", "name", "colour"])]
     pub title_bar_name: bool,
@@ -437,7 +448,7 @@ impl Default for IdentityColours {
     fn default() -> Self {
         Self {
             account_rail_avatar: true,
-            account_rail_presence: true,
+            account_rail_open_panel: true,
             account_rail_indicator: true,
             space_rail_avatar: true,
             space_rail_indicator: true,
@@ -454,6 +465,7 @@ impl Default for IdentityColours {
             tab_avatar: true,
             tab_account_avatar: true,
             tab_indicator: true,
+            tab_account_indicator: true,
             title_bar_name: true,
             title_bar_avatar: true,
             title_bar_accent: true,
