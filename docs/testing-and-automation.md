@@ -3883,11 +3883,12 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2026-12-25, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220). From then on `just land` gives each
-feature a run of its own again, by itself: what the steps below say of
-requests, of other features and of halving a run no longer applies, and
-every commit on master has passed `gate` as itself, a frozen spec aside.
+Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
+owner allowed for those days (D220, D229). From then on `just land`
+gives each feature a run of its own again, by itself: what the steps
+below say of requests, of other features and of halving a run no longer
+applies, and every commit on master has passed `gate` as itself, a
+frozen spec aside.
 
 `just land -F <message file>` (`scripts/land.py`, and
 `scripts/land_together.py` while features share a run) lands HEAD:

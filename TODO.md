@@ -5714,13 +5714,14 @@ What M6 built is under Done. What is left of the rules in
       Done when the cause is named, and either the actor or the tests
       are repaired and 60 such runs pass.
 
-- [ ] Take out the shared CI runs once their days are over (D220,
+- [ ] Take out the shared CI runs once their days are over (D220, D229,
       [architecture.md](docs/architecture.md#decision-records)). The
-      owner allowed them until 2026-12-25, when `scripts/land.py` goes
-      back to one feature a run by itself. Intended outcome: nothing of
-      them is left. Done when `scripts/land_together.py`, its tests, the
-      `--withdraw` option, the `land/**` exceptions in `check.yml` and
-      `check-verus.yml`, and what AGENTS.md and
+      owner allows them until 2027-01-04, 00:00 UTC, when
+      `scripts/land.py` goes back to one feature a run by itself.
+      Intended outcome: nothing of them is left. Done when
+      `scripts/land_together.py`, its tests, the `--withdraw` option,
+      the `land/**` exceptions in `check.yml` and `check-verus.yml`, and
+      what AGENTS.md and
       [testing-and-automation.md](docs/testing-and-automation.md) say of
       them are gone, and no `land/*` branch is left on origin. If the
       owner would rather keep them, a D-record says so instead.

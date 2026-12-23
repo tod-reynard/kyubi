@@ -73,9 +73,9 @@ ROOT = origin_repo.ROOT
 LOCK = "refs/heads/ci/landing"
 MASTER = "refs/remotes/origin/master"
 # Until then, features that wait share a CI run (D220, scripts/land_together.py).
-# The owner allowed that for these days alone; afterwards every commit that a
-# landing makes has a run of its own again, a frozen spec's aside (D71).
-TOGETHER_UNTIL = dt.datetime(2026, 12, 25, tzinfo=dt.timezone.utc)
+# The owner allowed that for these days alone (D229); afterwards every commit
+# that a landing makes has a run of its own again, a frozen spec's aside (D71).
+TOGETHER_UNTIL = dt.datetime(2027, 1, 4, tzinfo=dt.timezone.utc)
 POLL_SECONDS = 20
 # How often a thread that waits asks how the landing before it does. GitHub
 # answers an account 5000 calls an hour, whatever the number of threads.

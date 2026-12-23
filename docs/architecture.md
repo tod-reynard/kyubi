@@ -2710,7 +2710,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 and D229 for 2026-12-22 to 2027-01-03)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -6029,7 +6029,7 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
-### D220. Features that wait land in one CI run (accepted)
+### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
@@ -6242,6 +6242,22 @@ always beside the next landing, whose jobs wait for the same 20 runners.
 At 05:20 UTC eleven of the 17 jobs of a landing had waited for nine
 minutes, and master's second run held six runners, four of them for jobs
 that save nothing.
+
+### D229. Features share a CI run until 4 January 2027 (accepted)
+
+The owner extended [D220](#decision-records) on 2026-12-23, from
+2026-12-25 to 2027-01-04, 00:00 UTC. More than 20 finished features
+waited that day, and a run of its own for each would have held the queue
+up for days. Everything else in D220 stays as it is, its end included:
+from the new date on, `scripts/land.py` lands one feature a run by
+itself.
+
+A script that is already waiting keeps the date it started with, and so
+does one started from a branch without this change. From 2026-12-25 on
+such a script takes no other feature along when it starts a run, though
+others may still take its feature along. Merging `origin/master` and
+starting the landing again gives it the new date; the request keeps its
+place.
 
 ### D230. A flag that sends through another account than the composer's asks first (accepted)
 

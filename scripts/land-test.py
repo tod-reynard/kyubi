@@ -669,7 +669,7 @@ def test_last_day() -> None:
     expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
     importlib.reload(land)
     importlib.reload(land_together)
-    expect("which is 25 December", str(land.TOGETHER_UNTIL), "2026-12-25 00:00:00+00:00")
+    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
     for together in (True, False):
         with sandbox() as box:
             box.commit("mine", b="b\n")
