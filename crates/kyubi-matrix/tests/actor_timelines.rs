@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
@@ -1137,9 +1138,8 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
                 Some(match key {
                     "composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
-                    READ_ONLY | attachments::ORIGINAL_QUALITY | attachments::KEEP_FILENAMES => {
-                        json!(false)
-                    }
+                    READ_ONLY | attachments::ORIGINAL_QUALITY => json!(false),
+                    attachments::FILENAME_MODE => json!("neutral"),
                     attachments::UNSTRIPPABLE => json!(unstrippable),
                     attachments::REVIEW => json!("always"),
                     attachments::MAX_DIMENSION => json!(2048),
@@ -1214,7 +1214,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
     let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
     assert_ne!(found, [] as [u64; 0]);
-    let item = Reviewed::new("The plan.jpg".to_owned(), item);
+    let item = Reviewed::new("The plan.jpg", [0; 32], item);
     let send_as = SendAs::new(account.handle.acct());
     let mut answers = Vec::new();
     for (refuse, confirmed, thread) in [
@@ -1233,7 +1233,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             body: "as **agreed**".to_owned(),
             file: Some(ReviewedFile {
                 item: item.clone(),
-                keep_name: false,
+                name: NameMode::Random,
                 confirmed,
             }),
             again: false,
@@ -1266,7 +1266,22 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     for event in &sent {
         assert_eq!(event["msgtype"], "m.image");
         assert_eq!(event["body"], "as **agreed**");
-        assert_eq!(event["filename"], "image.jpg");
+    }
+    // Named at random, each room's upload by bytes of its own (D583).
+    let names: Vec<&str> = sent
+        .iter()
+        .filter_map(|event| event["filename"].as_str())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    for name in names {
+        let digits = name.strip_suffix(".jpg").expect("the type that is sent");
+        assert_eq!(digits.len(), 16);
+        assert!(
+            digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
     }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");

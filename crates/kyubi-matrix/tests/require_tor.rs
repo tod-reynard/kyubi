@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kyubi_core::account_state::AccountState;
+use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::NetworkPolicy as CorePolicy;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle as _, Command, Events};
 use kyubi_matrix::account::adding::Started;
@@ -224,8 +225,8 @@ impl Uploading {
                 thread: None,
                 body: String::new(),
                 file: Some(ReviewedFile {
-                    item: Reviewed::new("lines.txt".to_owned(), item),
-                    keep_name: false,
+                    item: Reviewed::new("lines.txt", [0; 32], item),
+                    name: NameMode::Neutral,
                     confirmed: Vec::new(),
                 }),
                 again: false,

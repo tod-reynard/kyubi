@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::broadcast::Relations;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{OpenKind, PanelId};
@@ -913,7 +914,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
         };
         assert_eq!(send.body, "the menu");
         let file = send.file.as_ref().expect("the file");
-        assert!(!file.keep_name && file.confirmed.is_empty());
+        assert!(file.name == NameMode::Neutral && file.confirmed.is_empty());
     }
     home.one.end(home.cx, true);
     home.two.end(home.cx, true);

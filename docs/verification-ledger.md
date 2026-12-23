@@ -57794,9 +57794,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which is the stub.
 
 - **Second check**: partial. `kyubi-media`'s `tests/attachment.rs`
-  checks AT-1 to AT-4, AT-6 and AT-7 over two ways and does not compile
-  against the new signatures. The test over four, by neither Verus role
-  (D77), is an item in [TODO.md](../TODO.md).
+  checked AT-1 to AT-4, AT-6 and AT-7 over two ways, and since the shell
+  was built the same day covers the four with set bytes. The property
+  test over them, by neither Verus role (D77), is an item in
+  [TODO.md](../TODO.md).
 
 - **Human help**: none.
 
@@ -57830,8 +57831,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   AT-45's left out that the original names compared are not empty, and
   "neither the bytes nor the name reach a log" is not true of matrix-sdk
   0.20.1's own debug record, which the default filter drops: both
-  reworded. The amended specification has not been audited again. On the
-  high-stakes list: the owner has not read the top-level statements yet.
+  reworded. Audited again after the amendment, the same day and by the
+  same role: nothing wrong, and three findings of weight for the shell
+  alone. (f) Nothing holds the uploads of avatars, stickers and packs to
+  the neutral name: section 17 now says that their callers pass
+  `neutral`. (g) That each room's upload draws its own bytes is outside
+  the contract: `kyubi-matrix`'s `actor_timelines` test of a file sent
+  twice compares the two names. (h) Whether a file is sent unchanged
+  (Q871) is the shell's comparison, of the two whole digests:
+  `attachments::a_hash_is_of_what_is_sent`. On the high-stakes list: the
+  owner has not read the top-level statements yet.
 
 - **Upgrade breakage**: none yet.
 
@@ -57948,8 +57957,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: the prover changed no specification function,
   `requires`, `ensures` or public signature, and found no statement
-  false or unprovable. The amended specification has not been audited
-  again, and the owner has not read the top-level statements.
+  false or unprovable. The second audit is in the entry above. The owner
+  has not read the top-level statements.
 
 - **Upgrade breakage**: none yet.
 

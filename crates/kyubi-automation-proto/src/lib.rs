@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 65;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2075,8 +2075,9 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// Whether the original name is kept.
-    pub keep_name: bool,
+    /// How the file is named: `neutral`, `random`, `hash` or `original`
+    /// (D583, protocol 65).
+    pub naming: String,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.
