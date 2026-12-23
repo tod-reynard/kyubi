@@ -132,6 +132,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [118. Image packs](#118-image-packs)
   - [121. Editing an account](#121-editing-an-account)
   - [122. The palette's order](#122-the-palettes-order)
+  - [123. Vim keys](#123-vim-keys)
   - [124. Text files](#124-text-files)
   - [125. What a file gives away](#125-what-a-file-gives-away)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
@@ -252,6 +253,7 @@ attempt, successful or not, is recorded in
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
+| 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key types a character; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where `+` or `*` was named; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified 2026-12-23, not proved |
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -612,6 +614,7 @@ existing one:
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
 
 #### Decisions without a section yet
 
@@ -34225,6 +34228,245 @@ nothing, is not the core's to see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 123. Vim keys
+
+**Purpose.** With `keymap.modal = "vim"` the composer and a message's
+text take Vim's keys ([D560 to D563](architecture.md#decision-records)).
+What a key means after others, and what a command does to the text, the
+caret, the selection and the registers, are decisions over plain data,
+so under D15 the core makes them: `kyubi-core::vim`, specified on
+2026-12-23 by the verus-specifier, not proved. The rules are in
+[ui-and-keyboard.md, Vim keys](ui-and-keyboard.md#vim-keys), and where
+they leave a detail open Vim 9.1 decides.
+
+*Sketch (the frozen contract; the types are in the module):*
+
+```rust
+pub fn press(p: Pending, mode: Mode, k: Key) -> (r: Press);
+pub fn apply(t: &[Cell], place: Place, c: Command, last: Option<Find>,
+    reg: &[Cell], reg_lines: bool, read_only: bool) -> (r: Outcome);
+pub fn adopt(t: &[Cell], place: Place, from: usize, to: usize, back: bool) -> (r: Place);
+pub fn selection(t: &[Cell], place: Place) -> (r: Span);
+pub fn stores(c: Command) -> (r: Stores);
+pub fn source(register: Option<char>, newer: bool) -> (r: Source);
+pub fn again(t: &[Cell], place: Place, c: Command) -> (r: Again);
+pub fn repeated(c: Command, count: Option<u32>) -> (r: Command);
+pub fn typed(before: &[Cell], after: &[Cell], at: usize) -> (r: Option<usize>);
+pub fn step_made(s: Steps) -> (r: (Steps, bool));
+pub fn step_back(s: Steps) -> (r: Option<Steps>);
+pub fn step_ahead(s: Steps) -> (r: Option<Steps>);
+pub fn list_count(count: Option<u32>, d: u32) -> (r: Option<u32>);
+pub fn list_repeats(count: Option<u32>) -> (r: u32);
+```
+
+**The caller** is `kyubi-ui`'s composer and the text of a message, in
+the same feature, and for the last two functions its lists. The shell
+cuts the text into cells, one for each cluster it draws or mention, with
+the first character of each and its kind for the word motions (EX-3);
+names the key GPUI reports, where no binding took it; keeps `Pending`,
+the last `f`, the registers and the text of each step; and does what the
+answer says. Every place is an index into the cells it passed.
+
+**How it is stated.** One notion says every motion and every object: the
+n-th marked place from a place on or back (`spec_next`, `spec_prev`),
+where a mark is "a word begins here", "a line ends here", "from there to
+here more brackets close than open". Where the caret rests after a
+change is said by the text as it is after it (`spec_after`), and not by
+arithmetic on the old one.
+
+**Properties.** *In values* names a lemma whose rows are keys and texts
+with what they come to, as in the design's tables. Of its rows 182 were
+run in Vim 9.1, and the 26 on carets, `h`, `l` and `ctrl-r` added after
+the audit too; each agrees but for the
+[listed differences](ui-and-keyboard.md#where-kyubi-differs-from-vim)
+and for where the caret stands once Insert is left.
+
+- VI-1. Keys. `press` is the design's table for every pending state,
+  mode and key: what it waits for, which command it completes, and what
+  drops the pending keys. A key that means nothing where it is pressed
+  drops them, as `r enter` does in Visual. In Insert `ctrl-r` waits for
+  a register's name, which completes a put; any other key behind it
+  drops the `ctrl-r` alone. In Replace `ctrl-r` does nothing. Second
+  statements: `lemma_vi1_keys_in_values`, and `press`'s two clauses on
+  what waits and what is a command in Insert.
+- VI-2. Counts. Digits before a command, and before a motion after its
+  operator, make counts; the two are multiplied, and the product is at
+  most 9,999. A `0` that starts no count is a motion. Second statements:
+  `press`'s clause on the greatest count, and
+  `lemma_vi2_counts_in_values`.
+- VI-3. `escape`. With something pending it drops that and does nothing
+  else; with nothing pending it is the command. Two presses at most lead
+  from any mode and any pending keys to Normal with nothing pending.
+  Second statements: two literal clauses of `press`, and
+  `lemma_vi3_two_escapes_lead_to_normal`, across `press` and `apply`.
+- VI-4. Outside Insert and Replace no key at all is the text field's:
+  one that means nothing is dropped, and never handed on. In Insert all
+  are but `escape`, `ctrl-r` and the key behind it; in Replace all but
+  `escape`, `ctrl-r` and characters. Second statement: the literal
+  clause of `press`, exactly when a key is `NotMine`.
+- VI-5. Places. The n-th marked place, a line with its start, its end
+  and its first character that is not blank, and where a caret rests: on
+  a character, or on an empty line. Second statements:
+  `lemma_vi5_the_nth_marked_place`, by counting the marks, and
+  `lemma_vi5_a_line`, by quantifiers.
+- VI-6. Motions. Where each leads, by its key, count, kept column and
+  the last search, or that it cannot be made. `h` and `l` that leave the
+  caret in its place leave the kept column too. Second statements:
+  `lemma_vi6_where_a_motion_can_lead`, on the side and in the line, and
+  `lemma_vi6_motions_in_values`.
+- VI-7. What an operator takes of what a motion passes: up to the
+  character it leads to, with it, or whole lines; `w` staying in the
+  line, `c w` as `c e`, and whole lines instead. Second statement:
+  `lemma_vi7_operators_in_values`.
+- VI-8. Objects. The stretch each names, or none. Second statements:
+  `lemma_vi8_what_an_object_names`, by what stands inside and at both
+  ends, and `lemma_vi8_objects_in_values`.
+- VI-9. Operators. The stretch that gives way, the pieces that take its
+  place, and where the caret then rests, in the text as it is then. The
+  operator's own key takes the caret of another case to the first
+  character that is not blank of the first line; a yank or another case
+  in Visual Line takes it to the start of the first line. A count in
+  Visual moves lines at most 20 times. Second statements:
+  `lemma_vi9_operators_in_values`, and `lemma_vi9_a_count_in_visual`,
+  which says the blanks in numbers.
+- VI-10. Put. Where the register goes, how often, with which breaks, and
+  where the caret ends. In Insert it goes in at the caret, lines with a
+  break behind each, and the caret stays in Insert behind it. At most
+  65,536 cells are added. Second statements:
+  `lemma_vi10_a_put_is_capped`, and `lemma_vi10_puts_in_values`.
+- VI-11. Join. Which lines `J` joins, where it puts a space, and where
+  the caret stands. Second statement: `lemma_vi11_joins_in_values`.
+- VI-12. The other commands: `r`, Replace, the ways into Insert, `~`,
+  `v`, `V`, `o`, `escape`, and those the shell carries out. Second
+  statement: `lemma_vi12_other_commands_in_values`.
+- VI-13. What stands after a command is valid. The edit is a stretch of
+  the text, its pieces are cells of that stretch or of the register, the
+  caret rests in Normal, and no end is past the text after the edit.
+  Second statement: `lemma_vi13_what_stands_after_a_command`, a
+  relation.
+- VI-14. The text changes only by a command that changes text, and
+  Insert and Replace are entered only by the commands for it. A text
+  that is read alone is never changed, neither mode is entered in it,
+  and the shell is never told to undo, do again, repeat or send. Second
+  statements: three literal clauses of `apply`,
+  `lemma_vi14_what_can_change`, and `lemma_vi14_read_alone_in_values`.
+- VI-15. What is yanked is exactly the stretch removed, or the one `y`
+  names; lines go with one break, which is not in the yank. An empty
+  stretch is not yanked, nor is what `P` takes the place of. Second
+  statements: `lemma_vi15_what_is_yanked`, a relation between the yank
+  and the edit, and `lemma_vi15_yanks_in_values`.
+- VI-16. A pointer. In Insert and Replace the caret goes where it was
+  put; in the other modes a selection is a Visual one, and a caret alone
+  rests in Normal. What `selection` answers is what the operators take.
+  Second statements: the literal clauses of `adopt` and `selection`,
+  among them that a selection taken in is selected as it was, and
+  `lemma_vi16_a_pointer_in_values`.
+- VI-17. Registers, decided by the command. **The clipboard is written
+  only by a yank with no name, `"`, `+` or `*`, or by a removal that is
+  no put and names `+` or `*`.** `_` keeps nothing. Without a name a
+  yank goes to the unnamed register, to `0` and to the clipboard. What a
+  put in Visual takes the place of goes to the unnamed register alone,
+  whatever register the put names, since that is the one it reads. A put
+  reads the register named, and without a name the clipboard where it is
+  newer than the unnamed register. Second statements: the literal
+  clauses of `stores` and `source`, exactly when the clipboard is
+  written and read; `lemma_vi17_what_reaches_the_clipboard`, across
+  `apply` and `stores`; and `lemma_vi17_registers_in_values`.
+- VI-18. Again. What `.` is to do after a command: the same; after a
+  Visual one the same on as many lines, or on as many characters of one
+  line; nothing after one over parts of several lines. A put in Insert
+  is part of what is typed and changes nothing. A count of its own takes
+  the place of the command's. Second statements: the literal clauses of
+  `again` and `repeated`, and `lemma_vi18_again_in_values`.
+- VI-19. Typed text. `typed` answers with a number exactly when what
+  stood before the place and behind it is still there, on both sides of
+  what was added. Second statement:
+  `lemma_vi19_what_was_added_was_typed`.
+- VI-20. Steps. A change adds a step to take back, at most 100, and ends
+  what could be done again; undo and redo move one from one side to the
+  other. The contract is itself in literal clauses; the second statement
+  is the one that the sum stays.
+- VI-21. Counts in lists. A digit makes the count longer, up to 9,999; a
+  `0` starts none. A key is carried out as often as the count says, once
+  without one, at most 500 times. Second statements: the clauses in
+  numbers.
+- VI-22. Totality. No function has a precondition, and none panics on
+  any input: a place past the text is one at its end, and a count of 0
+  is 1.
+
+**Readings chosen**, where the design is silent:
+
+- *Digits before and behind a register's name are one count*: `2"a3dd`
+  is 23 lines. Vim multiplies the two.
+- *A register named `"`* stores as no name does, so a yank to it goes to
+  `0` and to the clipboard too; `""p` reads the unnamed register, even
+  where the clipboard is newer.
+- *`%`* knows round, square and curly brackets, not `<` and `>`.
+- *In Visual `w` from the last character of the text* does nothing, as
+  in Vim.
+- *Where the caret goes after `g ~ ~`, `g u u` and `g U U`*, and after a
+  yank or another case in Visual Line, is the design's rule for every
+  case. Vim leaves the caret in its place instead where it stands in the
+  first line's indentation, where a count before the first takes several
+  lines, and where it is at the first end of a Visual Line selection of
+  several lines.
+- *A put in Insert* is `before` by its key; `apply` takes one that is
+  not alike, and a count, though no key gives either.
+- *A motion that cannot be made* leaves the kept column too, and drops
+  the operator.
+- *An operator over an empty stretch* changes nothing and ends in
+  Normal; `c` still leads to Insert, and `>` and `<` move the line, as
+  `> i (` on empty brackets does in Vim. `>` on an empty line is an edit
+  that changes nothing: whether it makes a step is the shell's choice.
+- *`a w` with no blank behind the word* takes those before it, but not a
+  line's indentation, as in Vim.
+- *`<`* takes a blank for one space, a tab too.
+- *`J`* puts one space where an empty line stands between two that are
+  joined and the first ends in a blank, as the design's words have it.
+  Vim puts a second.
+- *A put that is too long* is put as often as it fits, with a break
+  counted for each copy; a register that does not fit once is not put. A
+  put in Visual that puts nothing stays in Visual.
+- *Lines put over a Visual Line selection* take the lines' place.
+  *Characters put over one* leave the caret on the last, where Vim has
+  the first.
+- *`.` after a Visual `>` with a count* moves the lines once, since a
+  command holds one count. A Visual Line `r` and a Visual put are not
+  repeated.
+- *`.` repeats a command that did nothing* too: `again` looks at the
+  command and not at what came of it.
+- *A character typed or in another case* is known by whether it is blank
+  and no more, since no rule reads more of it in the text after an edit.
+- *Commands no key gives in a mode* (`o` of Visual in Normal, a selected
+  stretch outside Visual) are answered all the same, for VI-22.
+- *`enter` in Visual or with keys pending* drops the keys and sends
+  nothing.
+- *A text of more than 2,147,483,647 cells*, some 16 GiB, is left as it
+  is. Without a bound a caret behind an edit could pass what a `usize`
+  holds. No draft comes near it.
+- *A step beyond the 100* on the other side is refused; `step_made`
+  never lets it come to that.
+
+**Not proved.** What still rests on the shell:
+
+- that a cell is a cluster as it is drawn, with the kind the design's
+  words on scripts give it, and that it cuts the same text the same way;
+- that the text, the place and the register given are those of the
+  composer in focus and of its account (D562), and that the edit is made
+  in the text it was asked for;
+- that it asks `stores` about the command it carried out, writes the
+  registers named and no other, and only what `yank` says, that `newer`
+  is said truly, and that a copy is refused where copies are;
+- that it passes `read_only` for a message's text;
+- that it draws, announces and undoes what it is told, and records what
+  a register holds nowhere else.
+
+Nor is the time a command takes. The bodies are to take steps linear in
+the text and in what is put; a loop for each of 9,999 counts over the
+text is not.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 124. Text files
 
 **Purpose.** A file someone sent that is text shows its beginning in the
@@ -36268,6 +36510,7 @@ island lands.
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| Vim keys | `kyubi-ui` | Not built ([TODO.md](../TODO.md#verified-core)). By neither Verus role and by an agent that has not read `vim`'s specification functions ([D77](architecture.md#decision-records)), through the shell's own cells and its carrying out of an edit: tables of texts, keys and results from [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys), and from Vim 9.1 where the design lists no difference (VI-1, VI-2, VI-5 to VI-12, VI-15, VI-18); random keys over random texts with emoji and mentions, after each of which the caret, the selection and the yank are valid, no character was typed outside Insert and Replace, and a text that is read alone is as it was (VI-3, VI-4, VI-13, VI-14, VI-19 to VI-22); a pointer (VI-16); and every removal with each register, after which the clipboard is as it was but for `+` and `*` (VI-17) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

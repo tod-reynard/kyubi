@@ -51,6 +51,9 @@
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
+//! For Vim keys: what a key means in the composer's modes, what a command
+//! does to a text, its caret and the registers, and the counts outside text
+//! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, and where a long
 //! text is cut ([`person`]).
@@ -328,6 +331,8 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod vim;
 
 pub mod wrong_account;
 
