@@ -5581,6 +5581,35 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] Prove and check editing an account, component 121 (AE-1 to AE-13;
+      [verification.md](docs/verification.md#121-editing-an-account),
+      [D540 to D544](docs/architecture.md#decision-records)). Frozen
+      with stub bodies on 2026-12-23. Left: the audit (D89), the proof,
+      the owner's reading of the top-level clauses (high-stakes) and the
+      independent mutation pass (D84). Done when all four are and the
+      ledger says so.
+
+- [ ] The property test of editing an account
+      ([verification.md](docs/verification.md#121-editing-an-account)),
+      in `kyubi-matrix`, for neither Verus role (D77), written from D540
+      to D544 and
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#editing-an-account)
+      without reading `account_edit`'s specification functions: every
+      restart from every policy, allowed and not, busy and not, followed
+      through a write that succeeds and one that fails, with every
+      policy the registry may then be read to hold, and none; random
+      device lists, with and without the own device, some naming a
+      device twice, against the standard library's `filter`; every value
+      of the three facts behind the warnings; the word in every case,
+      cut, doubled and with every kind of white space, against
+      `trim_matches(' ')`; every stage of a deed under every input,
+      built through a `match` with no wildcard, and random runs against
+      a history the test keeps itself: nothing sent before the
+      agreement, one request at a time, done only on the server's word;
+      and every status with every errcode, with and without a password.
+      Done when the test exists, fails on the frozen spec's stubs and
+      passes on the proved bodies.
+
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
       D460 to D462). `kyubi-core::command` is proved, and the composers
