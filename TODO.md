@@ -2598,37 +2598,6 @@ What M6 built is under Done. What is left of the rules in
       not reproduced. Done when Q620 is answered and a test holds the
       answer.
 
-- [ ] The screen-capture notices
-      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
-      HS23-1, bug B60). At the window's opening a failed read of
-      `privacy.screen_capture.exclude` is reported and then replaced by
-      the first-hidden notice, which tells the user to change the
-      setting that could not be read. On macOS and Linux the failure
-      notice says the window stays hidden while nothing hides it, and
-      "could not be hidden" is shown also when the failed call was the
-      one that shows the window. Which notice shows is a decision over
-      the read's outcome, the call's outcome and the shown-before flag,
-      so it is the core's (D15): `kyubi_core::capture::capture_notices`,
-      specified 2026-12-23 (SC-5 to SC-8,
-      [verification.md §23](docs/verification.md#23-screen-capture-exclusion)).
-      Left: its proof; `Workspace::apply_capture` asking it, as that
-      section's "What the shell supplies and must do" says, which
-      includes passing `Failed` where the value in force stands in for
-      one that could not be read (D147: today a damaged settings file
-      gives `Value(true)`, and the first-hidden notice then names that
-      setting) and taking the texts of the last call out of the line.
-      Done when each case shows what privacy-and-security.md's Screen
-      capture asks for, with a test of the notices; what a failed call
-      does waits on [Q390](docs/open-questions.md#for-the-user) (b).
-
-- [ ] The property test of the screen-capture decisions (SC-1 to SC-8,
-      component 23;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by an agent that has not read the
-      specification functions of `kyubi-core::capture` (D77). What it
-      covers is in that table's row. Done when it stands in `kyubi-ui`
-      and passes on the proved bodies.
-
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
   - HS7-2: `kyubi-tor`'s `target_host` refuses a domain the core granted
@@ -10161,6 +10130,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
       errors, and the erasure build. The independent test is open under
       *Verified core*.
+
+- [x] The screen-capture notices
+      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
+      HS23-1, bug B60). Done 2026-12-23: the core decides what the
+      status line says of the setting's read and the platform's call
+      (SC-5 to SC-8), with a test of all inputs by neither Verus role
+      (`capture_notices_tests`) and three of the shell in `stage_tests`.
+      The audit of the spec found B471, fixed with it. What a failed
+      call should lead to waits on
+      [Q390](docs/open-questions.md#for-the-user) (b), and no failing
+      call was seen on Windows itself.
 
 - [x] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)). Done

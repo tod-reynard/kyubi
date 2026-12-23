@@ -88,6 +88,11 @@ impl StatusLine {
         Self::new(text.into(), TextKind::Failed)
     }
 
+    /// This text's kind, with other words: a text put in the line now.
+    pub(super) fn with_text(&self, text: impl Into<SharedString>) -> Self {
+        Self::new(text.into(), self.kind)
+    }
+
     /// What is said of a copy of `what`: a copy not made is a failure, and
     /// one withheld from automation a refusal.
     pub(super) fn copied(what: &str, outcome: Result<Copied, ClipboardError>) -> Self {

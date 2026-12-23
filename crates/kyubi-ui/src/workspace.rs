@@ -19,7 +19,7 @@ use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{
     self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
 };
-use kyubi_core::capture::CaptureRead;
+use kyubi_core::capture::{CaptureCall, CaptureRead, WindowNotice};
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
@@ -43,7 +43,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
-use crate::capture::{self, Capture};
+use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
@@ -293,7 +293,7 @@ pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
 pub use status::ActionAnswer;
-use status::StatusLine;
+use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
@@ -308,15 +308,23 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// The notice of a window that opens on settings that could not all be read
 /// (D147).
-const CAPTURE_UNREAD: &str =
-    "The screen-capture setting could not be read; the window stays hidden from capture";
 const UNREAD_SETTINGS: &str =
     "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
 
-/// Whether this process has shown the screen-capture notice (D42). Nothing
-/// keeps it between runs yet: the window state file of D32 does not exist.
-static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// The setting that hides the window from screen capture (D42).
+const CAPTURE_SETTING: &str = "privacy.screen_capture.exclude";
+
+/// What a screen-capture call put in the notice of the status line.
+struct CaptureSaid {
+    /// The line it stands in.
+    line: Serial,
+    /// What failed, in the line's words.
+    failed: String,
+    /// Whether the line ends with the first-hidden notice.
+    first: bool,
+    /// The notice it was put beside.
+    beside: Option<StatusLine>,
+}
 
 /// What the status line says of an edit the navigator's sidebar does not
 /// take (D94).
@@ -440,6 +448,8 @@ pub struct Workspace {
     /// or the next successful edit. The automation endpoint never reports it
     /// as a refusal.
     notice: Option<StatusLine>,
+    /// What the last screen-capture call put in [`Self::notice`].
+    capture_said: Option<CaptureSaid>,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -724,6 +734,7 @@ impl Workspace {
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
+            capture_said: None,
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -853,7 +864,8 @@ impl Workspace {
     }
 
     /// What reading `privacy.screen_capture.exclude` for the window's profile
-    /// gives.
+    /// gives. A value that only stands in for one that could not be read is a
+    /// failed read (D147).
     fn capture_read(&self, cx: &gpui::App) -> CaptureRead {
         let read = cx.try_global::<SettingsGlobal>().map(|settings| {
             settings
@@ -861,62 +873,125 @@ impl Workspace {
                 .stack(&kyubi_settings::store::Context::Window {
                     profile: self.window_profile(),
                 })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
+                .and_then(|stack| {
+                    let group = stack.group::<kyubi_settings::groups::ScreenCapture>()?;
+                    let lost = stack.inspect(CAPTURE_SETTING)?.stands_in();
+                    Ok((group.exclude, lost))
+                })
         });
         match read {
-            Some(Ok(group)) => CaptureRead::Value(group.exclude),
-            Some(Err(_)) => CaptureRead::Failed,
+            Some(Ok((exclude, false))) => CaptureRead::Value(exclude),
+            Some(Ok((_, true)) | Err(_)) => CaptureRead::Failed,
             None => CaptureRead::Absent {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
         }
     }
 
-    /// Puts `text`, which says that something failed, in front of the notice
-    /// that stands, if one does.
-    fn also_notice(&mut self, text: &str) {
-        self.notice = Some(StatusLine::failed(match self.notice.take() {
-            None => text.to_owned(),
-            Some(said) if said.contains(text) => said.to_string(),
-            Some(said) => format!("{text}. {}", &*said),
-        }));
-    }
-
     /// Applies `privacy.screen_capture.exclude` for the window's profile
     /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
     /// failed read keeps the window hidden), `capture::apply` carries it
-    /// out. A failed read says so; the first window hidden in this process
-    /// shows the notice. The window's capture is that of the workspace it
-    /// shows, so one behind another changes nothing (D240).
+    /// out, and the status line says what the core answers (SC-5 to SC-7).
+    /// The window's capture is that of the workspace it shows, so one behind
+    /// another changes nothing (D240).
     pub(crate) fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !self.shown {
             return;
         }
         let read = self.capture_read(cx);
-        if matches!(read, CaptureRead::Failed) {
-            self.also_notice(CAPTURE_UNREAD);
-        }
-        let exclude = kyubi_core::capture::capture_exclusion(read);
-        match capture::apply(window, exclude) {
-            Ok(Capture::Excluded) => {
-                if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    // The line is cut at the window's width, so what failed
-                    // comes first and this long notice last.
-                    self.notice = Some(match self.notice.take() {
-                        None => capture::NOTICE.into(),
-                        Some(said) => format!("{said} {}", capture::NOTICE).into(),
-                    });
+        let hide = kyubi_core::capture::capture_exclusion(read);
+        let call = match capture::apply(window, hide) {
+            Ok(Capture::Excluded) => CaptureCall::Excluded,
+            Ok(Capture::Shown) => CaptureCall::Shown,
+            Ok(Capture::Unsupported) => CaptureCall::Unsupported,
+            // GPUI's test window has no Win32 handle, so on Windows every
+            // window of a view test would open with a failure.
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => CaptureCall::Unsupported,
+            Err(_) => CaptureCall::Failed { hide },
+        };
+        self.say_capture(read, call, cx);
+    }
+
+    /// Says in the status line what the core answers for `read` and `call`,
+    /// in place of what it answered before: what failed in front of the
+    /// notice that stands, and the first-hidden notice, which is long, behind
+    /// it, since the line is cut at the window's width.
+    fn say_capture(&mut self, read: CaptureRead, call: CaptureCall, cx: &mut Context<'_, Self>) {
+        let shown = cx.default_global::<FirstHiddenShown>();
+        let said = kyubi_core::capture::capture_notices(read, call, shown.0);
+        shown.0 = said.first_hidden_shown;
+        let first = said.window == Some(WindowNotice::FirstHidden);
+        let failed = capture::failures(said).join(". ");
+        let before = self.capture_said.take();
+        // The notice of the last call, if it is still in the line.
+        let stands = before.filter(|before| {
+            let line = self.notice.as_ref();
+            line.is_some_and(|line| line.serial().is(before.line))
+        });
+        if failed.is_empty() && !first {
+            if let Some(before) = stands {
+                // Nothing takes back the first-hidden notice but what takes
+                // any notice, while the window is hidden.
+                if before.first && call == CaptureCall::Excluded {
+                    self.capture_said = Some(before);
+                } else {
+                    self.notice = before.beside;
                 }
             }
-            Ok(Capture::Shown | Capture::Unsupported) => {}
-            // GPUI's test window has no Win32 handle, so on Windows every
-            // window of a view test would open with this message.
-            Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
-            Err(_) => {
-                self.also_notice("The window could not be hidden from screen capture");
-            }
+            cx.notify();
+            return;
         }
+        if let Some(before) = stands {
+            if !first && before.failed == failed {
+                self.capture_said = Some(before);
+                return;
+            }
+            self.notice = before.beside;
+        }
+        let beside = self.notice.take();
+        let mut line = failed.clone();
+        if let Some(beside) = &beside {
+            if !line.is_empty() {
+                line.push_str(". ");
+            }
+            line.push_str(beside);
+        }
+        if first {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(capture::NOTICE);
+        }
+        let line = if failed.is_empty() {
+            beside.as_ref().map_or_else(
+                || StatusLine::from(line.clone()),
+                |beside| beside.with_text(line.clone()),
+            )
+        } else {
+            StatusLine::failed(line)
+        };
+        self.capture_said = Some(CaptureSaid {
+            line: line.serial(),
+            failed,
+            first,
+            beside,
+        });
+        self.notice = Some(line);
         cx.notify();
+    }
+
+    /// The workspace leaves the window. Its status line goes with it, so a
+    /// first-hidden notice that still stands there is owed to the next one
+    /// (B471): the notice speaks of the window.
+    fn hand_back_first_hidden(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(said) = self.capture_said.take_if(|said| said.first) else {
+            return;
+        };
+        let line = self.notice.as_ref();
+        if line.is_some_and(|line| line.serial().is(said.line)) {
+            self.notice = said.beside;
+            cx.set_global(FirstHiddenShown(false));
+        }
     }
 
     /// Asks the core which theme mode to use and applies it (AP-1). The

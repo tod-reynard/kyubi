@@ -53123,7 +53123,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
-### 2026-12-23, Screen-capture exclusion (the notices), not verified
+### 2026-12-23, Screen-capture exclusion (the notices), verified
 
 - **Component and properties**:
   [23. Screen-capture exclusion](verification.md#23-screen-capture-exclusion),
@@ -53133,7 +53133,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [the entry of 2026-12-01](#2026-12-01-network-decisions-redirect-hops-the-socks-port-and-screen-capture-exclusion-verified),
   are unchanged but for one doc comment: `CaptureRead::Failed` also
   covers a value that stands in for one that could not be read (D147).
-  Specified and frozen; not audited and not proved.
+  Specified, audited and verified the same day.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -53142,8 +53142,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent (Claude Code harness, cloud container), at
-  a reasoning-effort setting of 8. No switch of model; no subagent was
-  started.
+  a reasoning-effort setting of 8. The audit, `claude-fable-5-2`, as the
+  verus-auditor. The body, `claude-opus-5-6` in the session that built
+  the shell, which wrote none of the spec's clauses.
 
 - **Size**: one specification function, one contract over a stub, three
   types and three lemmas with empty bodies: 211 lines added to
@@ -53158,7 +53159,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   12 verified, 0 errors, also without the clause that names that
   function; so the statements can be met, and the literal clauses alone
   fix the answer. Clippy with all targets, rustdoc and the API scan are
-  clean on `kyubi-core`. The unfocused gate was not run.
+  clean on `kyubi-core`. The body was then written in one attempt: 12
+  verified, 0 errors on the module.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -53192,11 +53194,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `!hide` for `hide`; (11) the flag handed back as it came; (12)
   `read_failed` negated; (13) nothing said at all, the stub.
 
-- **Second check**: missing, for SC-1 to SC-4 too, which had no row. The
-  test owed is described in the component's new row in verification.md's
-  *Property tests in the shell*, for neither Verus role (D77), and is an
-  item of `TODO.md` ("The property test of the screen-capture
-  decisions").
+- **Second check**: `capture_notices_tests` in `kyubi-ui` (2026-12-23),
+  by an agent of neither Verus role that did not read the specification:
+  all five reads, all fifty inputs and all runs of three calls. It
+  passed at once. The test is described in the component's new row in
+  verification.md's *Property tests in the shell*.
 
 - **Human help**: none.
 
@@ -53215,13 +53217,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the shell passes `Value(true)` for it and would then give the advice
   SC-5 forbids; and the section asks the shell to take an earlier
   answer's text out of the line. On the high-stakes list: the owner has
-  not read the top-level statements yet. The audit (D89) is to come. Not
-  reviewed by a person.
+  not read the top-level statements yet. Not reviewed by a person. The
+  audit (D89) found the clauses tight and four points about what the
+  shell passes. (1) The first-hidden notice counted as shown in a
+  workspace that is never drawn: bug B471, now an obligation of the
+  shell with its test. (2) When a value in force counts as not read was
+  left open: section 23 now says it, from the resolver's own report, and
+  `Inspection::stands_in` reads it there. (3) `HideFailed` claimed more
+  than is known: its words are hedged. (4) A failed read is also said on
+  a platform that hides nothing: kept, since it is true and rare.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the body, the verus-prover's; what the shell
-  passes and shows (section 23, *Not proved*).
+- **Left unverified**: what the shell passes and shows (section 23,
+  *Not proved*).
 
-- **Notes**: for the prover. No hint was needed beyond the body. The
-  planned caller is `Workspace::apply_capture`, in the same work.
+- **Notes**: no hint was needed. The caller is
+  `Workspace::apply_capture`.

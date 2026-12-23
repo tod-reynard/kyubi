@@ -18,6 +18,7 @@
 //! [`apply`] says so.
 
 use gpui::Window;
+use kyubi_core::capture::{CaptureNotices, WindowNotice};
 
 /// What [`apply`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +106,34 @@ mod platform {
     }
 }
 
+/// Whether this process has shown the first-hidden notice (D42). Nothing
+/// keeps it between runs yet: the window state file of D32 does not exist.
+#[derive(Default)]
+pub(crate) struct FirstHiddenShown(pub(crate) bool);
+
+impl gpui::Global for FirstHiddenShown {}
+
 /// The notice shown the first time in a process that a window is hidden
 /// from capture (D42). It names the setting that turns it off.
 pub const NOTICE: &str = "This window is hidden from screenshots, screen sharing and Windows Recall. \
      To show it, set privacy.screen_capture.exclude to false.";
+
+/// What the status line says failed, one sentence without its full stop for
+/// each failure; empty when nothing did. The first-hidden notice is none.
+pub(crate) fn failures(notices: CaptureNotices) -> &'static [&'static str] {
+    const UNREAD: &str = "The screen-capture setting could not be read";
+    const HIDE: &str = "The window could not be hidden from screen capture and may be open to it";
+    const SHOW: &str =
+        "The window could not be opened to screen capture and may still be hidden from it";
+    match (notices.read_failed, notices.window) {
+        (_, Some(WindowNotice::StaysHidden)) => {
+            &["The screen-capture setting could not be read; the window stays hidden from capture"]
+        }
+        (true, Some(WindowNotice::HideFailed)) => &[UNREAD, HIDE],
+        (true, Some(WindowNotice::ShowFailed)) => &[UNREAD, SHOW],
+        (true, Some(WindowNotice::FirstHidden) | None) => &[UNREAD],
+        (false, Some(WindowNotice::HideFailed)) => &[HIDE],
+        (false, Some(WindowNotice::ShowFailed)) => &[SHOW],
+        (false, Some(WindowNotice::FirstHidden) | None) => &[],
+    }
+}
