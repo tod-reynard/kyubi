@@ -353,6 +353,7 @@ pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&st
             name: Arc::from(name),
             bytes: Some(3),
             captioned: caption.is_some(),
+            text: kyubi_core::text_file::text_claim(name, ""),
         });
     }
     row

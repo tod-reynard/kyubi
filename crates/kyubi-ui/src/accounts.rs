@@ -793,6 +793,8 @@ impl AccountModel {
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // And a text file's first lines to its card (`workspace/texts.rs`).
+            | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).

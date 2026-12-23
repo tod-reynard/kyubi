@@ -3107,6 +3107,22 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] Text files, component 124 (TF-1 to TF-21;
+      [verification.md §124](docs/verification.md#124-text-files)), and
+      RF-7 as amended for them. `kyubi-core::text_file` was specified on
+      2026-12-23 for
+      [D570 and D571](docs/architecture.md#decision-records); its spec
+      was audited ([D89](docs/architecture.md#decision-records)) and
+      frozen again that day. The verus-prover wrote the bodies and
+      proved every property the same day, `Limits::document()` and RF-7
+      with them (ledger entry "Text files, and opening one, verified").
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained. The limits wait for
+      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      variation selectors for
+      [Q861](docs/open-questions.md#for-the-user).
+
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
       `notifications.show_encrypted_text`, choosing a lower content or
@@ -3233,36 +3249,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] Text files, component 124 (TF-1 to TF-21;
-      [verification.md §124](docs/verification.md#124-text-files)), and
-      RF-7 as amended for them. `kyubi-core::text_file` was specified on
-      2026-12-23 for
-      [D570 and D571](docs/architecture.md#decision-records); its spec
-      was audited ([D89](docs/architecture.md#decision-records)) and
-      frozen again that day. Its eleven functions are stubs that claim,
-      fetch, accept, draw, render and highlight nothing,
-      `Limits::document()` gives a message's limits, and `message_opens`
-      does nothing for a text file. Left: the bodies and their proofs,
-      and the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when
-      `just verify` passes with every property proved and the mutation
-      pass has run with each survivor fixed or explained. The limits
-      wait for [Q860](docs/open-questions.md#for-the-user), and the
-      joiners and variation selectors for
-      [Q861](docs/open-questions.md#for-the-user).
-
-- [ ] The property test of text files (TF-1 to TF-21;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
-      the row "Text files"), by neither Verus role
-      ([D77](docs/architecture.md#decision-records)). The
-      verus-specifier wrote the rule on 2026-12-23 and nothing checks it
-      apart from them. The session that builds D570 plans it for the
-      same change, from D570, D571 and the prose of the properties,
-      without reading the specification functions. What it covers is in
-      the row, `message_opens` for a text file and `Limits::document()`
-      with it. Done when it fails on the frozen spec's stub bodies and
-      passes on the proved ones.
 
 ## Testing and automation
 
@@ -5604,6 +5590,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and each difference is ruled out in the core or named in
       [verification.md §17](docs/verification.md#17-attachment-decisions).
 
+- [ ] A fuzzer over Markdown files
+      ([D571](docs/architecture.md#decision-records), B570, B573).
+      *Problem:* the bounds on a hostile file are tested with files
+      written by hand, and two ways round them were found by reading.
+      *Intended outcome:* a target beside `formatted_body` that gives
+      `markdown_file::file_tokens` files of up to 256 KiB and judges by
+      the time and the memory of each input. *Done when* it runs
+      nightly.
+
+- [ ] What the view of text files leaves out
+      ([D570](docs/architecture.md#decision-records), 2026-12-23).
+      *Problem:* a file in the viewer cannot be searched, its text
+      cannot be selected without the mouse, a file in another encoding
+      than UTF-8 or UTF-16 is refused, and the columns of a table in a
+      document are not aligned as its Markdown says, since the
+      sanitizer's model has no alignment, and the rows of a table past
+      the 500th are lines of text, as in a message, though a document
+      draws a table in parts. *Intended outcome:* each built, or ruled
+      out with a reason. *Done when* each of the five is one or the
+      other.
+
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
       [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
@@ -7012,6 +7019,19 @@ to a verified rule begins with the verus-specifier.
       and 300 walks of another seed in the cloud container. What the
       dump does not carry, the `accessibility_id`s, stays with the
       live-window test.
+
+- [x] Text files on their cards and in the media viewer
+      ([D570, D571](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#text-files-in-the-viewer)),
+      and the property test of component 124 (TF-1 to TF-21). Done
+      2026-12-23: a text file's card has its first lines, and the viewer
+      shows the whole of it with numbers and highlighting, or a Markdown
+      file rendered through the messages' sanitizer, with nothing
+      fetched. Proved: TF-1 to TF-21. Tested: `kyubi-ui`'s
+      `view_tests/text_files.rs` and `tests/core/text_file.rs`, which
+      fails in all 15 tests on the frozen spec's stub bodies and passes
+      on the proved ones; `kyubi-matrix`'s `it::texts` and
+      `markdown_file`. Seen in the running app on Linux, light and dark.
 
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),

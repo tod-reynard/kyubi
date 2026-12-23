@@ -72,11 +72,15 @@ pub fn markdown_view(bytes: usize, depth: usize, raw: usize) -> (view: MarkdownV
         view == MarkdownView::TooMuchHtml <==> bytes <= 262_144 && depth <= 64 && raw > 2000,
         view == MarkdownView::Rendered <==> bytes <= 262_144 && depth <= 64 && raw <= 2000,
 {
-    // A stub (D71): the verus-prover writes the body. It renders nothing.
-    let _ = bytes;
-    let _ = depth;
-    let _ = raw;
-    MarkdownView::TooLarge
+    if bytes > MARKDOWN_BYTES {
+        MarkdownView::TooLarge
+    } else if depth > MARKDOWN_DEPTH {
+        MarkdownView::TooDeep
+    } else if raw > MARKDOWN_RAW {
+        MarkdownView::TooMuchHtml
+    } else {
+        MarkdownView::Rendered
+    }
 }
 
 /// TF-20 in values: each bound and one past it, and which is named of several.
@@ -132,10 +136,7 @@ pub fn line_highlighted(before: usize, line: usize) -> (highlighted: bool)
         highlighted == spec_line_highlighted(before as int, line as int),
         highlighted <==> line <= 2000 && before as int + line as int <= 1_048_576,
 {
-    // A stub (D71): the verus-prover writes the body. It colours nothing.
-    let _ = before;
-    let _ = line;
-    false
+    line <= HIGHLIGHT_LINE_BYTES && before <= HIGHLIGHT_BYTES - line
 }
 
 /// TF-21. Once a line ends past the first MiB, no line after it is

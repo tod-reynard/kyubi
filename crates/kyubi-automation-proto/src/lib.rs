@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 68;
+pub const PROTOCOL_VERSION: u32 = 69;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -480,20 +480,31 @@ pub struct SwitcherSnapshot {
 /// The open media viewer (D301).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ViewerSnapshot {
-    /// The panel whose image it shows.
+    /// The panel whose image or text file it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// The row the file is in, as `msg:<k>`; none for the picture of a
     /// person view (protocol 51).
     pub row: Option<String>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
+    /// `failed`.
     pub image: String,
+    /// What a text file is shown as (D570, protocol 61): `text`, or for a
+    /// Markdown file `document` or `source`
+    /// (`media_viewer::ToggleSource`); none for an image, and until it is
+    /// there.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The number of the line at the top of a text file (protocol 61); none
+    /// while a document is shown.
+    #[serde(default)]
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -2081,6 +2092,11 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the card of a file that claims to be text shows of it (D570,
+    /// protocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,
+    /// `not_text` or `failed`; none for any other row.
+    #[serde(default)]
+    pub text: Option<String>,
     /// What the message's file gives away (D580, protocol 64); none for a
     /// row without a file that was sent.
     #[serde(default)]

@@ -442,7 +442,7 @@ impl Workspace {
                         .flex_col()
                         .px(scaled(14.))
                         .children(self.render_confirms(p, model))
-                        .children(self.render_link_ask(p))
+                        .children(self.render_link_ask(p, false))
                         .children(self.render_leaving(p, "timeline"))
                         .children(self.render_rooms_question(p, "timeline"))
                         .children(self.render_acting(p, "timeline", cx))

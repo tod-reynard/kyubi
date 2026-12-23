@@ -56168,6 +56168,112 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   well formed. Until the proof lands no file claims to be text, so
   everything stays as it was before D570.
 
+### 2026-12-23, Text files, and opening one, verified
+
+- **Component and properties**:
+  [124. Text files](verification.md#124-text-files), TF-1 to TF-21, in
+  `kyubi-core::text_file`; `Limits::document()` of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer); and
+  RF-7 of [97. Received files](verification.md#97-received-files) as
+  amended, against the spec frozen in `39517052` and laid out in
+  `0bf1eddc`. Proved: all of them, that is the contracts of the thirteen
+  functions and the 43 public lemmas. Not proved: none. The entry of the
+  specification is
+  ["Text files, and opening one, not verified"](#2026-12-23-text-files-and-opening-one-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model,
+    no subagent, no escalation to the specifier.
+
+- **Size**: counted by a script (not committed) as non-blank,
+  non-comment lines of the four files: 512 exec, 558 specification,
+  2,944 proof functions, and 309 contracts, invariants and proof blocks
+  of exec functions. Ratio of the rest to exec about 7.4 to 1. More than
+  half of the proof lines are lists and texts written out letter by
+  letter. New: 24 private exec functions, seven private specification
+  functions, 47 private lemmas, and in `id_escape` two crate-private
+  lemmas on the length and the values of an escape; `escape` and
+  `lemma_escape` there became crate-private.
+
+- **Effort**: one session of about an hour. The pinned release ran in
+  the cloud container, on a crate root that declares `id_escape` and
+  `text_file` alone, 6 to 30 s a run. The bodies came first, in
+  `ae4b1ee3`, and no proof changed an answer. Failed runs, by cause:
+  - The bodies before their invariants, 34 errors, as expected; run
+    again on CI by `check-verus` 51326751082 of `52e2a90f`, 7,720
+    verified and 34 errors.
+  - `claim.rs`: two runs. A `nat` where an `int` was wanted; and five
+    types that do not begin with `text/`, which needed the first
+    character that differs.
+  - `rows.rs`: five runs. The resource limit in five lemmas over the
+    list of rows, from a quantifier over a row and the one before it,
+    which fed itself; a step for an empty row, one for a card's tenth
+    row and one for what two texts share; and the rows in values, where
+    `by (compute)` did not end and fuel for a whole text at once was too
+    much for eight characters.
+  - The trim, one hint of each function in every run, took out 62
+    assertions and lemma calls. Those of `text_rows`, `text_card`,
+    `lemma_rows`, `lemma_card_beside_rows` and
+    `lemma_tf15_a_row_ends_where_it_must` were put back: without them
+    the functions verified, and then failed or took up to five times as
+    much after a harmless edit.
+
+  The gate on the final text, in the container:
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,803 verified, 0 errors. The heaviest function of the component takes
+  7.6 million rlimit units of its 30, `lemma_rows`.
+  `scripts/verus-api-check.py`: 0 findings in 680 files; clippy clean.
+  On CI, `check-verus` 51334026107 of `2f996f91` passed with the same
+  count, and `check` 51334026070 passed.
+
+- **Exec bugs a failed proof exposed**: none; no body gave a wrong
+  answer. The bodies were run before their proofs on what the lemmas
+  state in values, with the same answers.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. Since `text_rows` verified with nearly no
+  hints during the trim, one check that its context is sound was made:
+  `false` asserted in its loop is refused.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `by (compute)` over a recursive function
+  on a list of characters did not end within 200 s.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: a script compared each item
+  of the seven files with `0bf1eddc`, white space and trailing commas
+  aside. It found no statement false or unprovable, and noticed no slip
+  or misreading that the spec lets through. The owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 124 lists under *Not proved*.
+
+- **Notes**: what no clause states was measured in a release build in
+  the container: `text_rows` over 4,194,304 characters (line ends alone,
+  one word, words of 100 letters, Persian letters) in windows of 1, 80,
+  1,000,000 and `usize::MAX` cells took 34 to 127 ms. `row_end` looks at
+  a character at most twice: what stands behind a row's last space is
+  read again for the next row, which has no space there to break at.
+  `text_card` stops at the end of the tenth line, or at the cut in it.
+
 ### 2026-12-23, Sealed settings, not verified
 
 - **Component and properties**:

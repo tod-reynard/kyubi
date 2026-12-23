@@ -2173,9 +2173,11 @@ impl Limits {
             limits.max_spans == 65_536,
             limits.max_text == 1_048_576,
     {
-        // A stub (D71): the verus-prover writes the body. It gives a message's
-        // limits, which are smaller.
-        Self::standard()
+        Limits {
+            max_depth: RICH_TEXT_MAX_DEPTH,
+            max_spans: DOCUMENT_MAX_SPANS,
+            max_text: DOCUMENT_MAX_TEXT,
+        }
     }
 }
 

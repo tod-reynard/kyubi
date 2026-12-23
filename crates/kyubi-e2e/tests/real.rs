@@ -385,6 +385,7 @@ impl Kyubi {
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
+                | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)

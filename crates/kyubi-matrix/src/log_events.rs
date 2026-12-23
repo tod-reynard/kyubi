@@ -323,6 +323,10 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// The beginning of a text file the UI asked for was loaded or not;
+/// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
+/// `too_large`, `not_text` or `failed`.
+pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -336,8 +340,8 @@ pub const ACCOUNT_FILE: &str = "account.file";
 /// `saved`, `unmarked` (saved, without the system's mark of a file from the
 /// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
-/// An image was fetched for the media viewer, or not; `outcome` is as
-/// `account.preview`'s.
+/// An image or a text was fetched for the media viewer, or not; `outcome` is
+/// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
@@ -1012,6 +1016,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
     },

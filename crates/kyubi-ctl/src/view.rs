@@ -124,6 +124,8 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
         window = window.child(
             node.attr("panel", viewer.panel.to_string())
                 .attr("image", viewer.image.clone())
+                .attr_opt("text", viewer.text.clone())
+                .attr_opt("line", viewer.line.map(|line| line.to_string()))
                 .attr_opt("scale", viewer.scale.map(|scale| scale.to_string()))
                 .attr_opt("place", place),
         );
@@ -206,6 +208,7 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
         .attr_opt("image", rich.image.clone())
         .attr_opt("quote", rich.quote.clone())
         .attr_opt("file", rich.file.clone())
+        .attr_opt("text_file", rich.text.clone())
 }
 
 /// A link's question, while it waits.

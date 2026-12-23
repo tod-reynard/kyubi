@@ -8037,6 +8037,61 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+// Text files (TF-1 to TF-21): kinds, sizes and places, never the text.
+debug_variants!(crate::text_file::TextClaim {
+    Nothing,
+    Text,
+    Markdown
+});
+debug_variants!(crate::text_file::TextFetch {
+    Stored,
+    Fetch,
+    NotLoaded,
+    TooLarge,
+    NotText
+});
+debug_variants!(crate::text_file::TextCode {
+    Utf8,
+    Utf16Le,
+    Utf16Be
+});
+debug_variants!(crate::text_file::CharShown { Itself, Tab, Named });
+debug_variants!(crate::text_file::MarkdownView {
+    Rendered,
+    TooLarge,
+    TooDeep,
+    TooMuchHtml
+});
+
+impl fmt::Debug for crate::text_file::SentText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentText")
+            .field("claimed", &self.claimed)
+            .field("refused", &self.refused)
+            .field("pending", &self.pending)
+            .field("size", &self.size)
+            .field("opened", &self.opened)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::TextRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextRow")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("line", &self.line)
+            .field("first", &self.first)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::RowModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowModel").finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::levels::Level {
     All,
     Mentions,
@@ -8156,61 +8211,6 @@ debug_variants!(crate::replied::DraftStep {
     Wait,
     Refuse
 });
-
-// Text files (TF-1 to TF-21): kinds, sizes and places, never the text.
-debug_variants!(crate::text_file::TextClaim {
-    Nothing,
-    Text,
-    Markdown
-});
-debug_variants!(crate::text_file::TextFetch {
-    Stored,
-    Fetch,
-    NotLoaded,
-    TooLarge,
-    NotText
-});
-debug_variants!(crate::text_file::TextCode {
-    Utf8,
-    Utf16Le,
-    Utf16Be
-});
-debug_variants!(crate::text_file::CharShown { Itself, Tab, Named });
-debug_variants!(crate::text_file::MarkdownView {
-    Rendered,
-    TooLarge,
-    TooDeep,
-    TooMuchHtml
-});
-
-impl fmt::Debug for crate::text_file::SentText {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentText")
-            .field("claimed", &self.claimed)
-            .field("refused", &self.refused)
-            .field("pending", &self.pending)
-            .field("size", &self.size)
-            .field("opened", &self.opened)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::text_file::TextRow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TextRow")
-            .field("from", &self.from)
-            .field("to", &self.to)
-            .field("line", &self.line)
-            .field("first", &self.first)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::text_file::RowModel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RowModel").finish_non_exhaustive()
-    }
-}
 
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {

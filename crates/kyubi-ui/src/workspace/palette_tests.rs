@@ -184,6 +184,14 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("media_viewer::PanRight", &[]),
     ("media_viewer::PanUp", &[]),
     ("media_viewer::PanDown", &[]),
+    ("media_viewer::PageUp", &[]),
+    ("media_viewer::PageDown", &[]),
+    ("media_viewer::HalfPageUp", &[]),
+    ("media_viewer::HalfPageDown", &[]),
+    ("media_viewer::Top", &[]),
+    ("media_viewer::Bottom", &[]),
+    ("media_viewer::CopyText", &[]),
+    ("media_viewer::ToggleSource", &[]),
     ("media_viewer::Save", &[]),
     ("media_viewer::Retry", &[]),
     ("media_viewer::ShowDetails", &[]),
@@ -413,7 +421,7 @@ const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
 
 /// The media viewer closes as the palette opens, so the palette is never
 /// asked what works in it.
-const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input";
+const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input && !link_asking";
 
 /// Whether `when` holds in every context `context` does. GPUI's
 /// `is_superset` never takes an alternative inside `context` apart, so a

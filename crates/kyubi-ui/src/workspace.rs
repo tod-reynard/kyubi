@@ -263,7 +263,10 @@ pub(crate) mod status_bar;
 mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
+mod text_line;
+mod text_page;
 mod text_select;
+mod texts;
 mod thread_reactions;
 mod thread_rows;
 mod threads;
@@ -530,6 +533,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The first lines of text files in messages (`texts.rs`).
+    texts: texts::TextsUi,
     /// What the files of messages give away (`file_facts.rs`).
     file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
@@ -828,6 +833,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            texts: texts::TextsUi::new(cx),
             file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
@@ -1609,6 +1615,7 @@ impl Workspace {
         // (`privacy.media`).
         self.avatars.ask_again(None);
         self.previews.ask_again(None);
+        self.texts.ask_again(None);
         // And whether a file is looked at, or marked, is one.
         self.file_facts.ask_again(None, None);
         self.data_revision += 1;
@@ -5594,10 +5601,11 @@ impl Render for Workspace {
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
             .children(self.render_status_bar(cx))
-            .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.viewer.clone())
+            // Over the viewer, whose elements it labels too.
+            .children(self.render_hints(cx))
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
@@ -5703,6 +5711,10 @@ impl Workspace {
                 answer,
             } => {
                 this.preview_answered(index, room, preview, answer);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::TextPreview { file, room, answer } => {
+                this.text_answered((index, room, file), answer, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
@@ -5884,6 +5896,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.texts.ask_again(Some(index));
                 this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);
                 // A restored panel that waits for this account is

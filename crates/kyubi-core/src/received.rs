@@ -415,11 +415,10 @@ pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
         opens == Opens::Nothing <==> file == MessageFile::None && !links,
 {
     match file {
-        MessageFile::Image => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text => Opens::Viewer,
         MessageFile::Other => Opens::Save,
         MessageFile::None if links => Opens::Link,
-        // A stub for `Text` (D71): the verus-prover gives it its own answer.
-        MessageFile::Text | MessageFile::None => Opens::Nothing,
+        MessageFile::None => Opens::Nothing,
     }
 }
 

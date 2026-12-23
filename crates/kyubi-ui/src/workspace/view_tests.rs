@@ -1927,6 +1927,8 @@ mod previews;
 
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+/// Text files on their cards and in the media viewer (D570, D571).
+pub(super) mod text_files;
 
 /// What the files of messages give away (D580 to D582).
 mod file_facts;

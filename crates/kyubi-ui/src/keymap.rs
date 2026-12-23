@@ -239,8 +239,12 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !
 const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
                           && !paste_asking";
 
-/// The media viewer, but for the emoji picker's field in it.
-const VIEWER: &str = "MediaViewer && !Input";
+/// The media viewer, but for the emoji picker's field in it, and while a link
+/// of a file asks nothing.
+const VIEWER: &str = "MediaViewer && !Input && !link_asking";
+
+/// The same while it shows a text file, whose rows are bound after the others.
+const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
 
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
@@ -814,7 +818,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // which the panel's context names `link_asking` while it waits.
     {
         use crate::workspace::link_actions as link;
-        const LINK: &str = "(Timeline || ThreadPanel || EventPanel) && link_asking && !Input";
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
+                            && link_asking && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
@@ -1700,6 +1705,24 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
+        // A text file has no size, and is read down (D570).
+        all("up", viewer::PanUp, VIEWED_TEXT),
+        all("down", viewer::PanDown, VIEWED_TEXT),
+        bare("k", viewer::PanUp, VIEWED_TEXT),
+        bare("j", viewer::PanDown, VIEWED_TEXT),
+        all("pageup", viewer::PageUp, VIEWED_TEXT),
+        all("pagedown", viewer::PageDown, VIEWED_TEXT),
+        all("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
+        all("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
+        all("home", viewer::Top, VIEWED_TEXT),
+        all("end", viewer::Bottom, VIEWED_TEXT),
+        bare("g g", viewer::Top, VIEWED_TEXT),
+        bare("shift-g", viewer::Bottom, VIEWED_TEXT),
+        bare("y", viewer::CopyText, VIEWED_TEXT),
+        bare("m", viewer::ToggleSource, VIEWED_TEXT),
+        standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
+        // As VS Code has it.
+        standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
     ];
     // What the file gives away (D580, D581).
     for context in [timeline, THREAD_ROW, event] {
