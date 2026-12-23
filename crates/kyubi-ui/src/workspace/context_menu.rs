@@ -36,6 +36,7 @@ use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
+use super::account_page::actions as account_actions;
 use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::membership::actions as membership;
@@ -1077,7 +1078,10 @@ impl Workspace {
         }
     }
 
-    /// The entries of the account at `account` on the rail, from 1.
+    /// The entries of the account at `account` on the rail, from 1: the same
+    /// menu on the rail and in the status bar. It has what is done every
+    /// day, and removing, which asks first. Deactivating is not in it
+    /// (D540).
     fn account_items(&self, items: &mut Items, account: usize) {
         let signed_in = account
             .checked_sub(1)
@@ -1094,8 +1098,26 @@ impl Workspace {
             "Show its rooms",
             navigator::BrowseAccount { account },
         );
-        items.named("verify", "Verification and recovery", verify);
         let of = Some(account);
+        items.line();
+        if self.uses_tor(account - 1) {
+            let circuit = account_actions::NewTorCircuit { account: of };
+            items.named("new_circuit", "New Tor circuit", circuit);
+        }
+        items.named(
+            "connection",
+            "Change the connection…",
+            account_actions::Connection { account: of },
+        );
+        items.named(
+            "devices",
+            "Show devices",
+            account_actions::Devices {
+                account: of,
+                device: None,
+            },
+        );
+        items.named("verify", "Verification and recovery", verify);
         if self.account_mute_holds(account - 1) {
             let unmute = quiet_actions::Unmute { account: of };
             items.named("unmute", "Take the mute off", unmute);
@@ -1109,8 +1131,8 @@ impl Workspace {
         items.line();
         items.named(
             "manage",
-            "Manage accounts",
-            workspace_actions::OpenAccountManager,
+            "Edit account",
+            account_actions::Edit { account: of },
         );
         if self.stage().is_some() {
             items.named(
@@ -1122,6 +1144,11 @@ impl Workspace {
                 },
             );
         }
+        items.named(
+            "remove",
+            "Remove from Kyubi…",
+            account_actions::Remove { account: of },
+        );
     }
 
     /// The entries of panel `raw`, by where it is: a dock's panel is not

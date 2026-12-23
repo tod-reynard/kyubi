@@ -2492,9 +2492,15 @@ A file goes to several rooms from its review dialog
 then uploaded for each room by that room's account, with its caption as
 the message.
 
+A message is forwarded to several rooms the same way
+([D235](architecture.md#decision-records)): the rooms are ticked in the
+list it is forwarded from, and the text goes with how it is read, so a
+room's `composer.markdown` does not apply to it.
+
 Tests: the module's gate and command, the actor's sends against
 `MatrixMockServer` (`account::broadcast`), and the picker and the run
-with two fake accounts (`workspace::view_tests::broadcast`).
+with two fake accounts (`workspace::view_tests::broadcast`,
+`forward_several`).
 
 ## Roadmap
 

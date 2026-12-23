@@ -22,17 +22,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kyubi_core::identity_reset::{
-    self as reset, ActRefusal, AskEnd, AuthStage, Authentication, CheckAnswer, CheckEnd, Given,
-    ResetAction, ResetInput, ResetStep, ServerAnswer, Stage, StepAnswer, StoreReads, StoredKey,
-    Why, ask_answer, authentication, check_answer,
+    self as reset, ActRefusal, AskEnd, Authentication, CheckAnswer, CheckEnd, Given, ResetAction,
+    ResetInput, ResetStep, ServerAnswer, Stage, StepAnswer, StoreReads, StoredKey, Why, ask_answer,
+    authentication, check_answer,
 };
 use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::{
     CrossSigningResetAuthType, CrossSigningResetHandle, recovery::RecoveryError,
 };
-use matrix_sdk::ruma::api::client::uiaa::{
-    AuthData, AuthType, MatrixUserIdentifier, UserIdentifier,
-};
+use matrix_sdk::ruma::api::client::uiaa::{AuthData, MatrixUserIdentifier, UserIdentifier};
 use matrix_sdk::{Client, Error};
 use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::mpsc;
@@ -519,20 +517,7 @@ fn wanted(handle: &CrossSigningResetHandle) -> Authentication {
         return authentication(true, &[]);
     };
     let info = info.auth_info();
-    let flows: Vec<Vec<AuthStage>> = info
-        .flows
-        .iter()
-        .map(|flow| {
-            let stages = flow.stages.iter();
-            stages
-                .map(|stage| AuthStage {
-                    password: *stage == AuthType::Password,
-                    completed: info.completed.contains(stage),
-                })
-                .collect()
-        })
-        .collect();
-    authentication(false, &flows)
+    authentication(false, &super::deed::flows(info))
 }
 
 /// Offers the keys again with the user's password.

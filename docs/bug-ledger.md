@@ -61,11 +61,11 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 134: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B610 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 141: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B541, B542, B544, B545, B610 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 49: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 15: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 16: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 13: B7, B51, B130, B141, B240, B262, B300, B356, B380, B459, B490, B510, B612 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 14: B7, B51, B130, B141, B240, B262, B300, B356, B380, B459, B490, B510, B543, B612 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 10: B6, B80, B127, B212, B215, B220, B302, B320, B321, B611 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -3899,6 +3899,64 @@ found is answered under I or V, which would have come before it.
   their account stops before they act on a report and before they start
   a queue, and the task that follows the queues ends before they are
   switched off.
+
+### B187. 2026-12-23, a file forwarded to several rooms goes after its review was closed
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::attachment_review` and
+  `workspace::broadcast`, unverified shell.
+- **What goes wrong**: "Send to N rooms" copied the file and its caption
+  and then asked the accounts for their rooms, which takes up to 3 s
+  where one is stuck. Meanwhile the review stayed open and took keys:
+  closed, it did not stop the file, and a caption changed there was
+  lost.
+- **Since**: D235's first commit, which never reached `master`. From the
+  picker of rooms it could not happen, since that covers the review.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with accounts that answer late,
+  judged by "what the user closed or took back sends nothing".
+- **Regression test**: `forward_several::`
+  `a_file_whose_review_is_closed_goes_nowhere` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the review is held as it
+  is from the press on, and closing it ends the send.
+
+### B188. 2026-12-23, a ticked room whose account goes offline looks unticked and still counts
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::broadcast`, unverified shell.
+- **What goes wrong**: the list a message is forwarded from drew the box
+  empty, as for any room that cannot receive, while the room stayed
+  among the ticked ones. It could not be unticked, and got the message
+  if its account was back in time.
+- **Since**: D235's first commit, which never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with accounts that go offline
+  between two steps, judged by "the boxes drawn as ticked are the rooms
+  the button counts".
+- **Regression test**: `forward_several::`
+  `a_ticked_room_that_goes_offline_can_be_unticked` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the box shows the tick
+  and the reason, and takes the tick away.
+
+### B189. 2026-12-23, a message deleted while the send-as question is open is forwarded
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::forward` and
+  `workspace::broadcast`, unverified shell.
+- **What goes wrong**: the text was copied before the question that asks
+  whether several accounts may send, which can stay open for as long as
+  the user likes. A message deleted or edited by then went out as it had
+  been. "Back" also looked for the message at its old place in the
+  timeline, so older messages that had come before it lost the ticks.
+- **Since**: D235's first commit, which never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with messages deleted and edited
+  between two steps, judged by "what is sent is what a panel shows when
+  it is sent".
+- **Regression test**: `forward_several::`
+  `the_message_is_looked_at_again_after_the_question` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the row is found by its
+  key and read again before the first send.
 
 ### B230. 2026-12-22, a confirmation given before the findings are known counts
 
@@ -8067,6 +8125,147 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-ui`'s `reading_tests`, a case of its own
   and the random runs.
 - **Fixed by**: this entry's commit.
+
+### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: "Connect as before", and another address for the
+  same kind of connection, were announced as "through new Tor circuits",
+  since the text was guessed from the connection's kind being the same.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: none: that a sentence is true is
+  judged by who wrote it. The change's own tests (E) had not read it.
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `a_new_actor_is_told_as_what_it_is_for`.
+- **Fixed by**: this entry's commit: the text follows what was asked
+  for.
+
+### B541. 2026-12-23, the devices listed are not the selected account's
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::account_manager`, unverified
+  shell.
+- **What goes wrong**: with one account's devices listed, an action that
+  named another account selected that one and left the list, whose "Sign
+  out all others" still meant the first.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) over an account manager, judged by
+  "what a panel shows and what its buttons act on is one account". The
+  walk does not judge that.
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `the_list_is_the_selected_accounts`.
+- **Fixed by**: this entry's commit: every selection drops another
+  account's list.
+
+### B542. 2026-12-23, an account left stopped starts in the open by itself
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::{restart, manager}`, unverified
+  shell.
+- **What goes wrong**: an account whose change from `direct` could not
+  be written stays stopped (AE-3). Moving it to another profile, also in
+  vain, or connecting its profile again started it directly.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) with writes that fail, judged by
+  AE-3 over every start and not only the restart's own.
+- **Regression test**: `kyubi-matrix`'s `tests/edit_account.rs`:
+  `a_connection_that_cannot_be_written_leaves_the_account_stopped`.
+- **Fixed by**: this entry's commit: the manager holds such accounts for
+  as long as it runs, and lists them as stopped.
+
+### B543. 2026-12-23, `network.require_tor` misses an account between two actors
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::restart` and `kyubi-ui`'s
+  `workspace::require_tor`, unverified shell.
+- **What goes wrong**: a restart kept the settings it began with. Turned
+  on while the old actor ended, the setting stopped only that one, and
+  the next connected without Tor until another setting was written.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: an interleaving test
+  ([C](#checks-the-entries-call-for)) of a settings write and a restart,
+  judged by NP-4.
+- **Regression test**: `kyubi-matrix`'s `tests/edit_account.rs`:
+  `require_tor_reaches_an_account_that_restarts`.
+- **Fixed by**: this entry's commit: the restart hears of it, and the
+  window checks each new actor.
+
+### B544. 2026-12-23, a deactivation that was sent is forgotten with its panel
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::deed_dialog`, unverified shell.
+- **What goes wrong**: closing the panel, or `escape` in the moment
+  before the actor said that the request was out, dropped the question.
+  Its end was never told, and the account could be restarted or removed
+  under it.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) that closes panels between a
+  request and its answer, judged by "every request that cannot be taken
+  back has an outcome that is told" (AE-10).
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `a_yes_cannot_be_taken_back`, `a_request_outlives_its_panel`.
+- **Fixed by**: this entry's commit: the window keeps what is out by
+  itself, from the yes on, and the actor counts as busy.
+
+### B545. 2026-12-23, an account that is being removed can be started again
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: "Connect as before" by name did not ask whether
+  something else was changing the account, so that an actor could start
+  on stores that a removal was deleting.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) that runs every action while a
+  removal runs, judged by "one act on an account at a time".
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `an_unsettled_account_opens_nothing`,
+  `an_actor_for_a_removed_account_is_stopped`.
+- **Fixed by**: this entry's commit: it is refused, and an actor that
+  comes too late is stopped.
+
+### B546. 2026-12-23, an account without a network waits for its list of devices
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::actor`, unverified shell.
+- **What goes wrong**: before the devices were asked for, the actor's
+  own loop asked the server a second question, whose answer nobody used,
+  with the SDK's retries. Offline, an account without a cross-signing
+  identity did nothing else until that gave up.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) with random commands, judged by "a
+  command that needs no server is answered within its bound".
+- **Regression test**: none: the question is gone.
+- **Fixed by**: this entry's commit: nothing about the devices is
+  awaited in the loop.
+
+### B547. 2026-12-23, a refusal for what is still being sent is remembered for ever
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: the first try to reconnect an account that is
+  sending is refused, and the second goes ahead. The second could come
+  hours later, while something else was being sent.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: none that is general: the design gives
+  the time limit for a profile's end, and one sentence did not say it
+  for this.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: the limit of 30 s that `stage.rs`
+  has.
 
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 

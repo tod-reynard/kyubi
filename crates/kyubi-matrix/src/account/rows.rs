@@ -31,7 +31,8 @@ use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, MxcUri, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
+    DeviceId, EventId, MxcUri, OwnedDeviceId, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId,
+    RoomId, UInt, UserId,
 };
 use matrix_sdk::{QueueWedgeError, RoomHero};
 use matrix_sdk_ui::room_list_service::RoomListItem;
@@ -43,6 +44,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::avatars::{AvatarKey, Face, seed};
+use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
@@ -1034,6 +1036,11 @@ struct KeysInner {
     /// By everything the event says of the file, as `previews` is.
     files: HashMap<String, FileKey>,
     sent_files: HashMap<FileKey, Arc<SentFile>>,
+    /// The events of list entries that were opened on their own.
+    opened: HashMap<RowKey, OwnedEventId>,
+    /// The account's own devices, as its homeserver lists them.
+    devices: HashMap<OwnedDeviceId, DeviceKey>,
+    device_ids: HashMap<DeviceKey, OwnedDeviceId>,
     /// The account's own user, whose reactions are marked.
     own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
@@ -1053,6 +1060,51 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// Forgets the rows, for the account's next actor: it numbers its
+    /// timelines' items from 0 again, so a row of it would otherwise get the
+    /// key of another event. The keys of rooms, people, files and devices
+    /// stay, and so does which row last stood for an event, from which
+    /// [`Self::carry`] tells the window what its rows have become.
+    pub(super) fn forget_rows(&self) {
+        self.inner.lock().unwrap().rows.clear();
+    }
+
+    /// The event of list entry `entry`, which was looked up as `event` just
+    /// now, or by an earlier opening of it.
+    pub(super) fn opened(
+        &self,
+        entry: RowKey,
+        event: Option<OwnedEventId>,
+    ) -> Option<OwnedEventId> {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(event) = &event {
+            inner.opened.insert(entry, event.clone());
+        }
+        event.or_else(|| inner.opened.get(&entry).cloned())
+    }
+
+    /// A number no key of this table has.
+    pub(super) fn fresh(&self) -> u64 {
+        self.inner.lock().unwrap().fresh()
+    }
+
+    /// The key of the account's device `device`, made on first sight.
+    pub fn device(&self, device: &DeviceId) -> DeviceKey {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(key) = inner.devices.get(device) {
+            return *key;
+        }
+        let key = DeviceKey(inner.fresh());
+        inner.devices.insert(device.to_owned(), key);
+        inner.device_ids.insert(key, device.to_owned());
+        key
+    }
+
+    /// The device a key names, if it was made here.
+    pub(crate) fn device_id(&self, key: DeviceKey) -> Option<OwnedDeviceId> {
+        self.inner.lock().unwrap().device_ids.get(&key).cloned()
+    }
+
     /// The key of `room`, made on first sight.
     pub fn room(&self, room: &RoomId) -> RoomKey {
         let mut inner = self.inner.lock().unwrap();

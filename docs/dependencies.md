@@ -1185,18 +1185,47 @@ marked.
 
 ### Acceptance rule
 
-**Proposed** (2026-12-18), from the owner's leaning of the same day;
-[Q363](open-questions.md#for-the-user) asks the owner to accept or
-adjust it. A crate with unsafe or C code beneath it is accepted when it
-is large, actively maintained and itself audited: matrix-rust-sdk is the
-case, and replacing it for purity would be worse. A small or
-unmaintained crate is replaced with kyubi's own verified, pure-Rust code
-where what kyubi uses of it could be written over plain data
-([D15](architecture.md#decision-records)). The rule applies to every
-locked crate of both workspaces, at each dependency change and at the
-monthly `cargo update` ([Bump cadence](#bump-cadence)).
+**Decided** ([D842](architecture.md#decision-records), the owner,
+2026-12-23), as a guideline to weigh each dependency against and not as
+a hard rule. The signals and classes below say where to look first. They
+decide nothing alone: a crate is judged on its own merits, and a
+judgement that departs from its class says why.
 
-Each crate is measured on these signals, each from a named source:
+- **At one end, what kyubi must not write itself.** A Matrix library,
+  its cryptography above all, and a UI toolkit are far too large, and a
+  first version of kyubi's own would be worse than what many people use
+  and read. Kyubi takes these with the unsafe and C code beneath them,
+  audited or not. It prefers the audited and the widely used, and asks
+  what safety it can add on top: a sandbox
+  ([D841](architecture.md#decision-records)), limits and checks on what
+  goes in and comes out, fewer features, fuzzing, its own review.
+- **At the other end, what kyubi should write itself.** A crate that is
+  small enough to be easily written over plain data, and that is little
+  used, inactive or unaudited enough to be suspicious of, is likely
+  better replaced by kyubi's own verified code
+  ([D15](architecture.md#decision-records)). A proof covers only what
+  its specification says, so a small crate that very many projects use
+  may still be the better choice.
+- **In between, weigh**: what the crate reads (another party's bytes,
+  the network, keys), what a fault in it could do, how many people use
+  and maintain it, who audited it and when, how much of it kyubi
+  reaches, and what replacing it costs now and at every later update.
+- **All the way down.** The same questions go to every crate that a
+  dependency brings along, and to theirs. An audit of one crate says
+  nothing about what lies beneath it: an audited library can still pull
+  in a small crate that nobody has maintained for years. Such a crate is
+  dealt with through its parent first: a feature that drops it, another
+  parent, a report or a change offered upstream. Where a fault in it
+  could do harm and the parent does not move, `[patch.crates-io]` can
+  put kyubi's own version in its place. That is kyubi's to maintain from
+  then on, so it needs a decision record with an exit condition
+  ([Lockfiles and pins](#lockfiles-and-pins)).
+
+It is asked of every locked crate of both workspaces, at each dependency
+change and at the monthly `cargo update`
+([Bump cadence](#bump-cadence)).
+
+The signals, each from a named source:
 
 | Signal | Threshold | Source |
 |---|---|---|
@@ -1207,7 +1236,9 @@ Each crate is measured on these signals, each from a named source:
 | Unsafe and FFI | unsafe sites (`unsafe` blocks, functions, impls and traits) in the crate's own source; FFI is a `links` key, an `extern "C"` or `extern "system"` block, or C, C++ or assembly files in the package | the locked source in the cargo registry |
 | Advisories | a RustSec vulnerability, `unsound` or `unmaintained` advisory on the locked version, or a yanked locked version | `cargo deny check advisories` against a fresh advisory database |
 
-The class is the first that matches:
+The class is the first that matches. It sorts more than a thousand
+crates, so that the judging starts where it matters, and what it says to
+do is the usual course:
 
 1. **Act.** The locked version is yanked or has an advisory. Update it,
    or ignore the advisory in `deny.toml` with a reason and an expiry
@@ -1235,7 +1266,7 @@ The class is the first that matches:
    here is dealt with through its parent: a feature that drops it,
    another parent, or a report upstream.
 
-Three refinements:
+Three refinements of the classes:
 
 - **Unsafe and FFI raise priority, they do not decide.** In Watch and
   Review they move a crate up the replacement list; in Accept they are
@@ -1247,14 +1278,17 @@ Three refinements:
 - **A replacement never lowers the bar.** It is code in `kyubi-core` (or
   a verified island, D15 and [verification.md](verification.md)), or a
   crate that itself reaches Accept. A formally verified crate from
-  elsewhere still has to meet the rule
+  elsewhere is weighed like any other
   ([research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md)).
 
 ### The audit of 2026-12-18
 
-Every locked crate of both workspaces was sorted by the rule on
-2026-12-18, at `origin/master` `fac93d23b`. The full tables, the method
-and the sources are in
+Every locked crate of both workspaces was sorted into the classes on
+2026-12-18, at `origin/master` `fac93d23b`. That was a sorting by
+numbers: the crates in Review that others bring in were not judged one
+by one, and the move to the official `gpui` on 2026-12-21
+([D137](architecture.md#decision-records)) came after it. The full
+tables, the method and the sources are in
 [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md);
 the verified crates that might replace a dependency are surveyed in
 [research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md).

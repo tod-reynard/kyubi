@@ -247,6 +247,7 @@ const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
+    use crate::workspace::forward_actions as forward;
     use crate::workspace::message_edit_actions as edits;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
@@ -254,6 +255,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
+    const TICKS: &str = "Palette && ticks > Input";
+    const TICKED: &str = "Palette && ticked > Input";
     const LAYOUTS: &str = "LayoutList > Input";
     const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
@@ -527,6 +530,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::switcher::OpenBelow,
             SWITCHER,
         ),
+        // After the switcher's own `secondary-enter`, whose place it takes.
+        all("tab", forward::Tick, TICKS),
+        all("shift-tab", forward::TickBack, TICKS),
+        all("alt-c", forward::Clear, TICKED),
+        all("secondary-enter", forward::Send, TICKED),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -735,7 +743,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The selected message put into another room, for the user to send
     // (ui-and-keyboard.md, Forwarding a message; D252).
     for row in [ROW, THREAD_ROW, EVENT_ROW] {
-        rows.push(bare("g f", crate::workspace::forward_actions::Forward, row));
+        rows.push(bare("g f", forward::Forward, row));
     }
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
@@ -1339,6 +1347,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ADD_FIELD: &str = "AddAccountField > Input";
         const ADD_PASSWORD: &str = "AddAccountPassword > Input";
         use crate::workspace::add_account_actions as add;
+        // Another connection's form, whose address pushes `Input` inside
+        // `AccountConnectionField`.
+        const CONNECTING: &str = "AccountManager && connecting && !Input";
+        const CONNECT_FIELD: &str = "AccountConnectionField > Input";
+        // The devices, whose keys come after the accounts' and so win.
+        const DEVICES: &str = "AccountManager && devices && !Input";
+        // The questions before a sign-out and a deactivation. The first has
+        // no field before the homeserver asks for the password.
+        const DECIDING: &str = "AccountManager && deciding && !Input";
+        const WORD: &str = "AccountDeedWord > Input";
+        const DEED_PASSWORD: &str = "AccountDeedPassword > Input";
+        use crate::workspace::{
+            account_actions as account, account_connection_actions as connection,
+            account_deed_actions as deed, account_devices_actions as devices,
+        };
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
                 all("tab", add::NextField, field),
@@ -1382,6 +1405,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-d", manager::RemoveAccount, AM),
             bare("m", actions::profile::MoveAccount::default(), AM),
             bare("shift-f", manager::ForgetAccount, AM),
+            bare("c", account::Connection::default(), AM),
+            bare("t", account::NewTorCircuit::default(), AM),
+            bare("d", account::Devices::default(), AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
@@ -1393,6 +1419,40 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-enter", rename::SendAnyway, FIELD),
             all("escape", rename::Cancel, FIELD),
         ]);
+        rows.extend([CONNECTING, CONNECT_FIELD].into_iter().flat_map(|at| {
+            [
+                all("enter", connection::Submit, at),
+                all("alt-c", connection::NextConnection, at),
+                all("escape", connection::Cancel, at),
+            ]
+        }));
+        rows.extend([
+            bare("j", devices::SelectNext, DEVICES),
+            all("down", devices::SelectNext, DEVICES),
+            bare("k", devices::SelectPrev, DEVICES),
+            all("up", devices::SelectPrev, DEVICES),
+            bare("r", devices::Rename, DEVICES),
+            bare("x", devices::SignOut, DEVICES),
+            bare("shift-x", devices::SignOutOthers, DEVICES),
+            bare("i", devices::ToggleAddresses, DEVICES),
+            all("f5", devices::Refresh, DEVICES),
+            all("alt-m", devices::ManageOnPage, DEVICES),
+            all("alt-o", devices::OpenPage, DEVICES),
+            all("alt-l", devices::CopyPage, DEVICES),
+            all("escape", devices::Close, DEVICES),
+            all("enter", deed::Confirm, DECIDING),
+            all("enter", deed::Confirm, WORD),
+            all("enter", deed::SendPassword, DEED_PASSWORD),
+            all("alt-r", deed::ForgetHere, DECIDING),
+        ]);
+        rows.extend([DECIDING, WORD, DEED_PASSWORD].into_iter().flat_map(|at| {
+            [
+                all("alt-e", deed::ToggleErase, at),
+                all("alt-o", deed::OpenPage, at),
+                all("alt-l", deed::CopyPage, at),
+                all("escape", deed::Cancel, at),
+            ]
+        }));
     }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     // The other presets open settings with `secondary-,` instead.

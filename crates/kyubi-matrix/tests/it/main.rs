@@ -39,6 +39,8 @@ mod device_name;
 mod device_rename;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../edit_account.rs"]
+mod edit_account;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../facts.rs"]

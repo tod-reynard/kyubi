@@ -2010,6 +2010,9 @@ pub(super) mod row_notes;
 /// Forwarding a message to another room (D252) (`view_tests/forward.rs`).
 mod forward;
 
+/// Forwarding a message to several rooms (D235).
+mod forward_several;
+
 /// Editing and deleting messages from a timeline and a thread panel (D250)
 /// (`view_tests/message_edit.rs`).
 mod message_edit;

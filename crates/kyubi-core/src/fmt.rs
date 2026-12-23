@@ -8007,6 +8007,150 @@ impl fmt::Debug for crate::sealed_settings::AccountSource {
     }
 }
 
+// Editing an account (AE-1 to AE-13): policies, stages and answers. A device's
+// number and what was typed for the word are left out.
+debug_variants!(crate::account_edit::RestartRefusal {
+    Busy,
+    NoTor,
+    Unchanged,
+    NotAllowed
+});
+debug_variants!(crate::account_edit::NoDevices {
+    OwnMissing,
+    OwnChosen,
+    NoneListed
+});
+debug_variants!(crate::account_edit::Deed {
+    SignOutDevices,
+    Deactivate
+});
+debug_variants!(crate::account_edit::DeedOutcome {
+    Done,
+    Refused,
+    NoWay,
+    Unknown,
+    Cancelled
+});
+debug_variants!(crate::account_edit::ErrorCode {
+    UnknownToken,
+    UserDeactivated,
+    Other
+});
+debug_variants!(crate::account_edit::Way { Here, Page, NoPage });
+
+impl fmt::Debug for crate::account_edit::RestartAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NewCircuit => f.write_str("NewCircuit"),
+            Self::Change { to, same_endpoint } => f
+                .debug_struct("Change")
+                .field("to", to)
+                .field("same_endpoint", same_endpoint)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::RestartAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Restart { write } => f.debug_struct("Restart").field("write", write).finish(),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::AfterStop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Start(policy) => f.debug_tuple("Start").field(policy).finish(),
+            Self::StayStopped => f.write_str("StayStopped"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::SignOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::One(_) => "One",
+            Self::Others => "Others",
+        })
+    }
+}
+
+impl fmt::Debug for crate::account_edit::ListedDevice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListedDevice")
+            .field("own", &self.own)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::account_edit::Course {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Course")
+            .field("deed", &self.deed())
+            .field("stage", &self.stage())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::account_edit::DeedAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send(deed) => f.debug_tuple("Send").field(deed).finish(),
+            Self::SendWithPassword(deed) => f.debug_tuple("SendWithPassword").field(deed).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::SignOutWarnings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignOutWarnings")
+            .field("keys", &self.keys)
+            .field("identity", &self.identity)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::account_edit::DeedStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asked => f.write_str("Asked"),
+            Self::Sent => f.write_str("Sent"),
+            Self::Password { wrong } => f.debug_struct("Password").field("wrong", wrong).finish(),
+            Self::SentWithPassword => f.write_str("SentWithPassword"),
+            Self::Ended(outcome) => f.debug_tuple("Ended").field(outcome).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::DeedInput<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Confirm { .. } => f.write_str("Confirm"),
+            Self::PasswordGiven => f.write_str("PasswordGiven"),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::Answer(end) => f.debug_tuple("Answer").field(end).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::account_edit::DeedEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::Wants(what) => f.debug_tuple("Wants").field(what).finish(),
+            Self::Error { status, code } => f
+                .debug_struct("Error")
+                .field("status", status)
+                .field("code", code)
+                .finish(),
+            Self::NoAnswer => f.write_str("NoAnswer"),
+        }
+    }
+}
+
 // Encrypted databases (DB-1 to DB-7): variants and flags, which name no
 // file.
 debug_variants!(crate::database::FileSeen {

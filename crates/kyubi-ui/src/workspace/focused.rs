@@ -558,6 +558,21 @@ impl Workspace {
             .retain(|_, (account, ..)| *account != index);
     }
 
+    /// Asks account `index`'s actor, which is another than before, for every
+    /// event panel of it. The rows shown stay until the new ones come.
+    pub(super) fn focused_again(&mut self, index: usize) {
+        let of_it: Vec<(u64, RoomKey, FocusTarget)> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.account == index)
+            .map(|(key, f)| (*key, f.room, f.target))
+            .collect();
+        for (key, room, target) in of_it {
+            self.ask_focused(key, index, room, target);
+        }
+    }
+
     /// Makes the state of event panel `key`, which has no rows yet.
     /// A scroll needs no handler: the layout that follows it steps the
     /// watch (`laid_out`).

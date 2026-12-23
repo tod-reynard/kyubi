@@ -52,6 +52,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Restoring at startup](#restoring-at-startup)
   - [Token refresh and server-side sign-out](#token-refresh-and-server-side-sign-out)
   - [Removing an account](#removing-an-account)
+  - [Editing an account](#editing-an-account)
   - [Signing out everywhere](#signing-out-everywhere)
 - [Several accounts in one window](#several-accounts-in-one-window)
   - [Account markers](#account-markers)
@@ -286,9 +287,10 @@ stateDiagram-v2
     [*] --> Starting: registry entry, session restored
     Locked --> Starting: unlocked
     Starting --> WaitingForTor: network policy tor
-    WaitingForTor --> Syncing: bridge ready
-    Starting --> Syncing: direct or proxy
+    WaitingForTor --> Starting: bridge ready
+    Starting --> Syncing: sync runs
     Starting --> Unsupported: no MSC4186 (D13)
+    Syncing --> WaitingForTor: bridge down
     Syncing --> Offline: network error
     Offline --> Syncing: retry
     Syncing --> Error: another error
@@ -297,7 +299,7 @@ stateDiagram-v2
     Syncing --> Paused: user pauses
     Paused --> Starting: user resumes
     Syncing --> SoftLoggedOut: UnknownToken, soft_logout
-    SoftLoggedOut --> Syncing: re-authenticated, same device
+    SoftLoggedOut --> Starting: re-authenticated, same device
     Syncing --> SignedOut: UnknownToken, hard
     SignedOut --> [*]: removed or logged in again as a new device
 ```
@@ -325,12 +327,13 @@ them since 2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
-diagram and that section differ, the section lists the reading and
-[Q192](open-questions.md#for-the-user) asks: a ready bridge and a login
-after a soft sign-out lead to `Starting`, not straight to `Syncing`; a
-helper that exits sends a running `tor` account back to `WaitingForTor`
-([Restart](privacy-and-security.md#restart)); and a pause is taken from
-every state but the signed-out two.
+diagram and that section differ, the section decides
+([Q192](open-questions.md#for-the-user)). Since 2026-12-23 the diagram
+shows that a ready bridge and a login after a soft sign-out lead to
+`Starting`, and that a helper that exits sends a running `tor` account
+back to `WaitingForTor` ([Restart](privacy-and-security.md#restart)). It
+does not show that a pause is taken from every state but the signed-out
+two.
 
 Since 2026-12-07 a restored account starts where the core's `at_restore`
 says, and its restore asks `after_bridge` and `after_server_check`
@@ -737,25 +740,39 @@ directories, the question of step 6 is asked in the dialog before
 anything is done, and step 7 is what the key pool does by itself when
 the actor stops.
 
+### Editing an account
+
+**Status: decided** ([D540 to D544][dr], 2026-12-23), with the choices
+those records call proposed. The account manager's page of an account
+edits it. The core's part is component 121
+([verification.md](verification.md#121-editing-an-account)).
+
+- **Restarting in place.** `Manager::restart` serves a changed
+  connection and a new Tor circuit. It stops the actor and waits for its
+  answer, which comes after the account's runtime and Tor slots have
+  ended; writes `network` to the registry if it changes; and starts the
+  account from the registry as at application start, without a delay.
+  The key table (`KeyTable`: the interners of rooms, people, threads and
+  files, without the rows) goes from the old actor to the new one. The
+  window ignores what the old actor still says.
+- **Devices.** `account/devices.rs` asks `Client::devices()`, joins the
+  answer with what the crypto store says of each device, and gives the
+  window numbers, not device IDs. Renaming is `Client::rename_device`,
+  signing out `Client::delete_devices`.
+- **Deactivating** is `Account::deactivate`, on the account's own
+  client, with no identity server named.
+- **The server's challenge.** `delete_devices` and `deactivate` may
+  answer the first request with a user-interactive challenge. Only the
+  password stage is answered; a server that offers none is said to need
+  another client.
+
 ### Signing out everywhere
 
-**Status: proposed.** "Sign out everywhere" applies to one account and
-is never fanned out to several ([D11][dr]). It ends every session of
-that account, then removes the account from kyubi.
-
-- **Password accounts.** List devices with `client.devices()`, then
-  `client.delete_devices(&others, auth)` (L3529). The first call returns
-  a UIA challenge, and kyubi asks for the password. The account's
-  dehydrated device, if any, is deleted with
-  `dehydrated_devices().delete()`. Then
-  [remove the account](#removing-an-account).
-- **OAuth accounts.** Sessions are managed by the authorization server.
-  kyubi opens its account-management URL with the sessions-list action
-  (`AuthorizationServerMetadata::account_management_url_with_action()`,
-  per the
-  [OAuth module docs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L137)),
-  in the browser, with the same Tor caveat as login. Then it removes the
-  account.
+**Status: proposed** ([D543][dr]). "Sign out everywhere" applies to one
+account and is never fanned out to several ([D11][dr]). It is two steps
+of the account's page: sign out all other devices, then
+[remove the account](#removing-an-account), which signs out this one.
+The account's dehydrated device is one of the devices listed.
 
 ## Several accounts in one window
 

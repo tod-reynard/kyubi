@@ -359,6 +359,19 @@ impl Workspace {
         self.pins.lists.insert((account, room), rows);
     }
 
+    /// Asks account `account`'s actor, which is another than before, for the
+    /// lists shown of it.
+    pub(super) fn pins_again(&self, account: usize) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        for shown in self.pins.panels.values().filter(|p| p.account == account) {
+            let _sent = model
+                .handle
+                .command(Command::Pins(PinCommand::OpenList { room: shown.room }));
+        }
+    }
+
     /// Forgets the lists of panels that are gone, and closes in the actor
     /// every list no panel shows. `live` lists the open panels' raw IDs.
     pub(super) fn keep_pinned(&mut self, live: &[u64]) {

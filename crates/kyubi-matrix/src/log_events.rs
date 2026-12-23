@@ -234,6 +234,16 @@ pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
+/// The account's devices were asked for; `ok` says whether the homeserver
+/// answered and `devices` how many there are.
+pub const ACCOUNT_DEVICES_LISTED: &str = "account.devices_listed";
+/// Signing devices out, or deactivating the account, came to a stage; `deed`
+/// says which of the two, `stage` which stage.
+pub const ACCOUNT_DEED: &str = "account.deed";
+/// An account was stopped to start again on another connection or on new Tor
+/// circuits; `changed` says which, `written` whether the registry took the
+/// change and `started` whether the account starts again.
+pub const ACCOUNT_REROUTED: &str = "account.rerouted";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -853,6 +863,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_RENAME_FAILED,
         level: "warn",
         fields: &[("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICES_LISTED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("devices", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEED,
+        level: "info",
+        fields: &[("deed", "string"), ("stage", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REROUTED,
+        level: "info",
+        fields: &[
+            ("changed", "boolean"),
+            ("written", "boolean"),
+            ("started", "boolean"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
