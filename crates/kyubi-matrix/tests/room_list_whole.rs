@@ -38,7 +38,7 @@ const OLD: [&str; 3] = ["!old0:hs.test", "!old1:hs.test", "!old2:hs.test"];
 /// A state event of `room`, its event ID made of the type, state key and
 /// room with every other character than a letter or digit dropped, so it
 /// has no server part.
-fn state(room: &str, kind: &str, key: &str, content: Value) -> Value {
+pub(crate) fn state(room: &str, kind: &str, key: &str, content: Value) -> Value {
     let id: String = format!("{kind}{key}{room}")
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -256,7 +256,9 @@ async fn every_room_is_listed_past_one_page() {
 /// Answers the room list's requests with `answers`, one after another, each
 /// once the test let it out by adding it, and every other request with
 /// nothing new.
-struct Queue(std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<Value>>>);
+pub(crate) struct Queue(
+    pub(crate) std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<Value>>>,
+);
 
 impl matrix_sdk::test_utils::wiremock::Respond for Queue {
     fn respond(

@@ -1897,7 +1897,8 @@ puts it away again.
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
   read. Where none of its messages is held, as after a restart, the line
-  also shows the room's latest message.
+  also shows the room's latest message, with its sender as the navigator
+  names them (D452).
 - **A message** under it is one line: the sender's name, "In a thread"
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
@@ -2384,6 +2385,9 @@ rooms are a tree.
   counted once, or a dot where there is no number and one of the rooms
   has a dot (D501, built 2026-12-23).
 - **Folds** are the user's, per account, and last until kyubi quits.
+- **Who wrote a room's latest message** stands before it, in a direct
+  room too. The name takes at most two fifths of the line, and a list
+  too narrow for both shows the message alone (D452, built 2026-12-23).
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, the best match first
   (D551, KT-23 to KT-27).

@@ -743,8 +743,8 @@ pub enum RoomRows {
     /// The room's picture and name, on one line.
     #[default]
     Compact,
-    /// A larger picture, the name, and under it the room's latest message,
-    /// cut to fit.
+    /// A larger picture, the name, and under it the room's latest message
+    /// and who sent it, cut to fit.
     Preview,
 }
 
@@ -760,8 +760,9 @@ pub struct Navigator {
     #[setting(max_scope = "space", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
     pub sort: RoomSort,
     /// # Room rows
-    /// What each row of the list shows. The latest message is read from
-    /// this computer; showing it asks no server for anything.
+    /// What each row of the list shows. The latest message and its
+    /// sender's name are read from this computer; showing them asks no
+    /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
 }

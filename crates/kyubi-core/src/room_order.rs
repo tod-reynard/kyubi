@@ -553,8 +553,11 @@ pub fn latest_names(says: LatestSays) -> (names: LatestNames)
         names is Begins <==> says is Emote || says is Happening,
         names is Nobody <==> says is Invitation,
 {
-    let _ = says;
-    LatestNames::Nobody
+    match says {
+        LatestSays::Message => LatestNames::Before,
+        LatestSays::Emote | LatestSays::Happening => LatestNames::Begins,
+        LatestSays::Invitation => LatestNames::Nobody,
+    }
 }
 
 /// RO-1. What an order changes. The two lists answered hold the entries of

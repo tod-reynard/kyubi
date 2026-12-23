@@ -57,6 +57,8 @@ mod focused;
 mod held_by;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../latest_names.rs"]
+mod latest_names;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]

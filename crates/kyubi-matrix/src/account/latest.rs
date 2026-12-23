@@ -10,8 +10,17 @@
 //! off, as kyubi leaves it. An event the account cannot decrypt is no
 //! candidate there, so the line is the latest message the account can read.
 //! This converts that event into what a view draws.
+//!
+//! Who sent it is named as the room's member list in the account's store has
+//! them ([D452](../../../../docs/architecture.md#decision-records)); no
+//! server is asked. The SDK's room list reports a room again after each sync
+//! that brings something for it and after its member list is read whole, both
+//! once the store has the new members, so a name that becomes known later is
+//! read then.
 
+use kyubi_core::room_order::{LatestNames, LatestSays, latest_names};
 use matrix_sdk::latest_events::LatestEventValue;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, Relation, RoomMessageEventContent,
 };
@@ -19,15 +28,22 @@ use matrix_sdk::ruma::events::{
     AnyMessageLikeEventContent, AnySyncStateEvent, AnySyncTimelineEvent,
 };
 use matrix_sdk::ruma::html::{HtmlSanitizerMode, RemoveReplyFallback};
+use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
+
+use super::readers::person_in;
+use super::rows::{Keys, Person};
 
 /// A room's latest message.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Latest {
-    /// Whether the account sent it.
-    pub own: bool,
     /// What it is.
     pub kind: LatestKind,
+    /// Who sent it, or who joined or asks to join; `None` for an
+    /// invitation.
+    pub by: Option<Person>,
+    /// Whether a line that shows it names them, and where (D452).
+    pub names: LatestNames,
     /// Its text, as sent: a text message's body, a media message's caption
     /// or a poll's question. Empty where it has none.
     pub body: String,
@@ -39,7 +55,6 @@ pub struct Latest {
 impl std::fmt::Debug for Latest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Latest")
-            .field("own", &self.own)
             .field("kind", &self.kind)
             .finish_non_exhaustive()
     }
@@ -48,8 +63,10 @@ impl std::fmt::Debug for Latest {
 /// What a room's latest message is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LatestKind {
-    /// A text, a notice or an emote.
+    /// A text or a notice.
     Text,
+    /// An emote: its text says what the sender does.
+    Emote,
     /// An image.
     Image,
     /// A video.
@@ -78,10 +95,38 @@ pub enum LatestKind {
     Other,
 }
 
-impl Latest {
-    fn of(own: bool, kind: LatestKind) -> Self {
+impl LatestKind {
+    /// What it is to the rule of whom the line names.
+    const fn says(self) -> LatestSays {
+        match self {
+            Self::Text
+            | Self::Image
+            | Self::Video
+            | Self::Audio
+            | Self::File
+            | Self::Location
+            | Self::LiveLocation
+            | Self::Sticker
+            | Self::Poll
+            | Self::Call
+            | Self::Other => LatestSays::Message,
+            Self::Emote => LatestSays::Emote,
+            Self::Joined | Self::Knock => LatestSays::Happening,
+            Self::Invitation => LatestSays::Invitation,
+        }
+    }
+}
+
+/// What a room's latest event says, before its sender is looked up.
+struct Said {
+    kind: LatestKind,
+    body: String,
+    html: Option<String>,
+}
+
+impl Said {
+    fn of(kind: LatestKind) -> Self {
         Self {
-            own,
             kind,
             body: String::new(),
             html: None,
@@ -89,47 +134,72 @@ impl Latest {
     }
 }
 
-/// The room's latest message, if the SDK has one.
-pub(super) fn latest(item: &RoomListItem) -> Option<Latest> {
-    match item.latest_event() {
+/// The room's latest message, if the SDK has one, with its sender as the
+/// account's store has them.
+pub(super) async fn latest(keys: &Keys, item: &RoomListItem) -> Option<Latest> {
+    let (by, said) = said(item.latest_event(), item.own_user_id())?;
+    let by = match by {
+        Some(user) => Some(person_in(item, keys, &user).await),
+        None => None,
+    };
+    Some(Latest {
+        kind: said.kind,
+        by,
+        names: latest_names(said.kind.says()),
+        body: said.body,
+        html: said.html,
+    })
+}
+
+/// What the event the SDK took for the latest says, and who sent it, or
+/// `None` for an invitation; `me` is the account.
+fn said(event: LatestEventValue, me: &UserId) -> Option<(Option<OwnedUserId>, Said)> {
+    let invitation = || (None, Said::of(LatestKind::Invitation));
+    match event {
         LatestEventValue::None => None,
-        LatestEventValue::RemoteInvite { .. } => Some(Latest::of(false, LatestKind::Invitation)),
-        LatestEventValue::Remote(event) => {
-            let me = item.own_user_id();
-            match event.raw().deserialize().ok()? {
-                AnySyncTimelineEvent::MessageLike(event) => {
-                    message(event.sender() == me, event.original_content()?)
-                }
-                AnySyncTimelineEvent::State(event) => {
-                    let own = event.sender() == me;
-                    let kind = match &event {
-                        AnySyncStateEvent::BeaconInfo(_) => LatestKind::LiveLocation,
-                        AnySyncStateEvent::RoomMember(member) if member.state_key() == me => {
-                            LatestKind::Joined
-                        }
-                        AnySyncStateEvent::RoomMember(_) => LatestKind::Knock,
-                        _ => return None,
-                    };
-                    Some(Latest::of(own, kind))
-                }
+        LatestEventValue::RemoteInvite { .. } => Some(invitation()),
+        LatestEventValue::Remote(event) => match event.raw().deserialize().ok()? {
+            AnySyncTimelineEvent::MessageLike(event) => Some((
+                Some(event.sender().to_owned()),
+                message(event.original_content()?)?,
+            )),
+            AnySyncTimelineEvent::State(event) => {
+                let kind = match &event {
+                    AnySyncStateEvent::BeaconInfo(_) => LatestKind::LiveLocation,
+                    // The SDK takes the account's own invitations and joins,
+                    // and others' knocks. Whoever joins or knocks sends the
+                    // event; an invitation is the inviter's.
+                    AnySyncStateEvent::RoomMember(member) if member.state_key() != me => {
+                        LatestKind::Knock
+                    }
+                    AnySyncStateEvent::RoomMember(member)
+                        if *member.membership() == MembershipState::Invite =>
+                    {
+                        return Some(invitation());
+                    }
+                    AnySyncStateEvent::RoomMember(_) => LatestKind::Joined,
+                    _ => return None,
+                };
+                Some((Some(event.sender().to_owned()), Said::of(kind)))
             }
-        }
+        },
         LatestEventValue::LocalIsSending(value)
         | LatestEventValue::LocalHasBeenSent { value, .. }
-        | LatestEventValue::LocalCannotBeSent(value) => {
-            message(true, value.content.deserialize().ok()?)
-        }
+        | LatestEventValue::LocalCannotBeSent(value) => Some((
+            Some(me.to_owned()),
+            message(value.content.deserialize().ok()?)?,
+        )),
     }
 }
 
 /// A message-like event the SDK took for the latest, as the row shows it.
-fn message(own: bool, content: AnyMessageLikeEventContent) -> Option<Latest> {
+fn message(content: AnyMessageLikeEventContent) -> Option<Said> {
     let kind = match content {
-        AnyMessageLikeEventContent::RoomMessage(content) => return Some(text(own, content)),
+        AnyMessageLikeEventContent::RoomMessage(content) => return Some(text(content)),
         AnyMessageLikeEventContent::UnstablePollStart(poll) => {
-            return Some(Latest {
+            return Some(Said {
                 body: poll.poll_start().question.text.clone(),
-                ..Latest::of(own, LatestKind::Poll)
+                ..Said::of(LatestKind::Poll)
             });
         }
         AnyMessageLikeEventContent::Sticker(_) => LatestKind::Sticker,
@@ -137,12 +207,12 @@ fn message(own: bool, content: AnyMessageLikeEventContent) -> Option<Latest> {
         | AnyMessageLikeEventContent::RtcNotification(_) => LatestKind::Call,
         _ => return None,
     };
-    Some(Latest::of(own, kind))
+    Some(Said::of(kind))
 }
 
 /// An `m.room.message`: an edit as the message it makes of the edited one,
 /// and a reply without the quote old clients put in its text.
-fn text(own: bool, mut content: RoomMessageEventContent) -> Latest {
+fn text(mut content: RoomMessageEventContent) -> Said {
     content.sanitize(HtmlSanitizerMode::Compat, RemoveReplyFallback::Yes);
     let msgtype = match content.relates_to {
         Some(Relation::Replacement(edit)) => edit.new_content.msgtype,
@@ -158,7 +228,11 @@ fn text(own: bool, mut content: RoomMessageEventContent) -> Latest {
     let (kind, body, html) = match &msgtype {
         MessageType::Text(m) => (LatestKind::Text, Some(&*m.body), html(m.formatted.as_ref())),
         MessageType::Notice(m) => (LatestKind::Text, Some(&*m.body), html(m.formatted.as_ref())),
-        MessageType::Emote(m) => (LatestKind::Text, Some(&*m.body), html(m.formatted.as_ref())),
+        MessageType::Emote(m) => (
+            LatestKind::Emote,
+            Some(&*m.body),
+            html(m.formatted.as_ref()),
+        ),
         MessageType::ServerNotice(m) => (LatestKind::Text, Some(&*m.body), None),
         MessageType::Image(m) => (LatestKind::Image, m.caption(), html(m.formatted_caption())),
         MessageType::Video(m) => (LatestKind::Video, m.caption(), html(m.formatted_caption())),
@@ -167,8 +241,7 @@ fn text(own: bool, mut content: RoomMessageEventContent) -> Latest {
         MessageType::Location(_) => (LatestKind::Location, None, None),
         other => (LatestKind::Other, Some(other.body()), None),
     };
-    Latest {
-        own,
+    Said {
         kind,
         body: body.unwrap_or_default().to_owned(),
         html,
@@ -177,15 +250,18 @@ fn text(own: bool, mut content: RoomMessageEventContent) -> Latest {
 
 #[cfg(test)]
 mod tests {
+    use matrix_sdk::deserialized_responses::TimelineEvent;
     use matrix_sdk::ruma::events::room::message::{
         ImageMessageEventContent, ReplacementMetadata, RoomMessageEventContentWithoutRelation,
     };
-    use matrix_sdk::ruma::{mxc_uri, owned_event_id};
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{mxc_uri, owned_event_id, user_id};
+    use serde_json::json;
 
     use super::*;
 
     fn line(content: RoomMessageEventContent) -> (LatestKind, String, Option<String>) {
-        let latest = text(false, content);
+        let latest = text(content);
         (latest.kind, latest.body, latest.html)
     }
 
@@ -229,8 +305,58 @@ mod tests {
     }
 
     #[test]
-    fn no_text_is_in_the_debug_output() {
-        let latest = text(true, RoomMessageEventContent::text_plain("a secret"));
-        assert!(!format!("{latest:?}").contains("secret"));
+    fn an_emote_is_told_from_a_text() {
+        let (kind, body, _) = line(RoomMessageEventContent::emote_plain("waves"));
+        assert_eq!((kind, body.as_str()), (LatestKind::Emote, "waves"));
+        let (kind, ..) = line(RoomMessageEventContent::notice_plain("done"));
+        assert_eq!(kind, LatestKind::Text);
+    }
+
+    /// D452, B393: an invitation is its sender's event, and the line is not
+    /// "Hana joined"; whoever joins or knocks is the sender.
+    #[test]
+    fn a_member_event_is_told_of_whom_it_is_about() {
+        let me = user_id!("@alice:example.org");
+        let hana = user_id!("@hana:example.org");
+        for (sender, about, membership, by, kind) in [
+            (hana, me, "invite", None, LatestKind::Invitation),
+            (me, me, "join", Some(me), LatestKind::Joined),
+            (hana, hana, "knock", Some(hana), LatestKind::Knock),
+        ] {
+            let event = Raw::new(&json!({
+                "type": "m.room.member",
+                "event_id": "$one",
+                "origin_server_ts": 1,
+                "sender": sender,
+                "state_key": about,
+                "content": { "membership": membership },
+            }))
+            .expect("the event serializes")
+            .cast_unchecked();
+            let latest = LatestEventValue::Remote(TimelineEvent::from_plaintext(event));
+            let (found, said) = said(latest, me).expect("the event has a line");
+            assert_eq!((found.as_deref(), said.kind), (by, kind), "{membership}");
+        }
+    }
+
+    #[test]
+    fn neither_text_nor_name_is_in_the_debug_output() {
+        let latest = Latest {
+            kind: LatestKind::Text,
+            by: Some(Person::new(
+                &Keys::default(),
+                user_id!("@hana:example.org"),
+                Some("Hana".to_owned()),
+                None,
+            )),
+            names: LatestNames::Before,
+            body: "a secret".to_owned(),
+            html: None,
+        };
+        let shown = format!("{latest:?}").to_lowercase();
+        assert!(
+            !shown.contains("secret") && !shown.contains("hana"),
+            "{shown}"
+        );
     }
 }
