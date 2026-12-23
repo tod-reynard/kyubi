@@ -61,8 +61,8 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 69: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B347 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 37: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B260, B261, B263, B264, B265, B267, B268, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 70: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B347 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 38: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B260, B261, B263, B264, B265, B267, B268, B270, B272 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 7: B7, B51, B130, B141, B240, B262, B300 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -4040,6 +4040,57 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-ui`'s `tests/layout/refusals.rs`, the
   cases of calls with nothing to do.
 - **Fixed by**: the commit of this entry.
+
+### B272. 2026-12-22, a timeline's first thread covers another conversation, and its place is guessed from the focus
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L1-14 and L1-15](audits/2026-12-16-core-specs/L1.md)).
+- **Where**: `kyubi-core::layout` (verified): `open` with
+  `OpenKind::Thread`; and `kyubi-ui`'s `workspace/threads.rs`
+  (unverified), which set the thread place.
+- **What goes wrong**: with two conversations side by side, `t` in one
+  opened the thread as a tab over the other, where the design puts it
+  beside its timeline. The shell then linked the timeline to whichever
+  group had the focus, also when the thread was open already elsewhere,
+  the timeline was in a dock or the open had been refused, so later
+  threads went there. Undoing the open took two steps.
+- **Since**: not known; before the first commit of the clone at hand
+  (2026-12-20).
+- **Would have caught it first**: independent tests of the layout
+  ([I](#checks-the-entries-call-for)): random workspaces and thread
+  opens, judged by the design's sentence that a thread opens in a new
+  group beside its timeline, and that no other group changes. The tests
+  that exist checked where a thread lands against LT-16's default
+  target, as the specification had it.
+- **Regression test**: none yet. The lemmas
+  `lemma_lt30_the_first_thread_*` state the rule and hold for the
+  specification; the hand-drawn cases are in `TODO.md`, "Hand-drawn
+  thread places".
+- **Fixed by**: open; `TODO.md`, "Prove the thread place". The
+  specification is frozen in this entry's commit, and the shell no
+  longer links.
+
+### B273. 2026-12-22, thread tabs that do not replace open a thread twice and fill docks
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L1-16](audits/2026-12-16-core-specs/L1.md)).
+- **Where**: `kyubi-ui`'s `workspace/threads.rs` (unverified), which
+  decided where the thread goes, outside the core (D15).
+- **What goes wrong**: with `threads.open_in = "tab"` and
+  `threads.tab_replaces` off, `t` on a thread that is open made a second
+  panel of it instead of focusing the first, and `t` in a docked
+  timeline put the thread in the dock.
+- **Since**: not known; before the first commit of the clone at hand
+  (2026-12-20).
+- **Would have caught it first**: the random walk of the workspace
+  ([W](#checks-the-entries-call-for)) with random values of the two
+  settings, judging that no two panels show one context after an open
+  and that an open adds nothing to a dock. The walk exists but takes
+  neither setting.
+- **Regression test**: none yet; `TODO.md`, "Hand-drawn thread places".
+- **Fixed by**: open; `TODO.md`, "Prove the thread place". The shell
+  calls `open_thread_tab(.., false)` since this entry's commit, whose
+  body does not read the argument until the proof.
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 

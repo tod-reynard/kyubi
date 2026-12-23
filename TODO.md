@@ -1719,8 +1719,42 @@ What M6 built is under Done. What is left of the rules in
   proved. An always-refusing body that answers `Full` still meets
   `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
   `tests/layout/refusals.rs` refuse it, until the contracts name the
-  node table's free places. The second and third bullets, L1-13 and
-  L1-14 stay open.
+  node table's free places. The second and third bullets stay open. On
+  2026-12-22 L1-13 was put right in the design
+  ([D330](docs/architecture.md#decision-records): the code was right and
+  the design's bracket wrong), with two lemmas, and L1-14 was specified
+  (LT-30); its proof is the next item.
+
+- [ ] Prove the thread place
+      ([D330](docs/architecture.md#decision-records); LT-16, LT-30 and
+      LT-43 as amended; ledger entry of 2026-12-22, "Workspace and
+      layout tree (the thread place, tab mode without replacing, and
+      link repair's wording)"). *Problem:* the specification is frozen
+      and three bodies in `kyubi-core::layout`'s `open.rs` do not meet
+      it: `create_plan_op` keeps the old target, `open_settle` makes no
+      link and `thread_tab_op` ignores `replaces`. Until they do, `t`
+      sets no thread place and `threads.tab_replaces` off does nothing,
+      since the shell only calls the core, so this does not land without
+      its proof. *Done when* the D89 audit is answered, the three bodies
+      are proved, the whole crate passes under `--no-cheating`, the
+      mutants planned in the entry are run, and B272 and B273 are
+      closed.
+
+- [ ] Hand-drawn thread places, in `kyubi-ui`, written by neither Verus
+      role ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's "Threads beside their timeline" and D330 and
+      not from the specification functions, as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: the arrangement, the focus and the links written out
+      for a timeline's first and next thread beside another
+      conversation, in a group too small to split, in a dock with and
+      without a thread place, with the thread open already and with the
+      open refused; one undo after each; `open_thread_tab` with
+      `replaces` off in the centre, in a dock and with the thread open;
+      and a closed group whose link has two groups to choose from, the
+      nearest not the last in reading order. *Done when* the tests exist
+      and pass on the proved body, and those for B272 and B273 fail on
+      the frozen one.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -2804,12 +2838,15 @@ What M6 built is under Done. What is left of the rules in
       belongs in the core's open. L1-16: with `threads.open_in = "tab"`
       and `threads.tab_replaces` off, `t` opens a second panel of an
       open thread, and puts a docked timeline's thread in the dock.
-      L1-23: choosing a tab ends another tab's preview. L2-6 is
-      specified and proved (2026-12-19), and ui-and-keyboard.md's render
-      step says what the shell does under a zoom: while `zoomed` is set
-      `render` draws that group alone over the whole window and walks no
-      region's tree; otherwise it asks `dock_extents` for the docks.
-      Done when view tests show each.
+      Since 2026-12-22 the shell leaves both to the core
+      ([D330](docs/architecture.md#decision-records), B272, B273), whose
+      proof is the item "Prove the thread place". L1-23: choosing a tab
+      ends another tab's preview. L2-6 is specified and proved
+      (2026-12-19), and ui-and-keyboard.md's render step says what the
+      shell does under a zoom: while `zoomed` is set `render` draws that
+      group alone over the whole window and walks no region's tree;
+      otherwise it asks `dock_extents` for the docks. Done when view
+      tests show each.
 
 - [ ] A poll's back-fill that held events it could not decrypt counts as
       complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
@@ -7657,15 +7694,18 @@ What is left:
     out of docks without a link; the item's earlier text had every
     thread tab land in the timeline's own group. With the setting off,
     the shell's `insert` still puts a docked timeline's thread tab in
-    the dock, which LT-16 does not cover (`insert` is not an open). The
-    T1b check of the tab mode: built 2026-12-14 (M6 task 16C), not yet
-    run, in the same test: with `threads.open_in = "tab"` set in the
-    application file, `t` opens a thread as a tab in its timeline's
-    group, and `t` on another message opens that thread in the first's
-    place, one thread tab left, the first gone (`tab_replaces`,
-    default). Passed in CI run 49186555229 (2026-12-14), gui-linux and
-    gui-windows, before the test's later NextUnread step failed there,
-    and with the whole test in CI run 49189565835 (2026-12-14).
+    the dock, which LT-16 does not cover (`insert` is not an open).
+    *2026-12-22:* the shell no longer uses `insert` for it; both values
+    go through `open_thread_tab`
+    ([D330](docs/architecture.md#decision-records)). The T1b check of
+    the tab mode: built 2026-12-14 (M6 task 16C), not yet run, in the
+    same test: with `threads.open_in = "tab"` set in the application
+    file, `t` opens a thread as a tab in its timeline's group, and `t`
+    on another message opens that thread in the first's place, one
+    thread tab left, the first gone (`tab_replaces`, default). Passed in
+    CI run 49186555229 (2026-12-14), gui-linux and gui-windows, before
+    the test's later NextUnread step failed there, and with the whole
+    test in CI run 49189565835 (2026-12-14).
 
   - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
     S5c): a thread timeline's forwarder holds the account's seat in the

@@ -465,12 +465,12 @@ fn a_group_under_eight_splits_takes_no_ninth() {
 fn a_thread_tab_is_never_refused_for_room() {
     let (mut layout, group, _) = deepest();
     let room = layout.insert(timeline(50), group, 0).unwrap();
-    layout.open_thread_tab(room, timeline(51)).unwrap();
+    layout.open_thread_tab(room, timeline(51), true).unwrap();
 
     let (mut layout, group, _) = deepest();
     let room = layout.insert(timeline(50), group, 0).unwrap();
     layout.move_panel(room, Dest::Region(Region::Left)).unwrap();
-    let thread = layout.open_thread_tab(room, timeline(51)).unwrap();
+    let thread = layout.open_thread_tab(room, timeline(51), true).unwrap();
     let landed = layout.group_of(thread).unwrap();
     assert_eq!(layout.region_of(landed), Some(Region::Centre));
 }

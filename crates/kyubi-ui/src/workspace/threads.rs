@@ -31,8 +31,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
-    SidebarAnswer, SidebarEdit,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::thread_rules::{
@@ -1546,49 +1545,18 @@ impl Workspace {
             return;
         };
         let in_tab = open_in_tab(&profile, cx);
-        let had_place = self
-            .layout
-            .links()
-            .iter()
-            .any(|l| matches!(l, Link::Target { from: f, .. } if *f == from));
         match (from_timeline, in_tab) {
-            // `tab` with `threads.tab_replaces` (D60): the core's thread-tab
-            // open, which puts the thread in the timeline's own group in
-            // place of its earlier thread tab (LT-43).
-            (true, true) if tab_replaces(&profile, cx) => {
-                self.edit(window, cx, |l| l.open_thread_tab(from, facts));
+            // `tab` (D60): a tab of the timeline's own group, in place of
+            // its earlier thread tab when `threads.tab_replaces` is on
+            // (LT-43).
+            (true, true) => {
+                let replaces = tab_replaces(&profile, cx);
+                self.edit(window, cx, |l| l.open_thread_tab(from, facts, replaces));
             }
-            // `tab` without it: another tab in the timeline's own group, and
-            // no thread place.
-            (true, true) => match self.layout.group_of(from) {
-                Some(group) => {
-                    let index = match self.layout.node(group) {
-                        Some(kyubi_core::layout::NodeView::TabGroup { panels, .. }) => panels.len(),
-                        _ => 0,
-                    };
-                    self.edit(window, cx, |l| l.insert(facts, group, index));
-                }
-                None => return,
-            },
-            (true, false) => {
-                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
-                // `split`: the group the first thread opened in becomes
-                // the timeline's thread place.
-                if !had_place
-                    && let Some(group) = self.layout.group_of(self.layout.focused_panel())
-                    && Some(group) != self.layout.group_of(from)
-                {
-                    // No link names the navigator's sidebar (D94): where the
-                    // open was refused, focus may still be there.
-                    let ask = SidebarEdit::Target(group);
-                    if self.layout.sidebar_answer(ViewKind::Navigator.key(), ask)
-                        == SidebarAnswer::Run
-                    {
-                        let link = Link::Target { from, to: group };
-                        let _linked = self.layout.link(link, FilterPair::Supported);
-                    }
-                }
-            }
+            // `split`: the timeline's thread place, which the core makes
+            // with the first thread (LT-30). It never makes the navigator's
+            // sidebar one (D94), so nothing is asked of it here.
+            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
         }
         if let Some(model) = self.accounts.get(account) {
