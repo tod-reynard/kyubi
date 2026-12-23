@@ -9201,6 +9201,27 @@ found is answered under I or V, which would have come before it.
   `account/quotes.rs`.
 - **Fixed by**: this entry's commit.
 
+### B753. 2026-12-23, after a declined invitation the account can stop syncing
+
+- **Found by**: an end-to-end test of requests to join, not landed yet,
+  which declines an invitation and then hears of the room again.
+- **Where**: matrix-sdk 0.20.1's event cache, reached from
+  `kyubi-matrix` `account/membership.rs`.
+- **What goes wrong**: declining through the SDK forgets the room, which
+  drops the room's caches but keeps their state. The next update of the
+  room as joined or left fails with `CacheStateAlreadyExists`, the sync
+  position does not advance, and the account gets no more updates until
+  kyubi is started again. Upstream's 0.21.0 removes the state too (its
+  source read on 2026-12-23). Until kyubi uses it, the actor sends the
+  requests of a decline itself.
+- **Since**: D280, which brought declining.
+- **Would have caught it first**: a random walk over a room's
+  memberships (invited, joined, left, asked, banned) against the fake
+  homeserver, with the sync having to go on after each step.
+- **Regression test**: `declining_twice_does_not_break_the_sync` in
+  `tests/membership.rs`, which fails without the fix.
+- **Fixed by**: this entry's commit.
+
 ### B800. 2026-12-23, a second kyubi writes over the account list of the first
 
 - **Found by**: reading the code for what a first release needs.
