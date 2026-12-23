@@ -2431,6 +2431,80 @@ mod tests {
         assert!(prepare("<mx-reply>quoted</mx-reply>", WHITE).is_none());
     }
 
+    /// "A spoiler nested that deep stays one and its text is never flattened
+    /// out of it" (2026-12-19): in elements far past the limit of 32, in a
+    /// spoiler inside spoilers, and round blocks of every kind, the label,
+    /// the snapshot and a quote read "(spoiler)", and the text shows once
+    /// it is revealed.
+    #[test]
+    fn a_spoiler_hides_its_text_however_it_is_nested() {
+        use super::{clear_text, masked_text, may_hold_spoiler};
+
+        let spoiler = |inner: &str| format!("<span data-mx-spoiler>{inner}</span>");
+        let within = |tag: &str, depth: usize, inner: &str| {
+            let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+            format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+        };
+        let mut bodies = Vec::new();
+        for tag in ["b", "div", "blockquote", "sup", "x-unknown"] {
+            for depth in [1, 30, 31, 32, 33, 40, 200] {
+                bodies.push(within(tag, depth, &spoiler("the butler")));
+                bodies.push(spoiler(&within(tag, depth, "the butler")));
+                let twice = within(tag, depth, &spoiler("the butler"));
+                bodies.push(spoiler(&twice));
+            }
+        }
+        bodies.extend(
+            [
+                "<p>the butler</p>",
+                "<h1>the</h1><p>butler</p>",
+                "<ul><li>the<ol><li>butler</li></ol></li></ul>",
+                "<pre><code class=\"language-rust\">the butler</code></pre>",
+                "<table><tr><th>the</th><td>butler</td></tr></table>",
+                "<details><summary>the</summary>butler</details>",
+                "<a href=\"https://example.org/\">the butler</a>",
+                "<svg><text>the butler</text></svg>",
+            ]
+            .map(spoiler),
+        );
+        for html in bodies {
+            let rich = prepare(&html, WHITE).expect("a spoiler with text is kept");
+            let masked = masked_text(&rich);
+            assert!(masked.contains("(spoiler)"), "{html}: {masked}");
+            assert!(!masked.contains("the"), "{html}: {masked}");
+            assert!(!masked.contains("butler"), "{html}: {masked}");
+            assert!(clear_text(&rich).contains("butler"), "{html}");
+            assert!(may_hold_spoiler(&html));
+        }
+    }
+
+    /// A body that leaves nothing to read or see counts as none, so the row
+    /// shows `body`; a rule or an image of the homeserver is something.
+    #[test]
+    fn a_body_with_nothing_to_show_is_none() {
+        for html in [
+            "",
+            " \n ",
+            "<p></p>",
+            "<p> </p>",
+            "<br>",
+            "<p><br></p>",
+            "<ul><li></li></ul>",
+            "<blockquote><p>\n</p></blockquote>",
+            "<p><img src=\"https://example.org/a.png\"></p>",
+            "<b><i></i></b>",
+            "<a href=\"https://example.org/\"></a>",
+            "<style>p{}</style>",
+            "<!-- a -->",
+            "<span data-mx-spoiler></span>",
+        ] {
+            assert!(prepare(html, WHITE).is_none(), "{html}");
+        }
+        for html in ["<hr>", "<img src=\"mxc://example.org/a\">", "<p>.</p>"] {
+            assert!(prepare(html, WHITE).is_some(), "{html}");
+        }
+    }
+
     /// The sanitizer's corpus through the step that draws it: every link
     /// and spoiler stretch lies within its block's text, on character
     /// boundaries, and names a link the body holds.

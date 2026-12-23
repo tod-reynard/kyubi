@@ -15,8 +15,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::timeline_list::{
-    ListCall, ListDiff, ListRow, Move, PAGE_THRESHOLD, PageMove, PageOutcome, PageSeen, PageWatch,
-    Screen, Selected, list_call, move_selection, page_selection, selection_after, selection_place,
+    ListCall, ListDiff, ListRow, Move, NewerSeen, NewerWatch, PAGE_THRESHOLD, PageMove,
+    PageOutcome, PageSeen, PageWatch, Screen, Selected, list_call, move_selection, page_selection,
+    selection_after, selection_place,
 };
 
 /// A diff as the core takes it: the variant with its places and counts, as
@@ -569,7 +570,47 @@ fn tl11_a_fresh_watch_counts_the_rows_the_selection_may_rest_on() {
     );
 }
 
-/// TL-11, TL-12, TL-13: over every run of up to five events, a page is
+/// TL-20 as amended (the audit's C-1, read from the end): over messages
+/// and then rows nothing draws, a fresh watch asks for newer rows exactly
+/// where the last row on screen, or the selected row, has fewer than ten
+/// rows the selection may rest on after it. A screen that ends past the
+/// list ends at its last row; one that ends before the first row, and a
+/// selected place that is no row, are as none.
+#[test]
+fn tl20_a_fresh_watch_counts_from_the_end_the_same_way() {
+    let mut asked = 0_u32;
+    for messages in 0..=24_usize {
+        for after in [0, 1, 9, 12] {
+            let kinds = [vec![RESTS; messages], vec![SKIPPED; after]].concat();
+            let rows: Vec<ListRow> = (1..)
+                .zip(kinds)
+                .map(|(key, kind)| ListRow { key, kind })
+                .collect();
+            let near_end = |place: usize| {
+                let newer = rows.iter().skip(place + 1);
+                newer.filter(|row| may_rest(row.kind)).count() < 10
+            };
+            let places = (0..=rows.len() + 2).map(Some).chain([None]);
+            for visible_end in places.clone() {
+                for selected in places.clone() {
+                    let last = visible_end.and_then(|end| end.min(rows.len()).checked_sub(1));
+                    let chosen = selected.filter(|place| *place < rows.len());
+                    let want = last.is_some_and(near_end) || chosen.is_some_and(near_end);
+                    let seen = NewerSeen {
+                        visible_end,
+                        selected,
+                    };
+                    let ask = NewerWatch::idle().step(&rows, seen);
+                    assert_eq!(ask, want, "{rows:?} {seen:?}");
+                    asked += u32::from(ask);
+                }
+            }
+        }
+    }
+    assert!(asked > 10_000, "only {asked} steps asked");
+}
+
+/// TL-11, TL-12, TL-13, and TL-19: over every run of up to five events, a page is
 /// asked for exactly when the panel is near the start, no request waits for
 /// its answer, and the timeline's start has not been reached since the list
 /// was last replaced, where the start is reached by an answer that says so
@@ -632,7 +673,11 @@ fn tl11_tl12_tl13_one_request_at_a_time_and_none_past_the_start() {
                         }
                     }
                     PageEvent::Answer(outcome) => {
-                        let _again = watch.answered(outcome);
+                        // TL-19: the shell steps again after a page that
+                        // was waited for and loaded, whatever it reached.
+                        let again = watch.answered(outcome);
+                        let loaded = matches!(outcome, PageOutcome::Loaded { .. });
+                        assert_eq!(again, asked_at.is_some() && loaded, "{run:?} at {at}");
                         if let Some(asked) = asked_at.take() {
                             let since_replaced = replaced_at.is_none_or(|r| r < asked);
                             let says_start = matches!(

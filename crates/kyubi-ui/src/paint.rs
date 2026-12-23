@@ -100,6 +100,9 @@ mod checks {
     /// ring.
     const RUN: f32 = 2.;
 
+    /// The widest border, in pixels, that an overlay has.
+    const BORDER: f32 = 2.;
+
     /// An axis-aligned rectangle in scaled pixels.
     #[derive(Clone, Copy, PartialEq)]
     pub(crate) struct Rect {
@@ -246,6 +249,30 @@ mod checks {
         cover >= width - SLACK && run >= RUN * scale
     }
 
+    /// The widest of a quad's four borders.
+    fn widest_border(q: &Quad) -> f32 {
+        let w = &q.border_widths;
+        [w.top, w.right, w.bottom, w.left]
+            .map(ScaledPixels::as_f32)
+            .into_iter()
+            .fold(0., f32::max)
+    }
+
+    /// The place among `quads` of the first one drawn by the element marked
+    /// by `overlay`: the first with its bounds, or, where it paints none
+    /// itself, the first after everything drawn outside it before `until`,
+    /// since an overlay is drawn after all it lies over.
+    fn first_of(quads: &[Quad], overlay: Rect, until: usize, scale: f32) -> usize {
+        // Its border reaches past the mark, and may be a quad of its own.
+        let widest = overlay.grown(BORDER * scale);
+        let within = |q: &Quad| Rect::of(&q.bounds).within(widest);
+        let own = |q: &Quad| within(q) && overlay.within(Rect::of(&q.bounds));
+        quads.iter().position(own).unwrap_or_else(|| {
+            let mut before = quads.iter().take(until);
+            before.rposition(|q| !within(q)).map_or(0, |last| last + 1)
+        })
+    }
+
     /// The borders of `quads`, in the order GPUI draws them, that cross a
     /// fill drawn before them while the fill reaches outside the border's
     /// own element: a container's border over a descendant that overhangs
@@ -287,20 +314,17 @@ mod checks {
             // A mark lies inside its overlay's border (`inset_0` places it
             // in the padding box), so the overlay's own border reaches past
             // the mark by its width.
-            let w = &q.border_widths;
-            let reach = w
-                .top
-                .as_f32()
-                .max(w.right.as_f32())
-                .max(w.bottom.as_f32())
-                .max(w.left.as_f32());
-            let inside: Vec<Rect> = overlays
+            let reach = widest_border(q);
+            // Each overlay the border is in, with the first quad of the
+            // overlay's own element: a fill drawn before that is under the
+            // overlay, however small a part of it shows.
+            let inside: Vec<(Rect, usize)> = overlays
                 .iter()
-                .map(|o| o.grown(reach))
-                .filter(|o| own.within(*o))
+                .map(|o| (o.grown(reach), first_of(quads, *o, j, scale)))
+                .filter(|(o, _)| own.within(*o))
                 .collect();
             for &(i, f) in fills.iter().take_while(|(i, _)| *i < j) {
-                if f.within(own) || inside.iter().any(|o| !f.within(*o)) {
+                if f.within(own) || inside.iter().any(|(o, first)| i < *first || !f.within(*o)) {
                     continue;
                 }
                 for &(band, across) in &bands {
@@ -606,6 +630,22 @@ mod checks {
             let strips = [quad(left, true, 0.), quad(right, true, 0.), top];
             assert_eq!(crossings(&strips, &[], 1.).len(), 2);
             assert!(crossings(&strips, &[mark], 1.).is_empty());
+            // A mark under the palette of which so little shows that it lies
+            // inside the palette's edge is still under it.
+            let mut face = quad(rect(150., 20., 52., 52.), true, 0.);
+            face.content_mask.bounds = rect(150., 20., 52., 3.9);
+            let under = [face, quad(palette, false, 0.), top];
+            assert!(crossings(&under, &[mark], 1.).is_empty());
+            let of_the_palette = [quad(palette, false, 0.), face, top];
+            assert_eq!(crossings(&of_the_palette, &[mark], 1.).len(), 1);
+            // The same under an overlay that paints nothing itself, as a
+            // tooltip with a box inside it.
+            let boxed = quad(rect(120., 40., 160., 60.), false, 2.);
+            let beside = quad(rect(110., 30., 60., 60.), true, 0.);
+            let tip = [beside, quad(left, true, 0.), boxed];
+            assert!(crossings(&tip, &[mark], 1.).is_empty());
+            let inside = [quad(left, true, 0.), beside, boxed];
+            assert_eq!(crossings(&inside, &[mark], 1.).len(), 1);
 
             let badge = rect(290., 10., 20., 20.);
             let inner = rect(250., 20., 50., 50.);

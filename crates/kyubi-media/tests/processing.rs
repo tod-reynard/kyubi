@@ -366,6 +366,142 @@ fn at12_at13_at14_chunks_and_blocks_are_kept_by_allow_list() {
     }
 }
 
+/// Every chunk type of the PNG specification's third edition and of the
+/// register of extensions beside it, and some found in the wild without
+/// either (Apple's, other tools' and content credentials').
+const PNG_TYPES: [&[u8; 4]; 39] = [
+    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB",
+    b"cICP", b"mDCV", b"cLLI", b"mDCv", b"cLLi", b"tEXt", b"zTXt", b"iTXt", b"bKGD", b"hIST",
+    b"pHYs", b"sPLT", b"eXIf", b"tIME", b"acTL", b"fcTL", b"fdAT", b"oFFs", b"pCAL", b"sCAL",
+    b"gIFg", b"gIFt", b"gIFx", b"sTER", b"dSIG", b"caBX", b"CgBI", b"iDOT", b"vpAg",
+];
+
+/// Every chunk of the WebP container's specification (RFC 9649).
+const WEBP_CODES: [&[u8; 4]; 11] = [
+    b"RIFF", b"WEBP", b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP", b"EXIF",
+    b"XMP ",
+];
+
+/// "Keep the image, palette, transparency, colour and animation chunks",
+/// `iCCP` excepted.
+fn png_named(kind: &[u8]) -> bool {
+    let image = kind == b"IHDR" || kind == b"IDAT";
+    let colour = kind == b"cHRM" || kind == b"gAMA" || kind == b"sRGB" || kind == b"cICP";
+    let animation = kind == b"acTL" || kind == b"fcTL" || kind == b"fdAT";
+    image || kind == b"PLTE" || kind == b"tRNS" || colour || animation
+}
+
+/// "Keep the image, alpha and animation chunks."
+fn webp_named(code: &[u8]) -> bool {
+    let image = code == b"VP8 " || code == b"VP8L" || code == b"VP8X";
+    image || code == b"ALPH" || code == b"ANIM" || code == b"ANMF"
+}
+
+fn png_agrees(kind: &[u8]) {
+    let wanted = if kind == b"IEND" {
+        Verdict::End
+    } else if png_named(kind) {
+        Verdict::Keep
+    } else {
+        Verdict::Drop
+    };
+    assert_eq!(png_verdict(kind), wanted, "{kind:?}");
+}
+
+fn webp_agrees(code: &[u8]) {
+    let wanted = if webp_named(code) {
+        Verdict::Keep
+    } else {
+        Verdict::Drop
+    };
+    assert_eq!(webp_verdict(code), wanted, "{code:?}");
+}
+
+/// AT-12, AT-13: what the registers name, and every type one byte away
+/// from one of them, so a list with one type more or less fails.
+#[test]
+fn at12_at13_no_other_chunk_is_kept() {
+    for (names, agrees) in [
+        (&PNG_TYPES[..], png_agrees as fn(&[u8])),
+        (&WEBP_CODES[..], webp_agrees as fn(&[u8])),
+    ] {
+        for name in names {
+            for at in 0..4 {
+                for byte in 0..=u8::MAX {
+                    let mut kind = **name;
+                    kind[at] = byte;
+                    agrees(&kind);
+                }
+            }
+        }
+    }
+}
+
+/// Random bytes, the same on every run (Knuth's MMIX generator).
+fn random_bytes(seed: &mut u64, len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|_| {
+            *seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            seed.to_be_bytes()[0]
+        })
+        .collect()
+}
+
+/// AT-12, AT-13: any bytes at all, of any length up to eight.
+#[test]
+fn at12_at13_random_chunks_are_dropped() {
+    let mut seed = 12;
+    for n in 0..100_000 {
+        let kind = random_bytes(&mut seed, n % 9);
+        png_agrees(&kind);
+        webp_agrees(&kind);
+    }
+}
+
+fn gif_agrees(introducer: u8, label: u8, application: &[u8]) {
+    let loops = label == 0xff && application == b"NETSCAPE2.0";
+    let wanted = match (introducer, label) {
+        (0x3b, _) => Verdict::End,
+        (0x2c, _) | (0x21, 0xf9) => Verdict::Keep,
+        (0x21, _) if loops => Verdict::Keep,
+        _ => Verdict::Drop,
+    };
+    let block = GifBlock {
+        introducer,
+        label,
+        application,
+    };
+    assert_eq!(gif_verdict(block), wanted, "{block:?}");
+}
+
+/// AT-14: "keeps the loop extension and drops comment and other application
+/// extensions"; the image and its graphic control stay. Every introducer
+/// and label, and every application name one byte away from the loop's.
+#[test]
+fn at14_no_other_block_is_kept() {
+    let mut seed = 14;
+    let mut names = vec![b"NETSCAPE2.0".to_vec(), b"ANIMEXTS1.0".to_vec()];
+    names.extend((0..14).map(|len| random_bytes(&mut seed, len)));
+    for name in &names {
+        for introducer in 0..=u8::MAX {
+            for label in 0..=u8::MAX {
+                gif_agrees(introducer, label, name);
+            }
+        }
+    }
+    for at in 0..11 {
+        for byte in 0..=u8::MAX {
+            let mut name = *b"NETSCAPE2.0";
+            name[at] = byte;
+            for label in [0x01, 0xf9, 0xfe, 0xff] {
+                gif_agrees(0x21, label, &name);
+            }
+        }
+    }
+}
+
 /// AT-13: the flags of `VP8X`, for every byte.
 #[test]
 fn at13_webp_flags_keep_alpha_and_animation_alone() {

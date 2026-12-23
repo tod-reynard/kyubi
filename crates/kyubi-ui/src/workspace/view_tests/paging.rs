@@ -259,15 +259,24 @@ fn with_two_panels_rows_then_answer_the_panel_at_the_top_asks_again(cx: &mut Tes
     assert_eq!(asked(&pages), 1, "the panel at the top asks again");
 }
 
-/// D11 and reading 42: two accounts' timeline panels, collapsed to strips
-/// while their rows arrive, are drawn again by restoring both groups in
-/// one edit, and both stand at the start of their rows in that one frame.
-/// Their requests go out one after the other, each after a gap: none at
-/// once, none at the same moment, and both within the fan-out's bounds.
-/// The design's example hides the panels behind a zoom; the shell draws no
-/// zoom yet (`TODO.md`, L2-6), so collapsed groups hide them here.
+/// D11 and reading 42: two accounts' timeline panels, hidden while their
+/// rows arrive, are drawn again in one frame, and both stand at the start
+/// of their rows in it. Their requests go out one after the other, each
+/// after a gap: none at once, none at the same moment, and both within the
+/// fan-out's bounds. The groups are strips here, restored in one edit.
 #[gpui::test]
 fn two_accounts_drawn_again_in_one_frame_ask_one_after_the_other(cx: &mut TestAppContext) {
+    drawn_again_in_one_frame(cx, false);
+}
+
+/// The same with the design's own example: the panels are behind a zoom,
+/// which is undone.
+#[gpui::test]
+fn two_accounts_out_of_a_zoom_ask_one_after_the_other(cx: &mut TestAppContext) {
+    drawn_again_in_one_frame(cx, true);
+}
+
+fn drawn_again_in_one_frame(cx: &mut TestAppContext, zoom: bool) {
     let pages = [Pages::default(), Pages::default()];
     let handles: Vec<Arc<dyn AccountHandle>> = pages
         .iter()
@@ -292,14 +301,18 @@ fn two_accounts_drawn_again_in_one_frame_ask_one_after_the_other(cx: &mut TestAp
     cx.run_until_parked();
     assert_ne!(shown[0].0, shown[1].0, "two groups");
     // A third group below the second keeps the centre expanded while the
-    // two timelines' groups are strips.
+    // two timelines' groups are strips, or is the one zoomed.
     cx.dispatch_action(actions::SplitDown);
     draw(cx);
-    workspace.update_in(cx, |ws, window, cx| {
-        for (group, _) in shown {
-            ws.edit(window, cx, |l| l.collapse(group));
-        }
-    });
+    if zoom {
+        cx.dispatch_action(actions::ToggleZoom);
+    } else {
+        workspace.update_in(cx, |ws, window, cx| {
+            for (group, _) in shown {
+                ws.edit(window, cx, |l| l.collapse(group));
+            }
+        });
+    }
     draw(cx);
     for account in 0..2 {
         feed_of(&workspace, cx, account, vec![messages(1..=5)]);
@@ -309,7 +322,7 @@ fn two_accounts_drawn_again_in_one_frame_ask_one_after_the_other(cx: &mut TestAp
     cx.run_until_parked();
     for (_, panel) in shown {
         let on = cx.update(|_, cx| workspace.read(cx).lists.screen_of(panel));
-        assert_eq!(on, None, "a collapsed group draws no rows");
+        assert_eq!(on, None, "a hidden group draws no rows");
     }
     assert_eq!(
         pages.iter().map(asked).sum::<usize>(),
@@ -317,11 +330,15 @@ fn two_accounts_drawn_again_in_one_frame_ask_one_after_the_other(cx: &mut TestAp
         "nothing drawn, nothing asked"
     );
 
-    workspace.update_in(cx, |ws, window, cx| {
-        for (group, _) in shown {
-            ws.edit(window, cx, |l| l.restore(group));
-        }
-    });
+    if zoom {
+        cx.dispatch_action(actions::ToggleZoom);
+    } else {
+        workspace.update_in(cx, |ws, window, cx| {
+            for (group, _) in shown {
+                ws.edit(window, cx, |l| l.restore(group));
+            }
+        });
+    }
     draw(cx);
     for (_, panel) in shown {
         assert_eq!(screen(&workspace, cx, panel), (0, 5), "drawn again");

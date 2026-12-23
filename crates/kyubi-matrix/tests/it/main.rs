@@ -21,6 +21,8 @@ mod adding;
 mod attachments;
 #[path = "../avatars.rs"]
 mod avatars;
+#[path = "../backup_refetch.rs"]
+mod backup_refetch;
 #[path = "../broadcast.rs"]
 mod broadcast;
 #[path = "../cross_verify.rs"]
@@ -87,6 +89,8 @@ mod poll_return;
 mod polls;
 #[path = "../pool_confirm.rs"]
 mod pool_confirm;
+#[path = "../pool_own_answer.rs"]
+mod pool_own_answer;
 #[path = "../preview_rules.rs"]
 mod preview_rules;
 #[path = "../previews.rs"]

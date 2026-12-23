@@ -19,6 +19,8 @@ mod check;
 mod convert;
 #[path = "../derive.rs"]
 mod derive;
+#[path = "../random_stacks.rs"]
+mod random_stacks;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../resolve.rs"]
@@ -33,5 +35,7 @@ mod shape;
 mod stack;
 #[path = "../unread.rs"]
 mod unread;
+#[path = "../unread_any_value.rs"]
+mod unread_any_value;
 #[path = "../write.rs"]
 mod write;

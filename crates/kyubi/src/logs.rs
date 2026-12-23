@@ -440,6 +440,8 @@ pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<S
 mod holds_secret_tests;
 #[cfg(test)]
 mod opaque_span_tests;
+#[cfg(test)]
+mod whole_match_tests;
 
 #[cfg(test)]
 mod tests {

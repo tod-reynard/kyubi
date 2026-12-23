@@ -414,6 +414,9 @@ pub(crate) mod drawn {
 }
 
 #[cfg(test)]
+mod presentation_tests;
+
+#[cfg(test)]
 mod tests {
     use gpui::{FontWeight, HighlightStyle, SharedString};
     use kyubi_core::emoji::{EmojiPlatform, TextKind};

@@ -60,7 +60,7 @@ use gpui::{
     Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
-use kyubi_core::layout::{AcctRef, PanelId};
+use kyubi_core::layout::{AcctRef, Drawn, PanelId, Region};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
 };
@@ -76,7 +76,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state
 use super::drag_tests::entry;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests};
+use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -937,6 +937,9 @@ impl Running {
         if let Err(e) = self.drawn_agrees() {
             self.fail(&format!("drawn against snapshot: {e}"));
         }
+        if let Err(e) = self.arranged() {
+            self.fail(&format!("arrangement: {e}"));
+        }
         if let Some(Step::Background(_)) = step
             && let Err(e) = self.selections_follow(before)
         {
@@ -1063,6 +1066,85 @@ impl Running {
             }
             Ok(())
         })
+    }
+
+    /// Each dock is drawn at the size, and beside or over the centre, as the
+    /// core says for this window (LT-23), each group exactly when the core
+    /// draws it (LT-27), and the groups of the centre, or a zoomed one, fill
+    /// what the docks beside it leave (B277).
+    fn arranged(&mut self) -> Result<(), String> {
+        const NEAR: f32 = 1.5;
+        let workspace = self.workspace.clone();
+        let (docks, groups, zoomed, rem, window) = self.cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let (em, lines) = ws.window_units;
+            let all = ws.layout.dock_extents(em, lines);
+            let empty = |r| ws.layout.root(r).is_none();
+            let docks = [
+                (Region::Left, all.left),
+                (Region::Right, all.right),
+                (Region::Bottom, all.bottom),
+            ]
+            .map(|(r, d)| (r, if empty(r) { 0 } else { d.size }, d.overlay));
+            let groups: Vec<_> = [Region::Centre, Region::Left, Region::Right, Region::Bottom]
+                .into_iter()
+                .flat_map(|r| ws.layout.reading_order(r).into_iter().map(move |g| (r, g)))
+                .map(|(r, g)| {
+                    let drawn = ws.layout.draw_state(g, em, lines) != Drawn::Hidden;
+                    (r, node_name(g), drawn)
+                })
+                .collect();
+            let zoomed = ws.layout.zoomed().is_some();
+            let rem = f32::from(window.rem_size());
+            let width = f32::from(window.viewport_size().width);
+            (docks, groups, zoomed, rem, width)
+        });
+        let cx = &mut self.cx;
+        let mut place = |selector: String| {
+            let name: &'static str = Box::leak(selector.into_boxed_str());
+            cx.debug_bounds(name)
+        };
+        let (mut from, mut to) = (0., window);
+        for (region, size, overlay) in docks {
+            let now = place(format!("region-{}", region_name(region)));
+            if now.is_some() != (size > 0) {
+                return Err(format!("the {region} is {size} units, drawn at {now:?}"));
+            }
+            let Some(now) = now.filter(|_| region != Region::Bottom) else {
+                continue;
+            };
+            let (width, units) = (f32::from(now.size.width), f64::from(size));
+            #[expect(clippy::cast_possible_truncation, reason = "at most 120 text units")]
+            let wanted = (units as f32 * rem).min(window);
+            if (width - wanted).abs() > NEAR {
+                return Err(format!("the {region} is {width} wide, not {wanted}"));
+            }
+            match region {
+                _ if overlay => {}
+                Region::Left => from = f32::from(now.right()),
+                _ => to = f32::from(now.left()),
+            }
+        }
+        let mut ends: Option<(f32, f32)> = None;
+        for (region, name, drawn) in groups {
+            let now = place(format!("group-{name}"));
+            if now.is_some() != drawn {
+                return Err(format!(
+                    "a group of the {region}: {drawn}, drawn at {now:?}"
+                ));
+            }
+            if let Some(now) = now.filter(|_| zoomed || region == Region::Centre) {
+                let (left, right) = (f32::from(now.left()), f32::from(now.right()));
+                let (a, b) = ends.unwrap_or((left, right));
+                ends = Some((a.min(left), b.max(right)));
+            }
+        }
+        match ends {
+            Some((a, b)) if (a - from).abs() <= NEAR && (b - to).abs() <= NEAR => Ok(()),
+            _ => Err(format!(
+                "the centre has {from} to {to}, and its groups {ends:?}"
+            )),
+        }
     }
 
     /// A selection follows its entry across a background event, while the
@@ -1429,6 +1511,36 @@ fn a_press_outside_the_palette_closes_it() {
         .update(|_, cx| workspace.read(cx).palette.is_some());
     assert!(!open, "a press outside the palette closes it");
     act(&mut running, Box::new(crate::actions::Close));
+    end(running);
+}
+
+/// B470, as the walk found it: a list with rows of their own heights forgets
+/// them as it is laid out at a new width, and its bar was drawn as if only
+/// the rows in view were there.
+#[test]
+fn a_list_at_a_new_width_keeps_its_scroll_bar() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Press(151, 35));
+    take(&mut running, &Step::Key("ctrl-,"));
+    act(&mut running, Box::new(super::search::actions::InRoom));
+    take(&mut running, &Step::Race(Event::Remove(0), 155, 212));
+    end(running);
+}
+
+/// B279, as the walk found it: the form for a new account took the keys and
+/// left the switcher open, and while one is open the workspace gives focus to
+/// no panel, so a new tab over the form left the keys with its hidden field.
+#[test]
+fn the_form_for_a_new_account_closes_the_switcher() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    act(&mut running, Box::new(crate::actions::switcher::Open));
+    act(&mut running, Box::new(super::add_account::actions::Add));
+    let workspace = running.workspace.clone();
+    let open = running
+        .cx
+        .update(|_, cx| workspace.read(cx).palette.is_some());
+    assert!(!open, "the form for a new account closes the switcher");
+    act(&mut running, Box::new(crate::actions::NewTab));
     end(running);
 }
 

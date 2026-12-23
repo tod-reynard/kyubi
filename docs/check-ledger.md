@@ -5320,6 +5320,64 @@ Backfilled on 2026-12-19 (issue 2).
   call. The compiler's own hint, a higher limit, was not needed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the workspace walk's paint order on two overlays, wrong check
+
+- **Check**: `workspace::walk_tests` with `WALK_CASES=900` and `SEED=77`
+  in the cloud container; the paint-order rule (`paint::crossings`).
+- **Change under test**: the docks, zoom and strips drawn as the core
+  says (B277). The first of the two fails on master before it as well.
+- **What failed**: "1 border(s) painted over a fill that overhangs their
+  element": the palette's own border over an avatar under it of which
+  two pixels showed, and the box of a tooltip over the marks of the rail
+  under it.
+- **Cause**: the rule passes over a fill that reaches outside the
+  overlay, and took each of these, which lay wholly under one, for a
+  part of it. An overlay is drawn after all it covers, so what was drawn
+  before its first quad is under it.
+- **Bug**: none.
+- **Follow-up**: this entry's commit judges by that order, with a case
+  for each in `paint`'s tests.
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  rule was not looked up.
+
+### 2026-12-23, the workspace walk with seed 303, bug
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=303 WALK_CASES=600`, in the cloud container.
+- **Change under test**: the docks, zoom and strips drawn as the core
+  says (B277), which the walk now judges. Seeds 101 and 202 passed.
+- **What failed**: "the focused element is not in the frame drawn".
+- **Cause**: B279, older than the change.
+- **Bug**: [B279](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit; the steps are a test of
+  their own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the workspace walk with seed 505, bug
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=505 WALK_CASES=400`, in the cloud container.
+- **Change under test**: the docks, zoom and strips drawn as the core
+  says (B277), merged with the features that landed the same morning.
+- **What failed**: "stale frame", the thumb of the settings' scroll bar.
+- **Cause**: B470, older than the change.
+- **Bug**: [B470](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit; the steps are a test of
+  their own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, new settings tests on Windows, slip
+
+- **Check**: `cargo nextest run` on Windows, by `on-ci` run 51268220827,
+  before the landing.
+- **Change under test**: `kyubi-settings`' `tests/unread_any_value.rs`.
+- **What failed**: the build: "constant `DANGLING` is never used". A
+  link to nothing is made on Unix only.
+- **Cause**: the constant lacked the `cfg` of its uses.
+- **Bug**: none.
+- **Follow-up**: fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `message_edit::an_edit_left_behind_ends`, wrong check
 
 - **Check**: `kyubi-ui`'s view tests, on the merge of drafts by room

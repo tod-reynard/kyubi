@@ -55,7 +55,7 @@ pub(super) fn drawn(cx: &mut VisualTestContext, start: &str, end: &str) -> Point
 }
 
 /// Where the last frame drew the element with debug selector `selector`.
-fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+pub(super) fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     // `debug_bounds` takes a `&'static str`; a test leaks a few bytes.
     let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
     cx.debug_bounds(name)
@@ -86,7 +86,7 @@ pub(super) fn pick(cx: &mut VisualTestContext, id: &str) {
 }
 
 /// Drags from `from` to `to`, over a point between them.
-fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+pub(super) fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
     let none = Modifiers::default();
     cx.simulate_mouse_down(from, MouseButton::Left, none);
     for at in [from + (to - from) * 0.5, to] {
@@ -544,6 +544,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "split_right",
             "split_down",
             "zoom",
+            "collapse",
             "save_layout",
             "layouts",
             "to_right",
