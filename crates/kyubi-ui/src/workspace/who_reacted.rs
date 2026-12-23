@@ -174,7 +174,9 @@ impl Workspace {
         reaction: &Reaction,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(row.key)
-            && self.selection_shown(p);
+            && self.selection_shown(p)
+            // In the media viewer the digits are for the zoom.
+            && self.viewer.is_none();
         let own = self.focus_handles.get(&p).cloned().filter(|_| selected);
         let tokens = self.tokens.clone();
         let reaction = reaction.clone();

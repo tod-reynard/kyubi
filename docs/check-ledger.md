@@ -5753,3 +5753,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `outage::a_stop_ends_an_account_in_the_middle_of_a_request`, flake
+
+- **Check**: end-to-end test (T0), in the cloud container, in a run of
+  the whole binary before a landing; then repeated sixteen at a time.
+- **Change under test**: a trial merge of D396 with what was landing. It
+  fails without that merge as well: 2 of 128 runs there, 1 of 128 here.
+- **What failed**: "no sync after the stop": one sync request more a
+  second after the stop than right after it, never more than one.
+- **Cause**: a request that left the account before the stop, still on
+  its way through the test's relay when the first count was taken.
+- **Bug**: none.
+- **Follow-up**: the test counts half a second after the stop, in this
+  entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
