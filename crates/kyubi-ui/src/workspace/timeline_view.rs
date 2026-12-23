@@ -30,7 +30,7 @@ use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     Divider, FileKind, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool,
-    SendState, TimelineRow,
+    SendState, TimelineRow, UserKey,
 };
 
 use super::context_menu::HasMenu as _;
@@ -212,6 +212,29 @@ pub(super) fn click_all(
             window.dispatch_action(action.boxed_clone(), cx);
         }
     }
+}
+
+/// `part` of a message's head as what a click opens its sender's profile
+/// from (D440). It is no hint target of its own, which would put two more
+/// labels on every message: `u` and the message's menu do the same.
+pub(super) fn opens_person(
+    part: Stateful<Div>,
+    panel: u64,
+    user: Option<UserKey>,
+) -> Stateful<Div> {
+    let Some(user) = user else {
+        return part;
+    };
+    let open = super::person::actions::Open {
+        panel: Some(panel),
+        user: Some(user.0),
+    };
+    part.cursor_pointer()
+        .on_click(move |_, window: &mut Window, cx: &mut App| {
+            // The click is the name's, and not the row's too.
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(open.clone()), cx);
+        })
 }
 
 impl Workspace {
@@ -1328,6 +1351,7 @@ impl Workspace {
             .unwrap_or(t.text);
         let muted = t.text_muted;
         let baseline = self.head_baseline.below_top();
+        let sender = r.sender;
         let parts: Vec<(HeadText, Option<&'static str>, SenderText)> = sender_parts(r)
             .into_iter()
             .map(|part| {
@@ -1380,6 +1404,8 @@ impl Workspace {
                                     ))
                                     .debug_selector(|| format!("row-{p}-{key}-name")),
                             )
+                            .id(SharedString::from(format!("row-{p}-{key}-open-name")))
+                            .map(|d| opens_person(d, p, sender))
                             .into_any_element()
                         }
                         SenderText::Id { id, alone } => {
@@ -1426,10 +1452,12 @@ impl Workspace {
                                     )
                                     .debug_selector(|| format!("row-{p}-{key}-user-id")),
                             );
+                            let drawn = drawn
+                                .id(SharedString::from(format!("row-{p}-{key}-user-id")))
+                                .map(|d| opens_person(d, p, sender));
                             if escaped {
                                 // The tooltip names what is escaped (D124).
                                 drawn
-                                    .id(SharedString::from(format!("row-{p}-{key}-user-id")))
                                     .tooltip(id_tip(id.clone(), &[id.as_str()]))
                                     .into_any_element()
                             } else {
@@ -1594,7 +1622,9 @@ impl Workspace {
                             SENDER_AVATAR,
                             Some(Element::TimelineAvatars),
                         )
-                        .debug_selector(|| format!("row-{p}-{key}-avatar")),
+                        .debug_selector(|| format!("row-{p}-{key}-avatar"))
+                        .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
+                        .map(|d| opens_person(d, p, r.sender)),
                     )
                     .child(
                         div()

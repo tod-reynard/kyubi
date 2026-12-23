@@ -91,21 +91,33 @@ impl AccountHandle for Rooms {
             Command::Saved(SavedCommand::Find {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let rooms = rooms.iter().map(|id| self.find(id)).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Found { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Found {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             Command::Saved(SavedCommand::Name {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let name = |room: &RoomKey| Some(SavedId::new(format!("!{}:hs.test", room.0)));
                 let rooms = rooms.iter().map(name).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Names { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Names {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             other => self.hold(other),
         }

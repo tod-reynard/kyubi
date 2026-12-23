@@ -1,24 +1,24 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Naming an account's rooms and threads for a saved layout, and finding
-//! them again when it is restored (D110;
+//! Naming an account's rooms, threads and people for a saved layout, and
+//! finding them again when it is restored (D110;
 //! [ui-and-keyboard.md, Persistence](../../../../docs/ui-and-keyboard.md#persistence)).
 //! The UI names a room by its per-process [`RoomKey`] and a thread by its
 //! [`ThreadKey`]; a saved layout outlives both, so it names them by room
-//! ID and root event ID, inside the sealed `session/windows.enc` only. The
+//! ID and root event ID, and the person of a person view (D440) by user ID, inside the sealed `session/windows.enc` only. The
 //! IDs travel to the UI and back as [`SavedId`]s, whose `Debug` prints
 //! none, and no log line here carries one.
 
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_ui::room_list_service::{RoomListLoadingState, State};
 use tokio::sync::oneshot;
 
-use super::rows::{Keys, RoomKey};
+use super::rows::{Keys, RoomKey, UserKey};
 use super::threads::{ThreadKey, ThreadKeys};
 
-/// A room ID or event ID as a saved layout holds it. It goes nowhere but
+/// A room ID, event ID or user ID as a saved layout holds it. It goes nowhere but
 /// the sealed file; its `Debug` prints none.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SavedId(String);
@@ -44,7 +44,7 @@ impl std::fmt::Debug for SavedId {
     }
 }
 
-/// What the account names its rooms and threads by, in the order asked;
+/// What the account names its rooms, threads and people by, in the order asked;
 /// `None` for a key its interner never made.
 #[derive(Debug, Default)]
 pub struct Names {
@@ -52,6 +52,8 @@ pub struct Names {
     pub rooms: Vec<Option<SavedId>>,
     /// Each thread's room ID and root event ID.
     pub threads: Vec<Option<(SavedId, SavedId)>>,
+    /// Each person's user ID.
+    pub people: Vec<Option<SavedId>>,
 }
 
 /// The rooms and threads of a saved layout the account still has, in the
@@ -62,37 +64,45 @@ pub struct Found {
     pub rooms: Vec<Option<RoomKey>>,
     /// Each thread's room key and thread key.
     pub threads: Vec<Option<(RoomKey, ThreadKey)>>,
+    /// Each person's key; `None` for an ID that does not parse. Whether
+    /// the account still sees them is for the person view to say.
+    pub people: Vec<Option<UserKey>>,
 }
 
 /// A saved-layout command from the UI.
 #[derive(Debug)]
 pub enum SavedCommand {
-    /// Name rooms and threads for a save.
+    /// Name rooms, threads and people for a save.
     Name {
         /// The rooms.
         rooms: Vec<RoomKey>,
         /// The threads.
         threads: Vec<ThreadKey>,
+        /// The people.
+        people: Vec<UserKey>,
         /// Answered with their names.
         done: oneshot::Sender<Names>,
     },
-    /// Find the rooms and threads a saved layout names.
+    /// Find the rooms, threads and people a saved layout names.
     Find {
         /// The rooms' IDs.
         rooms: Vec<SavedId>,
         /// The threads' room IDs and root event IDs.
         threads: Vec<(SavedId, SavedId)>,
+        /// The people's user IDs.
+        people: Vec<SavedId>,
         /// Answered with their keys.
         done: oneshot::Sender<Found>,
     },
 }
 
-/// Names `rooms` and `threads` through the account's interners.
+/// Names `rooms`, `threads` and `people` through the account's interners.
 pub(crate) fn name(
     keys: &Keys,
     ids: &ThreadKeys,
     rooms: &[RoomKey],
     threads: &[ThreadKey],
+    people: &[UserKey],
 ) -> Names {
     Names {
         rooms: rooms
@@ -105,6 +115,10 @@ pub(crate) fn name(
                 ids.root(*thread)
                     .map(|(room, root)| (SavedId(room.to_string()), SavedId(root.to_string())))
             })
+            .collect(),
+        people: people
+            .iter()
+            .map(|user| keys.user_id(*user).map(|id| SavedId(id.to_string())))
             .collect(),
     }
 }
@@ -134,10 +148,17 @@ pub(crate) fn list_complete(service: &State, list: &RoomListLoadingState, rooms:
         }
 }
 
+/// The rooms, the threads and the people one restore asks about.
+#[derive(Default)]
+pub(crate) struct Asked {
+    pub(crate) rooms: Vec<SavedId>,
+    pub(crate) threads: Vec<(SavedId, SavedId)>,
+    pub(crate) people: Vec<SavedId>,
+}
+
 /// One restore's question, held until the room list is complete.
 struct Held {
-    rooms: Vec<SavedId>,
-    threads: Vec<(SavedId, SavedId)>,
+    asked: Asked,
     done: oneshot::Sender<Found>,
 }
 
@@ -158,18 +179,13 @@ impl Finds {
         client: &Client,
         keys: &Keys,
         ids: &ThreadKeys,
-        rooms: Vec<SavedId>,
-        threads: Vec<(SavedId, SavedId)>,
+        asked: Asked,
         done: oneshot::Sender<Found>,
     ) {
         if self.complete {
-            let _answered = done.send(find(client, keys, ids, &rooms, &threads));
+            let _answered = done.send(find(client, keys, ids, &asked));
         } else {
-            self.held.push(Held {
-                rooms,
-                threads,
-                done,
-            });
+            self.held.push(Held { asked, done });
         }
     }
 
@@ -178,7 +194,7 @@ impl Finds {
     pub(crate) fn completed(&mut self, client: &Client, keys: &Keys, ids: &ThreadKeys) {
         self.complete = true;
         for held in self.held.drain(..) {
-            let found = find(client, keys, ids, &held.rooms, &held.threads);
+            let found = find(client, keys, ids, &held.asked);
             let _answered = held.done.send(found);
         }
     }
@@ -190,18 +206,12 @@ impl Finds {
     }
 }
 
-/// Finds the saved `rooms` and `threads` among what the account has, from
+/// Finds the saved rooms and threads of `asked` among what the account has, from
 /// its local state alone (no request, D11): a room it knows and has not
 /// left or been banned from. A thread is found when its room is; its root
 /// is not looked for, as a thread panel opened on a root not loaded shows
 /// that itself.
-pub(crate) fn find(
-    client: &Client,
-    keys: &Keys,
-    ids: &ThreadKeys,
-    rooms: &[SavedId],
-    threads: &[(SavedId, SavedId)],
-) -> Found {
+pub(crate) fn find(client: &Client, keys: &Keys, ids: &ThreadKeys, asked: &Asked) -> Found {
     let had = |id: &SavedId| -> Option<OwnedRoomId> {
         let room = OwnedRoomId::try_from(id.as_str()).ok()?;
         let state = client.get_room(&room)?.state();
@@ -212,16 +222,26 @@ pub(crate) fn find(
         .then_some(room)
     };
     Found {
-        rooms: rooms
+        rooms: asked
+            .rooms
             .iter()
             .map(|id| had(id).map(|room| keys.room(&room)))
             .collect(),
-        threads: threads
+        threads: asked
+            .threads
             .iter()
             .map(|(room, root)| {
                 let room = had(room)?;
                 let root = OwnedEventId::try_from(root.as_str()).ok()?;
                 Some((keys.room(&room), ids.key(&room, &root)))
+            })
+            .collect(),
+        people: asked
+            .people
+            .iter()
+            .map(|id| {
+                let user = OwnedUserId::try_from(id.as_str()).ok()?;
+                Some(keys.user(&user))
             })
             .collect(),
     }
@@ -235,8 +255,8 @@ mod tests {
     use matrix_sdk_ui::room_list_service::{RoomListLoadingState as List, State};
     use tokio::sync::oneshot;
 
-    use super::{Finds, SavedId, find, list_complete, name};
-    use crate::account::rows::{Keys, RoomKey};
+    use super::{Asked, Finds, SavedId, find, list_complete, name};
+    use crate::account::rows::{Keys, RoomKey, UserKey};
     use crate::account::threads::{ThreadKey, ThreadKeys};
 
     fn id(s: &str) -> SavedId {
@@ -259,29 +279,35 @@ mod tests {
             .await;
         let keys = Keys::default();
         let ids = ThreadKeys::default();
-        let rooms = [
-            id("!kept:hs.test"),
-            id("!left:hs.test"),
-            id("!never:hs.test"),
-            id("not a room"),
-        ];
-        let threads = [
-            (id("!kept:hs.test"), id("$root:hs.test")),
-            (id("!left:hs.test"), id("$root:hs.test")),
-            (id("!kept:hs.test"), id("not an event")),
-        ];
-        let found = find(&client, &keys, &ids, &rooms, &threads);
+        let asked = Asked {
+            rooms: vec![
+                id("!kept:hs.test"),
+                id("!left:hs.test"),
+                id("!never:hs.test"),
+                id("not a room"),
+            ],
+            threads: vec![
+                (id("!kept:hs.test"), id("$root:hs.test")),
+                (id("!left:hs.test"), id("$root:hs.test")),
+                (id("!kept:hs.test"), id("not an event")),
+            ],
+            people: vec![id("@bob:hs.test"), id("not a person")],
+        };
+        let found = find(&client, &keys, &ids, &asked);
         let kept = found.rooms.first().copied().flatten().expect("found");
         assert_eq!(found.rooms.get(1..), Some(&[None, None, None][..]));
         let (room, thread) = found.threads.first().copied().flatten().expect("found");
         assert_eq!(room, kept);
         assert_eq!(found.threads.get(1..), Some(&[None, None][..]));
+        let person = found.people.first().copied().flatten().expect("found");
+        assert_eq!(found.people.get(1..), Some(&[None][..]));
 
         let names = name(
             &keys,
             &ids,
             &[kept, RoomKey(999)],
             &[thread, ThreadKey(999)],
+            &[person, UserKey(999)],
         );
         let named: Vec<Option<&str>> = names
             .rooms
@@ -295,6 +321,12 @@ mod tests {
             .map(|n| n.as_ref().map(|(r, t)| (r.as_str(), t.as_str())))
             .collect();
         assert_eq!(threads, [Some(("!kept:hs.test", "$root:hs.test")), None]);
+        let people: Vec<Option<&str>> = names
+            .people
+            .iter()
+            .map(|n| n.as_ref().map(SavedId::as_str))
+            .collect();
+        assert_eq!(people, [Some("@bob:hs.test"), None]);
         assert_eq!(format!("{:?}", id("!kept:hs.test")), "SavedId(..)");
     }
 
@@ -360,8 +392,10 @@ mod tests {
             &client,
             &keys,
             &ids,
-            vec![id("!kept:hs.test")],
-            Vec::new(),
+            Asked {
+                rooms: vec![id("!kept:hs.test")],
+                ..Asked::default()
+            },
             done,
         );
         // A cold store: nothing is answered.
@@ -385,8 +419,10 @@ mod tests {
             &client,
             &keys,
             &ids,
-            vec![id("!never:hs.test")],
-            Vec::new(),
+            Asked {
+                rooms: vec![id("!never:hs.test")],
+                ..Asked::default()
+            },
             done,
         );
         assert_eq!(finds.held(), 0);

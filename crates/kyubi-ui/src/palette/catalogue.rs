@@ -86,6 +86,7 @@ const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
+const IN_PERSON: &str = "Person";
 const IN_SETTINGS: &str = "SettingsEditor";
 const IN_VERIFICATION: &str = "Verification";
 
@@ -800,6 +801,106 @@ pub(crate) const ROWS: &[Row] = &[
         IN_MANAGE,
         "manage::Refresh",
         "Read the room's settings again",
+    ),
+    // The person view.
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "person::Open",
+        "Show profile",
+        "person user who info",
+    ),
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "person::OpenRight",
+        "Show profile in a split at the right",
+        "person user who info",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::Refresh",
+        "Load this profile again",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ViewPicture",
+        "Open this person's picture",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::LoadBanner",
+        "Load this person's banner",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::CopyId",
+        "Copy this person's user ID",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::Message",
+        "Open the direct chat with this person",
+    ),
+    one(MEMBERS, IN_PERSON, "person::Verify", "Verify this person"),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::CheckDevices",
+        "Ask for this person's devices",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleDevices",
+        "Show all or fewer of this person's devices",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleRooms",
+        "Show all or fewer of the rooms you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleFields",
+        "Show or hide this profile's other fields",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectNextRoom",
+        "Select the next room you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectPreviousRoom",
+        "Select the previous room you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::OpenRoom",
+        "Open the selected room you share",
+    ),
+    one(
+        MEMBERS,
+        "Person && chat_asking",
+        "person::StartChat",
+        "Start the direct chat",
+    ),
+    one(
+        MEMBERS,
+        "Person && chat_asking",
+        "person::CancelChat",
+        "Do not start the direct chat",
     ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),

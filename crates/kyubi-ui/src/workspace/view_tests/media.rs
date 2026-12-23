@@ -370,7 +370,7 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
     shown.keys("o");
     let first = ViewerSnap {
         panel: shown.panel,
-        row: 3,
+        row: Some(3),
         image: "loading",
         scale: None,
         nth: Some(1),
@@ -391,20 +391,20 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
 
     shown.keys("right");
     let at = |shown: &mut Shown<'_>| shown.viewer().map(|v| (v.row, v.image, v.nth));
-    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    assert_eq!(at(&mut shown), Some((Some(7), "loading", Some(2))));
     assert_eq!(shown.images(), [7]);
     shown.keys("l");
-    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    assert_eq!(at(&mut shown), Some((Some(7), "loading", Some(2))));
     shown.keys("left");
-    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "loading", Some(1))));
     assert_eq!(shown.images(), [3], "nobody waits for the other any more");
 
     shown.image(PreviewAnswer::Failed);
-    assert_eq!(at(&mut shown), Some((3, "failed", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "failed", Some(1))));
     shown.keys("r");
-    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "loading", Some(1))));
     shown.image(PreviewAnswer::TooLarge);
-    assert_eq!(at(&mut shown), Some((3, "too_large", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "too_large", Some(1))));
 
     shown.keys("escape");
     assert_eq!(shown.viewer(), None);
@@ -500,7 +500,7 @@ fn a_click_on_an_image_opens_it(cx: &mut TestAppContext) {
         .cx
         .simulate_click(image.center(), Modifiers::default());
     shown.settle();
-    assert_eq!(shown.viewer().map(|v| v.row), Some(3));
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(3));
     shown.keys("s");
     assert_eq!(shown.files(), [3]);
     shown.run(viewer::Save);
@@ -568,7 +568,7 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
     }
     // Its own keys still work.
     shown.keys("l");
-    assert_eq!(shown.viewer().map(|v| v.row), Some(7));
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));
 
     shown.run(crate::accounts::FocusComposer);
     assert_eq!(shown.viewer(), None);

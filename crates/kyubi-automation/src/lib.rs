@@ -34,12 +34,13 @@ use kyubi_automation_proto::{
     HintSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot,
     LinkAskSnapshot, LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot,
     NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
+    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1228,7 +1229,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
         switcher: None,
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
-            row: format!("msg:{}", v.row),
+            row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
             scale: v.scale,
             nth: v.nth,
@@ -1905,6 +1906,90 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             role: role.map(str::to_owned),
             version: version.clone(),
         },
+        ModelSnap::Person {
+            account,
+            account_label,
+            room,
+            room_name,
+            user,
+            state,
+            own,
+            display_name,
+            picture,
+            banner,
+            verified,
+            membership,
+            role,
+            profile,
+            profile_name,
+            status,
+            pronouns,
+            bio,
+            time,
+            other_fields,
+            fields_open,
+            devices,
+            devices_followed,
+            devices_asked,
+            rooms,
+            rooms_asked,
+            selected,
+            chat,
+            report,
+        } => {
+            let text = |text: &Option<String>| text.as_deref().map(|t| shown(t, clear));
+            PanelModel::Person {
+                account: format!("acct:{account}"),
+                account_label: shown(account_label, clear),
+                room: format!("room:{room}"),
+                room_name: shown(room_name, clear),
+                user: format!("user:{user}"),
+                state: (*state).to_owned(),
+                own: *own,
+                name: text(display_name),
+                picture: picture.map(str::to_owned),
+                banner: banner.map(str::to_owned),
+                verified: verified.map(str::to_owned),
+                membership: membership.map(str::to_owned),
+                role: role.map(str::to_owned),
+                profile: profile.map(str::to_owned),
+                profile_name: text(profile_name),
+                status: text(status),
+                pronouns: text(pronouns),
+                bio: text(bio),
+                time: text(time),
+                other_fields: *other_fields,
+                fields_open: *fields_open,
+                devices: devices
+                    .iter()
+                    .map(|device| PersonDeviceSnapshot {
+                        name: text(&device.name),
+                        reads: device.reads.to_owned(),
+                        this: device.this,
+                    })
+                    .collect(),
+                devices_followed: *devices_followed,
+                devices_asked: devices_asked.map(str::to_owned),
+                rooms: rooms
+                    .iter()
+                    .map(|room| PersonRoomSnapshot {
+                        reference: format!("room:{}", room.room),
+                        name: shown(&room.name, clear),
+                    })
+                    .collect(),
+                rooms_asked: rooms_asked.map(str::to_owned),
+                selected: selected.map(|k| format!("room:{k}")),
+                chat: chat.as_ref().map(|c| ChatAskSnapshot {
+                    member: format!("user:{}", c.member),
+                    text: shown(&c.text, clear),
+                }),
+                report: report.as_ref().map(|r| ReportSnapshot {
+                    subject: r.subject.to_owned(),
+                    row: r.row.map(|k| format!("msg:{k}")),
+                    reason_chars: r.reason_chars,
+                }),
+            }
+        }
         ModelSnap::Event {
             account,
             account_label,
@@ -2994,7 +3079,7 @@ mod reveal {
 
     /// D175: the latest message in a navigator's row is message content.
     #[test]
-    fn a_search_and_a_topic_are_shown_only_under_a_permit_for_text() {
+    fn a_search_a_topic_and_a_profile_are_shown_only_under_a_permit_for_text() {
         let search = ModelSnap::Search {
             account: 1,
             account_label: "first".to_owned(),
@@ -3032,10 +3117,63 @@ mod reveal {
             role: None,
             version: None,
         };
+        let some = |text: &str| Some(text.to_owned());
+        let person = ModelSnap::Person {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: 1,
+            room_name: "general".to_owned(),
+            user: 1,
+            state: "shown",
+            own: false,
+            display_name: some("Hana"),
+            picture: None,
+            banner: None,
+            verified: None,
+            membership: None,
+            role: None,
+            profile: Some("answered"),
+            profile_name: some("Hana on tour"),
+            status: some("Out for tea"),
+            pronouns: some("they/them"),
+            bio: some("Likes trains"),
+            time: some("09:00"),
+            other_fields: 0,
+            fields_open: false,
+            devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
+                name: some("Kitchen tablet"),
+                reads: "reads",
+                this: false,
+            }],
+            devices_followed: true,
+            devices_asked: None,
+            rooms: vec![kyubi_ui::snapshot::PersonRoomSnap {
+                room: 2,
+                name: "gardening".to_owned(),
+            }],
+            rooms_asked: None,
+            selected: None,
+            chat: None,
+            report: None,
+        };
         let text = permit(&fixture(), &[], Reveal::SnapshotText);
         for (model, words) in [
             (search, &["green tea", "Green tea", "Hana", "general"][..]),
             (info, &["Tea and trains", "general"][..]),
+            (
+                person,
+                &[
+                    "Hana",
+                    "Hana on tour",
+                    "Out for tea",
+                    "they/them",
+                    "Likes trains",
+                    "09:00",
+                    "Kitchen tablet",
+                    "gardening",
+                    "general",
+                ][..],
+            ),
         ] {
             let written = |clear| {
                 serde_json::to_string(&convert_model(&model, clear)).expect("a snapshot is JSON")

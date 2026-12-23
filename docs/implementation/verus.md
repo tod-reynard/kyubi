@@ -70,13 +70,14 @@ and time is never read.
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
-`identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
-`switcher`, `space_order`, `moderation`, `profiles`, `saved_layouts`,
-`wrong_account`, `person`, plus `trusted`. The names for components 8 to
-18 are **proposed**. A new decision gets its own module, or a fold into
-an existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s.
+`identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
+`membership`, `switcher`, `space_order`, `moderation`, `profiles`,
+`saved_layouts`, `wrong_account`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -221,13 +222,13 @@ From
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `IR-`
   (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
-  an account), `BA-` (the status bar), `MS-` (message search), `QT-`
-  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
-  (the quick switcher's order), `SO-` (a space's own room order), `MO-`
-  (moderation), `IB-` (the inbox, in `inbox`), `PF-` (profiles), `RF-`
-  (received files), `WR-` (what a re-encoded picture is written with, in
-  `attachment`), `SV-` (names of saved layouts), `WA-` (wrong-account
-  guards), `PV-` (the person panel). The ranges are in the
+  an account), `BA-` (the status bar), `MS-` (message search), `PV-`
+  (the person panel), `QT-` (quiet and its reasons), `JL-` (joining and
+  leaving a room), `QS-` (the quick switcher's order), `SO-` (a space's
+  own room order), `MO-` (moderation), `IB-` (the inbox, in `inbox`),
+  `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
+  picture is written with, in `attachment`), `SV-` (names of saved
+  layouts), `WA-` (wrong-account guards). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1541,15 +1542,15 @@ that every other statement named. What that means in kyubi:
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
-  92 (profiles: PF-1, what launch connects, and PF-15, capture during a
-  switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
-  what an add undoes and leaves on the server, AA-7 to AA-9, the login
-  page and a proxy's address, and AA-11, when OAuth may be used), 95
-  (joining and leaving a room), 115 (moderation), 96 (what a re-encoded
-  picture is written with), 102 (wrong-account guards) and 111 (person
-  panel: PV-1 to PV-4, what is asked of the homeserver about a person,
-  and PV-8 to PV-12 and PV-16, which devices are said to read). A new
-  component that decides what leaves the machine, what is shown in
+  111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
+  a person, and PV-8 to PV-12 and PV-16, which devices are said to
+  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
+  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
+  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
+  login page and a proxy's address, and AA-11, when OAuth may be used),
+  95 (joining and leaving a room), 115 (moderation) and 96 (what a
+  re-encoded picture is written with) and 102 (wrong-account guards). A
+  new component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it

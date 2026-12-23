@@ -373,8 +373,8 @@ impl Workspace {
     }
 
     /// `source::ScrollDown`, `ScrollUp`, `ScrollToTop` and
-    /// `ScrollToBottom`: scrolls the focused source panel or room info view
-    /// by a line of the window's text, or to its start or end, within what
+    /// `ScrollToBottom`: scrolls the focused source panel, room info or
+    /// person view by a line of the window's text, or to its start or end, within what
     /// it drew last.
     pub(super) fn scroll_source(
         &mut self,
@@ -388,9 +388,12 @@ impl Workspace {
             PanelKind::RoomInfo(account, room) => {
                 self.room_info.scroll_of(panel.raw(), account, room)
             }
+            PanelKind::Person(account, person) => {
+                self.person.scroll_of(panel.raw(), account, person)
+            }
             _ => {
                 self.refuse(
-                    "Refused: the focused panel shows no source or room info",
+                    "Refused: the focused panel shows no source, room info or profile",
                     cx,
                 );
                 return;

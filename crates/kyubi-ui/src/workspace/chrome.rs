@@ -410,6 +410,9 @@ impl Workspace {
             PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
             PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
+            PanelKind::Person(a, person) => self
+                .person_name(a, person)
+                .unwrap_or_else(|| "Profile".to_owned()),
             PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
@@ -436,6 +439,15 @@ impl Workspace {
             .and_then(|m| Self::timeline_entry(m, room))
             .map_or_default(|e| e.face);
         let name = model.map_or_else(String::new, |m| m.room_name(room));
+        // A person's tab leads with the person, and the room is not named.
+        let shown = match self.panel_kind(panel) {
+            PanelKind::Person(_, person) => {
+                let face = self.person_face(account, person)?;
+                let name = self.person_name(account, person).unwrap_or_default();
+                self.person_avatar(account, room, face, &name, 16., Some(Element::TabAvatar))
+            }
+            _ => self.room_avatar(account, room, face, &name, 16., Element::TabAvatar),
+        };
         Some(
             div()
                 .flex_none()
@@ -443,10 +455,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(4.))
-                .child(
-                    self.room_avatar(account, room, face, &name, 16., Element::TabAvatar)
-                        .debug_selector(|| format!("tab-{p}-room")),
-                )
+                .child(shown.debug_selector(|| format!("tab-{p}-room")))
                 .when(mixed, |d| {
                     d.child(
                         self.account_avatar(account, 13., Element::TabAccountAvatar)

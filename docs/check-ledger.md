@@ -3968,6 +3968,24 @@ Backfilled on 2026-12-19 (issue 2).
   splits the proof.
 - **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
 
+### 2026-12-22, `person::mutual_rooms` after its proof was trimmed, slip
+
+- **Check**: Verus, the gate on `kyubi-core`, `check-verus.yml` run
+  51161777362.
+- **Change under test**: `dc6af18e`, which took 13 assertions out of the
+  proofs of component 111.
+- **What failed**: "postcondition not satisfied", the two clauses that
+  no mutual room is left out.
+- **Cause**: each assertion was judged by a run of the module alone,
+  with the `verus` binary, and the file was then tidied by hand without
+  another run. The module alone had passed under eight more solver seeds
+  as well. `docs/implementation/verus.md` says that such a run is not
+  the gate.
+- **Bug**: none.
+- **Follow-up**: fixed in `ca7a64b3`, which puts one assertion back; the
+  gate passes, and so does the module within the crate under nine seeds.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
 ### 2026-12-22, a view test of the source panel after its scrolling was shared, stale test
 
 - **Check**: the `kyubi-ui` tests in the cloud container.
@@ -4356,6 +4374,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none. The review of the same commit found two, B391 and B392.
 - **Follow-up**: the next commit writes `assert_eq!` and moves an
   `expect` out of a function that returns a `Result`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the whole `kyubi-ui` tests on the profile view, stale test
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 761 of 766 passed, in the
+  cloud container.
+- **Change under test**: the profile view (D440).
+- **What failed**: `every_click_handler_is_a_hint_target`,
+  `a_member_has_a_menu`, `a_long_source_scrolls_by_key`, and two of the
+  change's own tests.
+- **Cause**: the tests. The first three pin what the change adds to on
+  purpose: a click on a sender's name that is no hint target of its own,
+  two entries of a member's menu, and the words of a refusal. The other
+  two expected a tab where a lone group splits, and drew a sender
+  without a user ID.
+- **Bug**: none.
+- **Follow-up**: the tests say the new behaviour; the list of click
+  handlers holds how many a file may have.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a longer workspace walk on the profile view, unknown
+
+- **Check**: `the_workspace_holds_under_a_random_walk` with
+  `WALK_CASES=100`: seed 7 passed, seed 11 failed.
+- **Change under test**: the profile view (D440).
+- **What failed**: "stale frame": the hover of the navigator's first tab
+  is drawn where a full redraw draws none, 13 steps after the start,
+  with no profile view open.
+- **Cause**: taken to be B69, a hover style that stays drawn after the
+  pointer leaves; not looked into further.
+- **Bug**: B69, open.
+- **Follow-up**: B69's item in `TODO.md`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `kyubi-ctl` against the inbox's panel model, slip

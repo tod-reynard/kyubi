@@ -127,6 +127,7 @@ fn the_module_claims_its_actions_alone() {
             "space r e",
             "space r u",
             "space r r",
+            "space r u",
             "space r u"
         ]
     );
@@ -141,7 +142,7 @@ fn the_module_claims_its_actions_alone() {
     );
     assert_eq!(
         contexts.last(),
-        Some(&("Members && !Input", "reporting::ReportUser"))
+        Some(&("Person && !Input && !chat_asking", "reporting::ReportUser"))
     );
     assert_eq!(Reporting.event_types().len(), 0);
     assert_eq!(modules.send_types().len(), 0);

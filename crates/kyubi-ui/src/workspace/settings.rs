@@ -84,7 +84,9 @@ impl Workspace {
     /// the browsed account for the navigator, and the window otherwise.
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let of = match self.panel_kind(self.layout.focused_panel()) {
-            PanelKind::Timeline(a, _) | PanelKind::RoomInfo(a, _) => SettingsOf::Account(a),
+            PanelKind::Timeline(a, _) | PanelKind::RoomInfo(a, _) | PanelKind::Person(a, _) => {
+                SettingsOf::Account(a)
+            }
             PanelKind::Settings(of) => of.account().map_or(of, SettingsOf::Account),
             PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
                 SettingsOf::Account(self.nav.account)

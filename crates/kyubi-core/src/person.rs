@@ -410,8 +410,19 @@ pub fn person_asks(cause: Cause, facts: PersonFacts) -> (ask: PersonAsk)
         ask.devices <==> cause == Cause::KeysAsked && !facts.devices_followed,
         ask.devices ==> !ask.profile && !ask.mutual,
 {
-    let _ = (cause, facts);
-    PersonAsk { profile: false, mutual: false, devices: false }
+    match cause {
+        Cause::Opened | Cause::Refreshed => PersonAsk {
+            profile: true,
+            mutual: facts.mutual_offered && !facts.own,
+            devices: false,
+        },
+        Cause::Restored => PersonAsk { profile: false, mutual: false, devices: false },
+        Cause::KeysAsked => PersonAsk {
+            profile: false,
+            mutual: false,
+            devices: !facts.devices_followed,
+        },
+    }
 }
 
 /// Decides which rooms the account and the person are both in, as places into
@@ -447,8 +458,42 @@ pub fn mutual_rooms(rooms: &[RoomSeen]) -> (places: Vec<usize>)
         forall|j: int, k: int|
             0 <= j < k < places@.len() ==> (#[trigger] places@[j]) < (#[trigger] places@[k]),
 {
-    let _ = rooms;
-    Vec::new()
+    let mut places: Vec<usize> = Vec::new();
+    let mut next: usize = 0;
+    while next < rooms.len()
+        invariant
+            next <= rooms@.len(),
+            places@.len() == spec_mutual_places(rooms@.subrange(0, next as int)).len(),
+            forall|k: int|
+                0 <= k < places@.len() ==> (#[trigger] places@[k]) as int == spec_mutual_places(
+                    rooms@.subrange(0, next as int),
+                )[k],
+        decreases rooms@.len() - next,
+    {
+        let room = rooms[next];
+        proof {
+            let read = rooms@.subrange(0, next as int);
+            assert(rooms@.subrange(0, next + 1) =~= read.push(room));
+            lemma_one_room_more(read, room);
+        }
+        if room.joined && !room.space && (room.here || room.said) {
+            places.push(next);
+        }
+        next += 1;
+    }
+    proof {
+        assert(rooms@.subrange(0, next as int) =~= rooms@);
+        lemma_places_are_the_mutual_rooms(rooms@);
+        let answer = spec_mutual_places(rooms@);
+        assert forall|i: int|
+            0 <= i < rooms@.len() && spec_mutual(#[trigger] rooms@[i]) implies exists|k: int|
+            0 <= k < places@.len() && (#[trigger] places@[k]) as int == i by {
+            assert(answer.contains(i));
+            let k = choose|k: int| 0 <= k < answer.len() && answer[k] == i;
+            assert(places@[k] as int == i);
+        }
+    }
+    places
 }
 
 /// Decides whether a device of the person can read what the account sends in
@@ -524,8 +569,104 @@ pub fn device_reads(
             || device.verified) ==> reads != DeviceReads::Blocked && reads != DeviceReads::NotSigned
             && reads != DeviceReads::NotVerified && reads != DeviceReads::IdentityChanged,
 {
-    let _ = (send_to, own, owner, device);
-    DeviceReads::NotVerified
+    let sent = given_when_sent(send_to, own, owner, device);
+    match sent {
+        DeviceReads::Reads | DeviceReads::NothingSent(_) => sent,
+        _ => if given_when_asked(device) {
+            DeviceReads::OnRequest
+        } else {
+            sent
+        },
+    }
+}
+
+/// PV-8 to PV-12. What a device is given when the account sends a message.
+fn given_when_sent(
+    send_to: SendTo,
+    own: OwnIdentity,
+    owner: OwnerIdentity,
+    device: PersonDevice,
+) -> (reads: DeviceReads)
+    ensures
+        reads == spec_given_when_sent(send_to, own, owner, device),
+{
+    match send_to {
+        SendTo::All => if device.this {
+            DeviceReads::Reads
+        } else {
+            reads_all(owner, device)
+        },
+        SendTo::Verified => if device.this {
+            DeviceReads::Reads
+        } else {
+            reads_verified(device)
+        },
+        SendTo::CrossSigned => match own {
+            OwnIdentity::Missing => DeviceReads::NothingSent(Unsent::NoOwnIdentity),
+            OwnIdentity::Unverified => DeviceReads::NothingSent(Unsent::OwnUnverified),
+            OwnIdentity::Verified => match owner {
+                OwnerIdentity::Changed => DeviceReads::NothingSent(Unsent::OwnerChanged),
+                OwnerIdentity::Missing => if device.this {
+                    DeviceReads::Reads
+                } else {
+                    DeviceReads::NotSigned
+                },
+                OwnerIdentity::Current => if device.this || device.signed {
+                    DeviceReads::Reads
+                } else {
+                    DeviceReads::NotSigned
+                },
+            },
+        },
+    }
+}
+
+/// PV-10. What `all-devices` gives a device that is not this one.
+fn reads_all(owner: OwnerIdentity, device: PersonDevice) -> (reads: DeviceReads)
+    ensures
+        reads == spec_reads_all(owner, device),
+{
+    if matches!(device.trust, Trust::Blocked) {
+        DeviceReads::Blocked
+    } else if !device.dehydrated {
+        DeviceReads::Reads
+    } else if !device.signed {
+        DeviceReads::NotSigned
+    } else {
+        match owner {
+            OwnerIdentity::Missing => DeviceReads::NotSigned,
+            OwnerIdentity::Changed => DeviceReads::IdentityChanged,
+            OwnerIdentity::Current => DeviceReads::Reads,
+        }
+    }
+}
+
+/// PV-11. What `verified-devices` gives a device that is not this one.
+fn reads_verified(device: PersonDevice) -> (reads: DeviceReads)
+    ensures
+        reads == spec_reads_verified(device),
+{
+    match device.trust {
+        Trust::Blocked => DeviceReads::Blocked,
+        Trust::Ignored | Trust::Verified => DeviceReads::Reads,
+        Trust::Unset => if device.verified {
+            DeviceReads::Reads
+        } else {
+            DeviceReads::NotVerified
+        },
+    }
+}
+
+/// PV-16. Whether the account gives a device any room key it asks for.
+fn given_when_asked(device: PersonDevice) -> (given: bool)
+    ensures
+        given == spec_given_when_asked(device),
+{
+    let asks = device.own_user && !device.this && !device.dehydrated;
+    match device.trust {
+        Trust::Verified => asks,
+        _ => asks && device.verified,
+    }
 }
 
 /// Decides how many characters of a long text are shown, from its start.
@@ -556,8 +697,38 @@ pub fn text_cut(text: &[char], most_chars: usize, most_lines: usize) -> (shown: 
             most_chars as nat
         },
 {
-    let _ = (text, most_chars, most_lines);
-    0
+    if most_lines == 0 {
+        proof {
+            lemma_a_cut_goes_no_further(text@, most_chars as int, 0, 0);
+        }
+        return 0;
+    }
+    let mut shown: usize = 0;
+    // How many line breaks may still be shown.
+    let mut left: usize = most_lines - 1;
+    while shown < text.len() && shown < most_chars && (text[shown] != '\n' || left > 0)
+        invariant
+            shown <= text@.len(),
+            shown <= most_chars,
+            spec_breaks(text@.subrange(0, shown as int)) + left + 1 == most_lines,
+            most_lines == 1 ==> forall|k: int| 0 <= k < shown ==> (#[trigger] text@[k]) != '\n',
+        decreases text@.len() - shown,
+    {
+        proof {
+            lemma_one_character_more(text@, shown as int);
+        }
+        if text[shown] == '\n' {
+            left -= 1;
+        }
+        shown += 1;
+    }
+    proof {
+        if shown < text@.len() {
+            lemma_one_character_more(text@, shown as int);
+        }
+        lemma_a_cut_goes_no_further(text@, most_chars as int, most_lines as int, shown as int);
+    }
+    shown
 }
 
 /// Decides how many characters of a field of a profile are shown, from its
@@ -583,8 +754,157 @@ pub fn field_cut(text: &[char], field: Field) -> (shown: usize)
         field == Field::Other && shown < text@.len() ==> shown == 256 || text@[shown as int]
             == '\n',
 {
-    let _ = (text, field);
-    0
+    match field {
+        Field::Bio => text_cut(text, BIO_CHARS, BIO_LINES),
+        Field::Other => text_cut(text, FIELD_CHARS, FIELD_LINES),
+    }
+}
+
+/// A room added at the end adds its place, or nothing.
+proof fn lemma_one_room_more(rooms: Seq<RoomSeen>, room: RoomSeen)
+    ensures
+        spec_mutual_places(rooms.push(room)) == if spec_mutual(room) {
+            spec_mutual_places(rooms).push(rooms.len() as int)
+        } else {
+            spec_mutual_places(rooms)
+        },
+{
+    assert(rooms.push(room).drop_last() =~= rooms);
+}
+
+/// PV-5 and PV-6. The places are those of the mutual rooms, all of them, and
+/// they rise.
+proof fn lemma_places_are_the_mutual_rooms(rooms: Seq<RoomSeen>)
+    ensures
+        forall|k: int|
+            0 <= k < spec_mutual_places(rooms).len() ==> 0 <= (#[trigger] spec_mutual_places(
+                rooms,
+            )[k]) < rooms.len() && spec_mutual(rooms[spec_mutual_places(rooms)[k]]),
+        forall|j: int, k: int|
+            0 <= j < k < spec_mutual_places(rooms).len() ==> (#[trigger] spec_mutual_places(
+                rooms,
+            )[j]) < (#[trigger] spec_mutual_places(rooms)[k]),
+        forall|i: int|
+            0 <= i < rooms.len() && spec_mutual(#[trigger] rooms[i]) ==> spec_mutual_places(
+                rooms,
+            ).contains(i),
+    decreases rooms.len(),
+{
+    if rooms.len() > 0 {
+        let fewer = rooms.drop_last();
+        let before = spec_mutual_places(fewer);
+        let places = spec_mutual_places(rooms);
+        lemma_places_are_the_mutual_rooms(fewer);
+        assert forall|i: int|
+            0 <= i < rooms.len() && spec_mutual(#[trigger] rooms[i]) implies places.contains(i) by {
+            if i == rooms.len() - 1 {
+                assert(places[before.len() as int] == i);
+            } else {
+                assert(fewer[i] == rooms[i]);
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                assert(places[k] == i);
+            }
+        }
+    }
+}
+
+/// How many line breaks one character more brings, from none at the start.
+proof fn lemma_one_character_more(text: Seq<char>, shown: int)
+    requires
+        0 <= shown < text.len(),
+    ensures
+        spec_breaks(text.subrange(0, 0)) == 0,
+        spec_breaks(text.subrange(0, shown + 1)) == spec_breaks(text.subrange(0, shown))
+            + if text[shown] == '\n' {
+            1nat
+        } else {
+            0nat
+        },
+{
+    assert(text.subrange(0, shown + 1).drop_last() =~= text.subrange(0, shown));
+}
+
+/// A longer beginning has no fewer line breaks.
+proof fn lemma_breaks_never_fall(text: Seq<char>, shown: int, longer: int)
+    requires
+        0 <= shown <= longer <= text.len(),
+    ensures
+        spec_breaks(text.subrange(0, shown)) <= spec_breaks(text.subrange(0, longer)),
+    decreases longer - shown,
+{
+    if shown < longer {
+        lemma_breaks_never_fall(text, shown, longer - 1);
+        lemma_one_character_more(text, longer - 1);
+    }
+}
+
+/// PV-14. Where one character more breaks a limit, every longer beginning does.
+proof fn lemma_a_cut_goes_no_further(text: Seq<char>, chars: int, lines: int, shown: int)
+    requires
+        0 <= shown <= text.len(),
+        spec_fits(text, shown, chars, lines),
+        shown < text.len() ==> !spec_fits(text, shown + 1, chars, lines),
+    ensures
+        spec_is_cut(text, chars, lines, shown),
+{
+    assert forall|longer: int| shown < longer <= text.len() implies !#[trigger] spec_fits(
+        text,
+        longer,
+        chars,
+        lines,
+    ) by {
+        lemma_breaks_never_fall(text, shown + 1, longer);
+    }
+}
+
+/// The breaks of two texts in a row are those of both.
+proof fn lemma_breaks_add_up(first: Seq<char>, rest: Seq<char>)
+    ensures
+        spec_breaks(first + rest) == spec_breaks(first) + spec_breaks(rest),
+    decreases rest.len(),
+{
+    if rest.len() > 0 {
+        lemma_breaks_add_up(first, rest.drop_last());
+        assert((first + rest).drop_last() =~= first + rest.drop_last());
+    }
+}
+
+/// A text without a line break has none, and one of nothing else has as many as
+/// it has characters.
+proof fn lemma_breaks_of_one_kind(text: Seq<char>)
+    ensures
+        (forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]) != '\n') ==> spec_breaks(text)
+            == 0,
+        (forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]) == '\n') ==> spec_breaks(text)
+            == text.len(),
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        lemma_breaks_of_one_kind(text.drop_last());
+    }
+}
+
+/// PV-13 and PV-14. A text whose characters are all line breaks, or none of
+/// them, is cut at the nearer limit.
+proof fn lemma_cut_of_one_kind(text: Seq<char>, chars: int, lines: int, shown: int)
+    requires
+        0 <= shown <= text.len(),
+        shown <= chars,
+        lines >= 1,
+        ({
+            ||| (forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]) != '\n') && (shown
+                == text.len() || shown == chars)
+            ||| (forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]) == '\n') && shown
+                < lines && (shown == text.len() || shown == chars || shown == lines - 1)
+        }),
+    ensures
+        spec_is_cut(text, chars, lines, shown),
+{
+    lemma_breaks_of_one_kind(text.subrange(0, shown));
+    if shown < text.len() {
+        lemma_breaks_of_one_kind(text.subrange(0, shown + 1));
+    }
+    lemma_a_cut_goes_no_further(text, chars, lines, shown);
 }
 
 /// A room, for the examples below.
@@ -625,6 +945,33 @@ pub proof fn lemma_pv5_rooms_in_values()
         ) == seq![0int, 1, 2, 7],
         spec_mutual_places(Seq::empty()) == Seq::<int>::empty(),
 {
+    let r0 = Seq::<RoomSeen>::empty();
+    let r1 = r0.push(spec_room(true, false, true, false));
+    let r2 = r1.push(spec_room(true, false, false, true));
+    let r3 = r2.push(spec_room(true, false, true, true));
+    let r4 = r3.push(spec_room(true, false, false, false));
+    let r5 = r4.push(spec_room(true, true, true, true));
+    let r6 = r5.push(spec_room(false, false, false, true));
+    let r7 = r6.push(spec_room(false, false, true, true));
+    let r8 = r7.push(spec_room(true, false, false, true));
+    lemma_one_room_more(r0, spec_room(true, false, true, false));
+    lemma_one_room_more(r1, spec_room(true, false, false, true));
+    lemma_one_room_more(r2, spec_room(true, false, true, true));
+    lemma_one_room_more(r3, spec_room(true, false, false, false));
+    lemma_one_room_more(r4, spec_room(true, true, true, true));
+    lemma_one_room_more(r5, spec_room(false, false, false, true));
+    lemma_one_room_more(r6, spec_room(false, false, true, true));
+    lemma_one_room_more(r7, spec_room(true, false, false, true));
+    assert(r8 =~= seq![
+        spec_room(true, false, true, false),
+        spec_room(true, false, false, true),
+        spec_room(true, false, true, true),
+        spec_room(true, false, false, false),
+        spec_room(true, true, true, true),
+        spec_room(false, false, false, true),
+        spec_room(false, false, true, true),
+        spec_room(true, false, false, true),
+    ]);
 }
 
 /// PV-7. Of two lists that differ only in what the server says, the one has
@@ -645,6 +992,16 @@ pub proof fn lemma_pv7_the_servers_word_adds_only_joined_rooms(
                 <= i < other.len() && other[i].joined && !other[i].space && other[i].said
                 && !other[i].here,
 {
+    lemma_places_are_the_mutual_rooms(rooms);
+    lemma_places_are_the_mutual_rooms(other);
+    assert forall|i: int| #[trigger]
+        spec_mutual_places(other).contains(i) && !spec_mutual_places(rooms).contains(i) implies 0
+        <= i < other.len() && other[i].joined && !other[i].space && other[i].said
+        && !other[i].here by {
+        let places = spec_mutual_places(other);
+        let k = choose|k: int| 0 <= k < places.len() && places[k] == i;
+        assert(!spec_mutual(rooms[i]));
+    }
 }
 
 /// PV-9. Under `cross-signed-devices` a block changes no answer (Q740), and no
@@ -877,6 +1234,9 @@ pub proof fn lemma_pv13_a_break_stands_between_two_lines(first: Seq<char>, rest:
             1 + spec_lines(rest)
         },
 {
+    lemma_breaks_of_one_kind(first);
+    assert(first.push('\n').drop_last() =~= first);
+    lemma_breaks_add_up(first.push('\n'), rest);
 }
 
 /// PV-14. Looser limits never show less, so the same limits always show the
@@ -898,6 +1258,9 @@ pub proof fn lemma_pv14_looser_limits_show_no_less(
     ensures
         shown <= more_shown,
 {
+    if more_shown < shown {
+        assert(spec_fits(text, shown, more_chars, more_lines));
+    }
 }
 
 /// PV-13 and PV-14 in texts written out: the limit of characters, the limit of
@@ -931,6 +1294,97 @@ pub proof fn lemma_pv14_cuts_in_values()
         spec_is_cut("ab"@, 9, 0, 0),
         spec_is_cut("ab"@, 0, 9, 0),
 {
+    assert(spec_is_cut("abcdef"@, 4, 1, 4)) by {
+        reveal_strlit("abcdef");
+        let text = "abcdef"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_one_character_more(text, 3);
+        lemma_one_character_more(text, 4);
+        lemma_a_cut_goes_no_further(text, 4, 1, 4);
+    }
+    assert(spec_is_cut("abc"@, 4, 1, 3) && spec_is_cut("abc"@, 3, 1, 3)) by {
+        reveal_strlit("abc");
+        let text = "abc"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_a_cut_goes_no_further(text, 4, 1, 3);
+        lemma_a_cut_goes_no_further(text, 3, 1, 3);
+    }
+    assert(spec_is_cut("é猫x"@, 2, 1, 2)) by {
+        reveal_strlit("é猫x");
+        let text = "é猫x"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_a_cut_goes_no_further(text, 2, 1, 2);
+    }
+    assert(spec_is_cut("ab\ncd"@, 9, 1, 2) && spec_is_cut("ab\ncd"@, 9, 2, 5) && spec_is_cut(
+        "ab\ncd"@,
+        1,
+        1,
+        1,
+    ) && spec_is_cut("ab\ncd"@, 4, 2, 4) && spec_is_cut("ab\ncd"@, 3, 2, 3)) by {
+        reveal_strlit("ab\ncd");
+        let text = "ab\ncd"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_one_character_more(text, 3);
+        lemma_one_character_more(text, 4);
+        lemma_a_cut_goes_no_further(text, 9, 1, 2);
+        lemma_a_cut_goes_no_further(text, 9, 2, 5);
+        lemma_a_cut_goes_no_further(text, 1, 1, 1);
+        lemma_a_cut_goes_no_further(text, 4, 2, 4);
+        lemma_a_cut_goes_no_further(text, 3, 2, 3);
+    }
+    assert(spec_is_cut("a\nb\nc"@, 9, 2, 3)) by {
+        reveal_strlit("a\nb\nc");
+        let text = "a\nb\nc"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_one_character_more(text, 3);
+        lemma_a_cut_goes_no_further(text, 9, 2, 3);
+    }
+    assert(spec_is_cut("a\n\nb"@, 9, 2, 2)) by {
+        reveal_strlit("a\n\nb");
+        let text = "a\n\nb"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_a_cut_goes_no_further(text, 9, 2, 2);
+    }
+    assert(spec_is_cut("ab\n"@, 9, 1, 2) && spec_is_cut("ab\n"@, 9, 2, 3)) by {
+        reveal_strlit("ab\n");
+        let text = "ab\n"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_a_cut_goes_no_further(text, 9, 1, 2);
+        lemma_a_cut_goes_no_further(text, 9, 2, 3);
+    }
+    assert(spec_is_cut("\nab"@, 9, 1, 0)) by {
+        reveal_strlit("\nab");
+        let text = "\nab"@;
+        lemma_one_character_more(text, 0);
+        lemma_a_cut_goes_no_further(text, 9, 1, 0);
+    }
+    assert(spec_is_cut("a\rb"@, 9, 1, 3)) by {
+        reveal_strlit("a\rb");
+        let text = "a\rb"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_a_cut_goes_no_further(text, 9, 1, 3);
+    }
+    assert(spec_is_cut(""@, 9, 9, 0)) by {
+        reveal_strlit("");
+        let text = ""@;
+        lemma_a_cut_goes_no_further(text, 9, 9, 0);
+    }
 }
 
 /// PV-17 in texts written out, how many characters of a biography and of any
@@ -951,6 +1405,28 @@ pub proof fn lemma_pv17_fields_in_values()
         spec_field_cut(""@, Field::Bio, 0),
         spec_field_cut(""@, Field::Other, 0),
 {
+    lemma_cut_of_one_kind(Seq::new(4_000, |k: int| 'a'), 4_000, 60, 4_000);
+    lemma_cut_of_one_kind(Seq::new(4_001, |k: int| 'a'), 4_000, 60, 4_000);
+    lemma_cut_of_one_kind(Seq::new(256, |k: int| 'a'), 256, 1, 256);
+    lemma_cut_of_one_kind(Seq::new(257, |k: int| 'a'), 256, 1, 256);
+    lemma_cut_of_one_kind(Seq::new(59, |k: int| '\n'), 4_000, 60, 59);
+    lemma_cut_of_one_kind(Seq::new(60, |k: int| '\n'), 4_000, 60, 59);
+    assert(spec_is_cut("ab\ncd"@, 4_000, 60, 5) && spec_is_cut("ab\ncd"@, 256, 1, 2)) by {
+        reveal_strlit("ab\ncd");
+        let text = "ab\ncd"@;
+        lemma_one_character_more(text, 0);
+        lemma_one_character_more(text, 1);
+        lemma_one_character_more(text, 2);
+        lemma_one_character_more(text, 3);
+        lemma_one_character_more(text, 4);
+        lemma_a_cut_goes_no_further(text, 4_000, 60, 5);
+        lemma_a_cut_goes_no_further(text, 256, 1, 2);
+    }
+    assert(spec_is_cut(""@, 4_000, 60, 0) && spec_is_cut(""@, 256, 1, 0)) by {
+        reveal_strlit("");
+        lemma_a_cut_goes_no_further(""@, 4_000, 60, 0);
+        lemma_a_cut_goes_no_further(""@, 256, 1, 0);
+    }
 }
 
 } // verus!

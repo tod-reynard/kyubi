@@ -331,6 +331,23 @@ impl Workspace {
         needs(self.search_has_room(panel), &["search::ToggleScope"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
+        needs(
+            self.person_in_focus(),
+            &["person::Open", "person::OpenRight"],
+        );
+        let person = self.person_offers();
+        needs(person.other, &["person::Message", "person::Verify"]);
+        needs(person.picture, &["person::ViewPicture"]);
+        needs(person.banner, &["person::LoadBanner"]);
+        needs(person.devices_askable, &["person::CheckDevices"]);
+        needs(person.fields, &["person::ToggleFields"]);
+        needs(person.many_devices, &["person::ToggleDevices"]);
+        needs(person.many_rooms, &["person::ToggleRooms"]);
+        needs(
+            person.rooms,
+            &["person::SelectNextRoom", "person::SelectPreviousRoom"],
+        );
+        needs(self.mutual_selected(), &["person::OpenRoom"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(offered.decline, &["room::DeclineInvitation"]);

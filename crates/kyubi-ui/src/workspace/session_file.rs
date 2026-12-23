@@ -493,6 +493,9 @@ pub(crate) struct PanelFile {
     /// The thread its context names, by its root's event ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thread: Option<Id>,
+    /// The person its context names, by user ID (D440).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) user: Option<Id>,
     /// For a thread panel, the timeline it was opened from, which the next
     /// thread opened there replaces it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

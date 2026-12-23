@@ -600,7 +600,7 @@ async fn read_members(
 
 /// The view's membership of an SDK membership; `None` for one it does not
 /// list (one ruma does not know).
-fn membership(state: &MembershipState) -> Option<Membership> {
+pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
     match state {
         MembershipState::Join => Some(Membership::Joined),
         MembershipState::Invite => Some(Membership::Invited),

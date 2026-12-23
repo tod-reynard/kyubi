@@ -375,22 +375,26 @@ mod tests {
 
     /// Every click handler of `kyubi-ui` goes through `Pressable`, which
     /// makes its element a target of hint mode (D122): a raw `on_click`
-    /// outside the tests is in the list below, with why, once.
+    /// outside the tests is in the list below, with how many and why.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, &str); 5] = [
-            ("a11y.rs", "Pressable itself"),
+        const LISTED: [(&str, usize, &str); 5] = [
+            ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/rich_rows.rs",
+                1,
                 "the rich text's own click on a run, whose runs record their targets themselves",
             ),
             (
                 "workspace/timeline_view.rs",
-                "the lone room's grip, whose double click keeps a preview and which has no role",
+                2,
+                "the lone room's grip, whose double click keeps a preview and which has no role; \
+                 and a sender's avatar and name, which open the profile as `u` does",
             ),
-            ("workspace/chrome.rs", "the lone view's grip, likewise"),
+            ("workspace/chrome.rs", 1, "the lone view's grip, likewise"),
             (
                 "workspace/manage_view.rs",
+                1,
                 "what stands around a line's controls, each of which is a target itself",
             ),
         ];
@@ -406,7 +410,8 @@ mod tests {
                 continue;
             }
             let found = text.matches(needle.as_str()).count();
-            let allowed = usize::from(LISTED.iter().any(|(listed, _)| *listed == path));
+            let listed = LISTED.iter().find(|(listed, ..)| *listed == path);
+            let allowed = listed.map_or(0, |(_, count, _)| *count);
             assert_eq!(
                 found, allowed,
                 "{path}: a click handler outside `Pressable`"

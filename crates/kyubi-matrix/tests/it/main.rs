@@ -73,6 +73,8 @@ mod notify;
 mod own_accounts;
 #[path = "../permalink.rs"]
 mod permalink;
+#[path = "../person.rs"]
+mod person;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]

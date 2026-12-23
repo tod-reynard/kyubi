@@ -1950,6 +1950,9 @@ mod status_bar;
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;
 
+/// The person view (`view_tests/person.rs`, D440).
+mod person;
+
 /// The search view and the room info view.
 mod search;
 

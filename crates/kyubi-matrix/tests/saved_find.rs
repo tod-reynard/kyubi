@@ -185,6 +185,7 @@ fn ask(handle: &ActorHandle, rooms: &[&str]) -> oneshot::Receiver<Found> {
                 .map(|r| SavedId::new((*r).to_owned()))
                 .collect(),
             threads: Vec::new(),
+            people: Vec::new(),
             done,
         }))
         .expect("the actor takes commands");

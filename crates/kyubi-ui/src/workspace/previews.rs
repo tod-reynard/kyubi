@@ -79,11 +79,11 @@ pub mod actions {
 
 /// A preview as one room of one account shows it: whether it loads depends
 /// on the room, so what came of it in one says nothing of another.
-type Place = (usize, RoomKey, PreviewKey);
+pub(super) type Place = (usize, RoomKey, PreviewKey);
 
-/// What a row shows for its image.
+/// What a row shows for its image, and a person view for a picture.
 #[derive(Clone)]
-enum Shown {
+pub(super) enum Shown {
     /// Asked for, and not answered yet.
     Loading,
     /// The image.
@@ -161,7 +161,7 @@ impl PreviewsUi {
 
     /// What a row shows for the preview at `place`, having asked for it if
     /// nothing did yet. `frame` counts the window's frames.
-    fn draw(&self, place: Place, frame: u64) -> Shown {
+    pub(super) fn draw(&self, place: Place, frame: u64) -> Shown {
         if let Some(entry) = self.answers.get(&place) {
             entry.drawn.set(frame);
             return entry.shown.clone();
@@ -173,7 +173,7 @@ impl PreviewsUi {
     }
 
     /// What a row shows for the preview at `place`, asking for nothing.
-    fn peek(&self, place: Place) -> &'static str {
+    pub(super) fn peek(&self, place: Place) -> &'static str {
         self.answers
             .get(&place)
             .map_or(Shown::Loading.name(), |entry| entry.shown.name())
@@ -190,14 +190,14 @@ impl PreviewsUi {
     }
 
     /// Whether [`Self::insist`] would ask for the preview at `place`.
-    fn waits(&self, place: Place) -> bool {
+    pub(super) fn waits(&self, place: Place) -> bool {
         let shown = self.answers.get(&place).map(|entry| &entry.shown);
         matches!(shown, Some(Shown::Held | Shown::Failed))
     }
 
     /// Asks for the preview at `place` as the user's own wish. `false` when
     /// it is shown, on its way, or too large whoever asks.
-    fn insist(&mut self, place: Place) -> bool {
+    pub(super) fn insist(&mut self, place: Place) -> bool {
         let waits = self.waits(place);
         if waits {
             self.answers.remove(&place);

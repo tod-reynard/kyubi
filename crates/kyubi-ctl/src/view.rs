@@ -116,10 +116,12 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
     }
     if let Some(viewer) = &snapshot.viewer {
         let place = viewer.nth.map(|nth| format!("{nth}/{}", viewer.count));
+        let mut node = Node::new("dialog", "media viewer");
+        if let Some(row) = &viewer.row {
+            node = node.with_ref(row.clone());
+        }
         window = window.child(
-            Node::new("dialog", "media viewer")
-                .with_ref(viewer.row.clone())
-                .attr("panel", viewer.panel.to_string())
+            node.attr("panel", viewer.panel.to_string())
                 .attr("image", viewer.image.clone())
                 .attr_opt("scale", viewer.scale.map(|scale| scale.to_string()))
                 .attr_opt("place", place),
@@ -840,6 +842,85 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr_opt("history", history.clone())
             .attr_opt("role", role.clone())
             .attr_opt("version", version.clone()),
+        PanelModel::Person {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            user,
+            state,
+            own,
+            name,
+            picture,
+            banner,
+            verified,
+            membership,
+            role,
+            profile,
+            profile_name,
+            status,
+            pronouns,
+            bio,
+            time,
+            other_fields,
+            fields_open,
+            devices,
+            devices_followed,
+            devices_asked,
+            rooms,
+            rooms_asked,
+            selected,
+            chat,
+            report,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("user", user.clone())
+                .attr("state", state.clone())
+                .flag("own", *own)
+                .attr_opt("name", name.clone())
+                .attr_opt("picture", picture.clone())
+                .attr_opt("banner", banner.clone())
+                .attr_opt("verified", verified.clone())
+                .attr_opt("membership", membership.clone())
+                .attr_opt("role", role.clone())
+                .attr_opt("profile", profile.clone())
+                .attr_opt("profile_name", profile_name.clone())
+                .attr_opt("status", status.clone())
+                .attr_opt("pronouns", pronouns.clone())
+                .attr_opt("bio", bio.clone())
+                .attr_opt("time", time.clone())
+                .attr("other_fields", other_fields.to_string())
+                .flag("fields_open", *fields_open)
+                .flag("devices_followed", *devices_followed)
+                .attr_opt("devices_asked", devices_asked.clone())
+                .attr_opt("rooms_asked", rooms_asked.clone())
+                .attr_opt("selected", selected.clone());
+            for (at, device) in devices.iter().enumerate() {
+                let mut item = Node::new("listitem", format!("device {}", at + 1))
+                    .attr("reads", device.reads.clone())
+                    .flag("this", device.this);
+                item.text.clone_from(&device.name);
+                panel = panel.child(item);
+            }
+            for room in rooms {
+                let mut item = Node::new("button", room.reference.clone())
+                    .with_ref(room.reference.clone())
+                    .flag("selected", selected.as_ref() == Some(&room.reference));
+                item.text = Some(room.name.clone());
+                panel = panel.child(item);
+            }
+            if let Some(chat) = chat {
+                panel = panel.child(
+                    Node::new("alertdialog", chat.text.clone()).attr("chat", chat.member.clone()),
+                );
+            }
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
+            }
+            panel
+        }
         PanelModel::Event {
             account,
             account_label: _,

@@ -64,7 +64,7 @@ use kyubi_core::layout::{AcctRef, PanelId};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
 };
-use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
@@ -329,16 +329,23 @@ impl AccountHandle for Quiet {
             Command::Saved(SavedCommand::Name {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let name = |room: &RoomKey| Some(SavedId::new(format!("!{}:hs.test", room.0)));
                 let rooms = rooms.iter().map(name).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Names { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Names {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             Command::Saved(SavedCommand::Find {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let key = |id: &SavedId| {
@@ -347,7 +354,12 @@ impl AccountHandle for Quiet {
                 };
                 let rooms = rooms.iter().map(key).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Found { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Found {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             _ => {}
         }
@@ -1123,14 +1135,27 @@ impl Running {
         let first = workspace.update(&mut self.cx, |ws, _| {
             for a in 0..ws.accounts.len() {
                 let rooms: Vec<RoomKey> = ws.accounts[a].rooms.iter().map(|r| r.room).collect();
+                let people: Vec<UserKey> = ws
+                    .layout
+                    .panels()
+                    .into_iter()
+                    .filter_map(|p| match ws.panel_kind(p) {
+                        PanelKind::Person(account, person) if account == a => Some(person.user),
+                        _ => None,
+                    })
+                    .collect();
                 let names = Names {
                     rooms: rooms
                         .iter()
                         .map(|r| Some(SavedId::new(format!("!r{}a{a}:hs.test", r.0))))
                         .collect(),
                     threads: Vec::new(),
+                    people: people
+                        .iter()
+                        .map(|u| Some(SavedId::new(format!("@u{}:hs.test", u.0))))
+                        .collect(),
                 };
-                ws.session.named(a, &rooms, &[], names);
+                ws.session.named(a, &rooms, &[], &people, names);
             }
             ws.session_file()
         });
@@ -1156,7 +1181,20 @@ impl Running {
                     })
                     .collect();
                 let threads = ask.threads.iter().map(|_| None).collect();
-                let _counts = ws.account_found(&ask, &Found { rooms, threads }, window_, cx);
+                let people = ask
+                    .people
+                    .iter()
+                    .map(|id| {
+                        let key = id.as_str().strip_prefix("@u")?.split_once(':')?.0;
+                        key.parse().ok().map(UserKey)
+                    })
+                    .collect();
+                let found = Found {
+                    rooms,
+                    threads,
+                    people,
+                };
+                let _counts = ws.account_found(&ask, &found, window_, cx);
             }
         });
         self.cx.run_until_parked();
@@ -1229,6 +1267,7 @@ fn kind_fits(what: &str, kind: PanelKind) -> bool {
             matches!(kind, PanelKind::Members(..) | PanelKind::Timeline(..))
         }
         "SearchUi.panels" => matches!(kind, PanelKind::Search(..)),
+        "PersonUi.views" => matches!(kind, PanelKind::Person(..)),
         "MembersUi.sidebars" => matches!(kind, PanelKind::Timeline(..)),
         "ThreadsUi.composers" | "ThreadsUi.shown" => matches!(kind, PanelKind::Thread(..)),
         _ => true,

@@ -1,0 +1,492 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of what the actor knows and asks of a person
+//! (`kyubi_matrix::account::person`, D440, D441) against matrix-sdk's
+//! `MatrixMockServer`: a panel that came back with a saved window asks the
+//! homeserver nothing; opening one asks once for the profile and, of a
+//! homeserver that offers it, for the mutual rooms, page by page; a room the
+//! server names counts only if the account is in it; a refresh that fails
+//! keeps what was there; the devices are asked for by their own button only,
+//! and only of a person whose list the account does not follow; a member
+//! event is followed; and a closed person sends nothing more. Every
+//! identifier is synthetic.
+
+use std::time::Duration;
+
+use kyubi_core::person::{Cause, DeviceReads, Unsent};
+use kyubi_matrix::account::SendTo;
+use kyubi_matrix::account::actor::{AccountEvent, Busy};
+use kyubi_matrix::account::members::{Membership, Role};
+use kyubi_matrix::account::person::{
+    Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, Verified,
+};
+use kyubi_matrix::account::rows::Keys;
+use matrix_sdk::Client;
+use matrix_sdk::encryption::LocalTrust;
+use matrix_sdk::ruma::{RoomId, UserId, room_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{
+    method, path, path_regex, query_param, query_param_is_missing,
+};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
+use serde_json::json;
+use tokio::sync::mpsc;
+
+fn ken() -> &'static UserId {
+    user_id!("@ken:hs.test")
+}
+
+fn tea() -> &'static RoomId {
+    room_id!("!tea:hs.test")
+}
+
+/// The people one account's panels follow, and what they send.
+struct Rig {
+    people: People,
+    received: mpsc::UnboundedReceiver<AccountEvent>,
+    person: PersonIn,
+    busy: Busy,
+}
+
+impl Rig {
+    fn new(client: &Client, keys: &Keys, user: &UserId) -> Self {
+        Self::sending(client, keys, user, SendTo::AllDevices)
+    }
+
+    /// As [`Rig::new`], for an account whose room keys go to `send_to`.
+    fn sending(client: &Client, keys: &Keys, user: &UserId, send_to: SendTo) -> Self {
+        let (events, received) = mpsc::unbounded_channel();
+        let busy = Busy::default();
+        Self {
+            people: People::new(client.clone(), keys.clone(), events, busy.clone(), send_to),
+            received,
+            person: PersonIn {
+                room: keys.room(tea()),
+                user: keys.user(user),
+            },
+            busy,
+        }
+    }
+
+    fn open(&mut self, cause: Cause) {
+        let person = self.person;
+        self.people.command(PersonCommand::Open { person, cause });
+    }
+
+    fn ask(&mut self, cause: Cause) {
+        let person = self.person;
+        self.people.command(PersonCommand::Ask { person, cause });
+    }
+
+    /// The next reading that `wanted` holds of.
+    async fn next(&mut self, wanted: impl Fn(&PersonDetails) -> bool) -> PersonDetails {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                match self.received.recv().await.expect("the person is followed") {
+                    AccountEvent::Person(PersonEvent::Read {
+                        person,
+                        details: Some(details),
+                    }) if wanted(&details) => {
+                        assert_eq!(person, self.person);
+                        return *details;
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("a reading in time")
+    }
+}
+
+/// A client in `!tea` and `!garden` with Ken in the first, and in `!quiet`
+/// without him.
+async fn joined(server: &MatrixMockServer, client: &Client) {
+    for (room, with_ken) in [
+        (tea(), true),
+        (room_id!("!garden:hs.test"), false),
+        (room_id!("!quiet:hs.test"), false),
+    ] {
+        let f = EventFactory::new().room(room).sender(ken());
+        let mut builder = JoinedRoomBuilder::new(room);
+        if with_ken {
+            builder = builder.add_state_event(f.member(ken()).display_name("Ken Sato"));
+        }
+        server.sync_room(client, builder).await;
+    }
+}
+
+/// The paths asked so far that end with one of the panel's requests.
+async fn asked(server: &MatrixMockServer) -> Vec<String> {
+    let requests = server.server().received_requests().await;
+    requests
+        .unwrap_or_default()
+        .iter()
+        .map(|request| request.url.path().to_owned())
+        .filter(|path| {
+            path.contains("/profile/") || path.contains("mutual_rooms") || path.contains("/keys/")
+        })
+        .collect()
+}
+
+async fn mock_profile(server: &MatrixMockServer, answer: ResponseTemplate, times: u64) {
+    Mock::given(method("GET"))
+        .and(path_regex("^/_matrix/client/v3/profile/[^/]+$"))
+        .respond_with(answer)
+        .up_to_n_times(times)
+        .mount(server.server())
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_panel_asks_nothing_and_reads_the_store() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, ken());
+    let before = asked(&server).await;
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert_eq!(read.name.as_deref(), Some("Ken Sato"));
+    assert_eq!(read.user_id, "@ken:hs.test");
+    assert_eq!(read.membership, Some(Membership::Joined));
+    assert_eq!(read.role.map(|(role, _)| role), Some(Role::User));
+    assert_eq!(read.verified, Verified::Unknown);
+    assert_eq!(
+        (read.profile_asked, read.mutual_asked),
+        (Asked::No, Asked::No)
+    );
+    assert_eq!(read.mutual.len(), 1, "the room the store has him in");
+    assert!(!read.own && read.devices.is_empty());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(asked(&server).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_asks_for_the_profile_and_the_mutual_rooms_once() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_feature("uk.half-shot.msc2666.query_mutual_rooms.stable", true)
+        .ok()
+        .mount()
+        .await;
+    let client = server.client_builder().no_server_versions().build().await;
+    client.supported_versions().await.expect("versions");
+    joined(&server, &client).await;
+    mock_profile(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({
+            "displayname": "Ken",
+            "gay.fomx.biography": { "m.text": [{ "body": "Tea." }] }
+        })),
+        1,
+    )
+    .await;
+    // The refresh finds the server broken.
+    mock_profile(&server, ResponseTemplate::new(400), 100).await;
+    let rooms = || path("/_matrix/client/v1/mutual_rooms");
+    Mock::given(method("GET"))
+        .and(rooms())
+        .and(query_param("user_id", "@ken:hs.test"))
+        .and(query_param_is_missing("from"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "count": 3, "joined": ["!garden:hs.test"], "next_batch": "more"
+        })))
+        .mount(server.server())
+        .await;
+    Mock::given(method("GET"))
+        .and(rooms())
+        .and(query_param("from", "more"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "count": 3, "joined": ["!tea:hs.test", "!elsewhere:hs.test"]
+        })))
+        .mount(server.server())
+        .await;
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, ken());
+    rig.open(Cause::Opened);
+    let done = |read: &PersonDetails| {
+        read.profile_asked != Asked::Running && read.mutual_asked != Asked::Running
+    };
+    let read = rig.next(done).await;
+    assert_eq!(
+        (read.profile_asked, read.mutual_asked),
+        (Asked::Answered, Asked::Answered)
+    );
+    let profile = read.profile.as_ref().expect("a profile");
+    assert_eq!(
+        profile.bio.as_ref().map(|bio| bio.text.as_str()),
+        Some("Tea.")
+    );
+    assert_eq!(
+        read.name.as_deref(),
+        Some("Ken Sato"),
+        "the room's name first"
+    );
+    let mut rooms: Vec<_> = read
+        .mutual
+        .iter()
+        .filter_map(|room| keys.room_id(room.room))
+        .collect();
+    rooms.sort();
+    assert_eq!(rooms, [room_id!("!garden:hs.test"), tea()]);
+    let mut first = asked(&server).await;
+    // The mock server's client uploads its keys after each sync.
+    first.retain(|path| !path.contains("/keys/"));
+    assert_eq!(first.len(), 3, "one profile, two pages: {first:?}");
+
+    rig.ask(Cause::Refreshed);
+    let read = rig
+        .next(|read| read.profile_asked == Asked::Failed && done(read))
+        .await;
+    assert!(read.profile.is_some(), "what was there stays");
+    assert_eq!(read.mutual.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_that_is_not_there_is_said_so() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    mock_profile(
+        &server,
+        ResponseTemplate::new(404)
+            .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "none" })),
+        1,
+    )
+    .await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Opened);
+    let read = rig.next(|read| read.profile_asked == Asked::Missing).await;
+    assert_eq!(read.mutual_asked, Asked::No, "the server does not offer it");
+    assert!(read.profile.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_own_user_has_no_mutual_rooms_and_its_devices_are_followed() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    let own = client.user_id().expect("signed in").to_owned();
+    let mut rig = Rig::new(&client, &Keys::default(), &own);
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert!(read.own && read.mutual.is_empty());
+    assert!(read.devices_followed && !read.devices_askable);
+    let here: Vec<_> = read.devices.iter().filter(|device| device.this).collect();
+    assert!(here.iter().all(|device| device.reads == DeviceReads::Reads));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_devices_are_asked_for_by_their_own_button_only() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "device_keys": {} })))
+        .mount(server.server())
+        .await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert!(!read.devices_followed && read.devices_askable);
+    let before = asked(&server).await.len();
+    rig.ask(Cause::KeysAsked);
+    let read = rig.next(|read| read.devices_asked == Asked::Answered).await;
+    assert!(read.devices.is_empty());
+    let after = asked(&server).await;
+    assert_eq!(after.len(), before + 1);
+    assert!(
+        after
+            .last()
+            .is_some_and(|path| path.ends_with("/keys/query"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_followed_until_the_person_is_closed() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Restored);
+    rig.next(|_| true).await;
+    let f = EventFactory::new().room(tea()).sender(ken());
+    let renamed = |name: &str| {
+        JoinedRoomBuilder::new(tea()).add_timeline_event(f.member(ken()).display_name(name))
+    };
+    server.sync_room(&client, renamed("Ken S.")).await;
+    let read = rig
+        .next(|read| read.name.as_deref() == Some("Ken S."))
+        .await;
+    assert!(
+        !format!("{read:?}").contains("Ken"),
+        "nothing printed names him"
+    );
+    let person = rig.person;
+    rig.people.command(PersonCommand::Close { person });
+    server.sync_room(&client, renamed("Kenji")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let _nothing = rig.received.try_recv().unwrap_err();
+}
+
+/// Stopping ends the requests too: once it returns, nothing the follower
+/// started still holds the client, however long the homeserver takes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_account_has_no_request_left() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    let late = ResponseTemplate::new(200)
+        .set_body_json(json!({}))
+        .set_delay(Duration::from_secs(60));
+    mock_profile(&server, late, 1).await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Opened);
+    rig.next(|read| read.profile_asked == Asked::Running).await;
+    assert!(rig.busy.get() > 0, "the request is on its way");
+    rig.people.stop().await;
+    assert_eq!(rig.busy.get(), 0);
+}
+
+/// Alice's client, which has a cross-signing identity and knows Bob's
+/// device, and both in `!tea`. With `signed`, Bob's device is signed by a cross-signing identity of Bob's.
+async fn alice_and_bob(server: &MatrixMockServer, signed: bool) -> (Client, Client) {
+    server.mock_crypto_endpoints_preset().await;
+    let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
+    let [alice_id, bob_id] = [&alice, &bob].map(|c| c.user_id().expect("signed in").to_owned());
+    cross_sign(&alice).await;
+    if signed {
+        cross_sign(&bob).await;
+    }
+    for user in [&alice_id, &bob_id] {
+        learn_changes(server, &alice, user).await;
+    }
+    let f = EventFactory::new().room(tea()).sender(&bob_id);
+    let room = JoinedRoomBuilder::new(tea())
+        .add_state_event(f.member(&alice_id).sender(&alice_id))
+        .add_state_event(f.member(&bob_id));
+    server.sync_room(&alice, room).await;
+    (alice, bob)
+}
+
+/// Gives `client`'s user a new cross-signing identity, which signs its
+/// device.
+async fn cross_sign(client: &Client) {
+    let encryption = client.encryption();
+    encryption
+        .bootstrap_cross_signing(None)
+        .await
+        .expect("the mock takes the keys");
+}
+
+/// Lets `client` hear that `user`'s devices changed, and ask for them.
+async fn learn_changes(server: &MatrixMockServer, client: &Client, user: &UserId) {
+    for _ in 0..2 {
+        server
+            .mock_sync()
+            .ok_and_run(client, |sync| {
+                sync.add_change_device(user);
+            })
+            .await;
+    }
+}
+
+/// What the panel says of Bob's one device where Alice's room keys go to
+/// `send_to`, and of Bob.
+async fn bobs_device(alice: &Client, bob: &Client, send_to: SendTo) -> (DeviceReads, Verified) {
+    let bob = bob.user_id().expect("signed in");
+    let mut rig = Rig::sending(alice, &Keys::default(), bob, send_to);
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert!(read.devices_followed && !read.devices_askable);
+    assert_eq!(read.devices.len(), 1);
+    let device = &read.devices[0];
+    assert!(!device.this, "it is not the one that shows it");
+    (device.reads, read.verified)
+}
+
+/// A device its owner did not sign gets the keys of an account that sends
+/// them to all devices, and not those of one that wants a signature.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unsigned_device_reads_only_where_all_devices_do() {
+    let server = MatrixMockServer::new().await;
+    let (alice, bob) = alice_and_bob(&server, false).await;
+    for (send_to, reads) in [
+        (SendTo::AllDevices, DeviceReads::Reads),
+        (SendTo::CrossSignedDevices, DeviceReads::NotSigned),
+    ] {
+        let (says, verified) = bobs_device(&alice, &bob, send_to).await;
+        assert_eq!((says, verified), (reads, Verified::Unknown), "{send_to:?}");
+    }
+}
+
+/// A device its owner signed gets the keys under both. Once Alice blocked
+/// it, it gets none where they go to all devices; the SDK's cross-signing
+/// rule does not look at that (verification.md, PV-9).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_device_reads_until_it_is_blocked() {
+    let server = MatrixMockServer::new().await;
+    let (alice, bob) = alice_and_bob(&server, true).await;
+    for send_to in [SendTo::AllDevices, SendTo::CrossSignedDevices] {
+        let says = bobs_device(&alice, &bob, send_to).await;
+        assert_eq!(says, (DeviceReads::Reads, Verified::No), "{send_to:?}");
+    }
+    let says = bobs_device(&alice, &bob, SendTo::VerifiedDevices).await;
+    assert_eq!(says, (DeviceReads::NotVerified, Verified::No));
+
+    let user = bob.user_id().expect("signed in");
+    let device = bob.device_id().expect("signed in");
+    let device = alice.encryption().get_device(user, device).await;
+    let device = device.expect("the store is open").expect("Alice knows it");
+    let blocked = device.set_local_trust(LocalTrust::BlackListed).await;
+    blocked.expect("the store is open");
+    for (send_to, reads) in [
+        (SendTo::AllDevices, DeviceReads::Blocked),
+        (SendTo::VerifiedDevices, DeviceReads::Blocked),
+        (SendTo::CrossSignedDevices, DeviceReads::Reads),
+    ] {
+        let (says, _) = bobs_device(&alice, &bob, send_to).await;
+        assert_eq!(says, reads, "{send_to:?}");
+    }
+}
+
+/// Once Alice verified Bob his signed device is verified through him. When
+/// his identity is another one after that, the panel says so, and under
+/// `cross-signed-devices` nothing is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_verified_person_whose_identity_changed_is_said_to_have() {
+    let server = MatrixMockServer::new().await;
+    let (alice, bob) = alice_and_bob(&server, true).await;
+    let user = bob.user_id().expect("signed in");
+    let identity = alice.encryption().get_user_identity(user).await;
+    let identity = identity
+        .expect("the store is open")
+        .expect("Alice knows it");
+    identity
+        .verify()
+        .await
+        .expect("the mock takes the signature");
+    learn_changes(&server, &alice, user).await;
+    let says = bobs_device(&alice, &bob, SendTo::VerifiedDevices).await;
+    assert_eq!(says, (DeviceReads::Reads, Verified::Yes));
+
+    cross_sign(&bob).await;
+    learn_changes(&server, &alice, user).await;
+    for (send_to, reads) in [
+        (SendTo::AllDevices, DeviceReads::Reads),
+        (
+            SendTo::CrossSignedDevices,
+            DeviceReads::NothingSent(Unsent::OwnerChanged),
+        ),
+    ] {
+        let says = bobs_device(&alice, &bob, send_to).await;
+        assert_eq!(says, (reads, Verified::Changed), "{send_to:?}");
+    }
+}
