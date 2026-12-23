@@ -8417,3 +8417,43 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+debug_variants!(crate::levels::Level {
+    All,
+    Mentions,
+    Quiet,
+    Mute
+});
+debug_variants!(crate::levels::LevelFrom {
+    Room,
+    Homeserver,
+    Direct,
+    Outer
+});
+debug_variants!(crate::levels::Matched {
+    Nothing,
+    Ordinary,
+    Loud
+});
+
+impl fmt::Debug for crate::levels::LevelFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelFacts")
+            .field("own", &self.own)
+            .field("rule", &self.rule)
+            .field("direct", &self.direct)
+            .field("direct_level", &self.direct_level)
+            .field("outer", &self.outer)
+            .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::RoomLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomLevel")
+            .field("level", &self.level)
+            .field("from", &self.from)
+            .finish()
+    }
+}
