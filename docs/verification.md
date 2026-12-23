@@ -9782,11 +9782,13 @@ Nothing calls `fan_out_schedule` or the phase yet
 ([TODO.md](../TODO.md)).
 
 **Status of the queue of turns (2026-12-23).** `TurnQueue`, TM-11 to
-TM-25, is specified, audited, revised, audited again, amended and
-frozen, and not proved: `ask`, `due` and `sent` are stubs
-([D332](architecture.md#decision-records); ledger entry "Timing schedule
-(the queue of turns)"). The caller planned for it is the timeline list's
-`send_asks` ([36](#36-timeline-list), reading 42).
+TM-25, is written and verified: the specification was audited, revised,
+audited again, amended and frozen first, and the proof changed none of
+it ([D332](architecture.md#decision-records); ledger entry "Timing
+schedule (the queue of turns)"). Nothing calls it yet: the caller
+planned for it is the timeline list's `send_asks`
+([36](#36-timeline-list), reading 42). Its property test is owed too
+([TODO.md](../TODO.md)).
 
 **Exec data structure.** *Unchecked sketch:*
 
@@ -9987,7 +9989,7 @@ frames, and each frame knows its own requests alone (bug B55).
 turn and last send, and says when a wait has ended whether the requests
 go now.
 
-*As specified:*
+*As verified:*
 
 ```rust
 pub struct Turn { pub account: AcctId, pub at: u64 }

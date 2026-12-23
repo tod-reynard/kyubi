@@ -2273,16 +2273,16 @@ What M6 built is under Done. What is left of the rules in
       Done when the rule is proved, the shell calls it, the tests above
       pass on CI, and B55 names the fix. Depends on Q378 for the bounds.
 
-      The queue is specified, audited twice, amended and frozen again
+      The queue is specified, audited twice, amended, frozen and proved
       (2026-12-23, [D332](docs/architecture.md#decision-records);
       [verification.md §11](docs/verification.md#11-timing-schedule),
-      TM-11 to TM-25; `timing::TurnQueue`). Open, in order: its proof by
-      the verus-prover, its caller. Which call the caller makes for each
-      request is the table in §11, *What the shell is to do*. It changes
-      three places beside `send_asks`: `laid_out` and `focused_laid_out`
-      send the request of a move that waited for the layout by
-      `move_now` and `move_event_now`, at once, and it has to take its
-      turn with the frame's others; the page after an answer
+      TM-11 to TM-25; `timing::TurnQueue`). Open: its caller, with the
+      tests above, and its property test (the next item). Which call the
+      caller makes for each request is the table in §11, *What the shell
+      is to do*. It changes three places beside `send_asks`: `laid_out`
+      and `focused_laid_out` send the request of a move that waited for
+      the layout by `move_now` and `move_event_now`, at once, and it has
+      to take its turn with the frame's others; the page after an answer
       (`step_after_answer`, `paginate_focused`) takes a turn too;
       and the moves and selections made in the handler of the press
       itself call `sent`. `select_key` serves both: called after an answer

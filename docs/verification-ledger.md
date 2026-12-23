@@ -54189,7 +54189,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
 
-### 2026-12-23, Timing schedule (the queue of turns), not verified
+### 2026-12-23, Timing schedule (the queue of turns), verified
 
 - **Component and properties**:
   [11. Timing schedule](verification.md#11-timing-schedule), TM-11 to
@@ -54197,10 +54197,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   bug B55, in `kyubi-core::timing` (`TurnQueue` with `Turn`). Specified,
   frozen as TM-11 to TM-20 (`6e95416dc`), audited, revised and frozen
   again (`736142bce`, `72f18dbda`), audited a second time, and amended
-  in the commit after those, all the same day. The contracts of `new`,
-  `ask`, `due` and `sent` have not changed since the revision; `ask`,
-  `due` and `sent` are stubs. TM-1 to TM-10 and their functions, last
-  proved in the entry of 2026-12-05, are unchanged.
+  (`b12cbddbc`), all the same day. The contracts of `new`, `ask`, `due`
+  and `sent` have not changed since the revision. Then proved, against
+  `b12cbddbc`: all of TM-11 to TM-25, the bodies of `ask`, `due` and
+  `sent` and the twelve lemmas. No spec function, contract or type
+  invariant changed; two of the lemmas, of TM-15 and TM-17, got a
+  `decreases` clause, since their proofs recurse. TM-1 to TM-10 and
+  their functions, last proved in the entry of 2026-12-05, are
+  unchanged.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -54211,13 +54215,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   amendment, each `claude-opus-5-6` as the verus-specifier, a subagent
   of its own (Claude Code harness, cloud container), at a
   reasoning-effort setting of 8. Both audits, `claude-fable-5-2` as the
-  verus-auditor. No switch of model within a session.
+  verus-auditor. The proof, `claude-opus-5-6` as the verus-prover, a
+  subagent of its own, at the same setting of 8, with the specifier's
+  notes below and without its proof. Nothing went back to the specifier.
+  No switch of model within a session.
 
-- **Size**: 1024 lines added to `timing.rs` and 1 removed, by
-  `git diff --numstat` against the commit before the first freeze: the
-  specification functions, a type with an invariant, `new`, the
-  contracts of `ask`, `due` and `sent` over stubs, and thirteen lemmas,
-  of which twelve are to be proved. `Debug` impls in `fmt.rs`.
+- **Size**: the specification: 1024 lines added to `timing.rs` and 1
+  removed, by `git diff --numstat` against the commit before the first
+  freeze: the specification functions, a type with an invariant, `new`,
+  the contracts of `ask`, `due` and `sent` over stubs, and thirteen
+  lemmas, of which twelve are to be proved. `Debug` impls in `fmt.rs`.
+  The proof: 1368 lines added and 9 removed, by the same count against
+  `b12cbddbc`. About 150 of them are exec functions with their contracts
+  and hints: the three bodies and five private functions, `later`,
+  `gap_floor`, `own_turn`, `free_at` and `put`. The rest is 33 private
+  lemmas, 13 private spec functions and the bodies of the twelve.
 
 - **Effort**: one session for the first freeze, one for the revision and
   one for the amendment, in a disposable cloud container, where Verus
@@ -54236,7 +54248,51 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_tm24_timers_on_time_are_not_held_back` follows from the
   statements of TM-18 and TM-15, left unproved there, and both changed
   runs in values, the drag and the stall, are proved from the
-  specification functions.
+  specification functions. The proof took one session in the same kind
+  of container. It was found with the release's `verus` binary on a
+  crate root of `timing.rs` and a stand-in for `AcctId`, 6 to 30 s a
+  run, and then run in the crate: the module alone, 124 verified, 0
+  errors; and all of `kyubi-core` under `--no-cheating`, 7312 verified,
+  0 errors. The API scan found nothing. No function has a resource limit
+  of its own. The slowest are `lemma_tm11_to_tm22_a_drag_in_values` (1.2
+  s, 4.6 million units), `lemma_tm21_to_tm25_a_stall_in_values` (0.6 s)
+  and `lemma_run_goes_on` (0.5 s, 4.8 million). The three exec bodies
+  went through in the first run. The failed runs, by cause:
+  - Resource limit, `lemma_asked`, three times: the type invariant's
+    clauses over pairs of turns beside the clauses of `noted`. Split
+    into the turns kept, one turn more, and the parts of the invariant
+    others need (`lemma_one_each`), with `queue_ok` hidden where they
+    meet.
+  - Resource limit, `ask`, twice, after it had passed, by the same
+    clauses: `queue_ok` is hidden there too, and TM-15 has a lemma.
+  - Resource limit, the lemma of TM-18, three times, and two of its
+    helpers: every earlier answer unfolded the run before it. What a
+    call answers now has one lemma (`lemma_answer`), and the account's
+    own turn another.
+  - A wrong trigger in `held_marks`: a `#[trigger]` in the inner
+    `exists` did not choose one for the outer `forall`. The inner clause
+    got a name (`held`, `left`).
+  - The stall in values, from the lemma of TM-18 call by call: one
+    answer of eleven failed, after 14 s. Replaced by
+    `lemma_run_goes_on`, which gives each call's answer from the last
+    marks of three accounts, without a quantifier over calls: under 2 s
+    for the drag's twenty.
+  - Resource limit, once each: `lemma_put` and
+    `lemma_without_a_passed_turn`, which were given less to prove.
+  - A missing hint: the remainder of a seed that is not 0, in values;
+    one conjunct of an assertion in `lemma_put_among`; a precondition of
+    a helper (no send is later than the clock); and a `hide` that did
+    not stand first in its body.
+
+  A scripted trim then took out 86 hints without which their function
+  still verified at about the same cost. Judged on one function at a
+  time it took too much from two: in the crate `lemma_others` then cost
+  16 million units, and with another random seed `lemma_history` 21
+  million, near the limit of 30. Both were given less to prove
+  (`lemma_others` one place by name, `lemma_history` with `queue_ok` and
+  `held_marks` hidden), and the module was run with eight random seeds
+  (`--smt-option smt.random_seed=N`): 0 errors in each, and no function
+  above 6 million.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -54296,7 +54352,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   end of the clock; (22) `>` for `>=` where its own turn has not passed;
   (23) the seed's gap taken from `bounds.min`; (24) the account's old
   turn kept beside the new; (25) `due` that always, and (26) never lets
-  through; (27) `sent` that notes nothing.
+  through; (27) `sent` that notes nothing. Not run by the prover (D84).
 
 - **Second check**: missing. The row "Timing schedule, the queue of
   turns" in verification.md's *Property tests in the shell* says what is
@@ -54360,14 +54416,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: three bodies and twelve lemmas, the
-  verus-prover's; the clock, the seeds, the waiting and the sending, the
-  shell's (section 11, *Not proved*).
+- **Left unverified**: the clock, the seeds, the waiting and the
+  sending, the shell's (section 11, *Not proved*). Nothing calls the
+  queue yet.
 
-- **Notes**: for the prover. The turns are sorted by time, which
-  `queue_ok` says pair by pair. `*self` is assigned whole, since Verus
-  refuses a mutable reference to a field of a type with an invariant.
-  Over runs, every earlier turn is still held, or has passed and its
-  account holds a later one; every earlier send is no later than its
-  account's held one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24
-  and TM-25 follow from that of TM-18 without the queue.
+- **Notes**: from the proof. A type with an invariant can have a field
+  assigned in place (`self.clock = ..`, then `self.turns = put(..)`) as
+  long as the invariant holds after each assignment, so `*self` need not
+  be assigned whole, as the specifier expected (below). The specifier's
+  notes for the prover: The turns are sorted by time, which `queue_ok`
+  says pair by pair. `*self` is assigned whole, since Verus refuses a
+  mutable reference to a field of a type with an invariant. Over runs,
+  every earlier turn is still held, or has passed and its account holds
+  a later one; every earlier send is no later than its account's held
+  one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
+  from that of TM-18 without the queue.
