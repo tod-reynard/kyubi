@@ -5936,3 +5936,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, two new tests of a view that goes back to its dock, wrong test
+
+- **Check**: `a_view_goes_back_however_it_is_closed` and
+  `a_views_group_closes_without_it`, new view tests, on their first run.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: after the close, the focus and the groups left were
+  those of the centre's other group.
+- **Cause**: the tests' setup. Opening the log for the first time makes
+  its panel in the centre's other group before it goes to the dock, so
+  that group had the focus last, and the log came out there.
+- **Bug**: none.
+- **Follow-up**: the setup names the group the log is to be moved to.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the dock a view belongs in does not compile with a new view, design
+
+- **Check**: the build of `kyubi-ui`'s tests, on this branch merged with
+  the features about to land before it.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: `ViewKind::home` matched every view, and the privacy
+  dashboard's was new.
+- **Cause**: two branches, a match over every case on one and a new case
+  on the other. The merge of the text had no conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `home` names only the views that belong in a dock, so
+  features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.

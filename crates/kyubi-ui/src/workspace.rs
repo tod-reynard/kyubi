@@ -24,9 +24,9 @@ use kyubi_core::composer::{
 };
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
-    AcctRef, Axis, CentreAnswer, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId,
-    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, SidebarAnswer,
-    SidebarEdit, Visibility,
+    AcctRef, Axis, CentreAnswer, Closing, ContextKey, Dest, Direction, Drawn, EditError, Layout,
+    NodeId, NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side,
+    SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
@@ -118,6 +118,9 @@ mod held_keys;
 mod hint_tests;
 mod hints;
 mod history;
+#[cfg(test)]
+mod home_tests;
+mod homes;
 pub(crate) mod id_draw;
 mod id_words;
 mod identity;
@@ -2371,12 +2374,7 @@ impl Workspace {
         match self.layout.centre_answer(group) {
             CentreAnswer::Run => act(self, group, window, cx),
             CentreAnswer::Dock(dock) => {
-                let keys = context_menu::side_of(dock).and_then(|side| {
-                    let focus = window.focused(cx)?;
-                    let toggle = actions::ToggleDock { side };
-                    crate::a11y::shortcut(&toggle, &focus, window, cx)
-                });
-                let hides = keys.map_or_else(
+                let hides = homes::dock_keys(dock, window, cx).map_or_else(
                     || "its button in the window bar hides it".to_owned(),
                     |keys| format!("{keys} hides it"),
                 );
@@ -2398,14 +2396,17 @@ impl Workspace {
     }
 
     /// `panel::Close`: closes the panel numbered `raw` wherever it is, a
-    /// dock's too (D160). The navigator only hides its dock (D94).
+    /// dock's too (D160). The navigator only hides its dock (D94), and a
+    /// view that belongs in another dock goes back there (D780).
     fn close_panel(&mut self, raw: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.panel_numbered(raw) else {
             self.status = Some("Refused: no panel has that number".into());
             cx.notify();
             return;
         };
-        self.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
+        self.close_or_send_home(Closing::Panel(panel), window, cx, |this, window, cx| {
+            this.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
+        });
     }
 
     /// Opens `kind` from the focused panel by the core's rules for where an
@@ -3841,7 +3842,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
                 this.in_the_centre(w, cx, |this, _, w, cx| {
                     let p = this.layout.focused_panel();
-                    this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                    this.close_or_send_home(Closing::Panel(p), w, cx, |this, w, cx| {
+                        this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                    });
                 });
             }))
             .on_action(cx.listener(|this, a: &actions::panel::Close, w, cx| {
@@ -3849,17 +3852,23 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::CloseGroup, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                    this.close_or_send_home(Closing::Group(g), w, cx, |this, w, cx| {
+                        this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                    });
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOtherTabs, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.edit(w, cx, |l| l.close_other_tabs(g));
+                    this.close_or_send_home(Closing::OtherTabs(g), w, cx, |this, w, cx| {
+                        this.edit(w, cx, |l| l.close_other_tabs(g));
+                    });
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOthers, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.edit(w, cx, |l| l.close_others(g));
+                    this.close_or_send_home(Closing::OtherGroups(g), w, cx, |this, w, cx| {
+                        this.edit(w, cx, |l| l.close_others(g));
+                    });
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleZoom, w, cx| {
