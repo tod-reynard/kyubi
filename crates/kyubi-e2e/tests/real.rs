@@ -380,9 +380,11 @@ impl Kyubi {
                 | AccountEvent::Held { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
+                | AccountEvent::Levels(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Preview { .. }
+                | AccountEvent::FileFacts { .. }
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}

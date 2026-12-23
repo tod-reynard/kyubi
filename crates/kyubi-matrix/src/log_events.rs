@@ -172,6 +172,9 @@ pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
 /// Whom a room's composer may mention was read; `ok` says whether it could
 /// be and `full` whether the homeserver may have been asked.
 pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
+/// The UI was told the notification level of every joined room (D500):
+/// `rooms` counts them.
+pub const ACCOUNT_LEVELS_REPORTED: &str = "account.levels_reported";
 /// A timed mute was set or taken off (D340); `written` says whether the
 /// store took it.
 pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
@@ -234,6 +237,16 @@ pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
+/// The account's devices were asked for; `ok` says whether the homeserver
+/// answered and `devices` how many there are.
+pub const ACCOUNT_DEVICES_LISTED: &str = "account.devices_listed";
+/// Signing devices out, or deactivating the account, came to a stage; `deed`
+/// says which of the two, `stage` which stage.
+pub const ACCOUNT_DEED: &str = "account.deed";
+/// An account was stopped to start again on another connection or on new Tor
+/// circuits; `changed` says which, `written` whether the registry took the
+/// change and `started` whether the account starts again.
+pub const ACCOUNT_REROUTED: &str = "account.rerouted";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -260,7 +273,8 @@ pub const ACCOUNT_POLL_RETURN_WAITING: &str = "account.poll_return_waiting";
 /// only a vote, or the next return of sync, asks for the back-fill again.
 pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
-/// notification; `reason` is `settings_gone` or `setting_unread`.
+/// notification; `reason` is `settings_gone`, `setting_unread` or
+/// `level_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
 /// A room whose sync answer was cut short was asked for what it missed
 /// (D432): `flagged` is how many of the missed events the push rules flag,
@@ -318,6 +332,14 @@ pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image was fetched for the media viewer, or not; `outcome` is as
 /// `account.preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// A message's file was looked at for what it gives away, or not; `outcome`
+/// is `not_looked`, `waits` (an own picture that will be downloaded),
+/// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
+/// gives away is never said.
+pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
+/// An own picture was downloaded to be looked at; `outcome` is `fetched`,
+/// `too_large` or `failed`.
+pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -742,6 +764,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean"), ("full", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_LEVELS_REPORTED,
+        level: "info",
+        fields: &[("rooms", "number")],
+    },
+    EventDecl {
         name: ACCOUNT_MUTES_KEPT,
         level: "info",
         fields: &[("written", "boolean")],
@@ -858,6 +885,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_RENAME_FAILED,
         level: "warn",
         fields: &[("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICES_LISTED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("devices", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEED,
+        level: "info",
+        fields: &[("deed", "string"), ("stage", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REROUTED,
+        level: "info",
+        fields: &[
+            ("changed", "boolean"),
+            ("written", "boolean"),
+            ("started", "boolean"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
@@ -979,6 +1025,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_LOOKED_AT,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_PICTURE_FETCHED,
         level: "debug",
         fields: &[("outcome", "string")],
     },

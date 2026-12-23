@@ -59,6 +59,9 @@ pub(super) enum Kind {
     Pinned,
     /// Another account of the profile decrypted it with its keys (D46).
     Pool,
+    /// Its file gives something away, as a moderator asked to be told
+    /// (D582).
+    Exposed,
     /// The local echo is being sent.
     Sending,
     /// The local echo was not sent, and why.
@@ -75,6 +78,7 @@ impl Kind {
             Self::Edited => "edited",
             Self::Pinned => "pinned",
             Self::Pool => "badge",
+            Self::Exposed => "exposes",
             Self::Sending | Self::NotSent(_) => "send",
         }
     }
@@ -86,6 +90,7 @@ impl Kind {
             Self::Edited => Icon::Pencil,
             Self::Pinned => Icon::Pin,
             Self::Pool => Icon::Key,
+            Self::Exposed => Icon::Eye,
             Self::Sending => Icon::Clock,
             Self::NotSent(_) => Icon::Warning,
         }
@@ -99,6 +104,7 @@ impl Kind {
             Self::Edited => "edited".to_owned(),
             Self::Pinned => "pinned".to_owned(),
             Self::Pool => "decrypted with another account's keys".to_owned(),
+            Self::Exposed => "its file holds metadata".to_owned(),
             Self::Sending => "sending".to_owned(),
             Self::NotSent(why) => format!("not sent: {why}"),
         }
@@ -106,11 +112,11 @@ impl Kind {
 
     /// The icon's colour. A security note keeps a colour that is seen at
     /// a glance: the red shield the theme's danger colour, the key pool's
-    /// the warning colour; every other note is muted.
+    /// and a file's the warning colour; every other note is muted.
     pub(super) const fn colour(self, t: &Tokens) -> Hsla {
         match self {
             Self::Shield(Level::Red, _) => t.danger,
-            Self::Pool => t.warning,
+            Self::Pool | Self::Exposed => t.warning,
             _ => t.text_muted,
         }
     }
@@ -176,11 +182,11 @@ pub(super) fn said(notes: &[Note], readers: Option<String>) -> String {
 }
 
 impl Workspace {
-    /// The notes of row `r`, in the order its head draws them. The key
+    /// The notes of row `r` of panel `p`, in the order its head draws them. The key
     /// pool's names the decrypting account for `reader`: by its drawn name
     /// in a tooltip, by its label in the status line, which the
     /// accessibility tree reads too.
-    pub(super) fn row_notes(&self, reader: Reader, r: &TimelineRow) -> Vec<Note> {
+    pub(super) fn row_notes(&self, p: u64, reader: Reader, r: &TimelineRow) -> Vec<Note> {
         let mut notes = Vec::new();
         if let Some((level, words)) = trust_mark::of(r) {
             notes.push(Note::plain(
@@ -211,6 +217,15 @@ impl Workspace {
                 ids: id.into_iter().collect(),
             });
         }
+        let at = self
+            .panel_numbered(p)
+            .and_then(|panel| self.message_panel(panel));
+        if let Some(kinds) = at.and_then(|at| self.marked_kinds((at.account, at.room), r)) {
+            notes.push(Note::plain(
+                Kind::Exposed,
+                format!("Its file holds metadata that the room can read: {kinds}"),
+            ));
+        }
         match r.send_state {
             SendState::Sending => notes.push(Note::plain(Kind::Sending, "Sending")),
             SendState::Failed(failure) => notes.push(Note::plain(
@@ -233,7 +248,9 @@ impl Workspace {
             return;
         };
         let readers = self.readers_said(self.layout.focused_panel(), row.key, cx);
-        self.status = Some(said(&self.row_notes(Reader::Tree, &row), readers).into());
+        let panel = self.layout.focused_panel().raw();
+        let notes = self.row_notes(panel, Reader::Tree, &row);
+        self.status = Some(said(&notes, readers).into());
         cx.notify();
     }
 }
@@ -254,6 +271,7 @@ mod tests {
             (Kind::Edited, "edited"),
             (Kind::Pinned, "pinned"),
             (Kind::Pool, "decrypted with another account's keys"),
+            (Kind::Exposed, "its file holds metadata"),
             (Kind::Sending, "sending"),
             (Kind::NotSent("too large"), "not sent: too large"),
         ] {

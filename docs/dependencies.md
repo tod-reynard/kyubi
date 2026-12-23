@@ -392,7 +392,7 @@ sources on 2026-12-21.
 | `wayland-protocols` | `0.32.13` | 2026-06-19 | MIT | 1.86 | `kyubi-ui`, Linux and FreeBSD: `ext-data-control-v1` | `client`, `staging`, both among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols-wlr` | `0.3.12` | 2026-03-31 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: `wlr-data-control-unstable-v1`, for compositors without the `ext` protocol | `client`, among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `unicode-segmentation` | `1.13.3` | 2026-06-01 | MIT OR Apache-2.0 | 1.85.0 | `kyubi-ui` since 2026-12-21: the extended grapheme clusters of a text, whose starts the shell hands the core's emoji presentation (D133, EX-3) | defaults | API (`UnicodeSegmentation::graphemes`, read in the registry source; Unicode 17.0.0) and licence (crates.io, read 2026-12-21). Already in the lockfile through `gpui-pre`, `cosmic-text` and `matrix-sdk-ui`, so the lockfile gains no package; 1.14.0 is the newest release |
-| `emojis` | `0.9.1` | 2026-10-17 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1.66 | `kyubi-ui` since 2026-12-22: every emoji with its Unicode name, group and GitHub short codes, for the composer's completion and the emoji picker (D410, D411) | defaults (none) | API (`iter`, `get`, `Group::emojis`, `Emoji::{as_str, name, shortcode, shortcodes}`, read in the 0.9.1 source; a static table, no I/O) and licence (crates.io, read 2026-12-22; `Unicode-3.0` is already allowed in `deny.toml`). Already in the lockfile through matrix-sdk-ui, so the lockfile gains no package |
+| `emojis` | `0.9.1` | 2026-10-17 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1.66 | `kyubi-ui` since 2026-12-22: every emoji with its Unicode name, group and GitHub short codes, for the composer's completion and the emoji picker (D410, D411); `kyubi-matrix` since 2026-12-23: which emoji a reaction's key means (D513) | defaults (none) | API (`iter`, `get`, `get_by_shortcode`, `Group::emojis`, `Emoji::{as_str, name, shortcode, shortcodes}`, read in the 0.9.1 source; a static table, no I/O) and licence (crates.io, read 2026-12-22; `Unicode-3.0` is already allowed in `deny.toml`). Already in the lockfile through matrix-sdk-ui, so the lockfile gains no package |
 | `unicode-properties` | `0.1.3` | 2024-09-30 | (MIT OR Apache-2.0) AND Unicode-3.0 | not declared | `kyubi-ui` since 2026-12-21: each character's `Emoji` and `Emoji_Presentation` properties for the core's emoji presentation (D133, EX-3) | no defaults; `emoji` | API (`UnicodeEmoji::emoji_status`, `is_emoji_char`, `EmojiStatus`, read in the 0.1.3 source; Unicode 16.0.0) and licence (crates.io, read 2026-12-21; `Unicode-3.0` is already allowed in `deny.toml`). Held at 0.1.3 because `gpui_platform_web` 0.3.0 requires `=0.1.3` (D137); 0.1.5 has Unicode 18.0.0 and the same API. Already in the lockfile through gpui, `rustybuzz` and `stringprep`, so the lockfile gains no package |
 
 gpui-component 0.11.0 depended on `notify ^8.2.0` while `kyubi-settings`
@@ -862,7 +862,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 |---|---|---|---|---|---|---|---|
 | `thiserror` | `2.0.21` | 2026-09-23 | MIT OR Apache-2.0 | 1.77 | library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` | default | API |
 | `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
-| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`, `kyubi-feature-polls`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
+| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi-media`, `kyubi`, `kyubi-tor`, `kyubi-feature-polls`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
 | `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev (since 2026-12-19, approved by the owner that day): `kyubi-ui`'s workspace walk, random sequences of actions, keys, pointer moves and background events judged after every step ([testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), family W of [bug-ledger.md](bug-ledger.md#checks-the-entries-call-for)) | default | API. Still the newest release on 2026-12-19 (crates.io), well past the publish-age cooldown; its one dependency is `proptest` 1.12.0, already locked, so the lockfile added only this package |
 | `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev (since 2026-12-06): `kyubi-settings` (the generated scope schemas), `kyubi-ui` (`formatted_body` rendering), `kyubi-automation-proto` (the protocol schema); since 2026-12-13 `kyubi-matrix` (its pinned log-event list) and `kyubi-ui`'s golden semantic snapshots of views; planned: the keymap schema ([testing-and-automation.md](testing-and-automation.md#6-snapshot-tests)) | `json`, `yaml` (the semantic snapshots). Default `colors` kept. `redactions` stays off until a snapshot needs one: it pulls pest, whose stack guard brings `psm`, `stacker`, `object` and `pest_stack_guard`, four build scripts `deny.toml` does not admit (checked with `cargo deny check bans`, 2026-12-06) | API (rechecked 2026-11-29: `json` = `serde`; `yaml` and `redactions` exist). The lockfile added `console` 0.16.6 and `encode_unicode` 1.0.0 with it |
 | `skrifa` | `0.44.0` | 2026-07-04 | MIT OR Apache-2.0 | 1.85 | dev (since 2026-12-20): `kyubi-ui`'s check that the bundled monospace face tells look-alike characters apart and gives every printable ASCII character one advance (`assets::tests`, [D123](architecture.md#decision-records)); on Windows also `kyubi`'s check of how the bundled emoji are drawn, since 2026-12-23 (`tests/faces.rs`, with `image`, D641) | defaults (`std`, `autohint_shaping`; neither adds a crate) | API (`FontRef::new`, `MetadataProvider`'s `metrics`, `charmap`, `glyph_metrics` and `outline_glyphs`, `OutlinePen`, `DrawSettings::unhinted`, read in the registry source) and licence (crates.io, read 2026-12-20). Already in the lockfile through `swash`, so adding it changed no version, only `kyubi-ui`'s list; `cargo metadata --locked` accepted it. Not the newest release (0.50.0, crates.io, read 2026-12-20), which would add a second copy for a test. Chosen over `ttf-parser`, also locked, after `cargo deny` failed the first landing on RUSTSEC-2026-0192 (unmaintained) for it as a direct dependency |
@@ -1185,18 +1185,47 @@ marked.
 
 ### Acceptance rule
 
-**Proposed** (2026-12-18), from the owner's leaning of the same day;
-[Q363](open-questions.md#for-the-user) asks the owner to accept or
-adjust it. A crate with unsafe or C code beneath it is accepted when it
-is large, actively maintained and itself audited: matrix-rust-sdk is the
-case, and replacing it for purity would be worse. A small or
-unmaintained crate is replaced with kyubi's own verified, pure-Rust code
-where what kyubi uses of it could be written over plain data
-([D15](architecture.md#decision-records)). The rule applies to every
-locked crate of both workspaces, at each dependency change and at the
-monthly `cargo update` ([Bump cadence](#bump-cadence)).
+**Decided** ([D842](architecture.md#decision-records), the owner,
+2026-12-23), as a guideline to weigh each dependency against and not as
+a hard rule. The signals and classes below say where to look first. They
+decide nothing alone: a crate is judged on its own merits, and a
+judgement that departs from its class says why.
 
-Each crate is measured on these signals, each from a named source:
+- **At one end, what kyubi must not write itself.** A Matrix library,
+  its cryptography above all, and a UI toolkit are far too large, and a
+  first version of kyubi's own would be worse than what many people use
+  and read. Kyubi takes these with the unsafe and C code beneath them,
+  audited or not. It prefers the audited and the widely used, and asks
+  what safety it can add on top: a sandbox
+  ([D841](architecture.md#decision-records)), limits and checks on what
+  goes in and comes out, fewer features, fuzzing, its own review.
+- **At the other end, what kyubi should write itself.** A crate that is
+  small enough to be easily written over plain data, and that is little
+  used, inactive or unaudited enough to be suspicious of, is likely
+  better replaced by kyubi's own verified code
+  ([D15](architecture.md#decision-records)). A proof covers only what
+  its specification says, so a small crate that very many projects use
+  may still be the better choice.
+- **In between, weigh**: what the crate reads (another party's bytes,
+  the network, keys), what a fault in it could do, how many people use
+  and maintain it, who audited it and when, how much of it kyubi
+  reaches, and what replacing it costs now and at every later update.
+- **All the way down.** The same questions go to every crate that a
+  dependency brings along, and to theirs. An audit of one crate says
+  nothing about what lies beneath it: an audited library can still pull
+  in a small crate that nobody has maintained for years. Such a crate is
+  dealt with through its parent first: a feature that drops it, another
+  parent, a report or a change offered upstream. Where a fault in it
+  could do harm and the parent does not move, `[patch.crates-io]` can
+  put kyubi's own version in its place. That is kyubi's to maintain from
+  then on, so it needs a decision record with an exit condition
+  ([Lockfiles and pins](#lockfiles-and-pins)).
+
+It is asked of every locked crate of both workspaces, at each dependency
+change and at the monthly `cargo update`
+([Bump cadence](#bump-cadence)).
+
+The signals, each from a named source:
 
 | Signal | Threshold | Source |
 |---|---|---|
@@ -1207,7 +1236,9 @@ Each crate is measured on these signals, each from a named source:
 | Unsafe and FFI | unsafe sites (`unsafe` blocks, functions, impls and traits) in the crate's own source; FFI is a `links` key, an `extern "C"` or `extern "system"` block, or C, C++ or assembly files in the package | the locked source in the cargo registry |
 | Advisories | a RustSec vulnerability, `unsound` or `unmaintained` advisory on the locked version, or a yanked locked version | `cargo deny check advisories` against a fresh advisory database |
 
-The class is the first that matches:
+The class is the first that matches. It sorts more than a thousand
+crates, so that the judging starts where it matters, and what it says to
+do is the usual course:
 
 1. **Act.** The locked version is yanked or has an advisory. Update it,
    or ignore the advisory in `deny.toml` with a reason and an expiry
@@ -1235,7 +1266,7 @@ The class is the first that matches:
    here is dealt with through its parent: a feature that drops it,
    another parent, or a report upstream.
 
-Three refinements:
+Three refinements of the classes:
 
 - **Unsafe and FFI raise priority, they do not decide.** In Watch and
   Review they move a crate up the replacement list; in Accept they are
@@ -1247,14 +1278,17 @@ Three refinements:
 - **A replacement never lowers the bar.** It is code in `kyubi-core` (or
   a verified island, D15 and [verification.md](verification.md)), or a
   crate that itself reaches Accept. A formally verified crate from
-  elsewhere still has to meet the rule
+  elsewhere is weighed like any other
   ([research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md)).
 
 ### The audit of 2026-12-18
 
-Every locked crate of both workspaces was sorted by the rule on
-2026-12-18, at `origin/master` `fac93d23b`. The full tables, the method
-and the sources are in
+Every locked crate of both workspaces was sorted into the classes on
+2026-12-18, at `origin/master` `fac93d23b`. That was a sorting by
+numbers: the crates in Review that others bring in were not judged one
+by one, and the move to the official `gpui` on 2026-12-21
+([D137](architecture.md#decision-records)) came after it. The full
+tables, the method and the sources are in
 [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md);
 the verified crates that might replace a dependency are surveyed in
 [research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md).

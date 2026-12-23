@@ -1372,3 +1372,25 @@ fn a_forgotten_account_resolves_nothing_and_leaves_the_others() {
             .is_some()
     );
 }
+
+/// D504 took `notifications.muted` away. A file that still holds it is read
+/// as before, with a note, and its other settings count.
+#[test]
+fn a_file_with_the_removed_mute_is_still_read() {
+    let dir = config("removed-mute");
+    let file = "accounts/acct-a/settings.toml";
+    let text = "[notifications]\nmuted = true\ncontent = \"sender\"\n";
+    write(&dir, file, text);
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "work", NetworkPolicy::Direct);
+    let found = settings
+        .file(&FileId::Account("acct-a".to_owned()))
+        .expect("read");
+    let codes: Vec<&str> = found.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["unknown-key"]);
+    let place = Place::Account;
+    let account = "acct-a";
+    let stack = settings.stack(&Context::Account { account, place });
+    let content = stack.expect("stack").get("notifications.content");
+    assert_eq!(content.expect("resolves").value, json!("sender"));
+}

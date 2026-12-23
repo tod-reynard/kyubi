@@ -19,6 +19,7 @@ use kyubi_matrix::account::membership::{
     ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
 };
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
@@ -245,7 +246,12 @@ fn offered(
         ws.menu_entries(&subject, window, cx)
     });
     ids.into_iter()
-        .filter(|id| ["mute", "settings", "accept", "decline", "withdraw", "leave"].contains(id))
+        .filter(|id| {
+            [
+                "levels", "mute", "settings", "accept", "decline", "withdraw", "leave",
+            ]
+            .contains(id)
+        })
         .collect()
 }
 
@@ -362,7 +368,10 @@ fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
-    assert_eq!(offered(&workspace, cx, HOME), ["mute", "settings", "leave"]);
+    assert_eq!(
+        offered(&workspace, cx, HOME),
+        ["levels", "mute", "settings", "leave"]
+    );
     assert_eq!(offered(&workspace, cx, INVITED), ["accept", "decline"]);
     assert_eq!(offered(&workspace, cx, KNOCKED), ["withdraw"]);
 
@@ -387,7 +396,11 @@ fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     });
     assert!(entries.contains(&(INVITED.0, "invited")));
     assert!(entries.contains(&(KNOCKED.0, "asked")));
-    assert!(workspace.update(cx, |ws, _| ws.pinned_mark(0, Tab::Outside).0));
+    let mark = workspace.update(cx, |ws, _| {
+        let marked = ws.marked_rooms(0);
+        ws.pinned_mark(0, &marked, Tab::Outside)
+    });
+    assert!(mark.unread && mark.count == 0);
 }
 
 /// Leaving asks first, in the panel it came from. `enter` does not answer
@@ -676,6 +689,97 @@ fn a_click_on_an_invitation_goes_to_its_page(cx: &mut TestAppContext) {
         texts.filter(|text| !text.is_empty()).collect::<Vec<_>>()
     });
     assert_eq!(drafts, ["x"], "nothing typed on the page is a draft");
+}
+
+/// The question before a leave has a field for a reason. `r` puts the keys
+/// there, where a letter is text; the reason goes with the leave alone, and
+/// not with the look at the room before it.
+#[gpui::test]
+fn a_leave_takes_a_reason(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, HOME);
+    drop(take(&inbox));
+    cx.dispatch_action(room::Leave);
+    cx.run_until_parked();
+    let ask = change(&inbox);
+    assert!(!ask.confirmed && ask.reason.is_none());
+    let notice = LeaveNotice {
+        again: Return::Freely,
+        empties: false,
+        last_manager: false,
+    };
+    let asks = MembershipChange::Asks {
+        notice,
+        members_known: true,
+    };
+    ask.done.send(Ok(asks)).expect("it waits");
+    cx.run_until_parked();
+    press(cx, "r");
+    cx.simulate_input("yes, too loud");
+    press(cx, "enter");
+    let asked = focused(&workspace, cx).1.expect("the question");
+    assert_eq!((asked.ask, asked.state), ("leave", "asked"));
+    assert_eq!(asked.reason_chars, 13);
+    assert!(unchanged(&inbox));
+    press(cx, "y");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (HOME, MembershipAsk::Leave));
+    assert!(ask.confirmed);
+    let why = ask.reason.as_ref().map(Reason::text);
+    assert_eq!(why, Some("yes, too loud"));
+}
+
+/// The question closes when the room cannot be asked about, also while its
+/// field has the keys, which go back to the panel.
+#[gpui::test]
+fn a_question_that_closes_gives_the_keys_back(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, HOME);
+    drop(take(&inbox));
+    cx.dispatch_action(room::Leave);
+    cx.run_until_parked();
+    let ask = change(&inbox);
+    press(cx, "r");
+    cx.simulate_input("too");
+    ask.done
+        .send(Err(MembershipError::NotJoined))
+        .expect("it waits");
+    cx.run_until_parked();
+    assert!(focused(&workspace, cx).1.is_none());
+    let has_the_keys = workspace.update_in(cx, |ws, window, _| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.focus_handles[&panel].is_focused(window)
+    });
+    assert!(has_the_keys, "the panel");
+}
+
+/// `d` declines at once and says nothing; `shift-d` asks first, with the keys
+/// in the field for a reason, and `escape` leaves that and then keeps the
+/// invitation.
+#[gpui::test]
+fn an_invitation_is_declined_with_a_reason(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    drop(take(&inbox));
+    press(cx, "shift-d");
+    let asked = focused(&workspace, cx).1.expect("the question");
+    assert_eq!((asked.ask, asked.state), ("decline", "asked"));
+    assert_eq!(asked.warnings, [] as [&str; 0]);
+    press(cx, "escape");
+    assert!(focused(&workspace, cx).1.is_some());
+    press(cx, "escape");
+    assert!(focused(&workspace, cx).1.is_none());
+    assert!(unchanged(&inbox));
+
+    press(cx, "shift-d");
+    cx.simulate_input("not now");
+    press(cx, "ctrl-enter");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (INVITED, MembershipAsk::Decline));
+    assert_eq!(ask.reason.as_ref().map(Reason::text), Some("not now"));
+    ask.done.send(Ok(MembershipChange::Left)).expect("it waits");
+    cx.run_until_parked();
+    assert!(focused(&workspace, cx).1.is_none());
 }
 
 /// The mouse's back button moves nowhere under the question before a leave,

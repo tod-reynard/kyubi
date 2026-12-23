@@ -42,7 +42,8 @@
 //! writes itself ([`orientation_transform`], [`orientation_exif`],
 //! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
 //! `saved` gives the name the save dialog offers for a file someone sent
-//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-41). `encode` gives the size a re-encoded
+//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-41), and says
+//! which characters are bidirectional controls ([`is_bidi`]). `encode` gives the size a re-encoded
 //! image is scaled to and the format it is written in ([`scaled_size`],
 //! [`image_encoding`], [`encoded_as`]; AT-20, AT-21, AT-23 and AT-32). `found` says which
 //! parts of an image are findings: those a strip leaves out, but for a
@@ -71,7 +72,7 @@ pub use keep::{
 pub use orient::{
     Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
 };
-pub use saved::saved_name;
+pub use saved::{is_bidi, saved_name};
 pub use written::{clear_hidden, kept_name};
 
 verus! {

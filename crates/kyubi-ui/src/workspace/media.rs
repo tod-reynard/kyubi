@@ -394,6 +394,7 @@ impl Workspace {
             // The last thing done here: it drops this task.
             let _closed = this.update(cx, |this, cx| {
                 this.media.saves.remove(&place);
+                this.file_came(place);
                 match outcome {
                     Some(status) => this.say(status, cx),
                     None => this.moved(cx),

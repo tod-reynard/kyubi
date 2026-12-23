@@ -191,6 +191,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::Devices(_)
+        | Command::Deed(_)
         | Command::SignOut { .. }
         // Opening, reading and loading, and the actor's own housekeeping.
         | Command::OpenTimeline { .. }
@@ -201,6 +203,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::LookAtFiles { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }

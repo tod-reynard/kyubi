@@ -396,6 +396,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "manage",
                 "search",
                 "info",
+                "levels",
                 "mute",
                 "why",
                 "settings",
@@ -451,7 +452,7 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(12), "wraps");
+    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(13), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");
@@ -666,11 +667,35 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     run(cx, actions::OpenNavigator);
     let at = drawn(cx, "kyubi.panel.navigator.", ".account.1");
     right_click(cx, at);
-    assert_eq!(
-        entries(&workspace, cx),
-        ["browse", "verify", "mute", "manage"]
-    );
+    let direct = [
+        "browse",
+        "connection",
+        "devices",
+        "verify",
+        "mute",
+        "manage",
+        "remove",
+    ];
+    assert_eq!(entries(&workspace, cx), direct);
     press(cx, "escape");
+    // The status bar has the same menu, and an account over Tor a new
+    // circuit in it. Neither ends an account on its homeserver (D540).
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[0].policy = kyubi_core::egress::NetworkPolicy::Tor;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let mut over_tor = direct.to_vec();
+    over_tor.insert(1, "new_circuit");
+    for (start, end) in [
+        ("kyubi.panel.navigator.", ".account.1"),
+        ("kyubi.status", ".account.1"),
+    ] {
+        let at = drawn(cx, start, end);
+        right_click(cx, at);
+        assert_eq!(entries(&workspace, cx), over_tor, "{start}");
+        press(cx, "escape");
+    }
     // An account that is not there has none.
     let on = Some(Subject::Account { account: 9 });
     run(cx, Open { on, at: None });

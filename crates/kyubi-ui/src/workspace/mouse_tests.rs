@@ -12,7 +12,9 @@ use gpui::{
 };
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{
+    Reaction, RoomKey, RowContent, RowKey, Shield, TimelineRow, UserKey,
+};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -462,6 +464,11 @@ fn rest_on(cx: &mut VisualTestContext, end: &str) {
                 .map(|p| p.bounds.center())
         })
         .unwrap_or_else(|| panic!("{end} is drawn"));
+    rest_at(cx, at);
+}
+
+/// Rests the pointer at `at` until a tooltip there opens.
+fn rest_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
     point_at(cx, at);
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
@@ -480,7 +487,9 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
     let who = "You\nMika @mika:example.org\nand 1 more";
-    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    for said in [who, "thumbs up", ":+1: :thumbsup:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
     let pill = cx.update(|window, _| window.rem_size()) * (21. / 16.);
     let emoji = bounds(cx, "reaction-tip-key");
     assert!(emoji.size.height > pill * 2., "large: {emoji:?}");
@@ -504,7 +513,7 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
 fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     let rows = vec![message_row(1, false), reacted_row(2), reacted_row(3)];
     let (ws, cx, p) = room(cx, rows);
-    let card = format!("who-reacted-{p}");
+    let card = format!("kyubi.panel.timeline.{p}.reacted");
     let entry = |i: usize| format!("reacted-{p}-{i}");
     let status = |cx: &mut VisualTestContext| {
         ws.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
@@ -523,7 +532,9 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
     let drawn = crate::emoji::drawn::take();
     let who = "You, Mika @mika:example.org, and 1 more";
-    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    for said in [who, "thumbs up", ":+1: :thumbsup:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
     let selected = |cx: &mut VisualTestContext| {
         ws.update(cx, |ws, _| ws.timeline_ui.get(&p).and_then(|u| u.selected))
     };
@@ -538,6 +549,101 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     settle(cx);
     assert!(found(cx, &card).is_none());
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
+}
+
+/// D514: pointing at an emoji in a message shows it large with its name and
+/// its short codes, the next one as the pointer moves on to it, and nothing
+/// over the text beside them. One in a link has the link's tooltip alone,
+/// and one in a masked spoiler none until it is revealed.
+#[gpui::test]
+fn pointing_at_an_emoji_shows_it_large(cx: &mut TestAppContext) {
+    let html = "<a href=\"https://example.org/\">\u{1f389} party</a> \
+                <span data-mx-spoiler>\u{1f98a}</span> \u{1f680}";
+    let mut plain = message_row(1, false);
+    if let RowContent::Message { body, .. } = &mut plain.content {
+        "it is \u{1f389}\u{1f44d}\u{1f3fd} time".clone_into(body);
+    }
+    let rows = vec![plain, html_row(2, "party", html)];
+    let (ws, cx, p) = room(cx, rows);
+    let spot = |row: u64, n: usize| format!("emoji-{p}-{row}-0-{n}");
+    for (n, said, others) in [
+        (0, ["party popper", ":tada:"], "thumbs up"),
+        (
+            1,
+            ["thumbs up: medium skin tone", ":+1: :thumbsup:"],
+            "party",
+        ),
+    ] {
+        let at = bounds(cx, &spot(1, n)).center();
+        rest_at(cx, at);
+        let drawn = crate::emoji::drawn::take();
+        for said in said {
+            assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+        }
+        assert!(
+            !drawn.iter().any(|text| text.starts_with(others)),
+            "{drawn:?}"
+        );
+        let (small, large) = (bounds(cx, &spot(1, n)), bounds(cx, "emoji-tip-large"));
+        assert!(large.size.height > small.size.height * 2., "{large:?}");
+    }
+    let text = bounds(cx, &format!("text-{p}-1-0"));
+    rest_at(cx, point(text.left() + px(2.), text.center().y));
+    assert!(found(cx, "emoji-tip").is_none(), "over the words");
+    // The rocket alone.
+    assert!(found(cx, &spot(2, 0)).is_some() && found(cx, &spot(2, 1)).is_none());
+    ws.update(cx, |ws, cx| {
+        let ui = ws.timeline_ui.entry(p).or_default();
+        ui.spoilers.insert(RowKey(2));
+        cx.notify();
+    });
+    settle(cx);
+    assert!(found(cx, &spot(2, 1)).is_some(), "the fox, once revealed");
+}
+
+/// D514, D200: the keys show every emoji of the selected message in a card
+/// that takes the place of who reacted, follows the selection and closes as
+/// that does.
+#[gpui::test]
+fn the_keys_show_a_messages_emoji(cx: &mut TestAppContext) {
+    let mut festive = reacted_row(2);
+    if let RowContent::Message { body, .. } = &mut festive.content {
+        "\u{1f389} \u{1f680} \u{1f389}".clone_into(body);
+    }
+    let rows = vec![message_row(1, false), festive];
+    let (ws, cx, p) = room(cx, rows);
+    let card = format!("kyubi.panel.timeline.{p}.emoji");
+    let reacted = format!("kyubi.panel.timeline.{p}.reacted");
+    let entry = |i: usize| format!("large-{p}-{i}");
+    cx.simulate_keystrokes("g g g e");
+    settle(cx);
+    assert!(found(cx, &card).is_none(), "the first has none");
+    let status = ws.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string));
+    assert_eq!(status.as_deref(), Some("The selected message has no emoji"));
+    cx.simulate_keystrokes("j g +");
+    settle(cx);
+    assert!(found(cx, &reacted).is_some());
+    cx.simulate_keystrokes("g e");
+    let _before = crate::emoji::drawn::take();
+    settle(cx);
+    assert!(found(cx, &reacted).is_none() && found(cx, &card).is_some());
+    assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
+    let drawn = crate::emoji::drawn::take();
+    for said in ["party popper", ":tada:", "rocket", ":rocket:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
+    cx.simulate_keystrokes("k");
+    settle(cx);
+    assert!(found(cx, &card).is_some() && found(cx, &entry(0)).is_none());
+    cx.simulate_keystrokes("j escape");
+    settle(cx);
+    assert!(found(cx, &card).is_none());
+    cx.simulate_keystrokes("g e");
+    settle(cx);
+    assert!(found(cx, &card).is_some());
+    cx.simulate_keystrokes("g e");
+    settle(cx);
+    assert!(found(cx, &card).is_none(), "the same keys close it");
 }
 
 /// B216: a message's buttons stand beside every message's notes, time and

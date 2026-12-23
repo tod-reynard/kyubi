@@ -53,6 +53,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Restoring at startup](#restoring-at-startup)
   - [Token refresh and server-side sign-out](#token-refresh-and-server-side-sign-out)
   - [Removing an account](#removing-an-account)
+  - [Editing an account](#editing-an-account)
   - [Signing out everywhere](#signing-out-everywhere)
 - [Several accounts in one window](#several-accounts-in-one-window)
   - [Account markers](#account-markers)
@@ -300,9 +301,10 @@ stateDiagram-v2
     [*] --> Starting: registry entry, session restored
     Locked --> Starting: unlocked
     Starting --> WaitingForTor: network policy tor
-    WaitingForTor --> Syncing: bridge ready
-    Starting --> Syncing: direct or proxy
+    WaitingForTor --> Starting: bridge ready
+    Starting --> Syncing: sync runs
     Starting --> Unsupported: no MSC4186 (D13)
+    Syncing --> WaitingForTor: bridge down
     Syncing --> Offline: network error
     Offline --> Syncing: retry
     Syncing --> Error: another error
@@ -311,7 +313,7 @@ stateDiagram-v2
     Syncing --> Paused: user pauses
     Paused --> Starting: user resumes
     Syncing --> SoftLoggedOut: UnknownToken, soft_logout
-    SoftLoggedOut --> Syncing: re-authenticated, same device
+    SoftLoggedOut --> Starting: re-authenticated, same device
     Syncing --> SignedOut: UnknownToken, hard
     SignedOut --> [*]: removed or logged in again as a new device
 ```
@@ -339,12 +341,13 @@ them since 2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
-diagram and that section differ, the section lists the reading and
-[Q192](open-questions.md#for-the-user) asks: a ready bridge and a login
-after a soft sign-out lead to `Starting`, not straight to `Syncing`; a
-helper that exits sends a running `tor` account back to `WaitingForTor`
-([Restart](privacy-and-security.md#restart)); and a pause is taken from
-every state but the signed-out two.
+diagram and that section differ, the section decides
+([Q192](open-questions.md#for-the-user)). Since 2026-12-23 the diagram
+shows that a ready bridge and a login after a soft sign-out lead to
+`Starting`, and that a helper that exits sends a running `tor` account
+back to `WaitingForTor` ([Restart](privacy-and-security.md#restart)). It
+does not show that a pause is taken from every state but the signed-out
+two.
 
 Since 2026-12-07 a restored account starts where the core's `at_restore`
 says, and its restore asks `after_bridge` and `after_server_check`
@@ -751,25 +754,39 @@ directories, the question of step 6 is asked in the dialog before
 anything is done, and step 7 is what the key pool does by itself when
 the actor stops.
 
+### Editing an account
+
+**Status: decided** ([D540 to D544][dr], 2026-12-23), with the choices
+those records call proposed. The account manager's page of an account
+edits it. The core's part is component 121
+([verification.md](verification.md#121-editing-an-account)).
+
+- **Restarting in place.** `Manager::restart` serves a changed
+  connection and a new Tor circuit. It stops the actor and waits for its
+  answer, which comes after the account's runtime and Tor slots have
+  ended; writes `network` to the registry if it changes; and starts the
+  account from the registry as at application start, without a delay.
+  The key table (`KeyTable`: the interners of rooms, people, threads and
+  files, without the rows) goes from the old actor to the new one. The
+  window ignores what the old actor still says.
+- **Devices.** `account/devices.rs` asks `Client::devices()`, joins the
+  answer with what the crypto store says of each device, and gives the
+  window numbers, not device IDs. Renaming is `Client::rename_device`,
+  signing out `Client::delete_devices`.
+- **Deactivating** is `Account::deactivate`, on the account's own
+  client, with no identity server named.
+- **The server's challenge.** `delete_devices` and `deactivate` may
+  answer the first request with a user-interactive challenge. Only the
+  password stage is answered; a server that offers none is said to need
+  another client.
+
 ### Signing out everywhere
 
-**Status: proposed.** "Sign out everywhere" applies to one account and
-is never fanned out to several ([D11][dr]). It ends every session of
-that account, then removes the account from kyubi.
-
-- **Password accounts.** List devices with `client.devices()`, then
-  `client.delete_devices(&others, auth)` (L3529). The first call returns
-  a UIA challenge, and kyubi asks for the password. The account's
-  dehydrated device, if any, is deleted with
-  `dehydrated_devices().delete()`. Then
-  [remove the account](#removing-an-account).
-- **OAuth accounts.** Sessions are managed by the authorization server.
-  kyubi opens its account-management URL with the sessions-list action
-  (`AuthorizationServerMetadata::account_management_url_with_action()`,
-  per the
-  [OAuth module docs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L137)),
-  in the browser, with the same Tor caveat as login. Then it removes the
-  account.
+**Status: proposed** ([D543][dr]). "Sign out everywhere" applies to one
+account and is never fanned out to several ([D11][dr]). It is two steps
+of the account's page: sign out all other devices, then
+[remove the account](#removing-an-account), which signs out this one.
+The account's dehydrated device is one of the devices listed.
 
 ## Several accounts in one window
 
@@ -1009,17 +1026,23 @@ settings and plain event facts ([D15][dr]). The shell posts what the
 core returns.
 
 - **Per account.** Unread and highlight counts come from each account's
-  own room data. Each account has its own mute and do-not-disturb, set
-  at account scope.
+  own room data. Each account has its own mute, which is its
+  notification level ([D504](architecture.md#decision-records)), and its
+  own do-not-disturb, both set at account scope.
 - **Totals.** The window title and taskbar badge show the sum of
-  highlight counts over accounts that are not muted. Hovering the badge,
-  or opening the account manager, breaks the total down by account.
+  highlight counts, those of muted rooms and accounts left out. A room
+  with a louder level of its own counts in a muted account too (D504).
+  Hovering the badge, or opening the account manager, breaks the total
+  down by account.
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
   [D96](architecture.md#decision-records)). The body follows the privacy
-  defaults: no content for encrypted rooms
-  ([privacy-and-security.md](privacy-and-security.md)). Activating a
+  defaults: "New message", without the sender or the text.
+  `notifications.content` at `full` shows the text, that of encrypted
+  messages included unless `notifications.show_encrypted_text` is off
+  ([D503](architecture.md#decision-records),
+  [privacy-and-security.md](privacy-and-security.md)). Activating a
   notification opens the panel in the notifying account's context.
 - **Deduplication.** When two local accounts receive the same event
   (same event ID in a shared room), kyubi shows one notification with
@@ -1073,7 +1096,9 @@ that cannot be read reports nothing, as NT-12 does for the others. The
 window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
-not touched. *Built (2026-12-22, [D430, D431][dr]):* the inbox
+not touched. *Superseded 2026-12-23 ([D504][dr]):* `notifications.muted`
+is gone, and an account is muted by `notifications.level` at `mute`.
+*Built (2026-12-22, [D430, D431][dr]):* the inbox
 ([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
 facts in the window, whether or not they notified. Each actor also
 reports, from its own sync and store and with no request, how far the
@@ -1084,6 +1109,34 @@ inbox sends: a receipt for each room named, and one for each of its
 threads with a message in the inbox or a reply newer than the rest of
 the room. A time ahead of this machine's clock counts as now, or one
 message dated years ahead would make all later ones count as read.
+
+#### Levels
+
+**Status: decided** ([D500, D501 and D502][dr]). How much a room
+notifies is `notifications.level`, resolved for the room as every
+setting is: its own value, its space's, the account's, the profile's,
+that of all profiles, then the default, "Mentions and keywords". A push
+rule that another client set for the room counts where the room has no
+value in kyubi, and a direct room without either has
+`notifications.direct_level`.
+
+- **What notifies.** For each message the actor asks the push rules as
+  they would stand without rules for that room and with the default ones
+  for ordinary messages on, and gives the core what they say. The core
+  says whether the level lets it through, before the notification
+  decision above. So the homeserver's own defaults hide nothing from a
+  room at "All messages", and a room at "Mentions and keywords" stays
+  quiet though the homeserver would notify.
+- **What came before its key.** A message that cannot be decrypted yet
+  waits (`account/late_keys.rs`) where the level would let it through
+  only if it mentions the user. matrix-sdk decrypts it when the key
+  arrives and says so, and the push rules are asked again.
+- **What is marked.** A number counts mentions and keywords, a dot says
+  that something else is unread; "no unread dot" leaves the dot out and
+  "Mute" both. A space sums up the rooms in it, each once.
+- **What is sent.** Nothing. The level is a setting of this computer,
+  sealed for a room or a space (D146), and the push rules are read from
+  the local store.
 
 #### Timed mutes, quiet hours and reasons
 
@@ -1105,8 +1158,9 @@ actions and keys are in
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
 - **"Does this notify?"** answers for a message with what was decided
-  when it came, and with the push rule that matches it where nothing was
-  decided; for a room, with what would happen to a new message now.
+  when it came, and with the room's level or the push rule that leaves
+  it out where nothing was decided; for a room, with what would happen
+  to a new message now.
 
 ### No side effects across accounts
 
@@ -1992,9 +2046,14 @@ the share is `invite_user_by_id`; one without it, which only
 under the invite's key, also when the room or the user is no longer
 known, so a failed send is always reported as
 `AccountEvent::InviteFailed` and kept. An invite gets its key when the
-user asks for it. A retry or an invite without history for a key that
-names no failed invite is answered with `CryptoError::UnknownInvite` and
-sends nothing.
+user asks for it. A reason ([D463][dr], since 2026-12-23) is kept with
+that key for the retries. `invite_user_by_id` takes none, so after a
+send with the share the actor sends `room::invite_without_history` with
+the reason, which replaces the invitation; where that fails, the person
+is invited and the answer is `CryptoError::ReasonNotSent`, which offers
+no retry. A retry or an invite without history for a key that names no
+failed invite is answered with `CryptoError::UnknownInvite` and sends
+nothing.
 
 *Built, 2026-12-13 (M6): the invite dialog and the failed-invite notice*
 (`kyubi_ui::workspace`'s `invites.rs`). `space i u` (`invite::Open`) in
@@ -2650,7 +2709,6 @@ in
 | `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
-| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 | `encryption.send_to` | account | tighten-only | `cross-signed-devices` |
 | `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
 | `encryption.strict_shields` | account | tighten-only | `false` |
