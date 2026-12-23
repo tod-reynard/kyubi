@@ -10012,6 +10012,144 @@ Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
 
+### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the account manager to edit an
+existing account: remove it from kyubi, switch it to Tor, deactivate it
+on its homeserver, and manage its devices. Removing one was built, but
+only a key opened it.
+
+- **The page** of the selected account stands under the list, with a
+  button and a key for each act: its connection (D541), its devices
+  (D543), its encryption, its profile, and apart from them, last, what
+  ends it here or on the server.
+- **Two acts that sound alike are kept apart** (**proposed**). "Remove
+  from Kyubi" and "Deactivate on the homeserver" stand in different
+  places with a line each that says what happens to the account itself.
+  Only the second is asked for by typing a word (D544).
+- **The account's menu** is one menu, opened by a right click on the
+  rail and on the account in the status bar. It has the everyday acts: a
+  new Tor circuit, change the connection, devices, verification, move,
+  mute, and remove, which opens the question and removes nothing by
+  itself. Deactivation is not in it: it is reached from the account
+  manager alone.
+- **The homeserver is asked only for what the user opened.** Selecting
+  an account sends nothing; its devices are asked for by their own
+  button.
+
+Not built, and listed in [TODO.md](../TODO.md): changing the password,
+and the account's own name and picture.
+
+### D541. Changing an account's connection restarts it in place (accepted; the choices listed as proposed are proposed)
+
+An account's network policy was chosen once, when it was added (D310).
+The user could change it only by removing the account and adding it
+again, as a new device.
+
+- **The order.** The account's actor is stopped and its end waited for.
+  Its runtime ends with it, and with that every connection it had
+  ([D233](#decision-records)). Then the registry is written. Only then
+  is the account started, from the registry's own entry. No moment has
+  both routes, and a crash at any point leaves an account that starts
+  over one of the two.
+- **A write that fails never brings an account back to the open.** If
+  the new policy cannot be written, the account starts again only if the
+  policy it had hides the address too; otherwise it stays stopped and
+  the page says why (AE-3). Nothing can hold it stopped past this run,
+  since what could not be written is just that: the page says that the
+  next start of kyubi uses the connection it had. What it starts with is
+  read back from the registry, never assumed.
+- **What is on offer** is what an add would offer for this homeserver
+  (`policy_check`, NP-1 to NP-8), with the same warnings (AA-9). The
+  form says that a homeserver keeps what it has seen: switching to Tor
+  hides the address from now on, and not the connections before it, and
+  the server still knows the account and its device. Leaving Tor is said
+  to show the address to the server for good, beside the button that
+  does it.
+- **In place.** The account keeps its slot in the window, and its tabs
+  stay open. The new actor takes over the old one's table of keys, so
+  that a room, a thread or a person keeps the key the panels know it by.
+  Rows are numbered anew and mapped by event, as when a timeline is
+  built again. Each open panel then asks again. Drafts and the reading
+  position stay. What was asked and not answered is asked again by the
+  user; what waited to be sent goes on from the store (D320).
+- **At once.** The user asked for it, so the restart has no random delay
+  (D134), and a Tor helper that gave up is started again.
+
+Not chosen: closing the account's panels and starting it in a new slot,
+as a move to another profile does (D242). That is right for a move,
+where the panels must not follow. Here it would cost the user every tab
+for a new circuit.
+
+### D542. "New Tor circuit" restarts the account on new SOCKS credentials (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to switch an account's circuit,
+as Tor Browser has one for a site.
+
+- **Every account has circuits of its own already**, by its SOCKS
+  credentials (`IsolateSOCKSAuth` for `tor-external`, the helper's slots
+  for `tor`). New circuits come from new credentials. The credentials
+  are part of the HTTP client, which matrix-sdk 0.20.1 does not let us
+  exchange, so the account restarts as in D541 with its policy as it
+  was. Its old connections end before a new one is made, and it never
+  goes around Tor in between.
+- **What it does not do**, which the page and the command's description
+  say: the homeserver still knows the account, and the entry guard stays
+  the same, as Tor intends. Under `tor-external` the user's own Tor may
+  be set not to separate circuits by credentials (`NoIsolateSOCKSAuth`),
+  which kyubi cannot see.
+- **For one account.** No command does it for several at once (D11).
+- It is offered only for an account under a Tor policy (AE-2).
+
+### D543. The account's devices are listed on request, and can be renamed and signed out (accepted; the choices listed as proposed are proposed)
+
+- **The list** is the homeserver's (`GET /devices`), asked for when the
+  user opens it or presses Refresh. It gives each device's name, when it
+  was last seen, and whether the account's identity signed it. The
+  address a device was last seen from, which the server sends too, is
+  shown only on request (**proposed**), since the list may be on a
+  shared screen.
+- **Renaming** any of them goes through the rules of this device's name
+  (DN-9 to DN-13).
+- **Signing out** one device or all others. This device is never among
+  them, whatever the list says: where it is not in the list, nothing is
+  sent (AE-4 to AE-6). To sign out this one is to remove the account.
+- **Asked first.** The question says what may be lost: messages whose
+  keys only those devices hold, unless this account's key backup is on,
+  and the way to verify this device, if it is not verified and there is
+  no recovery key (AE-7). An unknown answer counts as the worse one.
+  With the backup on, the question still says that kyubi cannot see
+  whether those devices saved all their keys to it.
+- **The password** is asked for by the server's own challenge, in the
+  field the identity reset has (D390), and is kept nowhere. An answer
+  that does not come is called unknown, never a failure (AE-10).
+- **OAuth accounts** manage their devices on the server's account page.
+  Kyubi shows its address and opens it under the rules of a login page:
+  under Tor it is only shown, to be opened in Tor Browser (AA-7, AA-8).
+
+This is most of "sign out everywhere". That command is then "sign out
+all others", followed by removing the account, two steps the user takes
+one after the other (**proposed**).
+
+### D544. Deactivating an account is asked for by typing, and deletes nothing here (accepted; the choices listed as proposed are proposed)
+
+- **Nothing is sent before the user typed the word** the question names
+  (AE-8). A homeserver may ask for no password, or remember one given a
+  moment ago, so the first request can already be the last.
+- **The question** says that it cannot be undone, that the user ID can
+  never be used again, that the account leaves its rooms, and that
+  messages sent stay with those who have them. A box, off at first, asks
+  the server to hide the messages from people who join later (`erase`).
+- **Three ends**: deactivated, refused, or unknown where no clear answer
+  came. An unknown end is told as such (AE-10).
+- **What is stored here stays** until the user removes the account from
+  kyubi, which the page then offers. Old messages may be all that is
+  left of the account, and the two acts stay two.
+- **OAuth accounts** are deactivated on the server's account page, as in
+  D543.
+- **Only in the account manager** and, while it has the focus, in the
+  palette (D540).
+
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner said on 2026-12-23 that the palette's search order was broken:

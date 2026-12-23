@@ -144,6 +144,8 @@ verus! {
 #[verus::trusted]
 mod trusted;
 
+pub mod account_edit;
+
 pub mod account_state;
 
 pub mod action_answer;
