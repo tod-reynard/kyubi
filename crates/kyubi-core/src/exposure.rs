@@ -711,9 +711,6 @@ impl Checks {
         if is_file(self.running, id) {
             self.running = None;
             if asked_server {
-                proof {
-                    lemma_pushed_holds(self@.asked, id);
-                }
                 let mut asked: Vec<u64> = Vec::new();
                 core::mem::swap(&mut asked, &mut self.asked);
                 asked.push(id);
@@ -754,15 +751,6 @@ fn is_file(running: Option<u64>, id: u64) -> (r: bool)
     }
 }
 
-/// What a list holds after a push.
-proof fn lemma_pushed_holds(list: Seq<u64>, id: u64)
-    ensures
-        forall|x: u64| #[trigger] list.push(id).contains(x) <==> x == id || list.contains(x),
-{
-    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
-
-}
-
 /// MX-10. A file that is not queued goes to the end, and none is queued twice.
 proof fn lemma_queued_once_more(queued: Seq<u64>, id: u64)
     requires
@@ -771,19 +759,8 @@ proof fn lemma_queued_once_more(queued: Seq<u64>, id: u64)
         !queued.contains(id) ==> queued.push(id).no_duplicates(),
         forall|x: u64| #[trigger] queued.push(id).contains(x) <==> x == id || queued.contains(x),
 {
-    lemma_pushed_holds(queued, id);
-    if !queued.contains(id) {
-        assert forall|i: int, j: int|
-            0 <= i < queued.push(id).len() && 0 <= j < queued.push(id).len() && i
-                != j implies queued.push(id)[i] != queued.push(id)[j] by {
-            if i < queued.len() {
-                assert(queued.contains(queued[i]));
-            }
-            if j < queued.len() {
-                assert(queued.contains(queued[j]));
-            }
-        }
-    }
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
 }
 
 /// MX-10. The first of a queue is no longer in it once it is taken out, and
@@ -800,14 +777,6 @@ proof fn lemma_first_taken_out(queued: Seq<u64>)
         !queued.drop_first().contains(queued[0]),
         forall|x: u64| #[trigger] queued.drop_first().contains(x) ==> queued.contains(x),
 {
-    let rest = queued.drop_first();
-    assert(queued.remove(0) =~= rest);
-    assert(queued =~= seq![queued[0]] + rest);
-    assert forall|x: u64| #[trigger] rest.contains(x) implies queued.contains(x) && x
-        != queued[0] by {
-        let i = choose|i: int| 0 <= i < rest.len() && rest[i] == x;
-        assert(queued[i + 1] == x);
-    }
 }
 
 /// Decides how long the shell waits before it downloads a picture of the
@@ -1236,9 +1205,6 @@ pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind
             }
         },
 {
-    proof {
-        lemma_mx5_the_kinds_held_back(kinds@);
-    }
     !own && may_delete && mark.unwrap_or(false) && holds_one_held_back(kinds)
 }
 
@@ -1261,22 +1227,6 @@ fn holds_one_held_back(kinds: &[TraceKind]) -> (r: bool)
         at += 1;
     }
     false
-}
-
-/// MX-5. The kinds that are held back, by their names.
-proof fn lemma_mx5_the_kinds_held_back(kinds: Seq<TraceKind>)
-    ensures
-        (exists|i: int| 0 <= i < kinds.len() && !spec_value_shown(#[trigger] kinds[i], false))
-            <==> {
-            ||| kinds.contains(TraceKind::Place)
-            ||| kinds.contains(TraceKind::Time)
-            ||| kinds.contains(TraceKind::Serial)
-            ||| kinds.contains(TraceKind::Person)
-            ||| kinds.contains(TraceKind::Software)
-            ||| kinds.contains(TraceKind::Thumbnail)
-            ||| kinds.contains(TraceKind::Other)
-        },
-{
 }
 
 /// Decides whether the user may start a draft that tells the sender what their
@@ -1420,7 +1370,6 @@ proof fn lemma_mx7_the_ends(files: Seq<Seq<TraceKind>>)
     if files.len() > 0 {
         let rest = files.drop_last();
         lemma_mx7_the_ends(rest);
-        assert(files.last() == files[files.len() - 1]);
         assert forall|i: int|
             #![trigger rest[i]]
             #![trigger files[i]]
@@ -1604,14 +1553,6 @@ pub proof fn lemma_mx5_a_mark_says_that_something_is_held_back(
         let i = choose|i: int| 0 <= i < b.len() && !spec_value_shown(#[trigger] b[i], false);
         assert(both[a.len() + i] == b[i]);
     }
-    if spec_marks(false, Some(true), true, both) {
-        let i = choose|i: int| 0 <= i < both.len() && !spec_value_shown(#[trigger] both[i], false);
-        if i < a.len() {
-            assert(both[i] == a[i]);
-        } else {
-            assert(both[i] == b[i - a.len()]);
-        }
-    }
 }
 
 /// MX-5, in values: the camera, the lens and the exposure alone give no mark,
@@ -1628,12 +1569,6 @@ pub proof fn lemma_mx5_marks_in_values()
         }),
 {
     let device = seq![TraceKind::Camera, TraceKind::Lens, TraceKind::Exposure];
-    assert forall|i: int| 0 <= i < device.len() implies spec_value_shown(
-        #[trigger] device[i],
-        false,
-    ) by {
-        assert(i == 0 || i == 1 || i == 2);
-    }
     assert(device.push(TraceKind::Place)[3] == TraceKind::Place);
     assert(seq![TraceKind::Software][0] == TraceKind::Software);
 }
@@ -1675,12 +1610,9 @@ pub proof fn lemma_mx7_two_parts_add_up(a: Seq<Seq<TraceKind>>, b: Seq<Seq<Trace
         spec_others(a + b) == spec_others(a) + spec_others(b),
     decreases b.len(),
 {
-    if b.len() == 0 {
-        assert(a + b =~= a);
-    } else {
+    if b.len() > 0 {
         lemma_mx7_two_parts_add_up(a, b.drop_last());
         assert((a + b).drop_last() =~= a + b.drop_last());
-        assert((a + b).last() == b.last());
     }
 }
 
@@ -1709,9 +1641,6 @@ pub proof fn lemma_mx7_a_tally_in_values()
     let twice = seq![TraceKind::Place, TraceKind::Place];
     let two = seq![TraceKind::Software, TraceKind::Time];
     assert(place[0] == TraceKind::Place);
-    assert(behind[1] == TraceKind::Place);
-    assert(twice[0] == TraceKind::Place);
-    assert(!two.contains(TraceKind::Place));
     let none = Seq::<Seq<TraceKind>>::empty();
     let files = none.push(place).push(behind).push(camera).push(nothing).push(twice).push(two);
     lemma_mx7_one_more(none, place);
@@ -1919,28 +1848,13 @@ pub proof fn lemma_mx10_first_in_first_out_and_nothing_is_lost(
             + spec_all_queued(checks, calls),
     decreases calls.len(),
 {
-    if calls.len() == 0 {
-        assert(spec_all_given(checks, calls) + checks.queued =~= checks.queued + spec_all_queued(
-            checks,
-            calls,
-        ));
-    } else {
+    if calls.len() > 0 {
         let earlier = calls.drop_last();
-        let given = spec_all_given(checks, earlier);
-        let queued = spec_all_queued(checks, earlier);
-        let state = spec_after(checks, earlier);
         lemma_mx10_first_in_first_out_and_nothing_is_lost(checks, earlier);
-        match calls.last() {
-            CheckCall::Want(id) => {
-                assert(given + state.queued.push(id) =~= (given + state.queued).push(id));
-                assert(checks.queued + queued.push(id) =~= (checks.queued + queued).push(id));
-            },
-            CheckCall::Next => {
-                if let Some(id) = spec_given(state) {
-                    assert(given.push(id) + state.queued.drop_first() =~= given + state.queued);
-                }
-            },
-            CheckCall::Ended(_, _) => {},
+        if let CheckCall::Want(id) = calls.last() {
+            let given = spec_all_given(checks, earlier);
+            let waits = spec_after(checks, earlier).queued;
+            assert(given + waits.push(id) =~= (given + waits).push(id));
         }
     }
 }
@@ -1960,16 +1874,7 @@ pub proof fn lemma_mx10_never_asked_for_again(checks: ChecksModel, calls: Seq<Ch
     broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
 
     if calls.len() > 0 {
-        let state = spec_after(checks, calls.drop_last());
         lemma_mx10_never_asked_for_again(checks, calls.drop_last(), id);
-        if let Some(first) = spec_given(state) {
-            assert(state.queued.contains(first));
-            let rest = state.queued.drop_first();
-            if rest.contains(id) {
-                let i = choose|i: int| 0 <= i < rest.len() && rest[i] == id;
-                assert(state.queued[i + 1] == id);
-            }
-        }
     }
 }
 
@@ -2007,14 +1912,7 @@ proof fn lemma_mx10_the_one_under_way_stays(checks: ChecksModel, calls: Seq<Chec
     decreases calls.len(),
 {
     if calls.len() > 0 {
-        let earlier = calls.drop_last();
-        assert(calls.last() == calls[calls.len() - 1]);
-        assert forall|i: int| 0 <= i < earlier.len() implies ((
-        #[trigger] earlier[i]) matches CheckCall::Ended(id, _) ==> checks.running is Some
-            && checks.running != Some(id)) by {
-            assert(earlier[i] == calls[i]);
-        }
-        lemma_mx10_the_one_under_way_stays(checks, earlier);
+        lemma_mx10_the_one_under_way_stays(checks, calls.drop_last());
     }
 }
 
@@ -2056,8 +1954,6 @@ pub proof fn lemma_mx10_a_queue_in_values()
             &&& spec_after(start, first + then).asked == seq![7u64]
         }),
 {
-    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
-
     let start = ChecksModel { queued: Seq::empty(), running: None, asked: Seq::empty() };
     let first = seq![
         CheckCall::Next,
@@ -2080,129 +1976,24 @@ pub proof fn lemma_mx10_a_queue_in_values()
         CheckCall::Next,
     ];
     let all = first + then;
-    let none = Seq::<u64>::empty();
-    let nine = none.push(9u64);
-    assert(none.push(7u64).push(9u64).drop_first() =~= nine);
-    assert(none.push(7u64).drop_first() =~= none);
-    assert(nine.drop_first() =~= none);
-
-    assert(all.take(0) =~= Seq::empty());
+    // One call after another; the statement itself takes the sixteenth.
     lemma_mx10_one_call_more(start, all, 0);
-    assert(spec_after(start, all.take(1)) == (ChecksModel {
-        queued: none,
-        running: None,
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(1)) == none);
     lemma_mx10_one_call_more(start, all, 1);
-    assert(spec_after(start, all.take(2)) == (ChecksModel {
-        queued: none.push(7u64),
-        running: None,
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(2)) == none);
     lemma_mx10_one_call_more(start, all, 2);
-    assert(spec_after(start, all.take(3)) == (ChecksModel {
-        queued: none.push(7u64),
-        running: None,
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(3)) == none);
     lemma_mx10_one_call_more(start, all, 3);
-    assert(spec_after(start, all.take(4)) == (ChecksModel {
-        queued: none.push(7u64).push(9u64),
-        running: None,
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(4)) == none);
     lemma_mx10_one_call_more(start, all, 4);
-    assert(spec_after(start, all.take(5)) == (ChecksModel {
-        queued: nine,
-        running: Some(7u64),
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(5)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 5);
-    assert(spec_after(start, all.take(6)) == (ChecksModel {
-        queued: nine,
-        running: Some(7u64),
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(6)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 6);
-    assert(spec_after(start, all.take(7)) == (ChecksModel {
-        queued: nine,
-        running: Some(7u64),
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(7)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 7);
-    assert(spec_after(start, all.take(8)) == (ChecksModel {
-        queued: nine,
-        running: Some(7u64),
-        asked: none,
-    }));
-    assert(spec_all_given(start, all.take(8)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 8);
-    assert(spec_after(start, all.take(9)) == (ChecksModel {
-        queued: nine,
-        running: None,
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(9)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 9);
-    assert(spec_after(start, all.take(10)) == (ChecksModel {
-        queued: nine,
-        running: None,
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(10)) == none.push(7u64));
     lemma_mx10_one_call_more(start, all, 10);
-    assert(spec_after(start, all.take(11)) == (ChecksModel {
-        queued: none,
-        running: Some(9u64),
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(11)) == none.push(7u64).push(9u64));
     lemma_mx10_one_call_more(start, all, 11);
-    assert(spec_after(start, all.take(12)) == (ChecksModel {
-        queued: none,
-        running: Some(9u64),
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(12)) == none.push(7u64).push(9u64));
     lemma_mx10_one_call_more(start, all, 12);
-    assert(spec_after(start, all.take(13)) == (ChecksModel {
-        queued: none,
-        running: None,
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(13)) == none.push(7u64).push(9u64));
     lemma_mx10_one_call_more(start, all, 13);
-    assert(spec_after(start, all.take(14)) == (ChecksModel {
-        queued: none,
-        running: None,
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(14)) == none.push(7u64).push(9u64));
     lemma_mx10_one_call_more(start, all, 14);
-    assert(spec_after(start, all.take(15)) == (ChecksModel {
-        queued: nine,
-        running: None,
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(15)) == none.push(7u64).push(9u64));
-    lemma_mx10_one_call_more(start, all, 15);
-    assert(spec_after(start, all.take(16)) == (ChecksModel {
-        queued: none,
-        running: Some(9u64),
-        asked: none.push(7u64),
-    }));
-    assert(spec_all_given(start, all.take(16)) == none.push(7u64).push(9u64).push(9u64));
 
     assert(all.take(7) =~= first);
-    assert(all.take(16) =~= all);
-    assert(none.push(7u64).push(9u64).push(9u64) =~= seq![7u64, 9u64, 9u64]);
 }
 
 /// MX-10. What one call more does, in a list of calls.
@@ -2225,7 +2016,6 @@ proof fn lemma_mx10_one_call_more(checks: ChecksModel, calls: Seq<CheckCall>, n:
         }),
 {
     assert(calls.take(n + 1).drop_last() =~= calls.take(n));
-    assert(calls.take(n + 1).last() == calls[n]);
 }
 
 /// MX-11. Every wait from half a minute to five minutes is reached, to the
