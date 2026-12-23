@@ -5801,10 +5801,13 @@ to a verified rule begins with the verus-specifier.
 
 - [x] No read receipt from behind a dialog (2026-12-23, Q383 (b), B804
       in [docs/bug-ledger.md](docs/bug-ledger.md)). While the palette, a
-      dialog, a menu, the key hints, the image viewer or the profile
-      switcher lies over the panels, a message that comes is not marked
-      read; once the user is back, it is. Verified in `kyubi-core`
-      (SA-2, SA-18), tested in `kyubi-matrix`'s `tests/send.rs` and in
+      dialog or question, a menu, the key hints, the image viewer, the
+      profile switcher or, in a narrow panel, the member or thread list
+      lies over the messages, one that comes is not marked read; once
+      the user is back, it is. A receipt that was on its way before may
+      still take in a message that came just after: that is Q383 (c), in
+      "Receipts and typing notices". Verified in `kyubi-core` (SA-2,
+      SA-18), tested in `kyubi-matrix`'s `tests/send.rs` and in
       `view_tests/unread.rs`.
 
 - [x] Onion addresses that end in a dot, and certificate checks under

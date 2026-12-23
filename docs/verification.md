@@ -9053,9 +9053,12 @@ Readings made on 2026-12-23 for SA-18, for the owner to confirm:
   [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules) calls an overlay
   (the palette, the switcher, hint mode, a dialog, the media viewer) and
   a menu that has the keys, also where a dialog lies over the focused
-  panel alone. Not meant is what leaves the rows to be read and takes no
-  keys: a tooltip, the buttons at a hovered row, the list that completes
-  a word over the composer.
+  panel alone. So are a question under the messages, the member or
+  thread list where a narrow panel draws it over them, and the hints of
+  a key sequence, which stand over the newest rows until a key comes.
+  Not meant is what leaves the rows to be read and takes no keys: a
+  tooltip, the buttons at a hovered row, the list that completes a word
+  over the composer.
 - A small dialog that leaves the newest row in view holds the receipt
   back too. The core knows no sizes, and a receipt that goes out later
   is the private side.
@@ -35659,9 +35662,6 @@ answer is `UseNew`, `UseOld` or `Stop`. What it is to do beside that:
   in NEW would keep NEW from being replaced, and would go away with it.
   `hold_instance` makes the folder that it locks, so it is not asked for
   OLD or NEW before the answer.
-- **`Roaming\kyubi\kyubi.lock` is held as well while something moves**,
-  so that of two machines with one roaming folder on a server one waits
-  for the other. Where that folder takes no lock, nothing is moved out
 - **A folder that cannot be renamed and holds no `kyubi.lock`** may be
   open in a kyubi from before D790, which takes no lock. The shell then
   makes the lock file and does not start, and says to quit that one. The
@@ -35671,6 +35671,9 @@ answer is `UseNew`, `UseOld` or `Stop`. What it is to do beside that:
   flush of `Roaming\kyubi`. A mark that an earlier move left in the data
   is not copied.
 - **What is left of DONE is named to the user** until it is deleted.
+- **`Roaming\kyubi\kyubi.lock` is held as well while something moves**,
+  so that of two machines with one roaming folder on a server one waits
+  for the other. Where that folder takes no lock, nothing is moved out
   of it: OLD is `Stays` and ASIDE `Unusable`.
 - **An older kyubi that has D790 holds `kyubi.lock` in OLD.** The shell
   asks `runs_on` for OLD, and for a NEW that looks bare because a kyubi

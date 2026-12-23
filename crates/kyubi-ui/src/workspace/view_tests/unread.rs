@@ -8,9 +8,10 @@
 //! it, and what is said when everything was read.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::links::LinkedEvent;
@@ -159,6 +160,21 @@ fn the_mark_moves_only_when_something_is_new(cx: &mut TestAppContext) {
     assert_eq!(jump(&workspace, cx).0, Some(42), "past the skipped row");
 }
 
+/// The palette over the room and away again is no look at another room: the
+/// place where the user was catching up stays, though a message came.
+#[gpui::test]
+fn the_mark_stays_while_something_lay_over_the_room(cx: &mut TestAppContext) {
+    let (workspace, cx, receipt) = room(cx, Some((12, true)));
+    cx.dispatch_action(crate::actions::palette::Open);
+    cx.run_until_parked();
+    receipt.lock().expect("no test thread panicked").at = Some((40, true));
+    let value = message_row(41, false);
+    feed(&workspace, cx, vec![VectorDiff::PushBack { value }]);
+    cx.dispatch_action(crate::actions::palette::Close);
+    cx.run_until_parked();
+    assert_eq!(jump(&workspace, cx).0, Some(13));
+}
+
 #[gpui::test]
 fn a_room_read_to_its_end_has_nothing_to_go_to(cx: &mut TestAppContext) {
     let (workspace, cx, _receipt) = room(cx, Some((40, true)));
@@ -199,7 +215,7 @@ fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppConte
         let heard = &receipt.lock().expect("not poisoned").heard;
         heard.iter().filter(|said| **said == "read").count()
     };
-    let layers: [(&str, Step, Step); 4] = [
+    let layers: [(&str, Step, Step); 7] = [
         (
             "the palette",
             |_, cx| cx.dispatch_action(crate::actions::palette::Open),
@@ -213,6 +229,28 @@ fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppConte
         (
             "key hints",
             |_, cx| cx.dispatch_action(super::super::hints::actions::Start),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the question how long to mute",
+            |_, cx| cx.dispatch_action(super::super::quiet::actions::Mute::default()),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the member list of a narrow panel",
+            |_, cx| {
+                cx.simulate_resize(size(px(480.), px(800.)));
+                cx.run_until_parked();
+                cx.dispatch_action(crate::workspace::members_actions::ToggleMembers);
+            },
+            |_, cx| cx.dispatch_action(crate::workspace::members_actions::ToggleMembers),
+        ),
+        (
+            "the hints of a key sequence",
+            |_, cx| {
+                cx.simulate_keystrokes("escape g");
+                cx.executor().advance_clock(Duration::from_secs(1));
+            },
             |_, cx| cx.simulate_keystrokes("escape"),
         ),
         (

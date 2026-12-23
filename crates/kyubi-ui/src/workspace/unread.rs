@@ -81,6 +81,13 @@ impl UnreadUi {
 }
 
 impl Workspace {
+    /// Whether the room being read is that of `now` still. What lies over it
+    /// for a while does not make it a room just come into focus.
+    pub(super) fn still_reading(&self, now: Option<(PanelContext, bool)>) -> bool {
+        let room = |reading: Option<(PanelContext, bool)>| reading.map(|(context, _)| context);
+        room(self.unread.reading) == room(now)
+    }
+
     /// Follows which room is being read, and whether its rows have arrived,
     /// `now`, and asks its account where its receipt stands when that
     /// changes. Runs before the frame's receipt goes out. A room just

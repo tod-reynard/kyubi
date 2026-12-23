@@ -241,15 +241,20 @@ impl Workspace {
     fn asks(&self, panel: u64) -> bool {
         self.dialog_open(panel)
             || self.browser_of(self.layout.focused_panel()).is_some()
-            || self.timeline_ui.get(&panel).is_some_and(|ui| {
-                ui.confirm.is_some() || ui.send_confirm.is_some() || ui.link.is_some()
-            })
-            || self.thread_send_confirming(panel)
+            || self.asks_below_messages(panel)
             || self.paste_asking(self.layout.focused_panel())
             || self.member_chat_asking(panel)
             || self.person_chat_asking(panel)
             || self.focused_manager().is_some()
             || self.manage.panel(panel).is_some()
+    }
+
+    /// Whether a question about a link or a send stands under panel
+    /// `panel`'s messages.
+    pub(super) fn asks_below_messages(&self, panel: u64) -> bool {
+        self.timeline_ui.get(&panel).is_some_and(|ui| {
+            ui.confirm.is_some() || ui.send_confirm.is_some() || ui.link.is_some()
+        }) || self.thread_send_confirming(panel)
     }
 
     /// The keys of the focused panel's answers, read where the focus is in
