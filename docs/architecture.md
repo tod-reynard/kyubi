@@ -9058,3 +9058,115 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that nothing on the disk say in plain text
+which accounts kyubi has. The registry was sealed already (D32), but an
+account's own settings were a plain file beside a random `acct-id`, and
+some of them say who the user is: a device name, a marker tag, an
+identity server, command aliases.
+
+- **The file** is `<data>/accounts/<acct-id>/settings.enc`, one document
+  padded to a multiple of 4 KiB. No settings file of an account stands
+  under `<config>` any more, and `<config>` keeps the application's, the
+  profiles' and the policy's files, which D32 leaves plain.
+- **The state key, not the account's store key** (**proposed**). Kyubi
+  reads an account's settings before that account starts: whether it may
+  connect without Tor or over IPv6 (`network.*`), whether it waits
+  before it connects (`privacy.timing.within_profile`), whom it encrypts
+  to. The account's store key is fetched by its actor, which is too
+  late. The state key is there as soon as the registry is open, and
+  nothing about an account is asked before that. What the choice gives
+  up is erasing the settings of a removed account by deleting its key
+  alone; the file is deleted with the account, as its registry entry is.
+- **Bound to its account.** The `acct-id` is part of the sealed file's
+  associated data, since all accounts share the key: one account's file
+  put in another's place does not open.
+- **Never looser than the file** (D147). Until the settings are opened,
+  and where the file does not open, every setting of the account counts
+  as its safest value, and changes are refused, since they would lose
+  what the file holds. The file stays until the user discards it.
+- **The old plain file** is sealed at the next start, as it was typed,
+  read back, and only then deleted. One that does not parse stays where
+  it is and counts as unread until it is repaired. Where a plain file
+  stands beside a sealed one that says something else, nobody can say
+  which is meant, so the account's settings count as unread, as two
+  files of one scope do.
+- **What decides** which of the files counts, and when the plain one may
+  go, is the core (`kyubi_core::sealed_settings`).
+
+This supersedes the part of D32 that leaves an account's settings file
+plain, and narrows R7 and D9 for accounts as D146 did for rooms: they
+are edited in the app, or as text by D622.
+
+Reason: the owner's requirement. A plain file in a folder named by a
+random ID does not name the account, but its values can.
+
+### D621. A sealed scope keeps its text as typed, and what identifies anyone apart from it (accepted as a feature; the form proposed)
+
+The owner asked that comments and formatting survive when sealed
+settings are edited as text (D622). So the text itself is what is
+sealed, for an account and for each single room and space.
+
+- **One text for each scope.** `settings.enc` holds one, and `rooms.enc`
+  one for each room and space that has settings, by its ID, each in the
+  format it was written in. A change made in the app edits that text as
+  a file's is edited (D9), so it moves nothing else.
+- **What identifies someone is not in the text.** A setting's metadata
+  says whether its value can say who the user is or name a room or a
+  person (`identifies`). Such values, and a room's pinned space, are
+  kept beside the text in the same sealed document. They are read as if
+  they stood in it, and only the app shows and changes them. A text that
+  sets one is refused.
+- **Every setting has to say so.** A setting that takes free text and
+  may be set on an account, a space or a room declares `identifies`,
+  true or false; a test of the registry fails otherwise.
+- **The one table of a room in an old account file** (from before D146)
+  goes into `rooms.enc` when the account starts, under what is there
+  already, key by key.
+
+Reason: with everything in one JSON document, as `rooms.enc` was, a
+room's comments had no place, and a text shown outside kyubi would have
+had to be searched for names each time.
+
+### D622. Sealed settings can be edited in the user's editor, through a temporary file without names (accepted; the choices listed as proposed are proposed)
+
+This answers [Q422](open-questions.md#for-the-user). The owner asked on
+2026-12-23 for something like `git commit` without `-m`, and was told of
+the plan below before it was built.
+
+- **One scope at a time**: an account, a room or a space. The settings
+  editor of that scope has a button, `settings::EditAsText`, which
+  writes the scope's text to a file with a random name and opens it in
+  the user's editor.
+- **The file names nobody.** It says whether it is for an account, a
+  room or a space, never which. The values of D621 are left out, and a
+  comment at its top lists the ones that can only be changed in kyubi. A
+  comment the user writes is shown again as it was typed.
+- **Each save applies at once.** A save with a mistake changes nothing,
+  and the settings editor says what is wrong and in which line, as for
+  the other files kyubi watches. A change made in the app meanwhile is
+  written to the file, unless the file holds a save kyubi has not taken.
+- **The end.** "Done", closing the settings editor, the account's stop
+  and kyubi's end each take the last save and delete the file. "Done"
+  with a mistake in the last save keeps the file, so that nothing typed
+  is lost unasked; the other ends drop that save.
+- **Where.** `<cache>/edit/`, which does not roam on Windows and is not
+  the shared temporary directory, in a directory of this run with
+  owner-only permissions. Kyubi holds a lock in it while it runs. At its
+  start it deletes each such directory whose lock is free, so what a
+  crash left goes with the next start.
+- **What stays outside kyubi's reach**, and is said when it opens: the
+  editor's own copies, such as backups, unsaved text and the list of
+  recent files. They hold settings, not whose they are. While the file
+  is open, programs running as the user can read it, as they can read
+  kyubi's keys.
+- **All rooms at once** would need their IDs in the text. Not built; a
+  text view inside kyubi is the way if it is ever wanted.
+- **What decides** what becomes of a save, and when the file may go, is
+  the core (`kyubi_core::sealed_settings`).
+
+Reason: the settings that D146 and D620 took out of reach of a text
+editor stay editable in one. What is sensitive is mostly whose settings
+they are, which the file does not say.
