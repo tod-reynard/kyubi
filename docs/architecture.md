@@ -7455,6 +7455,66 @@ and kyubi sends its read receipts, since it has focus (B275).
 Not chosen: keeping `into`'s tab in front, which leaves what stands
 there undisturbed, but is not what the user was reading.
 
+### D332. The requests one gesture causes take turns from one queue, whatever frames they come in (proposed)
+
+[D11](#decision-records) wants jitter between the accounts one user
+action makes act. A drag of a window or a divider is one action and
+spans many frames, and each frame knows only its own requests, so two
+accounts whose panels reached the start of their rows in different
+frames asked at once (bug B55).
+
+- **One queue for a workspace**, held and decided in the core
+  (`kyubi_core::timing::TurnQueue`,
+  [verification.md §11](verification.md#11-timing-schedule), TM-11 to
+  TM-25). It remembers each account's latest turn and last send.
+- **The rule.** An account that has a turn to come goes with it.
+  Otherwise its turn is the later of now and a random gap after the
+  latest turn or send of any other account, so it goes at once when the
+  others have been quiet that long. Two accounts' turns are then never
+  closer than the least gap, and a turn given does not move.
+- **When the wait ends**, the queue is asked again whether to send. It
+  says to wait on only when another account sent less than the least gap
+  ago, as when a stall ends several timers together. The account waits
+  that long, and after the wait it asks, by the clock as it then stands,
+  for a new turn. So the requests that took a turn keep the least gap
+  from every other account's before them, however late the timers are.
+- **What takes a turn**: every request for older rows a workspace makes,
+  the page after an answer included. So does a request that a selection
+  causes once an answer has come, such as going to a pin or a search
+  result. The one exception is a request made in the handler of a key
+  press or a click itself, in one account: it goes at once, and the
+  queue notes it, so that the others keep their distance from it
+  ([verification.md §36](verification.md#36-timeline-list), reading 42).
+- **What it costs.** An account alone never waits. With others, a
+  request waits up to the greatest gap for each account ahead of it and
+  once more: with the five seconds of
+  [Q378](open-questions.md#for-the-user), the third account of a drag up
+  to ten seconds, as in a fan-out of three it was up to fifteen. Two
+  accounts that both load page after page take turns, one to five
+  seconds between the pages, where each went at its own pace. That
+  bounds one asking. A request that is refused when its wait ends waits
+  out the rest of the least gap and then as long as a new asking takes,
+  and nothing bounds how often: in particular, key presses in one
+  account that send requests faster than the least gap can hold another
+  account back while they go on.
+- **Within one profile**, since a workspace holds one profile's accounts
+  (D240). D134 promises no unlinkability there and keeps the gaps of a
+  schedule that exists; this is one. So the order of the accounts is not
+  random: the one asked about first goes first, which may be the same
+  one at every gesture.
+
+`fan_out_schedule` stays for an action whose accounts are known
+beforehand.
+
+Reason: the frame is GPUI's unit and says nothing about what the user
+did, and only something that remembers the turns can keep a distance
+between them.
+
+Not chosen: collecting the requests of a gesture until it ends and then
+making one fan-out, which leaves blank rows for as long as the user
+drags and needs a rule for when a gesture ends; and a timer for each
+account alone, which spreads the requests and rules nothing out.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner

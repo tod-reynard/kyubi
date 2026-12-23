@@ -55626,3 +55626,186 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over runs in values rest on two private ones, the end of a send that
   met one thing and of one that met two, stated through `spec_gives`,
   the end a single step gives.
+
+### 2026-12-23, Timing schedule (the queue of turns), not verified
+
+- **Component and properties**:
+  [11. Timing schedule](verification.md#11-timing-schedule), TM-11 to
+  TM-25, new properties for [D332](architecture.md#decision-records) and
+  bug B55, in `kyubi-core::timing` (`TurnQueue` with `Turn`). Specified,
+  frozen as TM-11 to TM-20 (`6e95416dc`), audited, revised and frozen
+  again (`736142bce`, `72f18dbda`), audited a second time, and amended
+  in the commit after those, all the same day. The contracts of `new`,
+  `ask`, `due` and `sent` have not changed since the revision; `ask`,
+  `due` and `sent` are stubs. TM-1 to TM-10 and their functions, last
+  proved in the entry of 2026-12-05, are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, its revision and its
+  amendment, each `claude-opus-5-6` as the verus-specifier, a subagent
+  of its own (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. Both audits, `claude-fable-5-2` as the
+  verus-auditor. No switch of model within a session.
+
+- **Size**: 1024 lines added to `timing.rs` and 1 removed, by
+  `git diff --numstat` against the commit before the first freeze: the
+  specification functions, a type with an invariant, `new`, the
+  contracts of `ask`, `due` and `sent` over stubs, and thirteen lemmas,
+  of which twelve are to be proved. `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session for the first freeze, one for the revision and
+  one for the amendment, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module: 64 verified, 15
+  errors: `ask`, `due` and `sent`, and twelve lemmas with empty bodies.
+  `lemma_tm14_gaps_in_values`, `new` and all that was there before
+  verify. On a copy of the module that was thrown away, with a stand-in
+  for `AcctId`, bodies and proofs for all of it went through (163
+  verified, 0 errors, no assumption, with a resource limit of 30, and
+  all but one helper at the default), so the revised specification can
+  be met. That run found a matching loop in the type invariant (a turn
+  and the one before it, by `k - 1`), which now names both by quantified
+  places. The first freeze had such a run too; one value of its worked
+  example was wrong in the draft. For the amendment only the changed
+  lemmas were tried on such a copy, again thrown away:
+  `lemma_tm24_timers_on_time_are_not_held_back` follows from the
+  statements of TM-18 and TM-15, left unproved there, and both changed
+  runs in values, the drag and the stall, are proved from the
+  specification functions.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: a clause in literal terms for each of TM-11 to
+  TM-18 in `ask`, and of TM-11, TM-21 and TM-22 in `due` and `sent`
+  (`clear`, `noted`). TM-12 to TM-14, TM-18 and TM-21:
+  `lemma_tm18_nothing_forgotten_would_change_an_answer`, over all the
+  calls ever made; `lemma_tm14_gaps_in_values` and
+  `lemma_tm13_at_once_in_values`. TM-15, TM-16, TM-17, TM-19, TM-23,
+  TM-24 and TM-25: the lemma of that number. TM-20:
+  `lemma_tm20_the_end_of_the_clock_in_values` and the signatures.
+  `lemma_tm11_to_tm22_a_drag_in_values`, twenty calls, and
+  `lemma_tm21_to_tm25_a_stall_in_values`, eleven; both walk what the
+  shell does after a refused `due` (wait, `ask`, `due` at the new turn),
+  and the end of the stall is the `due` again of TM-25.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier tried the misreadings marked * on a model of the rule
+  outside Verus (a thrown-away script, 40,000 random runs each, the
+  literal clauses and lemmas written as checks): each breaks what is
+  named here, and the rule as meant broke nothing. After the amendment
+  (1), (8), (9), (12) and (13), for which this list names a run in
+  values, were tried again on the changed runs alone, which still catch
+  them. Misreadings, for the spec function named and the body together.
+  `spec_turn_at` or `spec_asked`: (1)* TM-13, sends do not count, only
+  turns: the clause of TM-13 and TM-14, the lemma of TM-18, both runs in
+  values; (2)* TM-13, the account's own past turn counts: the same
+  clause, the lemmas of TM-17 and TM-18; (3)* TM-14, the gap after the
+  ask and not after the latest turn (B55 between frames): the clauses of
+  TM-14 and TM-15, the lemmas of TM-15 and TM-24; (4)* TM-13, the rule
+  before the audit (at once only after the greatest gap, and then a gap
+  after the ask): the clause of TM-13, `lemma_tm13_at_once_in_values`;
+  (5)* TM-12, a turn at the time of the ask has passed: the clause of
+  TM-12, the lemma of TM-16; (6)* TM-13, only turns that wait count: the
+  clauses of TM-13 and TM-15 and the lemma of TM-15; (7)* TM-14,
+  `bounds.min` without the floor of one unit: the clauses of TM-14 and
+  TM-15, the lemma of TM-15 (no example shows it); (8)* TM-11, an
+  earlier `now` taken as it is: the clause of TM-11, the lemma of TM-18,
+  the drag; (9)* TM-12, an account with a turn to come gets a new one:
+  the clauses of TM-12 and TM-17, the lemma of TM-16, the drag.
+  `spec_send_at`, `spec_dued` or `spec_sent`: (10)* TM-21, the account's
+  own last send holds it back: the clause of TM-21, the lemmas of TM-17,
+  TM-24 and TM-25; (11)* TM-21, only the last send of all is looked at,
+  so that one of its own hides another's: the clause of TM-21, the lemma
+  of TM-23; (12)* TM-21, the greatest gap in place of the least: the
+  clause, the lemma of TM-24, the stall; (13)* TM-21, held back also
+  when the least gap is just over: the clause, the lemma of TM-24, the
+  drag; (14)* TM-21, no floor of one unit: the clause, the lemma of
+  TM-23; (15)* TM-22, a send let through is not noted: the clause of
+  TM-22, the lemma of TM-23; (16)* TM-22, a refused `due` is noted as a
+  send: the clause of TM-22, the lemma of TM-18; (17)* TM-22, a request
+  without a turn uses up the account's turn: the clause of TM-22 in
+  `sent`, the lemma of TM-16. Slips, the body alone, not run on the
+  revision: (18) `now` for the call's time as the new clock, or (19) as
+  the time of the noted send; (20) the wait counted from the clock and
+  not from `now`; (21) the call's time in place of the last one at the
+  end of the clock; (22) `>` for `>=` where its own turn has not passed;
+  (23) the seed's gap taken from `bounds.min`; (24) the account's old
+  turn kept beside the new; (25) `due` that always, and (26) never lets
+  through; (27) `sent` that notes nothing.
+
+- **Second check**: missing. The row "Timing schedule, the queue of
+  turns" in verification.md's *Property tests in the shell* says what is
+  owed, and `TODO.md` has the item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: verusfmt 0.7.4 breaks a long clause
+  inside `final(self)`, adds a comma there and then refuses its own
+  output. The clauses bind `final(self)@` and `old(self)@` by `let`
+  first.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the first specifier against D11, D134,
+  Q378, accounts-and-crypto.md's *Timing linkage* and the cases the task
+  listed; then against the planned caller, `Workspace::send_asks` and
+  its callers in `timeline_list.rs` and `focused.rs`. Audited by
+  `claude-fable-5-2` as the verus-auditor (D89), which found the
+  contract exact, and five points. What to do about each was decided by
+  the session that owns the work: (1) `ask` cannot tell a timer that
+  ended late whether to send, so after a stall two accounts' requests
+  went together: `due` is added, with TM-21 to TM-25. (2) Requests that
+  take no turn, such as the page after an answer, can fall on another
+  account's turn: every request takes one, except that of a key press or
+  a click at that moment, which `sent` notes (D332, reading 42 of
+  section 36). (3) An ask 4999 ms after a turn waited up to five seconds
+  more and one 5001 ms after went at once: a turn is now the later of
+  the ask and one gap after the latest of the others', and going at once
+  is a consequence (TM-13, TM-14). (4) A clock read for each ask of a
+  frame: the shell reads it once (section 11,
+  *What the shell is to do*). (5) The same account leads every gesture:
+  kept, a reading (section 11, reading 8), since D134 promises no
+  unlinkability within a profile. The revision's specifier read every
+  place in the shell that sends a page request (`move_now`,
+  `select_key`, `step_after_answer`, `laid_out`; `select_event_row`,
+  `move_event_now`, `paginate_focused`) and chose three readings: sends
+  count beside turns in `ask` (reading 3), a request without a turn has
+  a function of its own and is not held back (12), and being held back
+  can repeat (13), which it found on a model of a stall; the caller's
+  `TODO.md` item has it. The revision was audited by `claude-fable-5-2`
+  as the verus-auditor, which found no contract that admits a wrong
+  implementation, and six points, decided by the same session: (1) the
+  caller's table left out a selection made after an awaited answer: only
+  a request made in the handler of the press itself calls `sent`, and
+  one made after an answer calls `ask` (section 11's table, reading 42,
+  D332, `TODO.md`). (2) TM-24 asked every send of the other accounts in
+  the queue's life to be on time, which one key press ends for good: it
+  now asks it only of those less than the least gap before the call,
+  property and lemma. (3) Nothing stated what the shell does after a
+  refused `due`: it waits, then calls `ask` with a new reading of the
+  clock; D332 says so, the runs in values walk it, and reading 13 says
+  why the wait comes first (at the refusal's own time `ask` can give the
+  standing turn back, TM-12). (4) D332's cost bounded an asking and not
+  a refused request: it says so. (5) Key presses in one account faster
+  than the least gap can hold another back while they go on: accepted,
+  reading 14 and D332's cost. (6) The queues of two profiles' workspaces
+  know nothing of each other (*Not proved*), and a workspace's other
+  server requests pass no queue (`TODO.md`). The amendment has not been
+  audited. Not on the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: three bodies and twelve lemmas, the
+  verus-prover's; the clock, the seeds, the waiting and the sending, the
+  shell's (section 11, *Not proved*).
+
+- **Notes**: for the prover. The turns are sorted by time, which
+  `queue_ok` says pair by pair. `*self` is assigned whole, since Verus
+  refuses a mutable reference to a field of a type with an invariant.
+  Over runs, every earlier turn is still held, or has passed and its
+  account holds a later one; every earlier send is no later than its
+  account's held one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24
+  and TM-25 follow from that of TM-18 without the queue.

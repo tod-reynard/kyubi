@@ -2310,16 +2310,47 @@ What M6 built is under Done. What is left of the rules in
       different frames; a second multi-account frame during a schedule;
       a panel closed between the frame and its turn sends nothing; an
       event panel and a timeline panel of two accounts in one frame; the
-      first turn's gap held to the same floor as the second's (the test
-      holds it to 1 ms); and a seam for `random_seed()` so the refusal
-      with no randomness is tested. Also from the review: one definition
-      of `FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` shared by this
-      shell and the key pool's, which each hold a private copy today
-      (finding 6); and whether a panel that is not drawn (a collapsed
-      group) has a screen at all, since it keeps answering with its last
-      one and can ask one page nobody sees (finding 5). Done when the
-      rule is proved, the shell calls it, the tests above pass on CI,
-      and B55 names the fix. Depends on Q378 for the bounds.
+      first turn at once and the second's gap held to the least gap (the
+      test holds it to 1 ms); and a seam for `random_seed()` so the
+      refusal with no randomness is tested. Also from the review: one
+      definition of `FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` shared
+      by this shell and the key pool's, which each hold a private copy
+      today (finding 6); and whether a panel that is not drawn (a
+      collapsed group) has a screen at all, since it keeps answering
+      with its last one and can ask one page nobody sees (finding 5).
+      Done when the rule is proved, the shell calls it, the tests above
+      pass on CI, and B55 names the fix. Depends on Q378 for the bounds.
+
+      The queue is specified, audited twice, amended and frozen again
+      (2026-12-23, [D332](docs/architecture.md#decision-records);
+      [verification.md §11](docs/verification.md#11-timing-schedule),
+      TM-11 to TM-25; `timing::TurnQueue`). Open, in order: its proof by
+      the verus-prover, its caller. Which call the caller makes for each
+      request is the table in §11, *What the shell is to do*. It changes
+      three places beside `send_asks`: `laid_out` and `focused_laid_out`
+      send the request of a move that waited for the layout by
+      `move_now` and `move_event_now`, at once, and it has to take its
+      turn with the frame's others; the page after an answer
+      (`step_after_answer`, `paginate_focused`) takes a turn too;
+      and the moves and selections made in the handler of the press
+      itself call `sent`. `select_key` serves both: called after an answer
+      (`pins.rs`, `settle_landing` in `inbox.rs`, and `go_to_linked`
+      from `search.rs`, `unread.rs`, `create_join.rs` and
+      `rich_rows.rs`) its request calls `ask`, so its caller has to say
+      which it is. Once the wait of a refused `due` is over, and not
+      before, the caller asks for a new turn (§11, reading 13). Not
+      covered: a workspace's other server requests (more threads, event
+      contexts loaded again) pass no queue. The other two decisions
+      named above (`waits`, and when `laid_out` steps) are not
+      specified yet.
+
+- [ ] The property test of the queue of turns
+      ([verification.md §11](docs/verification.md#11-timing-schedule),
+      TM-11 to TM-25, D332), by neither Verus role and by an agent that
+      has not read `TurnQueue`'s specification functions (D77). What it
+      covers is in verification.md, *Property tests in the shell*,
+      "Timing schedule, the queue of turns". Done when it stands beside
+      `kyubi-net`'s `tests/timing.rs` and passes on the proved body.
 
 - [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
       When the event panel calls the newer watch (nothing does yet), it
