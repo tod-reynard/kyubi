@@ -6,6 +6,7 @@ PanelSnap {
     id: 1,
     view: "navigator",
     label: "Navigator",
+    plain_label: true,
     preview: false,
     model: Some(
         Navigator {

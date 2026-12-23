@@ -743,7 +743,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => {
@@ -753,8 +752,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("state", state.clone())
                 .attr("membership", membership.clone())
                 .attr("filter", filter.clone())
-                .attr_opt("selected", selected.clone())
-                .attr_opt("identity", identity.clone());
+                .attr_opt("selected", selected.clone());
             for member in members {
                 let mut item = Node::new("listitem", member.reference.clone())
                     .with_ref(member.reference.clone())
@@ -1176,6 +1174,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             range_start,
             range_end,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -1191,6 +1191,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.map(|s| s.to_string()))
                 .attr_opt("range_start", range_start.map(|s| s.to_string()))
                 .attr_opt("range_end", range_end.map(|s| s.to_string()))
+                .attr("chosen", chosen.to_string())
+                .flag("marking", *marking)
                 .flag("follow", *follow)
                 .flag("detail", *detail)
                 .attr_opt("field", field.clone())
@@ -1208,7 +1210,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("level", row.level.clone())
                         .attr_opt("account", row.account.clone())
                         .attr("target", row.target.clone())
-                        .attr("fields", row.fields.join(" ")),
+                        .attr("fields", row.fields.join(" "))
+                        .flag("chosen", row.chosen),
                 );
             }
             panel.child(list)
@@ -1671,6 +1674,7 @@ pub(crate) fn snapshot(
 fn emoji_picker_node(picker: &EmojiPickerSnapshot) -> Node {
     Node::new("dialog", "emoji".to_owned())
         .attr("for", picker.of.clone())
+        .attr("shows", picker.shows.clone())
         .attr("query", format!("{} chars", picker.query_chars))
         .attr("listed", picker.listed.to_string())
         .attr_opt("category", picker.category.clone())

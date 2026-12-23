@@ -23,9 +23,9 @@ use std::collections::{HashMap, HashSet};
 
 use emojis::Emoji;
 use gpui::{
-    AnyElement, App, Context, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseButton, ParentElement as _, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
+    AnyElement, App, Context, Div, Entity, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
     prelude::FluentBuilder as _,
 };
 use gpui_base::input::{Textarea, TextareaState};
@@ -36,6 +36,7 @@ use kyubi_feature_api::command_line::usage_line;
 use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::image_packs::PackImage;
 use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
 use kyubi_matrix::account::mentions::{self, DraftText, MentionTo};
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
@@ -45,12 +46,14 @@ use tokio::sync::oneshot;
 use super::Workspace;
 use super::command_line::{self, Offers};
 use super::command_table::{Does, IN};
+use super::custom_emoji::{self, pack_name, placed, written};
 use super::draft_text;
 use super::identity::Element;
 use super::messages_at::MessagesAt;
 use super::navigator_view::id_text;
 use super::people::{UNNAMED_PERSON, plain_name};
 use super::people_commands::PeopleCommand;
+use super::previews::Shown;
 use super::rich_rows::PILL_WASH;
 use super::slash::{self, Known};
 use crate::a11y::{Pressable as _, click_handler};
@@ -68,6 +71,10 @@ const SHOWN: u8 = 8;
 /// The height of an entry, in pixels before scaling.
 const ENTRY_HEIGHT: f32 = 28.;
 
+/// The side of a custom emoji's picture in a draft, in pixels before
+/// scaling.
+const DRAFT_PICTURE: f32 = 20.;
+
 /// An entry of the menu.
 #[derive(Clone)]
 enum Choice {
@@ -80,6 +87,11 @@ enum Choice {
         face: Option<Face>,
     },
     Emoji(&'static Emoji),
+    /// A custom emoji, and the pack it is from (D512).
+    Picture {
+        image: PackImage,
+        pack: SharedString,
+    },
     Command(CommandSpec),
     Flag(FlagSpec),
     /// One of the words a flag takes, and what it does.
@@ -161,6 +173,9 @@ impl Choice {
                 Put::Mention(MentionTo::Room(*room), format!("#{name}"))
             }
             Self::Emoji(emoji) => Put::Text(emoji.as_str().to_owned()),
+            Self::Picture { image, .. } => {
+                Put::Mention(MentionTo::Emoji(image.uri.to_string()), written(image))
+            }
             Self::Command(command) => Put::Text(format!("/{}", command.name)),
             Self::Flag(flag) => Put::Text(format!("--{}", flag.long)),
             Self::Value(word, _) => Put::Text((*word).to_owned()),
@@ -178,6 +193,7 @@ impl Choice {
             Self::Emoji(emoji) => {
                 format!("{}, {}", emoji.as_str(), crate::emoji_table::code(emoji))
             }
+            Self::Picture { image, pack } => format!("{}, {pack}", written(image)),
             Self::Command(command) => format!("/{}, {}", command.name, command.summary),
             Self::Flag(flag) => format!("--{}, {}", flag.long, flag.help),
             Self::Value(word, help) => format!("{word}, {help}"),
@@ -261,6 +277,11 @@ impl CompletionUi {
         let mut people = rooms.flat_map(|(_, people)| &people.known.people);
         let person = people.find(|person| person.user == user)?;
         Some(person.user_id.clone())
+    }
+
+    /// A room's image packs came, whose emoji a menu may offer.
+    pub(super) const fn packs_loaded(&mut self) {
+        self.answers += 1;
     }
 
     /// Closes the menu of a panel whose number another workspace may use.
@@ -355,6 +376,8 @@ impl Workspace {
                 self.ask_people(at.account, room, false, cx);
             } else if trigger.kind.rooms() {
                 self.ask_joined(at.account, cx);
+            } else if trigger.kind == Kind::Message(Completes::Emoji) {
+                self.load_packs((at.account, at.room), false);
             }
         }
         let query = text.get(trigger.query..caret).unwrap_or_default();
@@ -393,7 +416,7 @@ impl Workspace {
         self.data_revision += 1;
     }
 
-    /// Puts the emoji for a short code that the colon just typed behind it
+    /// Puts the emoji or the custom emoji for a short code that the colon just typed behind it
     /// closes (`:tada:`), if the menu was open on it: a code whose menu
     /// `escape` closed, a pasted one, and one that undo brought back stay
     /// text. No space is put behind it, since the person goes on typing.
@@ -409,6 +432,19 @@ impl Workspace {
             return false;
         };
         let tone = self.emoji_tone;
+        let packs = at.map(|at| self.image_packs(at.account, at.room));
+        let acct = at.and_then(|at| Some(self.accounts.get(at.account)?.acct));
+        // Unicode's code comes first, and then the first pack's that has it.
+        let custom = |code: &str| {
+            let mut images = packs.iter().flat_map(|packs| packs.iter());
+            let code = fold(code);
+            let image = images.find_map(|pack| {
+                let mut images = pack.images.iter().filter(|image| image.emoji);
+                images.find(|image| fold(&image.shortcode) == code)
+            })?;
+            let to = MentionTo::Emoji(image.uri.to_string());
+            Some(draft_text::token(acct?, &to, written(image)))
+        };
         composer.update(cx, |state, cx| {
             if state.is_composing() {
                 return false;
@@ -419,15 +455,20 @@ impl Workspace {
             };
             let word = menu.trigger.start..caret.end;
             let text = state.value();
-            let emoji = text
+            let code = text
                 .get(word.clone())
                 .filter(|_| caret.is_empty())
-                .and_then(|word| word.strip_prefix(':')?.strip_suffix(':'))
-                .and_then(crate::emoji_table::with_code)
-                .map(|emoji| crate::emoji_table::toned(emoji, tone));
-            let Some(emoji) = emoji else {
+                .and_then(|word| word.strip_prefix(':')?.strip_suffix(':'));
+            let Some(code) = code else {
                 return false;
             };
+            let Some(emoji) = crate::emoji_table::with_code(code) else {
+                return custom(code).is_some_and(|token| {
+                    let put = state.replace_range_with_token(word, token, window, cx);
+                    put.is_ok()
+                });
+            };
+            let emoji = crate::emoji_table::toned(emoji, tone);
             state.set_selected_range(word, cx);
             state.replace(emoji.as_str().to_owned(), window, cx);
             true
@@ -657,12 +698,7 @@ impl Workspace {
                 rooms.truncate(SHOWN.into());
                 rooms
             }
-            Kind::Message(Completes::Emoji) => crate::emoji_table::by_code(query)
-                .into_iter()
-                .take(SHOWN.into())
-                .map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone))
-                .map(Choice::Emoji)
-                .collect(),
+            Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
             Kind::Message(Completes::Command) => {
                 let mut commands: Vec<CommandSpec> = self
                     .commands_at(at.account, at.room, cx)
@@ -691,6 +727,30 @@ impl Workspace {
                     .collect()
             }
         }
+    }
+
+    /// The emoji whose code `query` stands in: Unicode's, and behind them the
+    /// packs', which have half of the menu where both would fill it. One of
+    /// theirs called exactly that comes first.
+    fn emoji_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+        let packs = self.image_packs(at.account, at.room);
+        let custom = custom_emoji::found(&packs, |image| image.emoji, query, false);
+        let named = custom_emoji::before_unicode(&packs, &custom, query);
+        let known = crate::emoji_table::by_code(query);
+        let shown = usize::from(SHOWN);
+        let known = known.into_iter().take(shown - custom.len().min(shown / 2));
+        let known = known.map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone));
+        let mut custom = custom.into_iter().filter_map(|(n, image)| {
+            let pack = packs.get(n)?;
+            Some(Choice::Picture {
+                image: pack.images.get(image)?.clone(),
+                pack: pack_name(pack),
+            })
+        });
+        let mut all: Vec<Choice> = custom.by_ref().take(named.min(shown)).collect();
+        all.extend(known.map(Choice::Emoji).chain(custom));
+        all.truncate(shown);
+        all
     }
 
     /// The people to mention for `query`, and `@room`: those whose name it
@@ -899,16 +959,18 @@ impl Workspace {
             .into_iter()
             .find(|p| p.raw() == menu.panel);
         if let Some(at) = at.and_then(|panel| self.messages_at(panel)) {
-            self.put_in(at, menu.trigger.start..menu.caret, &put, window, cx);
+            self.put_in(at, menu.trigger.start..menu.caret, &put, true, window, cx);
         }
     }
 
-    /// Puts `put` in the composer of `at` for the bytes in `range`.
+    /// Puts `put` in the composer of `at` for the bytes in `range`, and with
+    /// `and_space` a space behind it where the core says so.
     fn put_in(
         &mut self,
         at: MessagesAt,
         range: std::ops::Range<usize>,
         put: &Put,
+        and_space: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -918,7 +980,7 @@ impl Workspace {
         };
         let acct = model.acct;
         composer.update(cx, |state, cx| {
-            let spaced = space_after(state.value().as_bytes(), range.end);
+            let spaced = and_space && space_after(state.value().as_bytes(), range.end);
             state.set_selected_range(range.clone(), cx);
             let text = match put {
                 Put::Text(text) => text,
@@ -966,6 +1028,23 @@ impl Workspace {
         }
     }
 
+    /// Puts a pack's emoji at the caret of the composer of `at`, over what is
+    /// selected there.
+    pub(super) fn put_custom_emoji(
+        &mut self,
+        at: MessagesAt,
+        image: &PackImage,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(composer) = self.composer_at(at) {
+            let to = MentionTo::Emoji(image.uri.to_string());
+            let range = composer.read(cx).selected_range();
+            let put = Put::Mention(to, written(image));
+            self.put_in(at, range, &put, false, window, cx);
+        }
+    }
+
     /// `timeline::MentionSender`: mentions the sender of the focused panel's
     /// selected message at the caret of its composer, and goes there.
     pub(super) fn mention_sender(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -987,7 +1066,7 @@ impl Workspace {
             return self.refuse("Refused: the focused panel has no composer", cx);
         };
         let range = composer.read(cx).selected_range();
-        self.put_in(at, range, &put, window, cx);
+        self.put_in(at, range, &put, true, window, cx);
         self.focus_composer_at(at, window, cx);
     }
 
@@ -1015,7 +1094,7 @@ impl Workspace {
                     })
             }
             MentionTo::Room(of) => Self::timeline_entry(model, *of).map(|entry| entry.face.seed),
-            MentionTo::Everyone | MentionTo::Nobody => None,
+            MentionTo::Everyone | MentionTo::Nobody | MentionTo::Emoji(_) => None,
             MentionTo::Link(href) => {
                 let uri = MatrixUri::parse_link(href)?;
                 let id = std::str::from_utf8(uri.id()).ok()?;
@@ -1046,9 +1125,36 @@ impl Workspace {
         }
         let draft = self.draft_in(state, account, cx);
         let colours = self.mention_colours(account, room, &draft);
+        let uris = draft
+            .mentions
+            .iter()
+            .filter_map(|mention| match &mention.to {
+                MentionTo::Emoji(uri) => Some(uri.as_str()),
+                _ => None,
+            });
+        let acct = self.accounts.get(account).map(|model| model.acct);
+        let pictures: HashMap<String, Shown> = self
+            .draft_pictures(account, room, uris)
+            .into_iter()
+            .filter_map(|(uri, shown)| {
+                let to = MentionTo::Emoji(uri.to_owned());
+                Some((draft_text::token_id(acct?, &to), shown))
+            })
+            .collect();
         let t = &self.tokens;
         let (accent, selection) = (t.accent, t.selection);
         field.token(move |of, _, _| {
+            // A custom emoji is its picture, in a place as high as the line.
+            let picture = pictures.get(of.token().id().as_ref() as &str).cloned();
+            if let Some(picture) = picture.and_then(|shown| placed(shown, DRAFT_PICTURE)) {
+                return div()
+                    .h(of.line_height())
+                    .flex()
+                    .items_center()
+                    .rounded(RADIUS_CONTROL)
+                    .when(of.is_selected(), |d| d.bg(selection))
+                    .child(picture);
+            }
             let colour = colours
                 .get(of.token().id().as_ref() as &str)
                 .copied()
@@ -1298,6 +1404,17 @@ impl Workspace {
                         .into_any_element(),
                 ),
             ),
+            Choice::Picture { image, pack } => {
+                let shown = self.pack_picture(at.account, at.room, image.picture);
+                (
+                    placed(shown, 20.).map_or_else(|| sign(":"), Div::into_any_element),
+                    name(written(image), t.text)
+                        .flex_none()
+                        .max_w(gpui::relative(0.6))
+                        .into_any_element(),
+                    note(crate::emoji::text(pack.clone()).into_any_element()),
+                )
+            }
             Choice::Command(command) => (
                 sign("/"),
                 name(

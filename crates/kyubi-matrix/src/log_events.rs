@@ -262,11 +262,17 @@ pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
-/// An automatic read receipt or typing notice was carried out under the
-/// core's permit (D11, D61); `kind` is `read`, `typing` or `typing_stop`,
-/// `thread` whether a read receipt was for a thread's timeline, `public`
-/// whether it was public, and `sent` whether a request went out.
+/// The request of an automatic read receipt or typing notice went out under
+/// the core's permit (D11, D61); `kind` is `read`, `typing` or
+/// `typing_stop`, `thread` whether a read receipt was for a thread's
+/// timeline, and `public` whether it was public: a private one goes to the
+/// homeserver alone.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
+/// No request was needed for an automatic read receipt or typing notice:
+/// the receipt would not have moved on, or typing notices are off for the
+/// room, or none was on to end. `kind` and `thread` as for
+/// `account.receipt_sent`.
+pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
 /// `reason` is `read_only` or `setting_unread`.
@@ -289,6 +295,12 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A room's image packs were read from the account's store; `packs` counts
+/// them.
+pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
+/// The homeserver was asked for the older-named image packs; `rooms` counts
+/// the rooms asked about and `ok` says whether it answered.
+pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// A message's file was fetched to be saved, or not; `outcome` is
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
@@ -891,8 +903,12 @@ pub const EVENTS: &[EventDecl] = &[
             ("kind", "string"),
             ("thread", "boolean"),
             ("public", "boolean"),
-            ("sent", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_NOT_NEEDED,
+        level: "debug",
+        fields: &[("kind", "string"), ("thread", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_MARKED_READ,
@@ -918,6 +934,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS,
+        level: "debug",
+        fields: &[("packs", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS_ASKED,
+        level: "debug",
+        fields: &[("rooms", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_FILE,

@@ -16,7 +16,7 @@ use gpui::{
     relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
-use kyubi_core::appearance::{ThemeMode, ZoomStep};
+use kyubi_core::appearance::{LastInput, ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -28,6 +28,7 @@ use kyubi_core::layout::{
     NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, SidebarAnswer,
     SidebarEdit, Visibility,
 };
+use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
@@ -89,6 +90,7 @@ mod context_menu_tests;
 pub(crate) mod create_join;
 #[cfg(test)]
 mod create_join_tests;
+mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod dividers;
 mod draft_text;
@@ -134,6 +136,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+mod keys_mark;
 pub(crate) mod labels;
 mod layout_list;
 #[cfg(test)]
@@ -167,6 +170,7 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod page_turns;
 #[cfg(test)]
 mod palette_tests;
 mod paste_check;
@@ -237,6 +241,7 @@ pub(crate) use staged::Seat;
 mod start;
 mod status;
 pub(crate) mod status_bar;
+mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
@@ -499,6 +504,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The image packs of the rooms (`custom_emoji.rs`).
+    packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
     /// A message being forwarded (`forward.rs`).
@@ -533,6 +540,8 @@ pub struct Workspace {
     /// Each timeline panel's list and each shown timeline's paging watch
     /// (`timeline_list.rs`).
     lists: timeline_list::TimelineLists,
+    /// When the accounts' requests for older rows go (D332).
+    page_turns: page_turns::PageTurns,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
     /// The members or threads at the side of the timeline panels.
@@ -552,6 +561,8 @@ pub struct Workspace {
     data_revision: u64,
     /// The shortcuts of this frame's bound elements (`select.rs`).
     frame_keys: select::FrameKeys,
+    /// What has the keyboard focus, and whether a key put it there.
+    focus_came: (Option<gpui::WeakFocusHandle>, LastInput),
     /// The feature modules' gate state for each account.
     features: FeatureState,
     /// The new-tab panels' context keys and filters (`new_tab.rs`).
@@ -778,6 +789,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
             viewer: None,
@@ -792,6 +804,7 @@ impl Workspace {
             timeline_ui: HashMap::new(),
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
+            page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
             threads: threads::ThreadsUi::default(),
             sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
@@ -800,6 +813,7 @@ impl Workspace {
             recoveries: HashMap::new(),
             data_revision: 0,
             frame_keys: select::FrameKeys::default(),
+            focus_came: (None, LastInput::Pointer),
             features: FeatureState::default(),
             new_tabs: new_tab::NewTabs::default(),
             browsers: HashMap::new(),
@@ -1085,6 +1099,9 @@ impl Workspace {
             self.lists.remeasure();
             self.threads.remeasure();
             self.focused.remeasure();
+            if let Some(picker) = &self.emoji_picker {
+                picker.remeasure(cx);
+            }
             self.search.remeasure();
             for editor in self.editors.values() {
                 editor.remeasure();
@@ -2860,6 +2877,10 @@ impl Workspace {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
+                        plain_label: matches!(
+                            self.panel_kind(p),
+                            PanelKind::View(_) | PanelKind::Kept(_)
+                        ),
                         preview: self.layout.is_preview(p),
                         model: self.panel_model(p, cx),
                     })
@@ -2999,9 +3020,11 @@ impl Workspace {
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
             });
+        let veil = self.veil(id);
         if drawn == Drawn::Strip {
             return group
                 .children(self.render_strip(id, panels, active, within))
+                .children(veil)
                 .into_any_element();
         }
         group = group.child(self.render_tabs(id, panels, active, cx));
@@ -3184,6 +3207,9 @@ impl Workspace {
                 .on_action(cx.listener(|this, _: &composer::PickEmoji, w, cx| {
                     this.pick_emoji(w, cx);
                 }))
+                .on_action(cx.listener(|this, _: &composer::PickSticker, w, cx| {
+                    this.pick_sticker(w, cx);
+                }))
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
                 }))
@@ -3328,7 +3354,7 @@ impl Workspace {
             };
             group = group.child(body.children(acting).children(self.render_landing(id)));
         }
-        group.into_any_element()
+        group.children(veil).into_any_element()
     }
 
     /// Account `account`'s marker (accounts-and-crypto.md, Account
@@ -3849,8 +3875,7 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.focus_dock(d));
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDock, w, cx| {
-                let d = Self::dock(a.side);
-                this.edit(w, cx, |l| l.toggle_dock(d));
+                this.press_dock(Self::dock(a.side), w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDockAutoHide, w, cx| {
                 let d = Self::dock(a.side);
@@ -4188,10 +4213,19 @@ impl Render for Workspace {
                 this.sort_log(log_view::Press::Reverse, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::SelectAll, _, cx| {
-                this.select_all_log(cx);
+                this.select_log_by_key(log_select::Act::All, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
-                this.select_log_to(a.seq, cx);
+                this.select_log_to(a.seq, a.beside, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::MarkRecord, _, cx| {
+                this.mark_log(a.seq, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::Mark, _, cx| {
+                this.select_log_by_key(log_select::Act::Mark, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ClearMarks, _, cx| {
+                this.select_log_by_key(log_select::Act::Clear, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
                 this.select_log_field(a.field, cx);
@@ -4208,7 +4242,7 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
-                this.log_range(cx);
+                this.select_log_by_key(log_select::Act::Range, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleDetail, _, cx| {
                 this.toggle_log_detail(cx);
@@ -5381,6 +5415,10 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
+                this.packs_loaded(index, room, packs, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                 this.pins.apply(index, event);
                 None
@@ -5513,6 +5551,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.packs.ask_again(index);
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);

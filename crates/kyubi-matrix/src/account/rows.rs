@@ -23,9 +23,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
 use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -49,6 +51,7 @@ use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
+use crate::markdown::EMOTICON;
 use crate::storage::AcctId;
 use crate::typed_links::typed_links;
 
@@ -242,8 +245,6 @@ pub enum ContentKind {
     Poll,
     /// matrix-sdk-ui's `MsgLikeKind::LiveLocation`.
     LiveLocation,
-    /// matrix-sdk-ui's `MsgLikeKind::Sticker`.
-    Sticker,
     /// matrix-sdk-ui's `TimelineItemContent::CallInvite`.
     CallInvite,
     /// matrix-sdk-ui's `TimelineItemContent::RtcNotification`.
@@ -257,7 +258,6 @@ impl ContentKind {
         match self {
             Self::Poll => "poll",
             Self::LiveLocation => "live_location",
-            Self::Sticker => "sticker",
             Self::CallInvite => "call_invite",
             Self::RtcNotification => "rtc_notification",
         }
@@ -311,6 +311,10 @@ pub struct Reaction {
     pub count: usize,
     /// Whether the account itself did.
     pub own: bool,
+    /// The picture the key names, when the key is the address of one
+    /// (MSC4027, D510): it is drawn in place of the key, which nothing
+    /// shows.
+    pub image: Option<PreviewKey>,
     /// The others who did, in the order their reactions came: those whose
     /// profiles are read from the account's store, where the readers are
     /// (`account::readers`); empty elsewhere.
@@ -525,9 +529,12 @@ pub struct RowSource {
     /// HTML and the core finds a web address in it (MT-1 to MT-5): the text
     /// `kyubi-ui` draws with links in it (D266).
     pub addressed: Option<Arc<str>>,
-    /// The image of an image message (`m.image`), as its preview is asked
-    /// for and drawn (`previews.rs`).
+    /// The image of an image message (`m.image`) or a sticker, as its
+    /// preview is asked for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
+    /// The custom emoji in `html` or `caption_html` (D510), each picture
+    /// once.
+    pub emoji: Arc<[RowEmoji]>,
     /// The file of a media message (audio, file, image, video), as it is
     /// asked for to be saved or viewed (`downloads.rs`).
     pub file: Option<RowFile>,
@@ -541,8 +548,27 @@ pub struct RowSource {
     pub unsent: Option<Unsent>,
 }
 
-/// An image message's image, by what the event declares of it. The sender
-/// sets it all, so it is a hint for the layout and a label, never trusted.
+/// A custom emoji's picture in a message's HTML.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RowEmoji {
+    /// The picture's address, as the HTML gives it: what `kyubi-ui` finds it
+    /// by in the message.
+    pub uri: Arc<str>,
+    /// Which picture, for asking for it.
+    pub preview: PreviewKey,
+}
+
+impl std::fmt::Debug for RowEmoji {
+    /// Without the address.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowEmoji")
+            .field("preview", &self.preview)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An image message's or a sticker's image, by what the event declares of
+/// it. The sender sets it all, so it is a hint for the layout and a label, never trusted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowImage {
     /// Which image, for asking for its preview.
@@ -554,6 +580,9 @@ pub struct RowImage {
     pub bytes: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
+    /// Whether it is a sticker (`m.sticker`), which is drawn smaller and
+    /// whose body describes it.
+    pub sticker: bool,
 }
 
 /// A media message's file, by what the event declares of it. The sender sets
@@ -1266,8 +1295,9 @@ fn own_content(content: &TimelineItemContent) -> RowContent {
                     sent_as: SentAs::of(msgtype),
                 },
             },
-            MsgLikeKind::Sticker(_) => RowContent::Typed {
-                kind: ContentKind::Sticker,
+            MsgLikeKind::Sticker(sticker) => RowContent::Message {
+                body: sticker.content().body.clone(),
+                sent_as: SentAs::Text,
             },
             MsgLikeKind::Poll(_) => RowContent::Typed {
                 kind: ContentKind::Poll,
@@ -1308,12 +1338,15 @@ fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
 
 /// An event's source, as the account's own client holds it.
 fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
+    let (html, caption_html) = (html_body(event), caption_html(event));
+    let emoji = html.as_ref().or(caption_html.as_ref());
     RowSource {
         original: event.original_json().map(json_text),
         latest_edit: event.latest_edit_json().map(json_text),
         encrypted: event.encryption_info().is_some(),
-        html: html_body(event),
-        caption_html: caption_html(event),
+        emoji: emoji.map_or_else(Arc::default, |html| emoji_in(keys, html)),
+        html,
+        caption_html,
         addressed: addressed(event),
         image: image(keys, event),
         file: file(keys, event),
@@ -1352,6 +1385,42 @@ fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
     (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
 }
 
+/// The custom emoji in `html`: each `img` that names the emoji attribute,
+/// whatever its value, and has a Matrix content address (D510).
+fn emoji_in(keys: &Keys, html: &str) -> Arc<[RowEmoji]> {
+    if !names(html, EMOTICON) {
+        return Arc::default();
+    }
+    let mut found: Vec<RowEmoji> = Vec::new();
+    for token in crate::html::tokens(html) {
+        let HtmlToken::Open { tag, attrs } = token else {
+            continue;
+        };
+        if tag != "img" || !attrs.iter().any(|attr| attr.name == EMOTICON) {
+            continue;
+        }
+        let Some(src) = attrs.into_iter().find(|attr| attr.name == "src") else {
+            continue;
+        };
+        if found.iter().any(|emoji| *emoji.uri == *src.value) {
+            continue;
+        }
+        if let Some(preview) = picture(keys, &src.value) {
+            found.push(RowEmoji {
+                uri: Arc::from(src.value),
+                preview,
+            });
+        }
+    }
+    found.into()
+}
+
+/// The small picture at `address`, when that is a Matrix content address.
+pub(super) fn picture(keys: &Keys, address: &str) -> Option<PreviewKey> {
+    kyubi_core::ids::MxcUri::parse(address).ok()?;
+    Some(keys.preview(PreviewFiles::small(OwnedMxcUri::from(address))))
+}
+
 /// What stands for a message that may hold a spoiler where nothing has read
 /// its formatted body, or where a view cannot reveal the spoiler.
 pub const SPOILER_TEXT: &str = "Message with a spoiler";
@@ -1362,10 +1431,14 @@ pub const SPOILER_TEXT: &str = "Message with a spoiler";
 /// text that merely mentions the name passes it too, which only hides
 /// more.
 pub fn may_hold_spoiler(html: &str) -> bool {
-    const NAME: &[u8] = b"data-mx-spoiler";
+    names(html, "data-mx-spoiler")
+}
+
+/// Whether `html` holds `name` anywhere, in any ASCII case.
+fn names(html: &str, name: &str) -> bool {
     html.as_bytes()
-        .windows(NAME.len())
-        .any(|w| w.eq_ignore_ascii_case(NAME))
+        .windows(name.len())
+        .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
 }
 
 /// A message's text for a view that quotes it and cannot reveal a spoiler,
@@ -1378,6 +1451,15 @@ pub(crate) fn quoted_text(message: &MessageType) -> String {
         SPOILER_TEXT.to_owned()
     } else {
         message.body().to_owned()
+    }
+}
+
+/// [`quoted_text`] of a message, or a sticker's description; `None` for
+/// anything else.
+pub(crate) fn quoted(content: &TimelineItemContent) -> Option<String> {
+    match content.as_message() {
+        Some(message) => Some(quoted_text(message.msgtype())),
+        None => content.as_sticker().map(|s| s.content().body.clone()),
     }
 }
 
@@ -1418,32 +1500,58 @@ fn addressed(event: &EventTimelineItem) -> Option<Arc<str>> {
     (!typed_links(text).is_empty()).then(|| Arc::from(text))
 }
 
-/// The image of an image message.
+/// The image of an image message or a sticker.
 fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
-    let message = event.content().as_message()?;
-    let MessageType::Image(content) = message.msgtype() else {
-        return None;
+    let content = event.content();
+    let (source, info, captioned, sticker) = if let Some(sticker) = content.as_sticker() {
+        let content = sticker.content();
+        let source = MediaSource::from(content.source.clone());
+        (source, Some(&content.info), false, true)
+    } else {
+        let MessageType::Image(content) = content.as_message()?.msgtype() else {
+            return None;
+        };
+        let captioned = content.caption().is_some();
+        let source = content.source.clone();
+        (source, content.info.as_deref(), captioned, false)
     };
-    let info = content.info.as_deref();
     let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
     Some(RowImage {
         preview: keys.preview(PreviewFiles {
-            image: content.source.clone(),
+            pending: event.is_local_echo() && unsent(&source),
+            image: source,
             bytes,
             thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
             thumbnail_bytes: thumbnail.and_then(|info| info.size).map(u64::from),
-            pending: event.is_local_echo() && unsent(&content.source),
+            small: false,
         }),
         size: info.and_then(|info| side(info.width).zip(side(info.height))),
         bytes,
-        captioned: content.caption().is_some(),
+        captioned,
+        sticker,
     })
 }
 
-/// The file of a media message.
+/// The file of a media message or a sticker.
 fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
+    if let Some(sticker) = event.content().as_sticker() {
+        let content = sticker.content();
+        let bytes = content.info.size.map(u64::from);
+        return Some(RowFile {
+            file: keys.file(SentFile {
+                source: MediaSource::from(content.source.clone()),
+                name: content.body.clone(),
+                bytes,
+                pending: false,
+            }),
+            kind: FileKind::Image,
+            name: Arc::from(content.body.as_str()),
+            bytes,
+            captioned: false,
+        });
+    }
     let message = event.content().as_message()?;
     let (kind, source, name, bytes, captioned) = match message.msgtype() {
         MessageType::Image(content) => (
@@ -1692,7 +1800,7 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
         });
     };
     let (sender_name, _, face) = person(keys, &event.sender, &event.sender_profile);
-    let body = event.content.as_message().map(|m| quoted_text(m.msgtype()));
+    let body = quoted(&event.content);
     Some(ReplyPreview {
         sender: Some(keys.user(&event.sender)),
         sender_name,
@@ -1712,6 +1820,7 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             key: key.clone(),
             count: senders.len(),
             own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+            image: picture(keys, key),
             others: Vec::new(),
         })
         .collect()

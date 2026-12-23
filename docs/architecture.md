@@ -5143,6 +5143,47 @@ away.
   endpoint. The snapshot's rows still stand in the order the table is
   sorted by, which tells little.
 
+### D157. The log's rows are chosen as files in a file list are (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that a click with `ctrl` (`cmd` on macOS)
+add or remove one row of the log viewer, beside the click with `shift`
+that D155 has, so that records that do not stand together can be copied
+at once. This amends what D155 says of a range under another order.
+
+- **The clicks.** A click chooses its row alone. With `ctrl` it adds the
+  row to the chosen ones, or takes it off, and changes no other row.
+  With `shift` it chooses the rows from the one the cursor is on, which
+  is the one clicked last or the one the keys moved to, to this one in
+  place of all others; a second click with `shift` draws that range anew
+  from the same start. With `ctrl` and `shift` the range is chosen
+  beside the rows chosen already. This is what the file lists of Windows
+  and most of Linux do; the Finder adds the range without `ctrl` as well
+  (**proposed**).
+- **The keys**, as in the member list (D473). `x` (`log::Mark`) marks
+  the selected row, and once something is marked the arrows, `j` and `k`
+  move without changing what is chosen; `x` then adds the row they are
+  on or takes it off. `v` opens a range beside the marked rows, a second
+  `v` drops it, and `x` keeps it. `u` (`log::ClearMarks`) goes back to
+  the one row the keys are on (**proposed**).
+- **What a copy takes**: the chosen rows, in the table's order. With
+  none chosen, which a click with `ctrl` on the only one gives, it is
+  refused.
+- **Under a new listing** the chosen records stay chosen, whatever the
+  table is sorted by, and no record joins them by itself. One the filter
+  or the ring drops is no longer chosen, so nothing is copied that the
+  table does not list. A range whose start is dropped, or whose table is
+  sorted anew, ends with its rows chosen as marked ones. (D155 kept the
+  range's last row alone.) Where the row the keys are on is dropped,
+  they go on from the first chosen row left, so a screen reader always
+  has a row to say while any is chosen.
+- **Following.** The newest record is followed only while it is the one
+  row chosen by itself.
+
+The decision is the core's (`kyubi-core::log_select`, component 59 of
+[verification.md](verification.md)).
+
+Reason: the owner's request, and the habit every file list has taught.
+
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the
@@ -5802,7 +5843,7 @@ Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
 
-### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
+### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed; the order for a query superseded by D550 on 2026-12-23)
 
 The owner said on 2026-12-21 that the command palette had no clear use:
 obvious commands such as opening the settings were not to be found, and
@@ -7484,6 +7525,70 @@ and kyubi sends its read receipts, since it has focus (B275).
 Not chosen: keeping `into`'s tab in front, which leaves what stands
 there undisturbed, but is not what the user was reading.
 
+### D332. The requests one gesture causes take turns from one queue, whatever frames they come in (proposed)
+
+[D11](#decision-records) wants jitter between the accounts one user
+action makes act. A drag of a window or a divider is one action and
+spans many frames, and each frame knows only its own requests, so two
+accounts whose panels reached the start of their rows in different
+frames asked at once (bug B55).
+
+- **One queue for a workspace**, held and decided in the core
+  (`kyubi_core::timing::TurnQueue`,
+  [verification.md §11](verification.md#11-timing-schedule), TM-11 to
+  TM-25). It remembers each account's latest turn and last send.
+- **The rule.** An account that has a turn to come goes with it.
+  Otherwise its turn is the later of now and a random gap after the
+  latest turn or send of any other account, so it goes at once when the
+  others have been quiet that long. Two accounts' turns are then never
+  closer than the least gap, and a turn given does not move.
+- **When the wait ends**, the queue is asked again whether to send. It
+  says to wait on only when another account sent less than the least gap
+  ago, as when a stall ends several timers together. The account waits
+  that long, and after the wait it asks, by the clock as it then stands,
+  for a new turn. So the requests that took a turn keep the least gap
+  from every other account's before them, however late the timers are.
+- **What takes a turn**: every request for older rows a workspace makes,
+  the page after an answer included. So does a request that a selection
+  causes once an answer has come, such as going to a pin or a search
+  result. The one exception is a request made in the handler of a key
+  press or a click itself, in one account: it goes at once, and the
+  queue notes it, so that the others keep their distance from it
+  ([verification.md §36](verification.md#36-timeline-list), reading 42).
+- **What it costs.** An account alone never waits. With others, a
+  request waits up to the greatest gap for each account ahead of it and
+  once more: with the five seconds of
+  [Q378](open-questions.md#for-the-user), the third account of a drag up
+  to ten seconds, as in a fan-out of three it was up to fifteen. Two
+  accounts that both load page after page take turns, one to five
+  seconds between the pages, where each went at its own pace. That
+  bounds one asking. A request that is refused when its wait ends waits
+  out the rest of the least gap and then as long as a new asking takes,
+  and nothing bounds how often: in particular, key presses in one
+  account that send requests faster than the least gap can hold another
+  account back while they go on.
+- **Within one profile**, since a workspace holds one profile's accounts
+  (D240). D134 promises no unlinkability there and keeps the gaps of a
+  schedule that exists; this is one. So the order of the accounts is not
+  random: the one asked about first goes first, which may be the same
+  one at every gesture.
+
+`fan_out_schedule` stays for an action whose accounts are known
+beforehand.
+
+Built on 2026-12-23 (`kyubi-ui`'s `workspace/page_turns.rs`). The first
+screen of a timeline that opens is not among these requests: its actor
+loads it at once (bug B472, open).
+
+Reason: the frame is GPUI's unit and says nothing about what the user
+did, and only something that remembers the turns can keep a distance
+between them.
+
+Not chosen: collecting the requests of a gesture until it ends and then
+making one fan-out, which leaves blank rows for as long as the user
+drags and needs a rule for when a gesture ends; and a timer for each
+account alone, which spreads the requests and rules nothing out.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -8788,6 +8893,48 @@ came back as a tab that said "Unavailable view" and could only be closed
 What it shows the server: one request for a space's rooms after a start,
 for each space browser left open, from the account that had it open.
 
+### D491. A dock's button always shows or hides the dock (accepted)
+
+2026-12-23. In a window too small for a dock beside the centre's least
+size, the dock yields: it is drawn over the centre, and only while it
+has the focus (LT-23). The dock's button in the window bar, its key and
+the *Show the dock* entry of its menu changed only the stored
+visibility. In such a window, and for an auto-hide dock in any, nothing
+on screen changed with them, and the button was lit for a dock that
+nobody saw (B493). A newcomer with a small window could not open the
+room list with the mouse.
+
+`workspace::ToggleDock` now goes by what is drawn:
+
+- **A dock that is not drawn is drawn.** With no group zoomed it is
+  shown beside the centre where there is room, and the focus stays where
+  it is, as before. Otherwise it gets the focus: that ends a zoom and
+  draws the dock, over the centre where it has no room or is an
+  auto-hide dock.
+- **A dock that is drawn goes away**, and so does one whose group fills
+  the window by a zoom, which ends the zoom. A dock that stands beside
+  the centre, or would without the zoom, is hidden. An auto-hide dock,
+  and one that yields, hands the focus back to the centre and keeps its
+  stored visibility: an auto-hide dock stays one, and a dock that
+  yielded comes back beside the centre once the window has grown.
+- **A press speaks of its own dock.** A left dock that comes in can make
+  the right one yield, by LT-23's order; the right dock's button brings
+  that one back.
+- **A dock with no panel** has nothing to draw, and the press is
+  refused.
+
+The button is lit, and the menu says *Hide*, exactly while the dock is
+drawn. A dock counts as drawn while one of its groups fills the window
+by a zoom. The core decides which of these a press is.
+
+One thing is left as it is: a hidden dock that is looked at in a window
+too small for it stays stored as shown once it is put away, since the
+core does not remember what it was before. It comes back beside the
+centre when the window grows, and one more press hides it.
+
+Reason: D200. A button that does nothing one can see is broken, whatever
+it did to the layout.
+
 ### D492. Notices are fainter, and a menu points at what it is for (accepted)
 
 2026-12-23. The owner asked for both.
@@ -8803,6 +8950,31 @@ for each space browser left open, from the account that had it open.
   place, else left of it, else under it, else over it, whichever is the
   first with room for the whole menu and its tip. Where no side has
   room, it stays inside the window and has no tip.
+
+### D493. The focused group may go without a frame, or dim the others (accepted)
+
+2026-12-23. The owner asked for both. `appearance.focus_border` gets two
+more values beside `room`, `accent` and `neutral` (D117, D141):
+
+- **`off`**: no group has a frame. The tab bar's colour and the status
+  bar still say which group has the focus.
+- **`dim`**: no group has a frame either, and while a group of a split
+  centre has the focus, the centre's other groups are drawn dimmer. With
+  the focus in a dock nothing is dimmed: no group of the centre is the
+  one to look at then, and dimming all of them would say that nothing
+  there can be read.
+
+In a high-contrast theme nothing is drawn faint (D400), so there `dim`
+draws the frame in the theme's `accent` instead and dims nothing. `off`
+stays off: the user chose it by name.
+
+A group is dimmed by a veil of the panel's own background over it at 35%
+(**proposed**), so colours lose strength evenly. Text on it keeps a
+contrast of 5.3:1 or more (computed 2026-12-23 from the light and the
+dark theme), and the muted text about 3:1, which is under the 4.5:1 it
+has elsewhere: a dimmed group is one the user is not reading, and a
+high-contrast theme dims nothing. The veil takes no press and has no
+node in the accessibility tree.
 
 ### D494. The title bar has back and forward buttons, and the profile's name in its colour (accepted)
 
@@ -8822,11 +8994,76 @@ for each space browser left open, from the account that had it open.
 - **A jump from a text field leaves the draft there and puts the caret
   in the composer it arrives at**, so that typing goes on. While a
   dialog or another layer holds the keys, a jump is refused and says so.
+- **A button that leads nowhere is grey**: back at the first place, and
+  forward at the last.
 - **The switcher's button is the profile's name on a tint of its
   identity colour**, with a border and text of that colour, as the mark
   of an encrypted room is drawn. The square with two letters that D240's
   button had looked like the picture of an account, which a profile does
   not have. The switcher's list draws its names the same way.
+
+### D495. A mark for the row the keys are on, only while keys are used (accepted)
+
+2026-12-23. In the navigator and the inbox the keys move a selection
+that is not the room that is open, so the row they are on needs a mark
+of its own. It was an outline in the `focus_ring` colour, drawn after a
+click too. The owner found it distracting and agreed to this instead, on
+the condition that it cannot be taken for the bars drawn elsewhere:
+
+- **The mark is a small wedge at the row's left edge that points at the
+  row**, in the `focus_ring` colour. Every bar in the window says whose
+  a thing is, in that thing's identity colour: the open room's row, the
+  space shown, a room's header, a composer. The wedge differs from them
+  by its shape and by its colour. On the row of the open room it stands
+  past that row's bar, so both can be seen.
+- **It is drawn only while the list has the focus and the last input was
+  a key.** A press or a move of the mouse takes it away, and the next
+  key brings it back. The selected row keeps its quiet background either
+  way.
+- **A text field has its outline only where a key put the focus there.**
+  After a press of the mouse the caret says enough, and what is typed
+  then does not bring the outline. Where the app moves the focus itself,
+  the input that made it do so counts.
+- **A high-contrast theme keeps the full outlines**, of the row and of
+  the field, whichever input was last (D400).
+
+A screen reader is told the row the keys are on in every case. Lists in
+which the selected row is filled in the `selection` colour, and nothing
+else is, have no wedge: the fill is their mark.
+
+### D496. A tab carries its account as a badge, and its bar is the room's colour and then the account's (accepted; the sizes are proposed)
+
+2026-12-23. The owner asked for both. A group whose tabs are of more
+than one account showed the account's avatar beside the room's (D92),
+two pictures of one size of which neither said which was which.
+
+- **The account's avatar is a badge on the lower right corner of the
+  room's**, or of the person's or the space's the tab shows. It is 11 px
+  on a picture of 18 px, reaches 4 px past the corner, and a gap in the
+  tab's own colour keeps the two apart. It has one letter where the
+  account has no picture: two are unreadable at that size.
+- **The bar over the shown tab is split in the middle**: its first half
+  in the room's colour, its second in the account's, with a switch of
+  its own, `appearance.identity_colours.tab_account_indicator`, on by
+  default (D116). With it off, or before the account's user ID is known,
+  the whole bar is the room's.
+- **Only where the group's tabs are of more than one account**, as the
+  avatar was: elsewhere every badge would be the same.
+
+"On screen" and the thread's strip show the account alone and keep its
+whole avatar. The inbox shows both side by side and is to take the same
+badge (`TODO.md`).
+
+### D497. A member's identity is told in their profile, not under the member list (accepted)
+
+2026-12-23. The member list ended in a line about the identity of the
+selected member, such as "Identity not verified by this account". The
+owner did not know what it was about, since it named nobody and stood
+far from the row it meant. It is gone, and with it the command that read
+it and the snapshot's `identity` of a members view (automation protocol
+61). The person panel (D440), one click away, says it in a sentence that
+names the person and follows each change by itself. The list never told
+that a verified person's identity had changed; the person panel does.
 
 ### D269. Matrix links and names typed as text are links (accepted; the choices listed as proposed are proposed)
 
@@ -9620,6 +9857,172 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for stickers and custom emoji, reactions
+included. Until then a sticker was a line of text, a custom emoji in a
+message was `[image: name]`, and a custom reaction was its raw `mxc://`
+address.
+
+- **What counts.** A sticker is an `m.sticker` event. A custom emoji in
+  a message is an `img` of the formatted body that has the attribute
+  `data-mx-emoticon`, whatever its value, and an `mxc://` source
+  ([Matrix 1.20, image packs](https://spec.matrix.org/v1.20/client-server-api/#image-packs),
+  read 2026-12-23). A custom reaction is an `m.annotation` whose key is
+  a valid `mxc://` address
+  ([MSC4027](https://github.com/matrix-org/matrix-spec-proposals/pull/4027),
+  open on 2026-12-23, and what Cinny and Sable send). An `img` without
+  the attribute stays `[image: name]`.
+- **The same gate, cache and route as a picture in a message** (D190).
+  The core's `media_loads` answers for each, by the room it is shown in,
+  so `privacy.media.autoload`, `privacy.media.autoload_other_servers`
+  and the homeserver's preview policy hold for them too. Nothing is
+  fetched that was not drawn, and only through the account that shows
+  it. A custom emoji is made from the homeserver's 320 × 240 thumbnail
+  and a sticker from the 800 × 600 one, so both stand still
+  (**proposed**; moving ones are in `TODO.md`).
+- **Named wherever it is not seen.** A custom emoji is `:name:` in a
+  copy, a label, a snapshot, a quote and the message list's preview, and
+  in the message itself while its picture is held back or failed. Its
+  name is the `title` of the `img`, or else its `alt`, without colons at
+  the ends. A sticker is called by its description. A reaction carries
+  no name the SDK gives out, so kyubi takes the one the first pack of
+  D511's order gives the same picture, and else says "custom emoji".
+  kyubi never shows, speaks or puts in a snapshot the address of a
+  picture.
+- **Size** (**proposed**). A custom emoji is as high as the line it
+  stands in, and takes a square place there however wide it is, so that
+  a picture coming in moves no text. A sticker is at most 160 design
+  pixels a side.
+
+Reason: a picture in a line of text is a picture fetched from a server a
+stranger chose. The rules the user set for pictures would mean little if
+a one-line message could go round them.
+
+### D511. Which image packs an account has, and in what order (accepted; the choices listed as proposed are proposed)
+
+- **Where they come from.** In this order, each pack once, at its first
+  place: the account's own pack, the packs it enabled for every room,
+  those of the room the panel shows, and those of the spaces the room is
+  in. The last three are the specification's order, which matrix-sdk
+  0.20.1's `matrix_sdk_ui::image_packs` answers with. A thread takes its
+  room's.
+- **The older names are read too.** Image packs reached the
+  specification with Matrix 1.19. On 2026-12-23 Cinny and Sable still
+  wrote the names of the proposal's older form: `im.ponies.room_emotes`
+  in rooms, and `im.ponies.emote_rooms` and `im.ponies.user_emotes` in
+  account data. Without them most packs in use would be missing, so
+  kyubi reads both. Where one pack is there under both names, its images
+  are the specification's; a pack without images counts for nothing
+  under either. One enabled for every room under either name is enabled,
+  whichever name its images are under. kyubi writes neither.
+- **One small request of its own** (**proposed**). The SDK's room list
+  asks for the specification's packs and cannot be told to ask for the
+  older ones, so kyubi asks for those itself, with one sliding sync
+  request for the room, its spaces and the rooms with a pack enabled for
+  every room, which asks for that one event type and no messages. It
+  goes out when a picker opens, the `:` menu first opens, or a custom
+  reaction is first drawn in a room, and again only after ten minutes.
+  One that only a drawn reaction causes waits a random moment of up to a
+  second, so that two accounts that show one room do not ask together.
+  An account that is not connected does not ask, and asks once it is.
+  Where the request fails, the specification's packs are listed alone.
+- **What a pack is for.** An image is an emoji, a sticker or both: as
+  the image says (the older form), or else as its pack says, and both
+  where neither does.
+
+Reason: packs belong to rooms, and which one a name means must not
+depend on what arrived first. The order is the core's
+([verification.md §118](verification.md#118-image-packs)).
+
+### D512. Sending custom emoji and stickers (accepted; the choices listed as proposed are proposed)
+
+- **One picker** (**proposed**). `secondary-e` opens the emoji picker,
+  which lists the packs' emoji by pack behind the recent ones, and
+  `secondary-e` again, or a click on "Stickers", turns it to the
+  stickers. A sticker is sent as soon as it is taken, as an answer to
+  the reply target if there is one, and leaves the draft alone. The
+  picker for a reaction has emoji only. The `:` menu offers a pack's
+  emoji beside Unicode's, with the pack's name.
+- **In the draft** a custom emoji is one unit like a mention (D410), and
+  belongs to the account whose pack it is from: it is never sent through
+  another. A message to several rooms and a forwarded one take it as
+  `:name:`, since those can leave through other accounts and to rooms
+  that never saw the pack (**proposed**).
+- **What goes out.** In a message, the `img` the specification gives,
+  with the picture's address, its name and a height of 32, and `:name:`
+  in the plain body. A sticker has the picture's address, its
+  description and the size the pack states; a file name or anything else
+  a pack's `info` holds is left out. A reaction is the address alone.
+  All go through the checks of any message: read-only rooms (D350), the
+  send-as question and the draft's rules.
+- **What it gives away.** The address of a picture says which pack it is
+  from to who knows that pack, so an emoji from one room used in another
+  can show there that the account is in the first. The picker names the
+  pack it is from. The picture itself is never encrypted, also in an
+  encrypted room, where the homeserver can tell from the fetches which
+  one was shown; the picker says so there, as the specification asks.
+- **Not built.** Making and editing packs, enabling one for every room,
+  and the name a reaction could carry (MSC4027's `shortcode`), which
+  matrix-sdk 0.20.1 has no way to send. They are in `TODO.md`.
+
+Reason: Discord and Cinny users expect both in the emoji picker. One key
+that turns the picker over is one key to learn, and needs no further
+button in a composer that has little room.
+
+### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that the palette's search order was broken:
+`logs` listed "Open accounts" and "Add an account" before "Open the
+log", and after it eight commands that have nothing to do with a log.
+The palette matched one string for each command, its title, the words
+that find it, its group and its action's name in a row, letter by letter
+(KT-9). `logs` was thus in "log out ... accounts" and in "close this
+group", most of these scored the same, and equal scores stand in the
+table's order. This replaces what D165 says of a query's order; its
+order with nothing typed stands.
+
+- **Words, not letters** (**proposed**). What is typed is cut into
+  terms, and a title and its finding words into words, at spaces and
+  punctuation; letters, digits and symbols such as an emoji stay. The
+  hidden words that find a command are its own in the table, its group's
+  and its action's name, without the module before it: `work` must not
+  list each command whose action is `workspace::`. A command fits when
+  every term fits one of its words, in any order: `log open` finds "Open
+  the log".
+- **How well a term fits a word** (**proposed**). Best when the word
+  starts with it, the whole word or not, since a word is searched for
+  while it is typed: `in` must not list each title with that preposition
+  before "Invite someone to this room". Then when it is the word with a
+  plural's `s` or `es` after it, for words of three letters or more, so
+  that `logs` finds "log". Last when it stands inside the word, for
+  terms of two letters or more, and in a title only.
+- **What is seen comes first** (**proposed**). The two better ways in a
+  title each come before both in a hidden word, and those before a term
+  inside a title's word: 5, 4, 3, 2 and 1. A command's grade is the sum
+  over the terms, each by its best word.
+- **Equal grades** (**proposed**). First the commands whose title begins
+  with the terms in the order typed, each at the start of its word, so
+  that `close` finds "Close this tab" before "Open or close the selected
+  message's details"; then those whose title has them so further on;
+  then the table's order.
+- **Scattered letters are the last resort** (**proposed**). Only when no
+  command fits are the commands listed as before, by KT-9 to KT-11 over
+  the one string, so that `opnlog` and a slip of the finger still find
+  something. They never stand beside a command that fits. A query with
+  `::` in it is an action's name and is looked for this way at once.
+- **The core decides** (D15), in `kyubi_core::command_search`
+  ([verification.md §122](verification.md#122-the-palettes-order)). The
+  shell folds case and cuts the texts into words (EX-3).
+- **Other lists keep their order.** The quick switcher, the navigator's
+  filter and the pickers match one short name, where a name that has the
+  letters together already comes first (KT-11).
+
+Reason: the owner's report. VS Code's palette also matches words and
+runs of letters and not scattered ones. Hidden words were added so that
+"preferences" finds "Open settings", and must not outrank a title that
+says what was typed.
 
 ### D600. How thick the icons' lines are is a setting (accepted)
 

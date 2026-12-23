@@ -590,22 +590,28 @@ fn the_picker_puts_an_emoji_at_the_caret(cx: &mut TestAppContext) {
     w.typed("ab");
     w.keys("left secondary-e");
     let open = w.picker().expect("a picker");
-    assert_eq!((open.of, open.category), ("composer", Some("Common")));
-    assert_eq!(open.selected, Some("👍"));
+    assert_eq!(
+        (open.of, open.category.as_deref()),
+        ("composer", Some("Common"))
+    );
+    assert_eq!(open.selected.as_deref(), Some("👍"));
     assert!(open.listed > 1800, "{}", open.listed);
     w.keys("ctrl-pagedown");
     let smileys = w.picker().expect("a picker");
-    assert_eq!(smileys.category, Some("Smileys and emotion"));
-    assert_eq!(smileys.selected, Some("😀"));
+    assert_eq!(smileys.category.as_deref(), Some("Smileys and emotion"));
+    assert_eq!(smileys.selected.as_deref(), Some("😀"));
     w.keys("right down up left");
     assert_eq!(w.picker(), Some(smileys));
     w.keys("ctrl-pageup up");
-    assert_eq!(w.picker().expect("a picker").category, Some("Common"));
+    assert_eq!(
+        w.picker().expect("a picker").category.as_deref(),
+        Some("Common")
+    );
 
     w.typed("party pop");
     let found = w.picker().expect("a picker");
-    assert_eq!((found.category, found.query_chars), (None, 9));
-    assert_eq!(found.selected, Some("🎉"));
+    assert_eq!((found.category.as_deref(), found.query_chars), (None, 9));
+    assert_eq!(found.selected.as_deref(), Some("🎉"));
     w.keys("shift-enter shift-enter");
     assert_eq!(w.text(), "a🎉🎉b");
     assert!(w.picker().is_some(), "it stays open");
@@ -619,11 +625,14 @@ fn the_picker_puts_an_emoji_at_the_caret(cx: &mut TestAppContext) {
 
     w.keys("secondary-e");
     let again = w.picker().expect("a picker");
-    assert_eq!(again.category, Some("Recent and common"));
-    assert_eq!(again.selected, Some("🎉"));
+    assert_eq!(again.category.as_deref(), Some("Recent and common"));
+    assert_eq!(again.selected.as_deref(), Some("🎉"));
     // The common ones follow, without the one that is there already.
     w.keys("right");
-    assert_eq!(w.picker().expect("a picker").selected, Some("👍"));
+    assert_eq!(
+        w.picker().expect("a picker").selected.as_deref(),
+        Some("👍")
+    );
     w.keys("left enter");
     assert_eq!((w.text().as_str(), w.picker()), ("a🎉🎉!🎉b", None));
 }
@@ -641,7 +650,7 @@ fn the_picker_by_mouse(cx: &mut TestAppContext) {
     assert!(w.picker().is_some());
     w.click("emoji-category-9", Modifiers::none());
     let flags = w.picker().expect("a picker");
-    assert_eq!(flags.category, Some("Flags"));
+    assert_eq!(flags.category.as_deref(), Some("Flags"));
     w.click("emoji-category-0", Modifiers::none());
     w.click("emoji-0-0", Modifiers::none());
     assert_eq!((w.text().as_str(), w.picker()), ("❤\u{FE0F}👍", None));
@@ -660,7 +669,10 @@ fn a_skin_tone_by_key_and_by_mouse(cx: &mut TestAppContext) {
     let mut w = Window::whole(cx, false);
     w.write();
     w.keys("secondary-e alt-t alt-t alt-t");
-    assert_eq!(w.picker().expect("a picker").selected, Some("👍🏽"));
+    assert_eq!(
+        w.picker().expect("a picker").selected.as_deref(),
+        Some("👍🏽")
+    );
     w.keys("enter");
     assert_eq!(w.text(), "👍🏽");
     w.typed(" :wave");
@@ -673,13 +685,19 @@ fn a_skin_tone_by_key_and_by_mouse(cx: &mut TestAppContext) {
     w.keys("secondary-e");
     w.click("emoji-tone", Modifiers::none());
     let next = w.picker().expect("the button leaves it open");
-    assert_eq!(next.selected, Some("👍🏾"));
+    assert_eq!(next.selected.as_deref(), Some("👍🏾"));
     w.keys("alt-t alt-t");
-    assert_eq!(w.picker().expect("a picker").selected, Some("👍"));
+    assert_eq!(
+        w.picker().expect("a picker").selected.as_deref(),
+        Some("👍")
+    );
     // An emoji without tones stays as it is.
     w.keys("alt-t");
     w.typed("tada");
-    assert_eq!(w.picker().expect("a picker").selected, Some("🎉"));
+    assert_eq!(
+        w.picker().expect("a picker").selected.as_deref(),
+        Some("🎉")
+    );
 }
 
 /// `+` picks a reaction for the selected message, which gets it even when
@@ -694,8 +712,8 @@ fn a_reaction_goes_to_the_message_it_was_picked_for(cx: &mut TestAppContext) {
     w.typed("tada");
     w.cx.dispatch_action(accounts::SelectRow { row: 2 });
     w.cx.dispatch_action(emoji::Take {
-        emoji: None,
         keep_open: true,
+        ..emoji::Take::default()
     });
     w.cx.run_until_parked();
     assert_eq!(w.picker(), None);

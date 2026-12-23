@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
-use kyubi_core::layout::{Axis, NodeId, PanelId, Region, Visibility};
+use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
 
 use super::context_menu::actions::Subject;
 use super::context_menu::{HasMenu as _, side_of};
@@ -77,6 +77,10 @@ fn bar_is_crowded(
 }
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
+/// How much of a group `appearance.focus_border` dims is its veil (D493).
+const VEIL: f32 = 0.35;
+/// How opaque the button of a jump that leads nowhere is (D494).
+const NOWHERE: f32 = 0.4;
 
 /// A dot that says a profile in the background has unread mentions. An
 /// element of its own, because it reads the other workspaces, which it can
@@ -200,7 +204,7 @@ impl Workspace {
             if resting {
                 return None;
             }
-            let shown = self.layout.dock_visibility(region) != Visibility::Hidden;
+            let shown = self.dock_is_drawn(region);
             let has_panels = self.layout.root(region).is_some();
             has_panels.then(|| {
                 self.icon_button(
@@ -409,10 +413,14 @@ impl Workspace {
     }
 
     /// The buttons that go back and forward through what had the focus
-    /// (D494), as the mouse's side buttons do.
+    /// (D494), as the mouse's side buttons do. They are grey where there is
+    /// nowhere to go, and a press then says so.
     fn jump_buttons(&self) -> gpui::Div {
+        let t = &self.tokens;
         let jump = |id: &str, which: Icon, label: &'static str, action: Box<dyn Action>| {
+            let leads = self.layout.can_jump(id == "back");
             self.icon_button(format!("kyubi.bar.{id}"), which, label, false, None, action)
+                .when(!leads, |d| d.opacity(t.fade(NOWHERE)))
         };
         div()
             .occlude()
@@ -543,12 +551,15 @@ impl Workspace {
     }
 
     /// What a room's tab leads with: the room's avatar, or its initials
-    /// where it has none, and after it the account's where the group's tabs
-    /// are of more than one account (design/README.md, the D92 section).
+    /// where it has none, with the account's as a badge on it where the
+    /// group's tabs are of more than one account (D496); `back` is the colour
+    /// under them.
     /// The tab of a view of an account leads with the account's, and that of
     /// any other panel that is no room's has none.
-    fn tab_avatars(&self, panel: PanelId, mixed: bool) -> Option<gpui::Div> {
+    fn tab_avatars(&self, panel: PanelId, mixed: bool, back: gpui::Hsla) -> Option<gpui::Div> {
         let p = panel.raw();
+        // Larger under a badge, which covers a corner of it.
+        let size = if mixed { 18. } else { 16. };
         // A space browser's leads with the space's.
         let browsed = match self.panel_kind(panel) {
             PanelKind::SpaceBrowser(context) => self
@@ -574,26 +585,18 @@ impl Workspace {
         let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
             let face = self.person_face(account, person)?;
             let name = self.person_name(account, person).unwrap_or_default();
-            self.person_avatar(account, room, face, &name, 16., Some(Element::TabAvatar))
+            self.person_avatar(account, room, face, &name, size, Some(Element::TabAvatar))
         } else {
             let face = self.child_face(account, room).unwrap_or_default();
-            self.room_avatar(account, room, face, &name, 16., Element::TabAvatar)
+            self.room_avatar(account, room, face, &name, size, Element::TabAvatar)
         };
-        Some(
-            div()
-                .flex_none()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(4.))
-                .child(shown.debug_selector(|| format!("tab-{p}-room")))
-                .when(mixed, |d| {
-                    d.child(
-                        self.account_avatar(account, 13., Element::TabAccountAvatar)
-                            .debug_selector(|| format!("tab-{p}-account")),
-                    )
-                }),
-        )
+        let shown = shown.debug_selector(|| format!("tab-{p}-room"));
+        Some(if mixed {
+            let named = format!("tab-{p}-account");
+            self.with_account(shown, account, Element::TabAccountAvatar, back, named)
+        } else {
+            div().flex_none().child(shown)
+        })
     }
 
     /// Whether `panel` draws a header of its own, or needs none: a room, a
@@ -666,7 +669,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.))
-            .children(self.tab_avatars(panel, thread_view))
+            .children(self.tab_avatars(panel, thread_view, t.surface))
             .child(
                 div()
                     .id(SharedString::from(format!("header-{p}-title")))
@@ -778,7 +781,8 @@ impl Workspace {
             let close = move |window: &mut Window, cx: &mut App| {
                 window.dispatch_action(Box::new(actions::panel::Close { panel: p }), cx);
             };
-            let avatar = self.tab_avatars(*panel, mixed);
+            let back = if shown { t.surface } else { t.background };
+            let avatar = self.tab_avatars(*panel, mixed, back);
             // A room's tab takes the room's colour on its name and on the
             // mark over it where their switches are on (D116).
             let room = self.panel_room(*panel);
@@ -786,6 +790,11 @@ impl Workspace {
             let rule = room
                 .and_then(|(a, r)| self.room_identity(Element::TabIndicator, a, r))
                 .unwrap_or(t.accent);
+            // Its second half is the account's, where the tab says whose the
+            // room is (D496).
+            let whose = room
+                .filter(|_| mixed)
+                .and_then(|(a, _)| self.account_identity(Element::TabAccountIndicator, a));
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.menu_of(Subject::Panel { panel: p })
@@ -820,8 +829,20 @@ impl Workspace {
                                     .left_0()
                                     .right_0()
                                     .h(scaled(2.))
-                                    .bg(rule)
-                                    .debug_selector(|| format!("tab-{p}-rule")),
+                                    .flex()
+                                    .flex_row()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .bg(rule)
+                                            .debug_selector(|| format!("tab-{p}-rule")),
+                                    )
+                                    .children(whose.map(|colour| {
+                                        div()
+                                            .flex_1()
+                                            .bg(colour)
+                                            .debug_selector(|| format!("tab-{p}-account-rule"))
+                                    })),
                             )
                     } else {
                         d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
@@ -996,7 +1017,7 @@ impl Workspace {
                     d.flex_col().py(scaled(8.))
                 }
             })
-            .children(self.tab_avatars(panel, false))
+            .children(self.tab_avatars(panel, false, t.background))
             .when(flat, |d| {
                 d.child(div().min_w_0().truncate().child(id_text(
                     self.tab_title(panel),
@@ -1025,26 +1046,80 @@ impl Workspace {
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
     /// a lone centre group or a group in a dock.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
-        let border = match self.focus_border {
-            kyubi_settings::groups::FocusBorder::Room => FocusBorder::Room,
-            kyubi_settings::groups::FocusBorder::Accent => FocusBorder::Accent,
-            kyubi_settings::groups::FocusBorder::Neutral => FocusBorder::Neutral,
-        };
         let room = active
             .and_then(|panel| self.panel_room(panel))
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
-        match focus_frame(
-            self.layout.region_of(id) == Some(Region::Centre),
-            self.layout.reading_order(Region::Centre).len(),
-            self.layout.focus() == id,
-            border,
-            room,
-        ) {
-            Frame::Clear => transparent_black(),
+        match self.group_look(id, room) {
+            Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),
             Frame::Identity(seed) => quiet_frame(t, t.hashed(seed)),
+        }
+    }
+
+    /// How the core has tab group `id` drawn, whose active tab shows the
+    /// room of seed `room`, by `appearance.focus_border` (D117, D493).
+    fn group_look(&self, id: NodeId, room: Option<u64>) -> Frame {
+        let border = match self.focus_border {
+            kyubi_settings::groups::FocusBorder::Room => FocusBorder::Room,
+            kyubi_settings::groups::FocusBorder::Accent => FocusBorder::Accent,
+            kyubi_settings::groups::FocusBorder::Neutral => FocusBorder::Neutral,
+            kyubi_settings::groups::FocusBorder::Off => FocusBorder::Off,
+            kyubi_settings::groups::FocusBorder::Dim => FocusBorder::Dim,
+        };
+        let in_centre = |group| self.layout.region_of(group) == Some(Region::Centre);
+        let focus = self.layout.focus();
+        focus_frame(
+            in_centre(id),
+            self.layout.reading_order(Region::Centre).len(),
+            focus == id,
+            in_centre(focus),
+            border,
+            room,
+            self.tokens.high_contrast,
+        )
+    }
+
+    /// The veil over tab group `id` where `appearance.focus_border` dims it:
+    /// the panels' own background, so that what is under it loses strength
+    /// evenly. It takes no press, and a screen reader does not meet it.
+    pub(super) fn veil(&self, id: NodeId) -> Option<gpui::Div> {
+        (self.group_look(id, None) == Frame::Dimmed).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .bg(self.tokens.surface.opacity(VEIL))
+                .debug_selector(|| format!("group-{}-veil", node_name(id)))
+        })
+    }
+
+    /// Whether dock `region` is on screen, as its button and its menu say it
+    /// (D491).
+    pub(super) fn dock_is_drawn(&self, region: Region) -> bool {
+        let (em, lines) = self.window_units;
+        self.layout.dock_drawn(region, em, lines)
+    }
+
+    /// `workspace::ToggleDock`: brings dock `region` on screen, or puts it
+    /// away, by what is drawn (D491).
+    pub(super) fn press_dock(
+        &mut self,
+        region: Region,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (em, lines) = self.window_units;
+        match self.layout.dock_press(region, em, lines) {
+            DockPress::Hide | DockPress::Show => {
+                self.edit(window, cx, |l| l.toggle_dock(region));
+            }
+            // A dock with no panel cannot be focused, and that refusal says
+            // so.
+            DockPress::Focus | DockPress::Refuse => {
+                self.edit(window, cx, |l| l.focus_dock(region));
+            }
+            DockPress::Leave => self.edit(window, cx, Layout::toggle_dock_focus),
         }
     }
 }

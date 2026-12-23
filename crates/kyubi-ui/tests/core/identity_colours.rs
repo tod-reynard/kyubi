@@ -206,30 +206,43 @@ fn an_unexpanded_palette_takes_the_nearest_hue() {
     assert_eq!(identity_colour(5, &Palette::new(Vec::new(), 0)), None);
 }
 
-/// UC-12, as a table written from the built rule: a frame only for the
-/// focused group of a centre of two or more.
+/// UC-12 and UC-14, as a table written from D117 and D493: a frame only for
+/// the focused group of a centre of two or more, and a dimmed group only
+/// beside it.
 #[test]
 fn the_frame_of_every_case() {
-    for in_centre in [false, true] {
-        for groups in 0..4_usize {
-            for focused in [false, true] {
-                for border in [FocusBorder::Room, FocusBorder::Accent, FocusBorder::Neutral] {
-                    for room in [None, Some(42_u64)] {
-                        let want = match (in_centre && groups >= 2 && focused, border, room) {
-                            (false, ..) => Frame::Clear,
-                            (true, FocusBorder::Accent, _) | (true, FocusBorder::Room, None) => {
-                                Frame::Accent
-                            }
-                            (true, FocusBorder::Neutral, _) => Frame::Neutral,
-                            (true, FocusBorder::Room, Some(seed)) => Frame::Identity(seed),
-                        };
-                        assert!(
-                            focus_frame(in_centre, groups, focused, border, room) == want,
-                            "{in_centre} {groups} {focused}"
-                        );
-                    }
-                }
-            }
+    let borders = [
+        FocusBorder::Room,
+        FocusBorder::Accent,
+        FocusBorder::Neutral,
+        FocusBorder::Off,
+        FocusBorder::Dim,
+    ];
+    // Every combination of four facts, a border and a room, for each count.
+    for (facts, border) in (0..16_u8).flat_map(|f| borders.map(|b| (f, b))) {
+        let [in_centre, focused, centre_focused, high] = [1, 2, 4, 8].map(|bit| facts & bit != 0);
+        for (groups, room) in (0..4_usize).flat_map(|g| [(g, None), (g, Some(42_u64))]) {
+            let split = in_centre && groups >= 2;
+            let want = match (border, room) {
+                _ if !split => Frame::Clear,
+                (FocusBorder::Dim, _) if high && focused => Frame::Accent,
+                (FocusBorder::Dim, _) if !high && !focused && centre_focused => Frame::Dimmed,
+                (FocusBorder::Off | FocusBorder::Dim, _) => Frame::Clear,
+                _ if !focused => Frame::Clear,
+                (FocusBorder::Accent, _) | (FocusBorder::Room, None) => Frame::Accent,
+                (FocusBorder::Neutral, _) => Frame::Neutral,
+                (FocusBorder::Room, Some(seed)) => Frame::Identity(seed),
+            };
+            let got = focus_frame(
+                in_centre,
+                groups,
+                focused,
+                centre_focused,
+                border,
+                room,
+                high,
+            );
+            assert!(got == want, "{facts:04b} {groups} {room:?}");
         }
     }
 }

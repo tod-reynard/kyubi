@@ -111,11 +111,28 @@ pub enum Done {
     },
     /// A typing notice was turned on.
     Typing,
-    /// Typing notices are off for the room: nothing was sent, and a notice
-    /// this account had on was ended.
-    TypingOff,
-    /// The typing notice that was on was ended, or none was on.
-    Stopped,
+    /// Typing notices are off for the room, so none was turned on.
+    TypingOff {
+        /// Whether a notice this account had on was ended, by a request.
+        ended: bool,
+    },
+    /// No typing notice is on any more.
+    Stopped {
+        /// Whether one was on and was ended, by a request.
+        ended: bool,
+    },
+}
+
+impl Done {
+    /// Whether a request went out. The log says "sent" of nothing else.
+    #[must_use]
+    pub const fn sent(self) -> bool {
+        match self {
+            Self::Read { sent, .. } => sent,
+            Self::Typing => true,
+            Self::TypingOff { ended } | Self::Stopped { ended } => ended,
+        }
+    }
 }
 
 /// The account's automatic receipts: the route its settings are read
@@ -183,18 +200,17 @@ impl Receipts {
         };
         match &result {
             Ok(done) => {
-                let (thread, public, sent) = match *done {
-                    Done::Read { sent, public } => (on_thread, public, sent),
-                    Done::Typing => (false, false, true),
-                    Done::TypingOff | Done::Stopped => (false, false, false),
+                let (kind, thread, public) = match *done {
+                    Done::Read { public, .. } => (kind, on_thread, public),
+                    // The request ended a notice, whatever was asked.
+                    Done::TypingOff { ended: true } => ("typing_stop", false, false),
+                    _ => (kind, false, false),
                 };
-                tracing::info!(
-                    name: log_events::ACCOUNT_RECEIPT_SENT,
-                    kind,
-                    thread,
-                    public,
-                    sent
-                );
+                if done.sent() {
+                    tracing::info!(name: log_events::ACCOUNT_RECEIPT_SENT, kind, thread, public);
+                } else {
+                    tracing::debug!(name: log_events::ACCOUNT_RECEIPT_NOT_NEEDED, kind, thread);
+                }
             }
             Err(e) => {
                 tracing::warn!(name: log_events::ACCOUNT_RECEIPT_FAILED, kind, reason = e.reason());
@@ -251,11 +267,9 @@ impl Receipts {
         // core's (SA-10).
         let on = self.typing.as_ref().map(|(key, _)| key.0);
         let step = typing_step(on, &permit, read);
-        if step.stop {
-            self.stop_typing().await?;
-        }
+        let ended = step.stop && self.stop_typing().await?;
         if !step.start {
-            return Ok(Done::TypingOff);
+            return Ok(Done::TypingOff { ended });
         }
         room.typing_notice(true)
             .await
@@ -269,20 +283,24 @@ impl Receipts {
     async fn end_typing(&mut self, stop: TypingStop) -> Result<Done, ReceiptError> {
         let on = self.typing.as_ref().map(|(key, _)| key.0);
         match typing_end(on, stop, self.acct) {
-            TypingEnd::End => self.stop_typing().await,
-            TypingEnd::NoneOn => Ok(Done::Stopped),
+            TypingEnd::End => {
+                let ended = self.stop_typing().await?;
+                Ok(Done::Stopped { ended })
+            }
+            TypingEnd::NoneOn => Ok(Done::Stopped { ended: false }),
             TypingEnd::NotOwnAccount => Err(ReceiptError::NotOwnAccount),
         }
     }
 
-    /// Ends the typing notice that is on, if one is.
-    async fn stop_typing(&mut self) -> Result<Done, ReceiptError> {
-        if let Some((_, room)) = self.typing.take() {
-            room.typing_notice(false)
-                .await
-                .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
-        }
-        Ok(Done::Stopped)
+    /// Ends the typing notice that is on, and says whether one was.
+    async fn stop_typing(&mut self) -> Result<bool, ReceiptError> {
+        let Some((_, room)) = self.typing.take() else {
+            return Ok(false);
+        };
+        room.typing_notice(false)
+            .await
+            .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
+        Ok(true)
     }
 
     /// What reading a boolean room-scope setting gave for `room`, or for a
