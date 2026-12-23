@@ -240,7 +240,7 @@ attempt, successful or not, is recorded in
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
-| 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-6 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list ([D610, D611](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -33333,11 +33333,12 @@ members or its room's threads
 the messages, over them or not at all, and what the lists' buttons and
 keys leave of it, are choices over plain data
 ([D611](architecture.md#decision-records)), so under D15 the core makes
-them: `kyubi-core::room_sidebar`, specified on 2026-12-23 by the
-verus-specifier (ledger entry "The room's sidebar"). Not audited and not
-proved: the bodies are stubs.
+them: `kyubi-core::room_sidebar`. So is the width a thread gets in a new
+split beside a room ([D613](architecture.md#decision-records)), which
+may take the sidebar its place. Verified since 2026-12-23 (ledger
+entries "The room's sidebar" and "The width of a thread's split").
 
-*Sketch (as frozen):*
+*Sketch:*
 
 ```rust
 pub enum SidebarList { Members, Threads }
@@ -33349,6 +33350,8 @@ pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool)
     -> (left: Option<RoomSidebar>);
 pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar);
 pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>);
+pub fn thread_width(held: Option<RoomSidebar>, room: u32, both: u32, least: u32)
+    -> (width: Option<u32>);
 ```
 
 **The caller** is `kyubi-ui`'s workspace, in the same feature. A
@@ -33369,6 +33372,15 @@ cannot be said. What the shell is to do:
   elsewhere. When a thread is opened from the list, the shell calls
   `give_keys` with `false`, or the list would go on covering the room
   the thread belongs to, which D611 is there to prevent.
+- **`thread_width` is asked when a thread's split is made**, and not of
+  one that is there, with the width the room had before the split, the
+  messages' and the held list's together with the line between the two
+  panels, and the least width of a thread, all in whole logical pixels.
+  That width of both must be no less than where `fits` begins: the
+  function takes `room >= both` for a sidebar that stood beside the
+  messages. A panel that is zoomed is not asked about, since the thread
+  splits what it is without the zoom. Its answer is the thread's share;
+  with `None` the split stays at half each.
 - **Every other way the messages or the composer get the panel's keys**
   is a `give_keys` with `false` too, and a press in the sidebar one with
   `true`.
@@ -33402,8 +33414,17 @@ cannot be said. What the shell is to do:
   none closed. Second statements: the literal clauses of `give_keys`,
   and `lemma_rb5_the_keys_draw_where_it_is_narrow`: this changes what is
   drawn only where both do not fit, and there it decides it.
-- RB-6. Totality. The five functions have no precondition and never
+- RB-6. Totality. The six functions have no precondition and never
   panic. Second statement: the signatures.
+- RB-7. The width of a thread's new split. It is not half the room
+  exactly when a sidebar stood beside the room's messages, half the room
+  would not hold both, and what they leave is at least `least`; it is
+  then what they leave, so the room keeps exactly their width. Second
+  statements: the literal clauses of `thread_width`, which speak of the
+  widths and not of the place; `lemma_rb7_the_split_keeps_the_sidebar`,
+  that the sidebar is beside the messages after such a split, whoever
+  has the keys, that the thread gets the smaller part, and why a sidebar
+  that stood there was given up; and `lemma_rb7_widths_in_values`.
 
 *Determinacy.* The literal clauses alone allow one answer for each
 input. The stubs (never drawn, never on, a press that changes nothing, a
@@ -33426,12 +33447,14 @@ contract.
   is room again or it gets the keys.
 - **`focus_list` takes neither what is held nor `fits`**: "in every
   case" leaves nothing for them to decide.
+- **Half the room is asked of without rounding**: `room < 2 * both`. A
+  room one pixel short of twice `both` gets the split that keeps it.
 
 **Not proved.** What the caller is to do, as listed above; that a
 restored panel holds the list it was saved with, and with which `keys`:
 D610 saves the list and says nothing of the keys.
 
-**Effort.** Measured, not estimated: the ledger entry gives it.
+**Effort.** Measured, not estimated: the ledger entries give it.
 
 ### 130. Encrypted databases
 

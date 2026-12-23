@@ -5,7 +5,7 @@
 //! all, and what the lists' buttons and keys leave of it (D610, D611).
 //!
 //! Component 128 of [verification.md](../../../docs/verification.md),
-//! properties RB-1 to RB-6. A panel holds an `Option<RoomSidebar>`, so it
+//! properties RB-1 to RB-7. A panel holds an `Option<RoomSidebar>`, so it
 //! never holds two lists. Whether the panel is wide enough for the messages
 //! beside a sidebar is the shell's to say, from pixels: `fits`.
 //!
@@ -66,6 +66,25 @@ pub closed spec fn spec_give_keys(held: Option<RoomSidebar>, keys: bool) -> Opti
     }
 }
 
+/// RB-7. The width a thread gets that opens in a split beside a room `room`
+/// wide, where half of it each would take the room's sidebar away: what the
+/// messages and the sidebar, `both` wide, leave of the room. `None` where
+/// half each is right: the panel holds no sidebar, none that was drawn beside
+/// the messages, one that half the room still holds, or one that would leave
+/// the thread less than `least`.
+pub closed spec fn spec_thread_width(
+    held: Option<RoomSidebar>,
+    room: int,
+    both: int,
+    least: int,
+) -> Option<int> {
+    if spec_placement(held, room >= both) is Beside && room < 2 * both && room - both >= least {
+        Some(room - both)
+    } else {
+        None
+    }
+}
+
 /// Which list a sidebar shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SidebarList {
@@ -97,6 +116,17 @@ pub enum SidebarPlace {
     Hidden,
 }
 
+/// Whether two lists are the same one.
+fn same_list(a: SidebarList, b: SidebarList) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (SidebarList::Members, SidebarList::Members) | (SidebarList::Threads, SidebarList::Threads)
+    )
+}
+
 /// RB-1. How the sidebar a panel holds is drawn. `fits` says whether the
 /// panel is wide enough for the messages beside a sidebar.
 pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace)
@@ -107,9 +137,11 @@ pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace)
         place is Over <==> held is Some && held->0.keys && !fits,
         place is Hidden <==> held is None || (!fits && !held->0.keys),
 {
-    // The stub of the frozen spec: no sidebar is ever drawn.
-    let _ = (held, fits);
-    SidebarPlace::Hidden
+    match held {
+        Some(_) if fits => SidebarPlace::Beside,
+        Some(sidebar) if sidebar.keys => SidebarPlace::Over,
+        _ => SidebarPlace::Hidden,
+    }
 }
 
 /// RB-2. Whether the button of the list `asked` is drawn as on: exactly while
@@ -123,9 +155,13 @@ pub fn button_on(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (
             RoomSidebar { list: asked, keys: false },
         ) && fits),
 {
-    // The stub of the frozen spec: no button is ever on.
-    let _ = (held, asked, fits);
-    false
+    match held {
+        Some(sidebar) => {
+            let hidden = matches!(placement(held, fits), SidebarPlace::Hidden);
+            same_list(sidebar.list, asked) && !hidden
+        },
+        None => false,
+    }
 }
 
 /// RB-3. What the panel holds after a press on the button of the list
@@ -141,9 +177,11 @@ pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -
         left is Some && fits ==> !left->0.keys,
         left is Some && !fits ==> left->0.keys,
 {
-    // The stub of the frozen spec: a press changes nothing.
-    let _ = (asked, fits);
-    held
+    if button_on(held, asked, fits) {
+        None
+    } else {
+        Some(RoomSidebar { list: asked, keys: !fits })
+    }
 }
 
 /// RB-4. What the panel holds after the action that sends the keys to the
@@ -154,12 +192,15 @@ pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar)
         shown.list == asked,
         shown.keys,
 {
-    // The stub of the frozen spec: the list without the keys.
-    RoomSidebar { list: asked, keys: false }
+    RoomSidebar { list: asked, keys: true }
 }
 
 /// RB-5. What the panel holds once its keys go to the sidebar (`keys`), or to
 /// the messages: the same list, or none if it held none.
+#[expect(
+    clippy::manual_map,
+    reason = "Verus follows a `match` directly; `Option::map` needs the closure's contract"
+)]
 pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>)
     ensures
         left == spec_give_keys(held, keys),
@@ -168,9 +209,45 @@ pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSid
         left is Some ==> left->0.list == held->0.list,
         left is Some ==> left->0.keys == keys,
 {
-    // The stub of the frozen spec: the keys stay where they are.
-    let _ = keys;
-    held
+    match held {
+        Some(sidebar) => Some(RoomSidebar { list: sidebar.list, keys }),
+        None => None,
+    }
+}
+
+/// RB-7. How wide a thread is made that opens in a split beside a room that
+/// was `room` wide, so that a sidebar that stood beside the room's messages
+/// still does; `None` leaves the split at half each. `both` is the width of
+/// the messages and the sidebar together, and `least` the narrowest thread
+/// worth the sidebar's place.
+pub fn thread_width(held: Option<RoomSidebar>, room: u32, both: u32, least: u32) -> (width: Option<
+    u32,
+>)
+    ensures
+        (width is Some) == (spec_thread_width(
+            held,
+            room as int,
+            both as int,
+            least as int,
+        ) is Some),
+        width is Some ==> width->0 == spec_thread_width(
+            held,
+            room as int,
+            both as int,
+            least as int,
+        )->0,
+        // The same without the place: when it is not half, and what the room
+        // and the thread get then.
+        width is Some <==> held is Some && room >= both && room < 2 * both && room - both >= least,
+        width is Some ==> room - width->0 == both && width->0 >= least,
+{
+    if held.is_some() && room >= both {
+        let rest = room - both;
+        if rest < both && rest >= least {
+            return Some(rest);
+        }
+    }
+    None
 }
 
 /// RB-1. More room never takes a sidebar away; one with the keys is drawn at
@@ -231,6 +308,55 @@ pub proof fn lemma_rb5_the_keys_draw_where_it_is_narrow(held: Option<RoomSidebar
         spec_placement(spec_give_keys(held, keys), true) == spec_placement(held, true),
         held is Some ==> (spec_placement(spec_give_keys(held, keys), false) is Hidden <==> !keys),
         held is None ==> spec_placement(spec_give_keys(held, keys), false) is Hidden,
+{
+}
+
+/// RB-7. A room that gives its thread that width has room for its sidebar
+/// beside the messages after the split, with the keys or without, where half
+/// of it had not; the thread gets the smaller part. Where the split is left at
+/// half each although a sidebar stood beside the messages, half the room still
+/// holds it, or the thread would have got less than `least`.
+pub proof fn lemma_rb7_the_split_keeps_the_sidebar(
+    held: Option<RoomSidebar>,
+    keys: bool,
+    room: int,
+    both: int,
+    least: int,
+)
+    requires
+        0 <= both,
+    ensures
+        ({
+            let width = spec_thread_width(held, room, both, least);
+            let after = spec_give_keys(held, keys);
+            &&& width is Some ==> {
+                &&& spec_placement(after, room - width->0 >= both) is Beside
+                &&& room < 2 * both
+                &&& 2 * width->0 < room
+            }
+            &&& width is None && spec_placement(held, room >= both) is Beside ==> {
+                ||| 2 * both <= room
+                ||| room - both < least
+            }
+        }),
+{
+}
+
+/// RB-7. D613 in values, with the thread list's widths: a room of 910 that
+/// shows its threads keeps the 570 they and the messages take, and the thread
+/// gets 340; one of 1,200 is halved, since 600 hold both; one of 880 is
+/// halved, since a thread of 310 is too narrow; and so is a room without a
+/// sidebar, or one whose sidebar did not stand beside the messages.
+pub proof fn lemma_rb7_widths_in_values()
+    ensures
+        ({
+            let threads = Some(RoomSidebar { list: SidebarList::Threads, keys: true });
+            &&& spec_thread_width(threads, 910, 570, 320) == Some(340int)
+            &&& spec_thread_width(threads, 1200, 570, 320) == None::<int>
+            &&& spec_thread_width(threads, 880, 570, 320) == None::<int>
+            &&& spec_thread_width(None, 910, 570, 320) == None::<int>
+            &&& spec_thread_width(threads, 560, 570, 320) == None::<int>
+        }),
 {
 }
 

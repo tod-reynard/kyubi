@@ -1949,6 +1949,9 @@ mod spaces;
 /// workspace hands out (`view_tests/threads.rs`).
 mod threads;
 
+/// The members or the threads at a timeline's side (`room_sidebar.rs`).
+mod room_sidebar;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;

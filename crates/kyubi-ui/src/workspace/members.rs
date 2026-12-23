@@ -75,7 +75,7 @@ use crate::a11y::Pressable as _;
 use crate::scroll::scroll_bar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
     SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
     Window, div, px, uniform_list,
@@ -100,6 +100,7 @@ use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
 use super::questions::Answer;
+use super::room_sidebar::MEMBERS_WIDTH;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
@@ -164,7 +165,7 @@ pub mod actions {
             /// Open the direct room the panel's account shares with the
             /// selected member.
             OpenChat,
-            /// Go back from a timeline's member sidebar to its messages,
+            /// Go back from a timeline's sidebar, its members or its threads, to its messages,
             /// leaving the sidebar open.
             LeaveSidebar,
         ]
@@ -467,17 +468,8 @@ const fn role_heading(role: MemberRole) -> &'static str {
     }
 }
 
-/// A timeline panel's member sidebar, while it is shown.
-pub(super) struct Sidebar {
-    pub(super) focus: FocusHandle,
-    /// Whether the panel's keys go to it rather than to the messages.
-    pub(super) active: bool,
-}
-
 /// How high one line of a members list is, in design pixels.
 const MEMBER_LINE: f32 = 38.;
-/// How wide the sidebar is, in design pixels.
-const SIDEBAR: f32 = 204.;
 
 impl Default for PanelState {
     fn default() -> Self {
@@ -524,8 +516,6 @@ pub(super) struct MembersUi {
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
     pub(super) filters: HashMap<u64, Filter>,
-    /// The member sidebars shown in timeline panels, by `PanelId`.
-    pub(super) sidebars: HashMap<u64, Sidebar>,
     /// Identity reads in flight, for the idle signal.
     pending: usize,
 }
@@ -536,7 +526,13 @@ impl MembersUi {
     pub(super) fn forget_panels(&mut self) {
         self.panels.clear();
         self.filters.clear();
-        self.sidebars.clear();
+    }
+
+    /// Forgets panel `panel`'s state and filter field: its member sidebar
+    /// is gone.
+    pub(super) fn forget_panel(&mut self, panel: u64) {
+        self.panels.remove(&panel);
+        self.filters.remove(&panel);
     }
 
     /// Identity reads in flight.
@@ -721,31 +717,9 @@ impl Workspace {
         self.members_of(panel)
     }
 
-    /// Whether timeline panel `panel` shows its member sidebar.
-    pub(super) fn members_shown(&self, panel: u64) -> bool {
-        self.members.sidebars.contains_key(&panel)
-    }
-
-    /// The focus handle of panel `panel`'s member sidebar, while the
-    /// panel's keys go to it.
-    pub(super) fn active_sidebar(&self, panel: u64) -> Option<&FocusHandle> {
-        self.members
-            .sidebars
-            .get(&panel)
-            .filter(|s| s.active)
-            .map(|s| &s.focus)
-    }
-
     /// The member selected in panel `panel`'s members view or sidebar.
     pub(super) fn members_selected(&self, panel: u64) -> Option<UserKey> {
         self.members.panels.get(&panel)?.selected
-    }
-
-    /// Says whether panel `panel`'s keys go to its member sidebar.
-    pub(super) fn activate_sidebar(&mut self, panel: u64, active: bool) {
-        if let Some(sidebar) = self.members.sidebars.get_mut(&panel) {
-            sidebar.active = active;
-        }
     }
 
     /// What the `accessibility_id`s of panel `panel`'s member list start
@@ -758,61 +732,15 @@ impl Workspace {
         }
     }
 
-    /// The focused timeline panel and its room, or none, which the status
-    /// line says.
-    fn sidebar_place(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, usize, RoomKey)> {
-        let panel = self.layout.focused_panel();
-        if let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
-            return Some((panel.raw(), account, room));
-        }
-        self.status = Some("Refused: the focused panel is no timeline".into());
-        cx.notify();
-        None
-    }
-
-    /// `timeline::ToggleMembers`: shows the focused timeline's members at
-    /// its side and follows them, or hides them. Whether they are shown is
-    /// saved with the window (D118).
-    pub(super) fn toggle_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((p, account, room)) = self.sidebar_place(cx) else {
-            return;
-        };
-        if self.members.sidebars.remove(&p).is_some() {
-            // Its list is followed no more once nothing shows it
-            // (`reconcile_members`).
-            self.members.panels.remove(&p);
-            self.members.filters.remove(&p);
-            self.sync_focus(window, cx);
-        } else {
-            self.show_member_sidebar(p, account, room, cx);
-        }
-        self.status = None;
-        self.data_revision += 1;
-        self.open_state_changed(cx);
-        cx.notify();
-    }
-
-    /// Shows the members of (account, room) at the side of timeline panel
-    /// `p` and follows them: for `timeline::ToggleMembers`, and for a
-    /// restored panel whose member list was shown when it was saved
-    /// (`session.rs`, D118). The keys stay with the timeline.
-    pub(super) fn show_member_sidebar(
+    /// Fills the member sidebar timeline panel `p` was just given with the
+    /// members of (account, room), and follows them.
+    pub(super) fn fill_member_sidebar(
         &mut self,
         p: u64,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.members.sidebars.contains_key(&p) {
-            return;
-        }
-        self.members.sidebars.insert(
-            p,
-            Sidebar {
-                focus: cx.focus_handle(),
-                active: false,
-            },
-        );
         if self.members.lists.contains_key(&(account, room)) {
             self.order_members(p, cx);
         } else {
@@ -820,34 +748,12 @@ impl Workspace {
         }
     }
 
-    /// `timeline::FocusMembers`: puts the keys in the focused timeline's
-    /// member sidebar, showing it first if it is hidden.
-    pub(super) fn focus_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((p, ..)) = self.sidebar_place(cx) else {
-            return;
-        };
-        if !self.members_shown(p) {
-            self.toggle_members(window, cx);
-        }
-        self.activate_sidebar(p, true);
-        if self
-            .members
-            .panels
-            .get(&p)
-            .is_none_or(|s| s.selected.is_none())
-        {
+    /// Selects the first member of the focused panel `p`'s member sidebar
+    /// when none is.
+    pub(super) fn select_first_member(&mut self, p: u64, cx: &mut Context<'_, Self>) {
+        if self.members_selected(p).is_none() {
             self.step_member(Step::Next, cx);
         }
-        self.sync_focus(window, cx);
-        cx.notify();
-    }
-
-    /// `members::LeaveSidebar`: the keys go back to the messages.
-    pub(super) fn leave_sidebar(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let p = self.layout.focused_panel().raw();
-        self.activate_sidebar(p, false);
-        self.sync_focus(window, cx);
-        cx.notify();
     }
 
     /// Reads the list of (`account`, `room`) again, whole, if a view shows it.
@@ -1007,7 +913,6 @@ impl Workspace {
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.members.panels.retain(|raw, _| live.contains(raw));
         self.members.filters.retain(|raw, _| live.contains(raw));
-        self.members.sidebars.retain(|raw, _| live.contains(raw));
         let shown: Vec<(u64, (usize, RoomKey))> = panels
             .iter()
             .filter_map(|p| Some((p.raw(), self.members_of(*p)?)))
@@ -1760,7 +1665,7 @@ impl Workspace {
         let marking = !state.marked.is_empty();
         let name = member_name(member);
         let power = member_power(member);
-        let holds_keys = self.members.sidebars.get(&panel).is_none_or(|s| s.active);
+        let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
         let tooltip = name.as_ref().map_or_else(
             || member.user_id.clone(),
@@ -1906,9 +1811,8 @@ impl Workspace {
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let t = &self.tokens;
         let p = panel.raw();
-        let Some(sidebar) = self.members.sidebars.get(&p) else {
+        let Some(focus) = self.sidebar_focus(p) else {
             return div().into_any_element();
         };
         let context = if self.member_chat_asking(p) {
@@ -1916,30 +1820,18 @@ impl Workspace {
         } else {
             "Navigation Members MembersSidebar"
         };
-        let region = div()
-            .id(SharedString::from(format!("members-{p}-sidebar")))
-            .debug_selector(|| format!("members-{p}-sidebar"))
+        let region = self
+            .sidebar_box(
+                panel,
+                format!("members-{p}-sidebar"),
+                MEMBERS_WIDTH,
+                focus,
+                cx,
+            )
             .role(Role::Complementary)
             .aria_label("Members")
             .accessibility_id(self.members_id(p))
-            .key_context(context)
-            .track_focus(&sidebar.focus)
-            .relative()
-            .child(self.sidebar_area(p))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.activate_sidebar(p, true);
-                    cx.notify();
-                }),
-            )
-            .flex_none()
-            .w(scaled(SIDEBAR))
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(if sidebar.active { t.accent } else { t.divider });
+            .key_context(context);
         let close = self.icon_button(
             format!("{}.close", self.members_id(p)),
             Icon::Close,
@@ -2350,10 +2242,6 @@ impl MembersUi {
         vec![
             ("MembersUi.panels", self.panels.keys().copied().collect()),
             ("MembersUi.filters", self.filters.keys().copied().collect()),
-            (
-                "MembersUi.sidebars",
-                self.sidebars.keys().copied().collect(),
-            ),
         ]
     }
 }
