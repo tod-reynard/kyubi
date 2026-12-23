@@ -48,7 +48,7 @@ fn show<'a>(
         crate::init(
             cx,
             crate::notify::Delivery::Withheld,
-            kyubi_settings::groups::KeymapPreset::Kyubi,
+            kyubi_settings::groups::Keymap::default(),
         );
     });
     // Stretching runs on a thread the test does not drive.

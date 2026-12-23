@@ -21,6 +21,7 @@
 use gpui::{AnyElement, App, Context, FocusHandle, Window};
 use gpui_base::input;
 use kyubi_core::layout::PanelId;
+use kyubi_core::vim;
 use kyubi_matrix::account::room_settings::LookupFor;
 
 use super::questions::Answer;
@@ -40,6 +41,8 @@ struct Ask {
     asked: Asked,
     /// The field it was made in.
     field: Option<FocusHandle>,
+    /// What puts the text, where Vim's keys do and not the field.
+    command: Option<vim::Command>,
 }
 
 /// The window's one question.
@@ -47,7 +50,7 @@ struct Ask {
 pub(super) struct PasteUi(Option<Ask>);
 
 /// The text on the clipboard, if it holds any.
-fn held(cx: &App) -> Option<String> {
+pub(super) fn held(cx: &App) -> Option<String> {
     cx.read_from_clipboard().and_then(|item| item.text())
 }
 
@@ -93,31 +96,50 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let Some(text) = held(cx)
+            && self.asks_paste(panel, &text, None, window, cx)
+        {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Asks before `text`, which the clipboard holds, is put in `panel`,
+    /// where the core says so. Whether it asks. `command` is the one of
+    /// Vim's keys that puts it, and none for a field's own paste.
+    pub(super) fn asks_paste(
+        &mut self,
+        panel: PanelId,
+        text: &str,
+        command: Option<vim::Command>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let kind = self.panel_kind(panel);
         let (account, room, target) = match kind {
             PanelKind::Timeline(account, room) => (account, room, LookupFor::Room),
             PanelKind::Thread(account, room, _) => (account, room, LookupFor::Thread),
-            _ => return,
+            _ => return false,
         };
-        let (Some(text), Some(into)) = (held(cx), self.origin(account)) else {
-            return;
+        let Some(into) = self.origin(account) else {
+            return false;
         };
         let setting = self.features.room_value(account, room, target, PASTE_CHECK);
-        let Some(asked) = paste_check::check(&text, &into, setting, cx) else {
-            return;
+        let Some(asked) = paste_check::check(text, &into, setting, cx) else {
+            return false;
         };
-        cx.stop_propagation();
         self.pastes.0 = Some(Ask {
             panel: panel.raw(),
             kind,
             asked,
             field: window.focused(cx),
+            command,
         });
         self.status = None;
         self.data_revision += 1;
         // The question takes the keys: focus leaves the field for the panel.
         self.sync_focus(window, cx);
         cx.notify();
+        true
     }
 
     /// Whether `panel` asks about a paste.
@@ -168,7 +190,10 @@ impl Workspace {
             window.focus(field, cx);
         }
         if allowed {
-            window.dispatch_action(Box::new(input::Paste), cx);
+            match ask.command {
+                Some(command) => self.vim_put(ask.panel, command, window, cx),
+                None => window.dispatch_action(Box::new(input::Paste), cx),
+            }
         } else {
             self.refuse(CHANGED, cx);
         }

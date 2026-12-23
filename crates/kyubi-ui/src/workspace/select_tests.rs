@@ -50,7 +50,10 @@ impl AccountHandle for Quiet {
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
+        crate::keymap::bind_preset(
+            cx,
+            kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard),
+        );
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     super::contract_tests::hold(&workspace, cx);

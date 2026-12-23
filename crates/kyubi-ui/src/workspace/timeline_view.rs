@@ -1014,6 +1014,7 @@ impl Workspace {
             .relative()
             .child(self.mention_pills(Textarea::new(state), account, room, state, cx))
             .child(a11y::field_target(id, focus))
+            .children(self.vim_caret(state))
             .when(empty, |d| {
                 d.child(
                     div()

@@ -6201,6 +6201,46 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: plain code font instead of links.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, the automation crates do not build with a new field of the snapshot, slip
+
+- **Check**: `on-ci.yml` run 51361931005, `kyubi-ui`'s tests on Windows,
+  which also builds the crates that depend on it; then clippy over the
+  workspace in a cloud container.
+- **Change under test**: commit fc7bedb1, Vim's modes in the composer
+  (D560).
+- **What failed**: E0027, "pattern does not mention field `vim`", in
+  `kyubi-automation`, and then in `kyubi-ctl`.
+- **Cause**: the snapshot of a composer got a field, and only `kyubi-ui`
+  had been built since.
+- **Bug**: none.
+- **Follow-up**: the protocol carries the mode (62) and `kyubi-ctl`
+  prints it, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on Vim's modes in the composer, slip
+
+- **Check**: `check.yml` run 51361711128, job clippy.
+- **Change under test**: commit fc7bedb1 (D560).
+- **What failed**: ten lints in `kyubi-ui`, among them
+  `unsafe_derive_deserialize` on an action and `match` where `if let`
+  reads better.
+- **Cause**: the tests had run after the last changes, and clippy had
+  not.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc on a link to a private item, slip
+
+- **Check**: `check.yml` run 51367451492, `cargo doc`.
+- **Change under test**: commit ef8e55b3 (D560).
+- **What failed**: `private-intra-doc-links` on `Rows::Yields` in the
+  documentation of `kyubi-ui`'s `keymap`.
+- **Cause**: clippy had run and rustdoc had not.
+- **Bug**: none.
+- **Follow-up**: written without the link, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
 
 - **Check**: `kyubi-e2e`'s

@@ -2040,22 +2040,23 @@ What M6 built is under Done. What is left of the rules in
 
   *Built 2026-12-20 ([D122](docs/architecture.md#decision-records)):*
   `secondary-j` starts hint mode in every preset, text included; the
-  bare `f` and `shift-f` are the vim-like preset's alone, and
-  `keyboard.hint_alphabet` defaults to `asdfghjklqwertyuiop`. Every
-  element made pressable through `a11y::Pressable` (`a11y.rs`) is a
-  target: it sets the element's `accessibility_id` and click handler and
-  records its bounds and press in `a11y::Pressables` during prepaint, so
-  the space rail, the navigator's accounts, space tabs, rooms, subspace
-  folds and *On screen* rows, tabs and their close buttons, the title
-  bar's and panels' buttons, timeline and thread rows, reactions, links
-  and spoilers (the bounds of their first run of text), members, the
-  entries and buttons of the account manager, log, palette, room picker,
-  new-tab panel, space browser, verification panel, settings editor and
-  every dialog are labelled, as are the timeline and thread composers
-  and the navigator's and member list's filters. A completed label does
-  what a click does, focusing the target's panel first; a last letter
-  typed with `shift` runs the target's split variant, which a navigator
-  room has (`navigator::OpenRight`). The snapshot names targets by
+  bare `f` and `shift-f` are the vim-like preset's alone (the Vim keys'
+  since 2026-12-23, D560), and `keyboard.hint_alphabet` defaults to
+  `asdfghjklqwertyuiop`. Every element made pressable through
+  `a11y::Pressable` (`a11y.rs`) is a target: it sets the element's
+  `accessibility_id` and click handler and records its bounds and press
+  in `a11y::Pressables` during prepaint, so the space rail, the
+  navigator's accounts, space tabs, rooms, subspace folds and
+  *On screen* rows, tabs and their close buttons, the title bar's and
+  panels' buttons, timeline and thread rows, reactions, links and
+  spoilers (the bounds of their first run of text), members, the entries
+  and buttons of the account manager, log, palette, room picker, new-tab
+  panel, space browser, verification panel, settings editor and every
+  dialog are labelled, as are the timeline and thread composers and the
+  navigator's and member list's filters. A completed label does what a
+  click does, focusing the target's panel first; a last letter typed
+  with `shift` runs the target's split variant, which a navigator room
+  has (`navigator::OpenRight`). The snapshot names targets by
   `accessibility_id` (automation protocol 31). Tested by the view tests
   in `workspace/hint_tests.rs` and `add_account_tests.rs`
   (`a_forms_button_is_pressed_by_its_hint`), the keymap test
@@ -3039,6 +3040,14 @@ What M6 built is under Done. What is left of the rules in
       with white space of CL-8's list. Done when the owner has read the
       top-level statements of CL-8, CL-18 and CL-22.
 
+- [ ] The last tests that name the `vim-like` preset
+      ([D560](docs/architecture.md#decision-records)). The preset is
+      gone (2026-12-23), but features that waited to land beside it had
+      tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
+      hidden constant of that name for them, which no setting reaches.
+      Done when the tests say `Keymap::vim(KeymapPreset::Standard)` and
+      the constant is removed.
+
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
       D563). Verus checks `kyubi-core::vim` against its specifier's
@@ -3584,10 +3593,11 @@ What M6 built is under Done. What is left of the rules in
       2026-12-13). From inside a dock with no split on the axis,
       `ctrl-w <`, `>`, `-` and `+` resize the dock already (the core's
       `resize_toward`); what is missing is the design's keys, which also
-      reach the most recent side dock from the centre. Done when the
-      vim-like preset binds the four keys, the `standard` preset reaches
-      the action through the palette or a chord, a view test resizes a
-      dock through them, and the drift test's exception for
+      reach the most recent side dock from the centre. Done when the Vim
+      keys ([D560](docs/architecture.md#decision-records), which replace
+      the `vim-like` preset) bind the four keys, both presets reach the
+      action through the palette or a chord, a view test resizes a dock
+      through them, and the drift test's exception for
       `workspace::ResizeDock` is gone.
 
 - [ ] Keep the input of a fuzz crash
@@ -5362,25 +5372,24 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       base keymaps and full Vim/Helix modal modes
       ([plan](docs/plans/keybindings-and-actions.md),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#keymap-files-feature-bindings-and-conflicts),
-      [D9, D25, D28, D50](docs/architecture.md#decision-records)).
-      *Problem:* only built-in `vim-like` / `standard` preset tables are
-      wired (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside
-      the scope resolver (no per-room bindings), palette rebinding is
-      not inline, the current `vim-like` preset copies Vim's `ctrl-w`
-      splits without real modal composer editing, there is no Helix mode
-      or base keymaps for VS Code / Emacs / tmux / Discord-style users,
-      and the default bindings do not match desired browser, editor and
-      chat ergonomics. *Intended outcome:* build the TOML/JSONC/YAML
-      keymap loader and `keymap.schema.json` using locked `gpui-pre`
-      0.3.14's native `KeyBindingContextPredicate` exposed as VS
-      Code-style `when` clauses (alias `context`) with `keys = [...]`
-      multi-binding and `action = false` unbind; integrate `[keymap]`
-      into trusted settings scopes (`application`, `profile`, `account`,
-      pinned `space`, `room`, `policy`) compiled via opaque
-      `keymap_scope=s<n>` context tags (zero rebuilds on focus change,
-      no room IDs in contexts); add inline key-capture rebinding with
-      scope/`when` picker and live `KT-12`..`KT-18` conflict preview
-      inside the command palette; adopt a Zed-style orthogonal split of
+      [D9, D25, D50, D101, D560 to D563](docs/architecture.md#decision-records)).
+      *Problem:* only built-in preset tables are wired
+      (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside the
+      scope resolver (no per-room bindings), palette rebinding is not
+      inline, there is no Helix mode or base keymaps for VS Code / Emacs
+      / tmux / Discord-style users, and the default bindings do not
+      match desired browser, editor and chat ergonomics.
+      *Intended outcome:* build the TOML/JSONC/YAML keymap loader and
+      `keymap.schema.json` using locked `gpui-pre` 0.3.14's native
+      `KeyBindingContextPredicate` exposed as VS Code-style `when`
+      clauses (alias `context`) with `keys = [...]` multi-binding and
+      `action = false` unbind; integrate `[keymap]` into trusted
+      settings scopes (`application`, `profile`, `account`, pinned
+      `space`, `room`, `policy`) compiled via opaque `keymap_scope=s<n>`
+      context tags (zero rebuilds on focus change, no room IDs in
+      contexts); add inline key-capture rebinding with scope/`when`
+      picker and live `KT-12`..`KT-18` conflict preview inside the
+      command palette; adopt a Zed-style orthogonal split of
       `keymap.base` (`kyubi` proposed default, `vscode`, `chat`
       replacing `standard`, `emacs`, `tmux` with configurable prefix,
       optional `i3`, `none`) plus mutually exclusive `keymap.modal`
@@ -5426,7 +5435,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
       keymap tests that walk each system's table for ctrl-alt and AltGr
-      chords. The quick switcher is built (D370).
+      chords. The quick switcher is built (D370). *Built (2026-12-23,
+      [D560 to D563](docs/architecture.md#decision-records)):* the Vim
+      part, as [Vim keys](docs/ui-and-keyboard.md#vim-keys) describes
+      it: `keymap.modal` and `keymap.modal_scope`, the engine
+      `kyubi_core::vim` (in place of `kyubi-core::modal` and `MD-1` to
+      `MD-5` above; component 123), modes in the composer and in a
+      message's text, and Vim's keys in lists, messages and for windows.
+      The `vim-like` preset is gone, without an alias. Tested by
+      `kyubi-ui`'s `view_tests::vim` on Linux and Windows, and each mode
+      tried in the running app on Linux. *Left of Vim:* macros, marks,
+      blocks (`ctrl-v`), `:s`, `g j` and `g k`, `g e`, `g v`, `g i`,
+      paragraph objects, a count before `i` or `o`, numbered and capital
+      registers, `n` and `N` for a search, `z z`, `z t` and `z b`, and
+      Visual over several messages. *Left of the modes:* Helix.
+      *Left of their tests:* Vim's keys and input methods among the
+      steps of the workspace walk, and random keys pressed one by one
+      against the same given to `vim::Press` (B560 to B563).
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation

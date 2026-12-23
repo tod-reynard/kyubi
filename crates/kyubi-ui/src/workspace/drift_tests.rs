@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use gpui::TestAppContext;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::preset_tests::workspace_with;
 
@@ -289,10 +289,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Every keymap preset.
-pub(super) const PRESETS: [KeymapPreset; 3] = [
-    KeymapPreset::Kyubi,
-    KeymapPreset::VimLike,
-    KeymapPreset::Standard,
+pub(super) const PRESETS: [Keymap; 4] = [
+    Keymap::plain(KeymapPreset::Kyubi),
+    Keymap::vim(KeymapPreset::Kyubi),
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
 ];
 
 fn is_test_only(name: &str) -> bool {
@@ -310,7 +311,7 @@ pub(super) fn is_kyubis(name: &str) -> bool {
 /// Every kyubi action is documented, builds by name and is reachable.
 #[gpui::test]
 fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
-    let (_, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (_, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
     let bound: BTreeSet<&'static str> = PRESETS
         .into_iter()
         .flat_map(|preset| {

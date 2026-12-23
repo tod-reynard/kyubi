@@ -291,6 +291,7 @@ impl Workspace {
             );
         }
         self.focus_composer_at(at, window, cx);
+        self.vim_writes(at.panel, window, cx);
         composer.update(cx, |state, cx| state.replace("/".to_owned(), window, cx));
         self.data_revision += 1;
         cx.notify();

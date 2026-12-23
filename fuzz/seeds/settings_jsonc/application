@@ -2,7 +2,7 @@
 {
   "$schema": "./schemas/application.schema.json",
   "appearance.mode": "dark",
-  "keymap": { "preset": "vim-like" },
+  "keymap": { "preset": "standard", "modal": "vim", "modal_scope": "composer_only" },
   "keyboard.hint_alphabet": "asdfghjkl",
   "composer": { "send_key": "ctrl-enter", "confirm_send": "first-in-session" },
   "composer.spellcheck.languages": ["en", "de"],

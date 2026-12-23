@@ -3472,7 +3472,7 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
         crate::init(
             cx,
             crate::notify::Delivery::Withheld,
-            kyubi_settings::groups::KeymapPreset::default(),
+            kyubi_settings::groups::Keymap::default(),
         );
     });
     let default = cx

@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
     CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
-    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -342,6 +342,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -421,6 +422,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(vim) = vim {
+                panel = panel.child(vim_node(vim));
             }
             if let Some(command) = command {
                 panel = panel.child(command_node(command));
@@ -671,6 +675,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -721,6 +726,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(vim) = vim {
+                panel = panel.child(vim_node(vim));
             }
             if let Some(command) = command {
                 panel = panel.child(command_node(command));
@@ -1749,6 +1757,15 @@ fn completion_node(menu: &CompletionSnapshot) -> Node {
             list.child(Node::new("option", entry.clone()).flag("selected", n + 1 == menu.selected));
     }
     list
+}
+
+/// The mode of a composer with Vim's keys, and the keys that wait.
+fn vim_node(vim: &VimSnapshot) -> Node {
+    let mut node = Node::new("status", format!("{} mode", vim.mode));
+    if !vim.pending.is_empty() {
+        node = node.attr("pending", vim.pending.clone());
+    }
+    node
 }
 
 /// The slash command a composer holds.

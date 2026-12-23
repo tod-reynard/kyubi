@@ -192,6 +192,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: None,
             command: None,
             rooms: None,
             emoji_picker: None,

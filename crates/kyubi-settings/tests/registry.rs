@@ -130,6 +130,8 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.status_bar_avatar", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
+        ("keymap.modal", json!("none")),
+        ("keymap.modal_scope", json!("everywhere")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
         ("application.start_profile", json!("last")),
@@ -206,7 +208,7 @@ fn documented_scopes_and_merge_kinds() {
     let reg = registry();
     let meta = |k: &str| reg.get(k).expect("registered");
     // D145: `application` is only for what the process has one of or what
-    // must hold across profiles, and `keymap.preset` until GPUI's one
+    // must hold across profiles, and those of `keymap` until GPUI's one
     // keymap can hold several. The test binary's own settings have none.
     let application: Vec<&str> = reg
         .settings()
@@ -216,6 +218,8 @@ fn documented_scopes_and_merge_kinds() {
     let mut expected = [
         "log.filter",
         "keymap.preset",
+        "keymap.modal",
+        "keymap.modal_scope",
         "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",

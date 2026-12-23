@@ -70,7 +70,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::Keymap;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
@@ -119,16 +119,16 @@ pub struct ModuleKeyGroups {
 
 impl Global for ModuleKeyGroups {}
 
-/// The core's own slash commands and the default bindings of `preset`,
+/// The core's own slash commands and the default bindings of `keys`,
 /// each as the core writes it: what [`Modules::check`] passes to the
 /// core's duplicate check ahead of every module's registrations, so that a
 /// module that registers one of them again is reported
 /// (features-and-mscs.md, Composer slash commands and Key binding
 /// fragments).
-pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
+pub fn core_defaults(keys: impl Into<Keymap>) -> CoreDefaults {
     CoreDefaults {
         commands: crate::workspace::own_command_names(),
-        bindings: crate::keymap::texts(preset),
+        bindings: crate::keymap::texts(keys),
     }
 }
 

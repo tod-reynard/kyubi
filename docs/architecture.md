@@ -1084,7 +1084,7 @@ GPL-3.0 binary. Refusing them would close off code without protecting
 anything the owner wants, and the forms that cannot be combined still
 fail the check.
 
-### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17)
+### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17; the preset removed by D560 on 2026-12-23)
 
 The owner chose it on 2026-11-29 (Q17). `keymap.preset` defaults to
 `vim-like`: bare keys such as `j`, `k`, `r`, `e`, `space` and `f` act on
@@ -2946,7 +2946,7 @@ Reason: the owner's mockup. Which of two edges is nearest, and what a
 drop on one's own group means, are the rules a shell gets wrong
 silently.
 
-### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20)
+### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20; its keeping of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked for it on 2026-12-17, adopting the default table of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md) and
@@ -3676,7 +3676,7 @@ navigator, be saved and restored the same way as its panels (D110).
 Reason: the owner's choice; a window should come back as it was left,
 and one profile's layout must not overwrite another's.
 
-### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted)
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; what it says of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
 where it acts on what has focus, and that everything acting on the whole
@@ -7142,7 +7142,7 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
-### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed)
+### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed; the `vim-like` preset's `r` and `shift-r` superseded by D563 on 2026-12-23)
 
 The owner asked for quick ways to reply and react from the viewer
 (2026-12-23). This changes D301's keys and nothing else of it.
@@ -10622,6 +10622,86 @@ Reason: the owner's report. VS Code's palette also matches words and
 runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
+
+### D560. Vim keys are a layer over the preset, and replace `vim-like` (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for real Vim keys, along the lines of
+[keybindings-and-actions.md](plans/keybindings-and-actions.md): a
+composer with modes in place of the `vim-like` preset, which nobody
+uses, so that no alias and no migration are needed. This supersedes the
+part of D101 that keeps `vim-like`, and D28 for good.
+
+- **Two settings** beside `keymap.preset`: `keymap.modal` (`none`, the
+  default, or `vim`) and `keymap.modal_scope` (`everywhere`, the
+  default, or `composer_only`). `keymap.preset` has `kyubi` and
+  `standard` left; a file that says `vim-like` has a value that is not
+  known, and is told so. The plan's name `keymap.base` for it is not
+  taken (**proposed**): the preset is what it was.
+- **The layer goes on top** of the preset. A row of the preset that
+  would delay a Vim key by being the start of it, or that sends a
+  reaction on a key that moves in Vim, is left out while the layer is
+  on.
+- **The engine is Kyubi's own**, in the verified core (D15): the text,
+  the caret, the pending keys and the command are plain data, and what a
+  key does to a draft is a decision. A library was not chosen:
+  `modalkit`, which iamb uses, brings its own text store and buffers,
+  while the draft lives in gpui-base's field with its mentions, its
+  input method and its accessibility.
+- **Vim's keys are not GPUI bindings.** The composer's element hears the
+  keys that no binding took and gives them to the engine. A binding, the
+  user's too, therefore always wins, and no pending GPUI sequence can
+  end up typed into the draft.
+- **Helix** is not built; `keymap.modal` has room for it.
+
+The behaviour is in
+[ui-and-keyboard.md, Vim keys](ui-and-keyboard.md#vim-keys), and the
+engine's properties are in
+[verification.md §123](verification.md#123-vim-keys).
+
+### D561. The modes of the composer (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Focus is still the mode outside text**, as the keyboard model has
+  it: there is no mode of the window. Each composer has its own.
+- **A composer starts in Insert** (**proposed**), and `enter` there
+  sends, as without Vim's keys (**proposed**; the plan proposed a new
+  line). iamb, siggy and vimgram send with it. `composer.send_key`,
+  which is not built yet (Q318), is for those who want the new line, and
+  `enter` in Normal always sends.
+- **`escape` goes to Normal even while a completion menu is open**
+  (**proposed**): Vim leaves Insert so, and a menu that opens by itself
+  must not swallow the key. In Normal it cancels an edit or a reply and
+  then goes to the messages, as the plan has it.
+- **`k` leaves the first line for the messages, `j` does not come back**
+  (**proposed**).
+
+### D562. Vim's registers belong to an account, and deletes stay out of the clipboard (accepted; the choices listed as proposed are proposed)
+
+- **An account's.** A register holds message content, and D134 and D351
+  keep accounts apart, so the composers of one account share registers
+  and no other account sees them. The clipboard is the one way across,
+  with the question it asks.
+- **A yank goes to the clipboard, a delete does not** (**proposed**).
+  Vim users expect the first of most editors that imitate Vim; the
+  second would leave every deleted word in a clipboard history, outside
+  what Kyubi can delete.
+- **In memory alone**, and never in a log, a snapshot or a key context.
+
+### D563. Vim keys outside text (accepted as a feature; the choices listed as proposed are proposed)
+
+- **No key sends something at once that moves in Vim** (**proposed**):
+  the quick reactions on `h`, `l` and `d` and those on digits are off. A
+  reaction is seen by others and cannot be unseen.
+- **`r` reacts and `R` replies** (**proposed**), and `d d` deletes after
+  a question.
+- **Counts** repeat a key that moves, at most 500 times, and `3 g t`
+  names a tab. A digit that a view binds for itself, as the log view its
+  levels, is that view's (**proposed**).
+- **In Insert the editing keys of Vim come before the preset's**
+  (**proposed**): `ctrl-u` deletes to the line's start, though
+  `secondary-u` attaches a file on Windows and Linux.
+- **`:` is the command palette**, which finds commands by Vim's names
+  too. A second command line beside it and the composer's slash commands
+  would be a third place to type the same things.
 
 ### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
 

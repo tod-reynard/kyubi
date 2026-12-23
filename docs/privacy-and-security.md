@@ -4081,6 +4081,17 @@ first
 Nothing of it is written beside the text on the clipboard, where every
 other program could read it.
 
+*Vim's registers, designed 2026-12-23
+([D562](architecture.md#decision-records)).* With `keymap.modal = "vim"`
+the composers of one account share registers, which hold message text.
+They are in memory alone, go when the account does, are seen by no other
+account, and never reach a log, a snapshot or a key context. A yank goes
+to the clipboard as a plain copy of that account, under the rules of
+this section, unless it names another register. What is deleted, changed
+or replaced by a put stays out of the clipboard unless `"+` or `"*` is
+named, since a clipboard history would keep every deleted word. A put
+from the clipboard is a paste, with the question of D351.
+
 *Plain copies, built 2026-12-15 (M6).* A message's source, a permalink
 and a link are no secrets and are copied unmarked through
 `kyubi_ui::clipboard`. GPUI's `write_to_clipboard` returns nothing, so

@@ -11,7 +11,7 @@
 use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{Layout, OpenKind, PanelId, ProfileRef, Region, Visibility};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::layouts::{NAVIGATOR_EM, Preset};
 use super::preset_tests::workspace_with;
@@ -110,7 +110,7 @@ fn each_preset_loads_through_the_core() {
 /// bottom docks empty and hidden.
 #[gpui::test]
 fn a_new_window_starts_with_the_classic_preset(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
     assert_eq!(
         kinds(&workspace, Region::Centre, cx),
         [PanelKind::View(ViewKind::Start)]
@@ -147,7 +147,7 @@ fn a_new_window_starts_with_the_classic_preset(cx: &mut TestAppContext) {
 /// `space w r` resets to `classic`, carrying the room again.
 #[gpui::test]
 fn opening_a_layout_keeps_the_room_being_read_and_its_draft(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
     let before = open_room_with_draft(&workspace, "a draft", cx);
 
     cx.simulate_keystrokes("space w o");
@@ -205,7 +205,7 @@ fn opening_a_layout_keeps_the_room_being_read_and_its_draft(cx: &mut TestAppCont
 /// workspace that takes its number.
 #[gpui::test]
 fn a_loaded_layout_keeps_no_state_of_the_panels_it_replaced(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
     let timeline = open_room_with_draft(&workspace, "a draft", cx);
     cx.dispatch_action(actions::FocusDock {
         side: actions::Side::Left,
@@ -242,7 +242,7 @@ fn a_loaded_layout_keeps_no_state_of_the_panels_it_replaced(cx: &mut TestAppCont
 /// status line says so.
 #[gpui::test]
 fn an_unknown_layout_is_refused(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
     let revision = cx.update(|_, cx| workspace.read(cx).revision());
     let panels = cx.update(|_, cx| workspace.read(cx).layout.panels());
     cx.dispatch_action(actions::OpenLayout {

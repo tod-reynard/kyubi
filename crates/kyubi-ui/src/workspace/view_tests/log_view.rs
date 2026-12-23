@@ -487,7 +487,7 @@ fn a_redacted_copy_of_all_records_holds_the_tags(cx: &mut TestAppContext) {
 
 /// `log::FilterFocusedAccount` keeps the records of the account of the
 /// panel focused before the log, through the core's `acct:` term, and the
-/// keys of the `VimLike` preset reach the log's actions.
+/// keys of Vim's layer reach the log's actions.
 #[gpui::test]
 fn the_focused_panels_account_and_the_keys_filter_the_log(cx: &mut TestAppContext) {
     let (workspace, cx, _, ours) = logging(cx);

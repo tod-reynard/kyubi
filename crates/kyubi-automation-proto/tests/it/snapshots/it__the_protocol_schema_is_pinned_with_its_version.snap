@@ -965,6 +965,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "command": {
                 "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
                 "anyOf": [
@@ -1490,6 +1502,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
                   },
                   {
                     "type": "null"
@@ -3476,6 +3500,24 @@ expression: schema
           "kind",
           "entries",
           "selected"
+        ]
+      },
+      "VimSnapshot": {
+        "description": "The mode of a composer with Vim's keys (protocol 64).",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "description": "`insert`, `normal`, `visual`, `visual_line` or `replace`.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "The keys pressed of a command that is not complete.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "pending"
         ]
       },
       "CommandSnapshot": {

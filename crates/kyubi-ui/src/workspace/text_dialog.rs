@@ -9,7 +9,9 @@
 //!
 //! `y` or `enter` copies what is selected, or all of the text while nothing
 //! is, and closes it (`message_text::Copy`); `escape` closes it
-//! (`message_text::Close`). `ctrl-c` copies and leaves it open.
+//! (`message_text::Close`). `ctrl-c` copies and leaves it open. With Vim's
+//! keys it is in Normal, where every motion and yank works (D563): `y` is
+//! then one, and `escape` drops a command or a selection first.
 //!
 //! It holds the text as `timeline::CopyText` copies it, with its spoilers
 //! masked, as it was when it opened. It is message content: it is never
@@ -19,8 +21,8 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    IntoElement as _, KeyContext, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use kyubi_matrix::account::rows::RowContent;
@@ -55,6 +57,11 @@ pub(super) struct TextDialogs {
 impl TextDialogs {
     pub(super) fn is_open(&self, panel: u64) -> bool {
         self.fields.contains_key(&panel)
+    }
+
+    /// The open text of `panel`.
+    pub(super) fn field(&self, panel: u64) -> Option<&Entity<TextareaState>> {
+        self.fields.get(&panel)
     }
 
     /// Forgets the texts of panels that are gone. `live` lists the open
@@ -131,7 +138,10 @@ impl Workspace {
 
     /// The panel's open message text.
     pub(super) fn render_message_text(&self, p: u64) -> Option<AnyElement> {
-        let field = self.text_dialogs.fields.get(&p)?;
+        let field = self.text_dialogs.field(p)?;
+        let mut context = KeyContext::default();
+        context.add("MessageText");
+        self.vim_context(field, &mut context);
         let t = &self.tokens;
         let base = format!("kyubi.panel.timeline.{p}.text");
         Some(
@@ -140,7 +150,7 @@ impl Workspace {
                 .role(Role::Dialog)
                 .aria_label("Text of the message")
                 .accessibility_id(base.clone())
-                .key_context("MessageText")
+                .key_context(context)
                 .my(scaled(6.))
                 .p(scaled(8.))
                 .flex()
@@ -181,7 +191,12 @@ impl Workspace {
                                 )),
                         ),
                 )
-                .child(div().relative().child(Textarea::new(field)))
+                .child(
+                    div()
+                        .relative()
+                        .child(Textarea::new(field))
+                        .children(self.vim_caret(field)),
+                )
                 .into_any_element(),
         )
     }
