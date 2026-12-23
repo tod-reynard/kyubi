@@ -241,25 +241,27 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when the citations name 0.3.0 or a dated earlier read, the
       1.1.0 bump has landed, and the screenshots are recorded.
 
-- [ ] The form for a new account asks for the network policy, and offers
-      more than a password. The account manager's form (built
-      2026-12-17, `workspace/add_account.rs`) adds `direct` accounts by
-      password alone, because `Manager::add_password` takes no policy
-      and the app starts no Tor helper. The design asks for the policy
-      first, with the core's preselection
+- [ ] What the login form still lacks
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
-      [privacy-and-security.md](docs/privacy-and-security.md#network-policies)),
-      and for OAuth where the server offers it. Also missing: the
-      warning that the user is already signed in here; stopping a login
-      that is out; and signing the new device out when the server
-      accepted the login and the account could not be kept
-      (`AddFailure::SignedIn`: the form only says so, since 2026-12-17).
-      With `network.require_tor` on, the form refuses only once it is
-      submitted. Done when the form offers each policy `policy_check`
-      allows, with its endpoint where it has one, a login can be
-      stopped, a failed add leaves no device behind, a server without
-      password login can be used, and a second login of the same user
-      warns first, each with a view test.
+      [D310, D311](docs/architecture.md#decision-records)). The form
+      takes every policy, a password, single sign-on and OAuth since
+      2026-12-22 (Done, below). Left: QR login (MSC4108), which is under
+      D311's rule because it registers a client; a QR code of the login
+      page's address, for Tor Browser on another device; a device name
+      the user types or generates; clearing the device name an OAuth
+      server makes from the browser, which waits on
+      [Q12](docs/open-questions.md#settled-by-a-test-or-prototype); and
+      three limits of matrix-sdk 0.20.1's OAuth, for a running account
+      (found by the shell-reviewer, 2026-12-22): a refresh of the tokens
+      that the server never answers holds up every request of the
+      account, since the SDK gives it no time limit; the endpoints are
+      read again for each refresh and for the sign-out without the core
+      judging them; and after a restart the log's redactor is not told
+      the OAuth server's name, which reqwest's `debug` records then show
+      if the user has turned those on. OAuth was tested against a mock
+      server and a stand-in, not against MAS or another real server.
+      Done when each is built with a view test or refused by a decision,
+      and one OAuth login has run against Synapse with MAS.
 
 - [ ] An account still starting at exit.
       `kyubi_matrix::account::actor`'s start spawns the account's tasks
@@ -329,10 +331,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       timeout and a 512 MiB output bound, and refuses a `tor` or
       `tor-external` account itself. The processing step runs it where
       `attachment_action` answers an ffmpeg action: a converted HEIC or
-      AVIF frame is decoded, oriented and converted to sRGB and then stops
-      at `MediaError::Undecided` like any still image (the re-encode waits
-      on AT-22 and AT-23 changing for D85, the owner's answer to
-      [Q260](docs/open-questions.md#for-the-user)); a video is stripped
+      AVIF frame is decoded and re-encoded like any still image (since
+      2026-12-22, D290); a video is stripped
       and parsed again. `privacy.attachments.ffmpeg_path` is registered
       (application, restricted), `FfmpegPath` reads it and
       `find_on_path` finds an `ffmpeg` in `PATH`'s absolute directories.
@@ -347,12 +347,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       input file. Run locally on Windows with ffmpeg 9.1 on 2026-12-13.
 
       Left, and why: the account actor gives the step no ffmpeg
-      (`kyubi_matrix::account::attachments::settings`), because with one
-      a HEIC or AVIF file would fail at the re-encode where without one it
-      is offered as a plain file after the review, and a video whose
+      (`kyubi_matrix::account::attachments::settings`), because a
+      video whose
       `moov` box follows its media cannot be read from a pipe
-      ([Q300](docs/open-questions.md#for-the-user)). When the re-encode
-      is built and Q300 is answered: the actor reads `privacy.attachments.ffmpeg_path`,
+      ([Q300](docs/open-questions.md#for-the-user)). When
+      Q300 is answered: the actor reads `privacy.attachments.ffmpeg_path`,
       makes the owner-only directory under the data root
       (`kyubi_platform::set_owner_only`) and builds the `Ffmpeg`; the
       review panel asks the user once to approve the full path of an
@@ -689,33 +688,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them. Done when a view test opens a thread from a new-tab panel
       and the start panel lists what the new-tab panel lists.
 
-- [ ] A profile switcher in the title bar
-      ([Q347](docs/open-questions.md#for-the-user),
-      [D37, D79](docs/architecture.md#decision-records)). Asked for by
-      the owner on 2026-12-18: between the app's name and the palette,
-      showing the window's profile on a colour drawn from its name,
-      switching to another profile
-      ([plan](docs/plans/profile-switcher.md), Q356, Q357), with unique
-      profile names and each profile's layout saved. Waits on Q347 (what
-      switching does to the window and whether hidden profiles keep
-      running). Done when the switcher has its action, key and palette
-      entry, a view test switches profile and back with each layout
-      restored, and the switcher's colour comes from the shared palette
-      (see the theme palette item under Design language). Since
-      2026-12-20 (D118, 5db513b8f) each profile has its own entry in
-      `session/windows.enc`, and `Workspace::switch_profile` saves the
-      window's entry and restores another profile's; the switcher calls
-      it once Q347 says a switch replaces the window's workspace. The
-      D118 review (2026-12-20) left three things for the switch to do
-      before the switcher calls it: a switch asks every account at home
-      in the profile switched to at once, so their answers, and the
-      timelines and member lists (`GET /rooms/{id}/members`) they open,
-      come in the same instant (D11); it must space them with the core's
-      `fan_out_schedule` as `timeline_list.rs` does. A switch leaves
-      `nav.account`, the rail and the per-context state of the old
-      profile (D37). And `others` is a snapshot per window: with a
-      second window, the merge of the entries belongs in the account
-      manager's one writer, not in each window.
+- [ ] Deleting a profile ([D134](docs/architecture.md#decision-records),
+      [plan](docs/plans/profile-switcher.md)). *Problem:* a profile can
+      be made and renamed but not deleted, so one made by mistake stays
+      in the switcher. *Intended outcome:* `profile::Delete`, in the
+      chip's menu and the palette, deletes the settings directory and
+      the saved layout of a profile without accounts, after a question;
+      it refuses while an account belongs to it and offers to move them
+      (`profile::MoveAccount`), and never deletes `default`. *Done when*
+      a view test does each and a new profile of the same name starts
+      empty.
+
+- [ ] The first wait of a profile's accounts on Kyubi's own Tor
+      ([D134, D312](docs/architecture.md#decision-records)). *Problem:*
+      the accounts of a profile start at once when it is activated,
+      unless `privacy.timing.within_profile` is on, but one that uses
+      `tor` also waits a random time, up to
+      `privacy.timing.startup_delay_max_secs`, at its gate once Tor is
+      ready. *Intended outcome:* that wait goes for the accounts without
+      the setting when the user's own act started them, and stays when
+      Tor's coming up would open the gates of two profiles at once, and
+      after every outage. *Done when* a test with the stand-in for
+      `kyubi-tor` shows each of the three.
+
+- [ ] A second window on another profile
+      ([D240](docs/architecture.md#decision-records), Q424). *Problem:*
+      one window shows one profile at a time, so two profiles cannot be
+      watched side by side. *Intended outcome:* `workspace::NewWindow`
+      opens the list of profiles in a second window, and choosing one
+      there activates it in that window. *Done when* a view test holds
+      two windows of two profiles, each saved to its own entry, and
+      closing one leaves the other running.
 
 - [ ] The source panel's encrypted event in its snapshot
       ([D136](docs/architecture.md#decision-records)). *Problem:* the
@@ -736,6 +739,48 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them the model keeps (an emoticon drawn inline at text height,
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
+
+- [ ] Late answers that move the focus (B301 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
+      message (`go_to_pinned`) and following a link to a message ask the
+      account where it is and go there when the answer comes, wherever
+      the user is by then. Done when both give up once the panel they
+      were asked from has lost the focus, as `search::Open` and
+      `timeline::GoToUnread` do, each with a view test whose account
+      answers late.
+
+- [ ] What the message search and the room info view leave out
+      ([D360 to D362](docs/architecture.md#decision-records), built
+      2026-12-22). Proposed, each on its own:
+  - a search of every account of the profile at once, whose requests and
+    results keep the accounts apart (D11);
+  - messages only the key pool can decrypt (D46), which a search counts
+    as not decrypted, and stable polls (`m.poll.start`), which it does
+    not read;
+  - `before:`, `after:` and `in:` filters;
+  - an index of kyubi's own if a search of a large account is slow. The
+    time was not measured on one: measure first, on an account with at
+    least 100,000 stored messages;
+  - the paging keys in the list of messages found, and in the source
+    panel;
+  - a session on real accounts, which the automation endpoint refuses to
+    start on (AG-1, AG-2; D156): its snapshot and its accessibility tree
+    would give how many messages a search found with the words redacted,
+    so guesses typed one letter after another would tell what they say.
+    The same holds for the member list's filter;
+  - the place where reading stopped in a thread panel, and the line
+    above the first unread message
+    ([Q470](docs/open-questions.md#for-the-user));
+  - changing a room's name, topic and avatar from room info, where the
+    account may.
+
+- [ ] A mute waits behind what its account is doing. The account's actor
+      takes one command at a time, and opening a room, joining one or
+      preparing an attachment waits for the homeserver, so a mute set
+      meanwhile is kept only afterwards (found by reading the code,
+      2026-12-22; the wait was not measured). Intended: commands that
+      only touch what is stored do not wait for the network. Done when a
+      test with a slow homeserver sees a mute kept while a room opens.
 
 ## Design language
 
@@ -821,8 +866,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the navigator's filter kept between runs (its folds and browsed
     space are kept per account since 2026-12-20, D118, 5db513b8f; a
     removed account's entry goes with it);
-  - the high-contrast themes, with the sender names' rule for them
-    ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
 
@@ -1003,17 +1046,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       recorded `paint_image` call. Done when the walk applies it after
       every step.
 
-- [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
-      resizes with `resize_exact` on straight RGBA, so a transparent
-      image a re-encode shrinks gets a dark rim at its transparent edges
-      (B92's second half, fixed for avatars by D143). Proposed: shrink
-      with `sized::resample` in premultiplied alpha, as `avatar_png` now
-      does. It changes what leaves the machine, so it takes the
-      `shell-reviewer` (D90). Done when `encode` resizes in
-      premultiplied alpha and a test like
-      `a_transparent_edge_draws_no_dark_fringe` holds for a re-encoded
-      PNG and WebP.
-
 - [ ] A row head narrower than its least width (bug B85,
       [bug-ledger.md](docs/bug-ledger.md), D125): the sender line's left
       padding, the time and the marks do not shrink, so a head narrower
@@ -1023,6 +1055,44 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       needs a decision record. Done when the text-geometry test holds
       every text of a head within the head's box down to the least width
       a panel may have.
+
+- [ ] The end-to-end test of a burst (bug B376,
+      [D432](docs/architecture.md#decision-records)): send three
+      messages at once, the middle one a mention, to a room that is not
+      open, and find the mention notified of and in the inbox. The mock
+      homeserver's tests cover it; a real server's `limited` was tried
+      by hand alone. Done when the test runs in the end-to-end tier.
+
+- [ ] The inbox: what is left
+  ([D430, D431](docs/architecture.md#decision-records), built
+  2026-12-22). Each of these is missing, not broken; done when each is
+  built or refused with its reason in the design documents.
+  - The counts of a room's threads. matrix-sdk 0.20.1 lists a room's
+    threads only after a request, so a room unread only in a thread is
+    not listed after a restart.
+  - A message edited after it arrived keeps its first text in the inbox,
+    and one whose key comes later goes on saying that it is encrypted,
+    unless another account of the window could read it.
+  - A mention from before the start counts in its room's line, but the
+    message itself is not listed
+    ([Q730](docs/open-questions.md#for-the-user)).
+  - A reply in a thread opens the thread, but not at the reply.
+  - A desktop notification opens the room, not the message in it, though
+    the inbox can now do that.
+  - People who ask to join a room the user moderates are not listed.
+  - "Did this notify?" (D342) does not answer for a message selected in
+    the inbox.
+  - `kyubi_core::inbox::room_done` has no caller since a room marked
+    read is taken out by what its receipts covered. Take it and IB-3's
+    clause for it out, or give it a use.
+  - The inbox lists every account of the window. Before anything
+    switches a window's profile (`switch_profile`), it must drop the
+    accounts of the other profile and their events' numbers.
+  - The test of `kyubi_core::inbox` that does not come from its
+    specification, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)); what it covers is in
+    [verification.md](docs/verification.md#property-tests-in-the-shell),
+    the row "The inbox".
 
 ## Accessibility
 
@@ -1062,50 +1132,6 @@ What M6 built is under Done. What is left of the rules in
       Windows branch when it is settled). The mouse drags a divider since
       2026-12-21
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
-
-- [ ] Labels that need data the models lack: the time in a timeline
-      row's label ("sender, time, text"), which `TimelineRow` does not
-      carry, and the unread count in a room entry's, which the navigator
-      model does not carry. Done when both are in the labels and the GUI
-      tier reads them. Built 2026-12-13 (M6 task 11B): `TimelineRow`
-      carries `time` (the event's `origin_server_ts`) and `RoomEntry`
-      the room's unread messages and notifications beside its mentions;
-      `kyubi_ui::workspace::labels` formats the time in the local zone
-      (`YYYY-MM-DD HH:MM`, left out when no calendar holds it) and the
-      entry's badge through the core's `room_badge` without threads; the
-      snapshot (protocol 21) carries `time` on rows and `unread`,
-      `count` and `mentions` on room entries. Tested by `labels::tests`
-      (the wording, two zones, times past the calendar) and
-      `view_tests::labels` (the snapshot's times and badges, and each
-      entry's label from its own counts); not yet run. Built 2026-12-14
-      (M6 task 16C): the GUI tier reads both labels from GPUI's tree
-      (`kyubi-e2e/tests/gui.rs`, `entry_and_row_labels`, in
-      `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`):
-      once account 1's `archive` entry counts something unread, its
-      label is "archive, N unread, M mentions, as ..." with the
-      snapshot's badge, and the row of the last message reads "sender,
-      time, text", the time's minute agreeing with the snapshot's `time`
-      up to a quarter-hour zone offset (the test reads no zone). Passed
-      in CI run 49186555229 (2026-12-14), gui-linux and gui-windows.
-      Left: the time in a module row's label (a poll's), which the
-      module builds (`module_rows::prepare`).
-
-- [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
-      GPUI's fallback (a synthesized mouse click at the node's centre)
-      in a minimized window. Done when a control is invocable in
-      AccessKit's sense (clickable, with no selected, toggled or
-      expanded state), and the `a11y` tier presses it. Built 2026-12-07
-      (M6 R11-C), not yet run: the start panel's "Open accounts" button
-      (`kyubi.panel.start.<p>.accounts`, an `on_click` that dispatches
-      `workspace::OpenAccountManager` and no accessibility Click
-      handler), which the Invoke test (`kyubi-e2e/tests/a11y.rs`,
-      `invoke_reaches_an_on_click_in_a_minimized_window`) presses
-      through the OS tree and then waits for an account manager in the
-      snapshot. Left: a run of the `a11y` tier on Windows
-      (`just e2e --tier a11y`), whose result is Q88's answer; if Invoke
-      does not reach `on_click` in a minimized window, give the button
-      an accessibility Click handler that dispatches the action, as
-      `a11y::select_handler` does, and record that.
 
 - [ ] `privacy.clipboard.mark_messages` read when message text is copied
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
@@ -1233,51 +1259,19 @@ What M6 built is under Done. What is left of the rules in
       Since 2026-12-13 (M6 task 8A) a focused thread panel gives the
       core its account and room, as a timeline panel of the room does
       (view test `thread_rows_and_entries_are_selected_by_key`, not yet
-      run). Left: send failures and a lost Tor connection are not fed to
-      it. Which rows of a timeline batch are newly failed sends is the
-      core's AN-10, specified and proved 2026-12-14, and the window's
-      call is held on the owner's answer to
-      [Q317](docs/open-questions.md#for-the-user) (Verified core, "Which
-      timeline rows are newly failed sends"; held by M6 task 20A); when
-      a Tor connection is lost has no rule, because the design does not
-      say what a loss is, and waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user) (the same item, which
-      says what `AccountEvent::State` carries). The text names a sender
-      without a display name by what the row shows, the user ID, which
-      the owner should confirm; the test runs in the T1b tier, which has
-      a peer, not the `a11y` tier; and the owner's word on the readings
-      section 34 lists (messages that waited for a room the focus left
-      are dropped; assertive announcements are not rate-limited; typing
-      is never announced).
-
-- [ ] The in-process contract layer over gpui-base's `test_support`
-  ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)): the
-  live-window test covers roles, labels and IDs, but runs only under
-  `just e2e`. Done when `just test` checks role and label per view
-  without a window, or when Q75 is answered no.
-
-  Found on 2026-12-13 (M6 task 7C), for the owner's answer to Q75, by
-  reading gpui-base 0.11.0's and gpui-pre 0.3.14's sources and one run
-  of `cargo deny check` with the feature on; nothing was built, and no
-  kyubi test has called `snapshots`. First, `test_support::snapshots`
-  exists only with gpui-base 0.11.0's `test-support` feature. Turning it
-  on for `kyubi-ui`'s tests also turns on gpui-base's optional `image`
-  0.25 with its default features, whose AVIF encoder brings `rav1e`
-  0.8.1, and `cargo deny check` then fails: `bans` refuses the build
-  scripts of `rav1e`, `av-scenechange` 0.14.1 and `libfuzzer-sys`
-  0.4.13, and `licenses` refuses `libfuzzer-sys`' `NCSA`. The lockfile
-  also gains `gpui-fast` 0.1.19 and two of its crates, named by the
-  feature's `gpui-fast?/test-support` and not built. Admitting them is a
-  `deny.toml` and licence decision. Second, `snapshots` lists only
-  elements that call `.test_support()`. gpui-base's own widgets do, its
-  `Input` among them, which kyubi's text fields use; kyubi's views call
-  it nowhere, against 110 `.role(..)` sites in 22 `kyubi-ui` files, and
-  under the feature the call changes the element's type. Third, an
-  `ElementSnapshot` has role, label, value, states and bounds but no
-  `accessibility_id`, so IDs stay with the live-window test. Fourth,
-  `TestWindow` does not implement `a11y_init` (gpui-pre 0.3.14), so
-  `debug_a11y_tree_json` stays `None` in view tests, and AccessKit's own
-  tree is no alternative.
+      run). Since 2026-12-22 the window feeds it failed sends (AN-10,
+      from a room's timeline and an open thread's, on both readings of
+      [Q317](docs/open-questions.md#for-the-user)) and a lost Tor
+      connection (AN-11, on a reading of
+      [Q315](docs/open-questions.md#for-the-user)), and the same words
+      said twice are spoken twice (B340). A running `tor` account hears
+      of its bridge from its connect gate (D312, 2026-12-22). Left: the
+      text names a sender without a display name by what the row shows,
+      the user ID, which the owner should confirm; the test runs in the
+      T1b tier, which has a peer, not the `a11y` tier; and the owner's
+      word on the readings section 34 lists (messages that waited for a
+      room the focus left are dropped; assertive announcements are not
+      rate-limited; typing is never announced).
 
 - [ ] Orca's flat review reaches nothing in kyubi's window
       ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype),
@@ -1288,13 +1282,77 @@ What M6 built is under Done. What is left of the rules in
       node no bounds (gpui-pre 0.3.14, `window/a11y.rs`), and
       AccessKit's fallback, the root window bounds, stays empty because
       nothing in the gpui-pre crates calls `a11y_update_window_bounds`,
-      which would call `set_root_window_bounds`. Proposed: report it
-      upstream (the uncalled bounds update in GPUI, and Orca's clipping
-      by an unhelpful rectangle); an upstream report is the owner's to
-      send. Done when the `orca-linux` workflow's flat review speaks
-      timeline rows, with a pin that carries the fix.
+      which would call `set_root_window_bounds`. gpui 0.3.0, the pin, is
+      the same (read 2026-12-22). GPUI's main branch now gives the root
+      node the window's content area as its bounds
+      ([`begin_frame`](https://github.com/zed-industries/gpui/blob/main/crates/gpui/src/window/a11y.rs),
+      read 2026-12-22, still versioned 0.3.0), so there is nothing to
+      report to GPUI and this waits for its next release. That Orca
+      clips by an unhelpful rectangle could still be reported to Orca;
+      that is the owner's to send. Done when the `orca-linux` workflow's
+      flat review speaks timeline rows, with a pin that carries the fix.
 
 ## Verified core
+
+- [ ] The test of what a cut sync left out (NT-27 to NT-29, component
+      10;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row "Notification decision"), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::notify` (D77), in `kyubi-matrix`, written from
+      [D432](docs/architecture.md#decision-records). What it covers is
+      in the row. Done when it fails on the frozen spec's stub bodies
+      and passes on the proved ones.
+
+- [ ] When a room's send queue takes a message of a broadcast
+      ([D231](docs/architecture.md#decision-records)). *Problem:*
+      `admitted`, `settled`, `standing` and `ended` in
+      `kyubi-matrix::account::broadcast` are synchronous and tested, but
+      they decide over plain data outside the core (D15): whether a
+      queue is refused or started, and what a failed send comes to.
+      *Intended outcome:* they are functions of `kyubi-core::broadcast`,
+      specified with "a room gets a message once" and "every send ends
+      in one outcome". *Done when:* they are proved and the shell only
+      converts the queue's reports.
+
+- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::wrong_account`'s specification functions (D77),
+      written from
+      [D350 and D351](docs/architecture.md#decision-records) and
+      exhaustive: every act under every read of `composer.read_only` in
+      `kyubi-matrix`, and every paste between three accounts of two
+      profiles under every read of `composer.paste_check` in `kyubi-ui`.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row "Wrong-account guards" of that table
+      says so.
+
+- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
+      test that does not come from its specification. Written by neither
+      Verus role, from [D420](docs/architecture.md#decision-records) and
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
+      reading the module's specification functions. Done when a test in
+      `kyubi-ui` holds the five functions to the cases in the row "The
+      status bar" of that table, and the row says so.
+
+- [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
+      and QT-12, component 101;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::quiet`'s specification functions (D77), in `kyubi-ui`
+      and, for the push rules, `kyubi-matrix`, written from
+      [D340, D341 and D342](docs/architecture.md#decision-records). What
+      it compares with what is in the row "Quiet and its reasons" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
+
+- [ ] The mutation pass of component 96 (verification.md section 96,
+      [D84](docs/architecture.md#decision-records)): mutants 14 to 22
+      have not been run. Done when each is killed or explained.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1342,6 +1400,21 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)) over the
       misreadings and slips the ledger entries plan. Done when the
       mutation pass has run with each survivor fixed or explained.
+
+- [ ] Say that a deletion is being repeated (B208, D251). matrix-sdk
+      0.20.1 repeats a redaction for up to 15 minutes while the
+      homeserver answers 5xx or 429, with the room's queue on and
+      nothing reported, so what is written after it stays "sending"
+      without a word. The key claims before an encrypted message do the
+      same. The same reading applies to a request taken back while it is
+      on its way, which the SDK redacts afterwards under the room's
+      lock: until that ends, a command for the room waits, and the
+      account's actor with it. Ways out: an upstream change that gives
+      `Room::redact` a request setting; a limit for all of the client's
+      requests, which would change how soon sync gives up (D107); or a
+      bar once the first request has waited for some seconds, which
+      needs a case in ME-10. Done when a room held back this way says so
+      within half a minute, with a test whose `/redact/` answers 503.
 
 - [ ] The identifier escapes' property test (IE-1 to IE-6;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -1432,20 +1505,6 @@ What M6 built is under Done. What is left of the rules in
       for [Q355](docs/open-questions.md#for-the-user). Done when the
       mutation pass has run with each survivor fixed or explained.
 
-- [ ] Declare the size and dimensions of the images kyubi sends.
-      `kyubi-matrix`'s `account/attachments.rs` passes no
-      `AttachmentConfig::info`, so matrix-sdk 0.20.1 writes an
-      `ImageInfo` with the MIME type alone (read 2026-12-21): the
-      receiver reserves no box for the image, and cannot tell a small
-      image from one too large to load unasked
-      ([verification.md §82](docs/verification.md#82-image-previews),
-      PI-3). Set `info.size`, `info.w` and `info.h` from the bytes that
-      are sent, after stripping and re-encoding; all three are ordinary
-      fields of the specification, so none names kyubi
-      ([D23](docs/architecture.md#decision-records)). Done when a test
-      reads the three from a sent image's event and they are those of
-      the uploaded file.
-
 - [ ] What the review of the image previews left (`shell-reviewer`,
       2026-12-22; [D190](docs/architecture.md#decision-records)). The
       tile of an image that was fetched and found too large still says
@@ -1479,6 +1538,65 @@ What M6 built is under Done. What is left of the rules in
       of the rule as it is now: that test rewritten, or checked against
       the plan and section 82's prose. Done when that is recorded in the
       test's header, its row in verification.md and the ledger.
+
+- [ ] Identity reset, component 106 (IR-1 to IR-19;
+      [verification.md §106](docs/verification.md#106-identity-reset),
+      [D390](docs/architecture.md#decision-records)).
+      `kyubi-core::identity_reset`'s nine functions are specified and
+      frozen (2026-12-22, amended the same day after the audit,
+      [D89](docs/architecture.md#decision-records)), and proved that day
+      without a stub (ledger entry "Identity reset, verified"). The
+      actor and the panel ask them (2026-12-22), and
+      `e2ee::a_reset_that_stops_goes_on_where_it_stopped` drives the
+      actor through a new backup whose answer was lost and the retries
+      after it. Left: the owner's reading of the top-level clauses
+      (high-stakes); and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). After a restart in
+      the middle of a reset nothing tells the user when recovery counts
+      as enabled while secret storage holds the old identity's secrets
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity),
+      After a restart): say so, or record that it stays as it is. Done
+      when the owner has read the clauses, the restart is settled and
+      each surviving mutant is fixed or explained.
+
+- [ ] A reset against a server that wants an approval on its own page
+      (`m.oauth`; [D390](docs/architecture.md#decision-records)). The
+      wait, its cancelling and the step after the approval are tested
+      against matrix-sdk's mock server
+      (`e2ee_mock::a_reset_waits_for_the_approval_and_can_be_cancelled`);
+      no real server has given the page, since T1a's tuwunel asks a
+      password account for its password. Done when a T2 test approves a
+      reset on the server's page and it finishes, and another cancels
+      while it waits.
+
+- [ ] A recovered device that still counts as unverified (B336, found
+      2026-12-22). An answer to an older `/keys/query`, handled after
+      the one that shows the device signed, puts the unsigned device
+      back, and nothing asks again until the user's keys change. The
+      account should ask for its own keys once more when its device
+      turns unverified while it holds the self-signing key; whether it
+      asks is a decision for the core. Done when the T1a reset test,
+      which recovers a fourth device, waits for that device to be
+      verified and passes 48 runs six at a time against tuwunel.
+
+- [ ] The identity reset's property test (IR-1 to IR-11, IR-13 to IR-19;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity)
+      and D390 without reading `identity_reset`'s specification
+      functions: every stage under every input, built through a `match`
+      with no wildcard, against the design's table; every run of up to
+      four inputs from `Idle` and random longer ones, against a history
+      the test keeps itself: no deletion before the server took the keys
+      in the same reset, none in a reset that ended unchanged, the three
+      steps in order before the finished end, a backup in the way
+      deleted before another try, one request at a time; every pair of
+      reads behind the safer ways; every end of a call with every pair
+      of reads of the master key, stopped and not, with the private keys
+      held, missing and unread; flows of up to three stages, and several
+      of them; and the gate, the moves and the button over every stage
+      and state. Done when the test exists, fails on the frozen spec's
+      stubs and passes on the proved bodies.
 
 - [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -1532,6 +1650,21 @@ What M6 built is under Done. What is left of the rules in
       cover. Done when the test exists, fails on the frozen spec's stubs
       and passes on the proved bodies with the store's caller.
 
+- [ ] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      rows "Sending-account checks", "Network decisions", "Verification
+      actions" and "Settings resolver"). The tests exist since
+      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
+      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
+      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
+      mutants of the bodies and callers each failed one. Their author
+      had read the specification, which
+      [D77](docs/architecture.md#decision-records) does not want. Done
+      when someone in neither Verus role has checked their expected
+      values against the design documents alone.
+
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of
@@ -1559,6 +1692,32 @@ What M6 built is under Done. What is left of the rules in
       against D150's sentence on the nearest scope that may hold a
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] Message search, component 103 (MS-1 to MS-11;
+      [verification.md §103](docs/verification.md#103-message-search),
+      [D360, D361](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::message_search` (`message_found`, `hit_put`,
+      `text_spans`, `excerpt`, `standing_edit` and `loads_on`) was
+      frozen on 2026-12-22 (ledger entry "Message search"). The
+      verus-auditor audited it that day
+      ([D89](docs/architecture.md#decision-records)), and MS-10 was
+      amended: a search loads on by what a page brought, by no time a
+      sender states, and stops at a page that failed. The shell's caller
+      is `kyubi-matrix`'s `account/search.rs`. The six bodies and every
+      lemma are proved, the gate at 5,611 verified and 0 errors, after
+      the verus-specifier restated one literal clause of `text_spans`
+      with its meaning kept (2026-12-22, ledger entry "Message search,
+      verified"); the `Debug` impls are in `fmt.rs`. A verus-specifier
+      ran the 39 planned mutants the same day, and Verus rejected each.
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), by an agent that
+      is neither specifier nor prover, with misreadings of its own; and
+      the proof of `hit_put`, which takes from 4 to over 30 million
+      rlimit units, the default's limit, as unrelated lines of the
+      module change, so that an edit elsewhere can fail the gate: for
+      the verus-prover to split. Done when the mutation pass has run
+      with each survivor fixed or explained, and `hit_put` stays well
+      under the limit when unrelated functions are added to the module.
 
 - [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
       [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
@@ -1705,7 +1864,20 @@ What M6 built is under Done. What is left of the rules in
   panels' marks (part of L1-10). Since D102, the same day, the contract
   of `move_group` states its place, its frame and every refusal but
   `Full` (L1-4), and is proved; the weights round the group it makes
-  stay open, as L1-9 has it for every edit that makes one.
+  were stated on 2026-12-23. Since 2026-12-19 the refusals (the first
+  bullet, L2-7 and L1-17) are frozen (ledger entry "Workspace and layout
+  tree (the edits' refusals, pass A of the audit's layout item)"), and
+  since 2026-12-22 audited and proved. An always-refusing body that
+  answers `Full` still meets `split_out`, `open` and `move_panel` (L1-2,
+  L1-7): only the tests in `tests/layout/refusals.rs` refuse it, until
+  the contracts name the node table's free places. The second and third
+  bullets are proved since 2026-12-23
+  ([verification.md](docs/verification.md#1-workspace-and-layout-tree),
+  "What an edit leaves alone"). What stays open is the refusal `Full`.
+  On 2026-12-22 L1-13 was put right in the design
+  ([D330](docs/architecture.md#decision-records): the code was right and
+  the design's bracket wrong), with two lemmas, and L1-14 was specified
+  and proved (LT-30).
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -1980,54 +2152,14 @@ What M6 built is under Done. What is left of the rules in
   and with them HS10-2, HS10-3 and HS10-9; the entries "Five
   specifications that hid live bugs" of the verification ledger.
 
-  Not reached today:
-  - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
-    `key_rank` puts the depth above the source, so a machine-file layer
-    at depth 1 outranks the derived values. "The three policy sources
-    rank, from highest: the derived policy values, then the machine
-    policy file, then the user lock file" (SR-4).
-  - HS5-2: `typed_permit` attests neither the public-names warning nor
-    that the dialog passed it. "A name goes out only after the user
-    generated or typed it and saw the spec's warning"
-    (privacy-and-security.md); §5's "Not proved" leaves it out.
-  - HS5-5 (low): what flags a name (`spec_fold`, `spec_occurs_at`,
-    `spec_flags`) is stated once, and DN-12's second statements sit on
-    `spec_flags`. D77 does not require older components to be brought
-    up.
-  - HS7-1: the accepted side of the SOCKS5 subset is stated once: no
-    lemma says that a whole handshake of the subset for a registered
-    pair ends in `Connect`, so a `spec_feed` that closes on some
-    acceptable input passes. "The subset accepted: SOCKS version 5,
-    method `X'02'` username/password only, command `CONNECT` only,
-    address types IPv4, domain name and IPv6" (§7). It fails closed.
-    HS7-3: §7's "Not proved" lacks what the ledger's "Left unverified"
-    names, and the table from slot ID to isolated client (`tor::Slots`).
-  - HS9-2: a receipt permit names an `AcctRef` that the actor cannot
-    compare with itself, so nothing checks that the actor that spends it
-    is the account it names. "The rules below are layered, so that no
-    single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
-    only the shell holds (`close_gates`, `open_due`), unproved and
-    untested. "The decisions in these steps are `kyubi-core`'s, not the
-    supervisor's (D15): ... the per-account gate state after each helper
-    event" (privacy-and-security.md, Restart).
-  - HS17-1: the PNG, WebP and GIF keep lists are allow-lists in their
-    spec functions only, and `lemma_at12_metadata_chunks_are_dropped`
-    admits a deny-list. Original quality "removes metadata by
-    allow-list, never by deny-list" (privacy-and-security.md, Images).
-    Smaller: `spec_class` and `spec_extension` have no lemma in values.
-  - HS20-6 and HS20-7: §20 lists no readings for ST-1 to ST-10 (ACE
-    flags and mask not read, an empty protected DACL acceptable, the
-    owner no input, the least free label reused, a key missing from the
-    chosen store read as lost, the fixture store over `key_storage`,
-    `session_place` blind to the store); "Not proved" omits that
-    `acl_acceptable` and `session_place` have no caller; and ST-13 to
-    ST-15's whole-run sentences are proved a step at a time (a trace
-    lemma; low).
-  - HS25-2: `RequestPermit` names neither the asking account nor the
-    step, and a `Party` can be built by anyone; KV-11's permits name
-    both accounts in their direction. "A permit is not kept across the
-    wait" (§25).
+  Done the same day, none of them reached by the shell as it was (the
+  ledger's "The second look's repairs, verified"): HS2-2 (SR-25, SR-26),
+  HS5-2 (DN-14 to DN-17; its wiring waits on
+  [Q261](docs/open-questions.md#for-the-user)), HS5-5, HS7-1 and HS7-3
+  (SX-12), HS9-2 (SA-16, SA-17), HS13-1 (RS-10), HS17-1, HS20-6, HS20-7
+  and HS25-2 (KV-14, KV-17).
+
+  Left:
   - HS25-3: which accounts count, and when the list counts as not read,
     are folded in the shell (`own_users.rs`, `actor.rs`), since `party`
     and `request_permit` take a list; whatever
@@ -2037,6 +2169,32 @@ What M6 built is under Done. What is left of the rules in
   Done when each is corrected and proved, or the design is changed to
   match it with the owner's word, and for HS2-1, HS19-1 and HS20-1 when
   the shell's item is done too.
+
+- [ ] Tests for the specifications repaired on 2026-12-22 (the ledger
+      entry "Keep lists, SOCKS acceptance, the rename dialog and removal
+      runs"). Verus checks them against their author's reading alone
+      (D77). Written by neither Verus role, from the design documents
+      and not from the specification functions: (1) the rename dialog
+      (`NameDialog`,
+      [verification.md §5](docs/verification.md#5-device-name-generator),
+      DN-14 to DN-16) in `kyubi-matrix`'s `tests/typed_name.rs`: random
+      runs of its steps against a model written from
+      privacy-and-security.md's sentences (a name goes out only after
+      the warning, a flagged one only when the user confirmed that very
+      name), with late flags of another dialog's account and text among
+      them; fixed walks through the dialog are there since 2026-12-22,
+      by the shell's author. (2) SOCKS acceptance (SX-12, §7) in
+      `kyubi-tor`'s `tests/socks_properties.rs`: random handshakes of
+      RFC 1928 and RFC 1929 with 1 to 255 methods, names, passwords and
+      domain names of any bytes and lengths, 1 and 255 among them, and
+      all three address types, each ending in `Connect` with its host
+      and port. The four recorded handshakes are the only accepted ones
+      today. (3) The keep lists (AT-12 to AT-14, §17) in `kyubi-media`'s
+      `tests/processing.rs`: every chunk type the PNG and WebP
+      registries name and random others, and every GIF introducer and
+      label, dropped unless privacy-and-security.md lists them; today's
+      test samples a few. Done when the three exist and pass on the
+      proved bodies.
 
 - [ ] Property tests for LR-10 to LR-12 of the log redactor (no match is
       cut, encoded aliases, `Authorization` spellings;
@@ -2411,11 +2569,10 @@ What M6 built is under Done. What is left of the rules in
   timeline panel reads its rows on screen from its list's latest
   layout"; [verification.md §36](docs/verification.md#36-timeline-list),
   TL-15 and reading 44). Two parts of that item wait on other work:
-  - the paging keys (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`) have no
-    actions yet ([Q272](docs/open-questions.md#for-the-user)); once they
-    have, a press while the list's record is stale waits for the next
-    layout and then calls `page_selection` with its screen, as `j` and
-    `k` do;
+  - done 2026-12-22: a press of `ctrl-d`, `ctrl-u`, `pagedown` or
+    `pageup` while the list's record is stale waits for the next layout,
+    as `j` and `k` do
+    (`view_tests::paging::a_paging_key_waits_for_the_layout`);
   - the view test of two accounts' panels shown again by undoing a zoom
     needs a zoom the shell draws: `render` walks the centre's tree
     whatever `zoomed` says (the L2-6 render step of "The layout in the
@@ -2698,28 +2855,6 @@ What M6 built is under Done. What is left of the rules in
   Tor outage run and the resume-without-keys-then-unlock run in
   `tests/account_edges.rs`, and the shell's order once it exists.
 
-- [ ] Re-enable a room's send queue once sync is back. matrix-sdk 0.20.0
-      disables a room's send queue on a network or transient send error
-      and leaves re-enabling it to the caller
-      (`SendQueue::set_enabled(true)`); kyubi never does, so a message
-      sent during an outage stays unsent for the run (bug B39). When to
-      re-enable is a decision over plain data (D15): specify it in
-      `kyubi-core` (for example "on each step into `Syncing`", which
-      covers D107's restart, a wake and a Tor outage's start alike) with
-      the verus-specifier, then have the actor call
-      `client.send_queue().set_enabled(true)` on it. That call also
-      respawns the sending tasks of rooms with requests left from
-      earlier sessions (`SendQueue::set_enabled`, matrix-sdk 0.20.0,
-      which calls `respawn_tasks_for_rooms_with_unsent_requests`), so
-      the call belongs in the core's decision, not in a loop over rooms.
-      Check against the locked source whether a room that never sent
-      anything needs it too, and whether D11 needs a per-account delay
-      (each account's recovery is already its own). Done when an
-      end-to-end test cuts the network during a send (`Relay::cut`) and
-      sees the message sent once after the restore, and
-      testing-and-automation.md's "Tor helper killed mid-request" row is
-      met for the send.
-
 - [ ] Property tests for a restored session's focus and for the docks
       under a zoom (LT-23, LT-37 as amended 2026-12-19 for L2-5 and
       L2-6). The row "Workspace and layout tree" of
@@ -2740,39 +2875,6 @@ What M6 built is under Done. What is left of the rules in
       the tests are in `kyubi-ui`'s layout tests, fail on the frozen
       spec's old bodies and pass on the proved ones.
 
-- [ ] Encrypted text and keys: where the key pool's shell departs from
-      the design (audit batch
-      [K](docs/audits/2026-12-16-core-specs/K.md)). K-1: a result that
-      arrived after `key_pool.enabled` was turned off was shown and
-      stayed shown, because `settle` checked only that both accounts
-      run; since 2026-12-19 `settle` asks `keeps_result` before
-      `show_pooled` (Fable's second look, HS3-1), and the test below is
-      still to be written. K-4: a pooled event that is not a message,
-      such as a poll or a sticker, disappears from the timeline.
-      Smaller: K-7 (a reply can ask about a root the account decrypted
-      itself) and K-8 (an account is still asked after the row was
-      decrypted). HS9-5 of
-      [Fable's second look](docs/audits/2026-12-19-fable-second-look/HS-9.md)
-      (bug B57): the send paths ask the send-as check before
-      `act_on_row` asks `needs_confirmation`, where
-      accounts-and-crypto.md has the key-pool answer asked first, so
-      under `first-in-session` the user confirms a send that is then
-      refused, and the session counts as confirmed. Done when a test
-      turns the pool off during an ask and sees nothing shown, one pools
-      a poll and a sticker and sees a row for each, and one replies to a
-      row pooled after its target was set and sees the key pool's
-      question come before the send-as question.
-
-- [ ] A public read receipt is sent where the room's settings say not to
-      (audit batch [S](docs/audits/2026-12-16-core-specs/S.md)). S-1:
-      marking a thread read does not read the room's own
-      `privacy.receipts.public`, so a room set to private receipts still
-      gets a public one. S-2: a `[thread]` condition block never
-      applies, because the shell never says the context is a thread.
-      Done when a test marks a thread read in such a room and sees a
-      private receipt, and one resolves a setting through a `[thread]`
-      block.
-
 - [ ] `kyubi-ctl fixture reset` deletes whatever directory
       `KYUBI_DATA_ROOT` names (audit batch
       [KT](docs/audits/2026-12-16-core-specs/KT.md), KT-1). The refusal
@@ -2786,40 +2888,16 @@ What M6 built is under Done. What is left of the rules in
       instance.
 
 - [ ] Storage and removal, the shell's part (audit batch
-      [D](docs/audits/2026-12-16-core-specs/D.md)). D-2: "Remove
-      account" gives no warning of lost history when recovery is set up
-      but key backup is switched off. D-3: on Windows `<data>` is in the
-      roaming profile, against the design; the fix must move an existing
-      installation's data. D-1: the "portable data root" indicator is
-      never shown. D-4: a harness file that does not parse counts as
-      none, so a development build uses the real keyring. D-5: a
-      registry that was set aside is told on stderr only. D-11:
+      [D](docs/audits/2026-12-16-core-specs/D.md)). D-2 is done (below,
+      "The known privacy bugs of the audits"). D-3: on Windows `<data>`
+      is in the roaming profile, against the design; the fix must move
+      an existing installation's data. D-1: the "portable data root"
+      indicator is never shown. D-4: a harness file that does not parse
+      counts as none, so a development build uses the real keyring. D-5:
+      a registry that was set aside is told on stderr only. D-11:
       `session_place` has no caller. D-12: the SOCKS5 table's reply
       codes disagree with the proved ones, which fit RFC 1928 better.
       Done when each is fixed with a test or the document is corrected.
-
-- [ ] Desktop notifications, what the audit found (audit batch
-      [M](docs/audits/2026-12-16-core-specs/M.md)). M-1: on Linux a
-      message's text and a display name reach the notification daemon
-      unescaped, where the specification allows markup with links. M-2:
-      on Linux a merged notification stands beside the first, since GPUI
-      gives no ID to replace. M-3: an account that has not started yet
-      is missing from the list of own accounts, so its messages notify.
-      M-4: a thread reply that is not `m.room.message`, an undecryptable
-      one included, skips the thread rule. Also M-8, recorded under "The
-      owner's answers of 2026-12-12 in the core": at `full` an encrypted
-      room's text is shown, which the egress inventory says never
-      happens, so it comes first. Done when each has a test, and the
-      inventory says what the code does.
-
-- [ ] A link to an alias opens a joined room that only claims it (audit
-      batch [N](docs/audits/2026-12-16-core-specs/N.md), N-3).
-      `link_opens` takes a room's `m.room.canonical_alias` at its word,
-      alternative aliases included, so a room can make links to another
-      room's alias open itself. Intended outcome: the alias is resolved
-      at its server, or the claim is checked before the room opens. Done
-      when a test with two joined rooms, one claiming the other's alias,
-      opens the right one or asks.
 
 - [ ] The Tor gates close late when the helper dies (audit batch
       [N](docs/audits/2026-12-16-core-specs/N.md), N-5). The supervisor
@@ -2831,18 +2909,15 @@ What M6 built is under Done. What is left of the rules in
       closes the gates and a supervisor test shows both. The app does
       not start the supervisor yet.
 
-- [ ] Attachment review, what the audit found (audit batch
-      [AT](docs/audits/2026-12-16-core-specs/AT.md)). AT-2: `alt-c`
-      pressed before the findings are known counts as their
-      confirmation. AT-4: an item whose parser reads only part of it
-      (XMP in HEIC and AVIF, parts of PDF and Office files) is reported
-      as fully read with nothing found, so it is sent without a
-      question. AT-3: lofty both strips an audio file and says that it
-      is clean, so a chunk it does not know passes. AT-6: the contract
-      has the shell report kyubi's own orientation block as a finding;
-      the present code filters it out. Done when a confirmation counts
-      only for findings that were shown, and a partly read item is
-      reported as partly read.
+- [ ] Attachment review, what the audit found and is left (audit batch
+      [AT](docs/audits/2026-12-16-core-specs/AT.md); AT-2 and AT-4 are
+      Done, "Pictures are sent by default"). AT-3: lofty both strips an
+      audio file and says that it is clean, so a chunk it does not know
+      passes. AT-6: the contract has the shell report kyubi's own
+      orientation block as a finding; the present code filters it out.
+      Done when an audio file is parsed again by something other than
+      what stripped it, and the contract and the code agree on the
+      orientation block.
 
 - [ ] The platform's wake hooks beyond Windows
   ([D111](docs/architecture.md#decision-records), proposed; bug B2's
@@ -2886,21 +2961,32 @@ What M6 built is under Done. What is left of the rules in
       belongs in the core's open. L1-16: with `threads.open_in = "tab"`
       and `threads.tab_replaces` off, `t` opens a second panel of an
       open thread, and puts a docked timeline's thread in the dock.
-      L1-23: choosing a tab ends another tab's preview. L2-6 is
-      specified and proved (2026-12-19), and ui-and-keyboard.md's render
-      step says what the shell does under a zoom: while `zoomed` is set
-      `render` draws that group alone over the whole window and walks no
-      region's tree; otherwise it asks `dock_extents` for the docks.
-      Done when view tests show each.
+      Since 2026-12-22 the shell leaves both to the core
+      ([D330](docs/architecture.md#decision-records), B272, B273),
+      proved the same day. L1-23: choosing a tab ends another tab's
+      preview. Added 2026-12-23 by the audit (D89) of what an edit
+      leaves alone: a closure given to `edited` in `workspace.rs` that
+      makes two core edits keeps the first when the second is refused,
+      while the status line says "Refused", no revision is counted and
+      nothing is saved, though the core's refusal changes nothing
+      (LT-2). `open_log` (`log_view.rs`: open, move to the bottom dock,
+      resize), the navigator's preview (`workspace.rs`: open, then
+      focus) and the switcher (`switcher.rs`: the same) do so. Outcome:
+      a refused chain leaves the layout as it was, by running the
+      closure on a copy or by one core edit for each. L2-6 is specified
+      and proved (2026-12-19), and ui-and-keyboard.md's render step says
+      what the shell does under a zoom: while `zoomed` is set `render`
+      draws that group alone over the whole window and walks no region's
+      tree; otherwise it asks `dock_extents` for the docks. Done when
+      view tests show each, a chain whose second edit is refused among
+      them.
 
-- [ ] A vote can drop an earlier answer (audit batch
-      [P](docs/audits/2026-12-16-core-specs/P.md)). P-4: between the
-      echo of the first toggle, or the end of the back-fill, and
-      `publish`, `PollWatch::vote` reads relations older than the notes
-      beside them, so a second toggle sends a ballot without the first
-      answer (D67). P-7: a back-fill that held undecryptable events
-      counts as complete. Read in the source, not reproduced. Done when
-      a test holds `publish` back, toggles twice and sees both answers.
+- [ ] A poll's back-fill that held events it could not decrypt counts as
+      complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
+      P-7). Whether it should is
+      [Q620](docs/open-questions.md#for-the-user). Read in the source,
+      not reproduced. Done when Q620 is answered and a test holds the
+      answer.
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
@@ -3416,15 +3502,6 @@ What M6 built is under Done. What is left of the rules in
     `action` never saves the question; a panel whose policy is not known
     is the strictest panel.
 
-- [ ] Message edits take the send-as permit. Edits are not built; when
-      they are, an edit goes through the core's `send_check` like every
-      other send
-      ([verification.md §9](docs/verification.md#9-sending-account-checks)),
-      carrying the panel's `acct-id` and the edited row's context, and
-      the actor's edit path takes the `SendPermit` by value. Done when
-      an edit without a permit is refused, with a test like the
-      timeline's.
-
 - [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
   moves each into `kyubi-core` or confirms it as conversion (D15, D18).
   Moved on 2026-12-05, with the actor asking the core for each
@@ -3734,35 +3811,27 @@ What M6 built is under Done. What is left of the rules in
     since the dialog always opens; applying it is the dialog's work
     (plan task 10A). The actor's reading through room lookups has no
     test against a mock server yet.
-  - With the strip on and original quality off, a still JPEG, PNG, WebP
-    or GIF cannot be sent: the re-encode stops with
-    `MediaError::Undecided`. The core decides the scaled size and the
-    output format since 2026-12-12 (AT-20 to AT-23), but a call builds
-    in readings [Q260](docs/open-questions.md#for-the-user) asks the
-    owner about. Held on 2026-12-12 (plan task 5C) under the owner's
-    rule that open readings are not built into behaviour. The dialog
-    says why. The owner answered Q260 on 2026-12-13 (D85): readings (3)
-    and (4) change AT-20 to AT-23, so the re-encode stays held until the
-    specifier and the prover have changed them. Registered on 2026-12-13
-    (plan task 5C), not applied: `privacy.attachments.max_dimension` (1
-    to 16384, default 2048) and `privacy.attachments.jpeg_quality` (1 to
-    100, default 85), application scope, bounded by the schema and by
-    the typed read; tested by `kyubi-settings`' registry tests
-    (`a_typed_read_keeps_the_attachment_bounds` among them) and schema
-    snapshots.
-  - The dialog does not show whether the room is encrypted, dimensions
-    and duration, a thumbnail and blurhash, or what was removed beside
-    what remains; `alt-c` confirms every finding at once, not one by
-    one.
-  - A dialog whose panel closes is dropped without telling the actor,
-    which keeps the prepared item until it stops. Done when closing the
-    panel discards it.
-  - Live checks, once CI has built the commit: attach a file through
-    `kyubi-ctl do composer::Attach '{"path": ...}'` on a seeded harness,
-    review, send, and read the event on the peer; and whether the
-    platform's file dialog records the file in the OS's recent-files
-    list (row 46's review, item 15). `just leak-test` did not run for
-    this change. A GUI-tier test of the dialog is not written.
+  - Several files dropped or pasted at once are refused with a sentence:
+    one is attached at a time. Wanted: a queue the dialog walks through,
+    or one dialog over all of them.
+  - On Linux, GPUI 0.3.0 gives a copied file as its path in text, so a
+    paste writes the path into the composer, and a spreadsheet's cells
+    as a picture, though it offers their text. Both need the clipboard's
+    list of types, which GPUI keeps to itself.
+  - A picture copied on macOS may arrive as TIFF alone, which kyubi does
+    not decode, so pasting it says so. Not tried on macOS or Windows.
+  - The dialog says that a picture is an animation and shows one still
+    of it. Wanted: it plays, or every frame can be looked at, since a
+    later frame may show what the first does not, and an APNG's still
+    may be no frame of it at all.
+  - The dialog does not show whether the room is encrypted, a duration,
+    or what was removed beside what remains; `alt-c` confirms every
+    finding at once, not one by one. No blurhash or thumbnail is sent.
+  - Live checks: a picture attached by its path, reviewed and sent on a
+    seeded harness in a cloud container on 2026-12-22 (Done, "Pictures
+    are sent by default"). Left: whether the platform's file dialog
+    records the file in the OS's recent-files list (row 46's review,
+    item 15), and a GUI-tier test of the dialog.
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
@@ -4458,27 +4527,25 @@ What M6 built is under Done. What is left of the rules in
       when it does and a view test shows the Tails preselection made
       with detection on and not with it off.
 
-- [ ] Which timeline rows are newly failed sends, and when a Tor
-      connection is lost, for the verus-specifier (from "The live-region
-      announcer" under Accessibility, M6 task 8A, 2026-12-13). The
-      announcer core (`kyubi_core::announce`, section 34) hears
-      `Heard::SendFailed` and `Heard::TorLost`, but nothing in the
-      window may decide when either happened: AN-9 made the like
-      decision for new messages a core function. Failed sends: inputs, a
-      timeline batch's diff kinds, the send states of the rows it
-      carries and the mirror's rows before it; wanted, each row whose
-      send state became failed in this batch, once, and no row that was
-      failed already or that a reply to a confirmation (`ConfirmSend`,
-      `NeedsConfirmation`) only redraws. Tor: inputs, an account's route
-      kind and its previous and new `AccountState`; wanted, a loss only
-      for a `tor` or `tor-external` account that was connected and now
-      waits for Tor, and not for one that restores or resumes into
-      waiting. Whether the actor can tell those apart from
-      `AccountEvent::State` alone, or needs a new event, is for its
-      owner (`kyubi-matrix` `actor.rs`). Until then the window feeds the
-      announcer neither. Done when both are specified and verified with
-      their ledger entries, and the window feeds the announcer from them
-      alone.
+- [ ] Which timeline rows are newly failed sends, and when a Tor connection
+  is lost, for the verus-specifier (from "The live-region announcer"
+  under Accessibility, M6 task 8A, 2026-12-13). The announcer core
+  (`kyubi_core::announce`, section 34) hears `Heard::SendFailed` and
+  `Heard::TorLost`, but nothing in the window may decide when either
+  happened: AN-9 made the like decision for new messages a core
+  function. Failed sends: inputs, a timeline batch's diff kinds, the
+  send states of the rows it carries and the mirror's rows before it;
+  wanted, each row whose send state became failed in this batch, once,
+  and no row that was failed already or that a reply to a confirmation
+  (`ConfirmSend`, `NeedsConfirmation`) only redraws. Tor: inputs, an
+  account's route kind and its previous and new `AccountState`; wanted,
+  a loss only for a `tor` or `tor-external` account that was connected
+  and now waits for Tor, and not for one that restores or resumes into
+  waiting. Whether the actor can tell those apart from
+  `AccountEvent::State` alone, or needs a new event, is for its owner
+  (`kyubi-matrix` `actor.rs`). Until then the window feeds the announcer
+  neither. Done when both are specified and verified with their ledger
+  entries, and the window feeds the announcer from them alone.
 
       Failed sends, specified 2026-12-14 by the verus-specifier and
       frozen, not proved (M6 task 18B):
@@ -4516,203 +4583,39 @@ What M6 built is under Done. What is left of the rules in
       a send which fails is heard once, and that a row failed already or
       never seen is not, is this item's and rests on none of them. The
       shell asks for one timeline where a send is drawn in two (a
-      room's and a thread's). Held: the first two readings are
-      [Q317](docs/open-questions.md#for-the-user)'s, filed 2026-12-14,
-      and the call waits on the owner's answer to it (M6 task 20A left it
-      unwired, with its independent test below).
+      room's and a thread's). The first two readings are
+      [Q317](docs/open-questions.md#for-the-user)'s. Wired 2026-12-22 on
+      both (`kyubi-ui`'s `announcer::failed_in`, test
+      `a_send_is_heard_when_it_fails_and_not_again`): either corner can
+      be changed when the owner says so, and an unheard failure helps
+      nobody.
 
-      Open, by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ui`, its expected values written from this item and
-      the design's sentence, not from the specification functions: for
-      every list of up to two held rows and up to three carried rows
-      over two keys and the four send states, the answer against a rule
-      written as a walk that keeps each key's last state in a map and a
-      set of the keys heard; and the runs named above one by one (a
-      send that fails, a failed row redrawn, a first load with a failed
-      echo, a rebuilt timeline's new keys, an echo that arrives and
-      fails in one batch).
+      The independent test, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), was built
+      2026-12-22 in `kyubi-ui`'s `announce_runs_tests.rs`: every list of
+      up to two held rows (a key once, since a row's key is its identity
+      in its timeline) and up to three carried rows over two keys and the
+      four send states, 23,985 cases, against a walk that keeps each
+      key's last state in a map, and the runs named here one by one. It
+      passes.
 
-      A lost Tor connection: not specified. The verus-specifier stopped
-      on it on 2026-12-14 (M6 task 18B) because no design document says
-      what a loss is, and every way to say it is a choice a user would
-      hear; it waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user), filed 2026-12-14, and
-      nothing about it was built by M6 task 20A. What was found
-      is in
-      [verification.md §34](docs/verification.md#34-announcements) ("A
-      lost Tor connection has no rule"). In short: `AccountEvent::State`
-      carries the new state alone, but the actor publishes every step in
-      order and the window keeps the state it heard last, so a rule over
-      the account's policy and its state before and after needs no new
-      event, and tells a restored or resumed account (`Starting` to
-      `WaitingForTor`) from a syncing one. Not decided: whether a change
-      from `Offline` or `Error` is a loss (the sync service may report
-      its network error before the bridge reports, and a waiting account can read
-      `Offline`, Q192); what a `tor-external` account's loss is, since
-      it never waits for Tor (AS-11) and kyubi does not supervise the
-      user's Tor, which is the one case that may need a new source in
-      the actor; and whether a loss is said once for an outage. Nothing
-      reports a bridge down at run time today: the restore is the one
-      caller of `after_bridge`, and the app does not start the
-      `kyubi-tor` helper.
+      A lost Tor connection, specified 2026-12-22 by the verus-specifier
+      and proved the same day by the verus-prover:
+      `kyubi_core::announce::TorWatch`
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-11; ledger entries "Announcements (a lost Tor connection)"). One
+      watch for each account, stepped with the account's policy and every
+      state its actor publishes, says when a state is a loss: a `tor`
+      account that synced now waits for Tor, once for an outage. It is a
+      reading of [Q315](docs/open-questions.md#for-the-user), which stays open for the owner to change it. A running account hears of its bridge from its connect gate (D312, 2026-12-22).
 
-- [ ] The size and format of a re-encoded image, for the verus-specifier
-      (from "The privacy-and-security batch", now under Done). Two
-      decisions of the image pipeline have no core function
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)).
-      The size an image is scaled to: inputs its width and height,
-      `privacy.attachments.max_dimension` and whether original quality
-      was asked for; wanted, a long edge no greater than the setting
-      unless original quality was asked for, the aspect ratio kept up to
-      a rounding the specification states, and an image already within
-      the bound left at its size (the design says "downscale"). The
-      output format: input whether the image has alpha; wanted, PNG when
-      it has, otherwise JPEG
-      ([privacy-and-security.md, Images](docs/privacy-and-security.md#images),
-      steps 5 and 6). Until they exist `kyubi-media`'s re-encode stops
-      with `MediaError::Undecided` (2026-12-07), so a still image with
-      the strip on and original quality off cannot be sent
-      ("Attachments: what is left"). Done when both are specified and
-      verified in `kyubi-core` with their ledger entries, and
-      `kyubi-media`'s re-encode takes size and format from them alone.
 
-      Where it stands (2026-12-14, M6 task 18A): both decisions are
-      specified (AT-20 to AT-23, and AT-32 for the format since D85),
-      proved, and tested by neither Verus role (`kyubi-media`'s
-      `tests/reencode.rs`, whose four tests passed in both `test` jobs of
-      master's CI run 49284749689, 3269dba1). Only `kyubi-media`'s call
-      of the three functions is left, held on
-      [Q305](docs/open-questions.md#for-the-user) and
-      [Q306](docs/open-questions.md#for-the-user), as below.
-
-      Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
-      proved the same day by the verus-prover (M6 task 3A), not yet
-      called: AT-20 to AT-23
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
-      in the frozen-spec commit "Freeze the spec of the size and format of a re-encoded image (AT-20 to AT-23)".
-      `scaled_size` answers the size, or a refusal, from the width, the
-      height, the bound as it was read and whether original quality was
-      asked for: an image within the bound keeps its size, and any other
-      gets the bound as its long edge and the nearest whole pixel, a
-      half upwards and at least 1, as its short edge; a bound that could
-      not be read, or of 0, refuses the image. `image_encoding` answers
-      PNG for an image with an alpha channel and JPEG otherwise, and
-      `encoded_as` the type the output is sent as. The readings are
-      [Q260](docs/open-questions.md#for-the-user), which also asks for
-      the JPEG quality, which no design document gives.
-
-      Done by the verus-prover (plan task 3A), 2026-12-12: the bodies of
-      `scaled_size`, `image_encoding` and `encoded_as`, and the proofs of
-      the six lemmas, against the frozen spec; the product of the short
-      edge and the bound is taken in 64 bits and the sum in 128 (ledger
-      entry "Attachment decisions (the size and the format of a
-      re-encoded image)"). The planned mutants were not run by the
-      prover, under D84, the owner's amendment of D77 of 2026-12-12
-      ([decision records](docs/architecture.md#decision-records)); they
-      are left for the independent mutation pass.
-
-      The owner answered Q260 on 2026-12-13
-      ([D85](docs/architecture.md#decision-records)): the size stands,
-      and the format changes. For the verus-specifier, then the
-      verus-prover: `image_encoding` decides from whether any pixel is
-      transparent, not whether the image has an alpha channel, and
-      answers lossless WebP in place of PNG; `encoded_as` follows. For
-      the shell, after the proof: `kyubi-media` passes whether a pixel
-      is transparent, encodes JPEG at `privacy.attachments.jpeg_quality`
-      and WebP with `image`'s lossless encoder, and the re-encode takes
-      size and format from the core. Done as above, with the corpus
-      rows of a transparent and an opaque image with alpha.
-
-      Specified on 2026-12-13 by the verus-specifier (plan task 5S1),
-      not proved: AT-32, which supersedes AT-22
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
-      in the frozen-spec commit "Freeze the spec change of a re-encoded image's format, from its pixels (AT-32)".
-      `image_encoding` takes whether a pixel of the image as written is
-      transparent and answers lossless WebP exactly then, JPEG
-      otherwise; `Encoding` has `Webp` in place of `Png`; `encoded_as`
-      answers `image/webp` for it, so the neutral name is `image.webp`.
-      AT-20, AT-21 and AT-23 needed no change, and `scaled_size` is
-      untouched. The JPEG quality stays out of the core. The two
-      functions' bodies are stubs again, so the gate on `kyubi-core`
-      fails on them and on `lemma_at32_formats` until the proof.
-
-      Done by the verus-prover (plan task 5P1), 2026-12-13: the bodies
-      of `image_encoding` and `encoded_as` and the proof of
-      `lemma_at32_formats`, against the frozen spec and without changing
-      it (ledger entry "Attachment decisions (the format of a re-encoded
-      image, from its pixels)"). The gate on `kyubi-core` gives 3,792
-      verified and 0 errors. The planned mutants were not run by the
-      prover (D84); they are left for the independent mutation pass.
-
-      Open for the shell (plan task 5C), after that proof:
-      `kyubi-media`'s re-encode asks the three functions as "When the
-      shell asks" and "When the shell asks, since 2026-12-13" say there,
-      where it stops with `MediaError::Undecided` today. It resizes to
-      the size answered, then passes `image_encoding` whether any alpha
-      sample of the eight-bit RGBA pixels it is about to write is below
-      255 (`false` for an image without an alpha channel), writes JPEG
-      at `privacy.attachments.jpeg_quality` or WebP with
-      `WebPEncoder::new_lossless`, and sends the output as `encoded_as`
-      says; its `OutputFormat::Png` goes. The owner confirmed the
-      rounding and the two refusals (Q260 (1), (2)), and D85 gives the
-      two formats, so a call no longer waits on Q260. What a call would
-      still build into behaviour, each a reading the owner has not
-      confirmed: that a partly transparent pixel counts as transparent,
-      and that the pixels judged are the eight-bit ones after the resize
-      ([Q305](docs/open-questions.md#for-the-user) (1), (2)). Not to be
-      built until answered: any clearing of the colour under a pixel of
-      alpha 0 (Q305 (3)), and a JPEG written at a quality that could not
-      be read, whether refused or at 85
-      ([Q306](docs/open-questions.md#for-the-user)); for that case the
-      re-encode returns a real error. That an image within the bound
-      keeps its size, that a larger one gets the bound as its long edge
-      unless original quality was asked for, and that an image with no
-      alpha channel or with alpha 255 throughout is a JPEG, rest on none
-      of them. Every image with another alpha sample waits on Q305 (1)
-      and (2): the pixels judged are those written after the resize, so
-      even a pixel of alpha 0 can be averaged away by the scaling.
-
-      Written by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), 2026-12-13 (plan
-      task 5T2), in `kyubi-media`'s `tests/reencode.rs`, the expected
-      values from step 5 and step 6 of
-      [privacy-and-security.md](docs/privacy-and-security.md#images),
-      D85 and this item, not from the specification functions:
-      `at20_at21_at23_every_size_up_to_40_against_exact_fractions`
-      (every width and height from 0 to 40 under every bound from 0 to
-      40 and an unread one, with and without original quality, the short
-      edge worked out as the whole number nearest the quotient by
-      comparing the distances of the two either side),
-      `at20_at21_at23_sides_around_16384_and_the_largest`,
-      `at20_at21_at23_the_designs_cases` and
-      `at32_both_formats_and_what_they_are_sent_as` (JPEG, sent as
-      `image.jpg`, without a transparent pixel; WebP, sent as
-      `image.webp`, with one; never `image/png`). All four pass on the
-      proved bodies (`cargo nextest run -p kyubi-media`, 2026-12-13) and
-      fail on the frozen stubs, read in commits 63caa1da and b4043189:
-      `scaled_size` answered `Err(Empty)`, `image_encoding` `Jpeg` and
-      `encoded_as` a file of no type. An image without pixels is only
-      checked to be refused, since the design does not say which refusal
-      it gets.
-
-      Open, by neither Verus role (D77), with `kyubi-media`'s call of
-      the three functions, which waits on Q305 and Q306: through the
-      real decoder and encoder, that the output has exactly the size
-      answered and the format answered. For D85 (2026-12-13),
-      written from step 6 of the design and not from AT-32's functions:
-      a PNG, a still GIF and a WebP stored with an alpha channel and no
-      transparent pixel come out as JPEG and are sent as `image.jpg`;
-      the same within the bound, so not resized, with one pixel of alpha
-      254, and with one of alpha 0, come out as lossless WebP, sent as
-      `image.webp`, with that pixel's alpha kept; an image above the
-      bound stored with an alpha channel and no transparent pixel is
-      still a JPEG after the real resize; for an image above the bound
-      with transparent pixels, the format is WebP exactly when an alpha
-      sample of the resized eight-bit pixels is below 255, read from the
-      output and not assumed from the input; an image without an alpha
-      channel is a JPEG; no output is a PNG; and the WebP written parses
-      clean.
+      Its independent test, by neither Verus role, is in the same file:
+      every policy and every run of up to four account states, 64,420
+      cases, against a search back from each `WaitingForTor`, and the
+      runs of a sync that reports its error first, a restore into
+      waiting, a pause and a resume, a state told twice, and two outages
+      with a sync between them.
 
 - [ ] The draft's mentions and the order of `escape`, for the
       verus-prover and then a shell task. Specified 2026-12-07 by the
@@ -4754,13 +4657,15 @@ What M6 built is under Done. What is left of the rules in
 
       `escape_step` asked since 2026-12-14 (plan task 18D): the handler
       of `composer::Leave` (`Workspace::escape_from`) asks it on every
-      press with `completing` and `editing` false, since the composer
-      has no completion menu and no edit mode, and `replying` from the
-      panel's reply target, and carries out the one step answered (clear
+      press with `completing` false, since the composer has no
+      completion menu, `editing` from the panel's edit since 2026-12-22
+      ([D250](docs/architecture.md#decision-records)), and `replying`
+      from the panel's reply target, and carries out the one step
+      answered (clear
       the reply target, or leave), in place of its own "reply first,
       then leave". View test:
       `view_tests::composer::escape_clears_the_reply_target_first_and_then_leaves`.
-      Left: the menu and edit-mode steps once the composer has them, the
+      Left: the menu's step once the composer has one, the
       `edit_mentions` call once it has mentions (both halves of
       [Q176](docs/open-questions.md#for-the-user): the order of an edit
       and a reply, and text typed inside a mention), and the textarea
@@ -4781,18 +4686,18 @@ What M6 built is under Done. What is left of the rules in
       entry "Timeline list (the paging keys)"): the body and the five
       lemmas. The mutants it plans were not run (D84).
 
-      Open for the shell (plan task 7B), once the proof has landed and
-      the owner has answered: four actions (`ctrl-d`, `ctrl-u`,
-      `pagedown`, `pageup`, D25) that ask `page_selection` and do with
-      the answer what the panel does with `move_selection`'s. Every call
-      builds in readings the owner has not confirmed
+      Built in the shell on 2026-12-22, for timelines and event panels:
+      four actions (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`, D25) that
+      ask `page_selection` and do with the answer what the panel does
+      with `move_selection`'s
+      (`view_tests::paging::the_paging_keys_move_by_what_is_on_screen`).
+      They build in readings the owner has not confirmed
       ([Q272](docs/open-questions.md#for-the-user)): that the keys move
       the selection and do not scroll under it, that a page is the rows
       on screen the selection may rest on, that half a page rounds down
       to at least one row, that an unknown screen moves one row, and
       that from no selection a paging key does what `j` or `k` does.
-      Nothing of this function rests on no reading, so no call is built
-      before the answer.
+      An answer that differs changes the specification first.
 
       Open for a test (D77, written from ui-and-keyboard.md and §36's
       properties by an agent that has not read `spec_page_move`): in
@@ -4889,6 +4794,22 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-21). For the verus-specifier, then the auditor and the
       prover. Done when the three are proved, the shell calls them, and
       the ledger has their entry.
+
+- [ ] A quick switch for read-only rooms.
+      [D350](docs/architecture.md#decision-records) is set in the
+      settings editor, for one room or space in the room's own
+      ([D146](docs/architecture.md#decision-records)), which the line in
+      place of the composer opens. Left: turning it on and off in one
+      step, and seeing it in the navigator. Done when a room's menu and
+      an action turn `composer.read_only` on and off for that room, and
+      the navigator marks a read-only room.
+
+- [ ] A draft that names its own account. Text typed as one account may
+      hold another own account's user ID, which links the two as a paste
+      does ([D351](docs/architecture.md#decision-records)). An idea, not
+      decided: whether a send should ask when the text holds the user ID
+      of an own account of another profile. Done when the owner has said
+      yes or no.
 
 - [ ] Markdown in a caption. An attachment's caption goes out as typed
       (`kyubi_matrix::account::attachments`), while a message is read as
@@ -5008,8 +4929,8 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-dark` and `kyubi-light` since 2026-12-16. Left for the
       shell: run the check in the user theme loader (converting each
       token to an opaque colour and showing findings as diagnostics
-      while still loading) and cover the high-contrast built-in themes
-      once added. Since D140 (2026-12-21, specified, audited and proved
+      while still loading). The test covers the two high-contrast themes
+      since 2026-12-22 (D400). Since D140 (2026-12-21, specified, audited and proved
       again; ledger entries of that day) the account colours are gone
       from the pairs, 29 in all. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
@@ -5758,7 +5679,8 @@ What M6 built is under Done. What is left of the rules in
       `ks41_allow_takes_the_dialog_away_from_every_action_on_a_pooled_row`.
       Each expected value cites D46, D56, the answer to Q138 or
       accounts-and-crypto.md ("Acting on a pooled message"); a forward
-      asks on that section's sentence, proposed beyond D46. The failed
+      asks on that section's sentence, proposed beyond D46 (until D252,
+      which has the shell refuse it; the core's rule is unchanged). The failed
       read asks on its "a value that cannot be read asks", and the unread
       setting on this file's note that a failed or absent read asking
       rests on none of Q284's readings; both change if the owner's answer
@@ -6051,6 +5973,14 @@ What M6 built is under Done. What is left of the rules in
       each attempt in the ledger. Done when no `while` loop or other
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
+
+- [ ] The property test of adding an account
+      ([verification.md](docs/verification.md#98-adding-an-account)), by
+      neither Verus role and by an agent that has not read
+      `add_account`'s specification functions (D77). What it covers is
+      in verification.md, *Property tests in the shell*, "Adding an
+      account". Done when it stands in `kyubi-matrix` and passes on the
+      proved bodies.
 
 ## Testing and automation
 
@@ -6406,20 +6336,17 @@ What M6 built is under Done. What is left of the rules in
   And `iterations = 50` in CI: the `test` job runs `just test-ui` again
   with `ITERATIONS=50` (`kyubi-ui`'s 190 tests passed that way locally
   in 113 s; the CI step itself has not run yet). Left:
-      - view tests: the accessibility contract test every view gets
-      (layer 4), the item "The in-process contract layer" above
-      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype));
-      the drift test over the feature-module crates' actions, which
-      `kyubi-ui`'s tests do not link; - snapshots: the keymap schema,
-      once the user keymap loader generates one; golden snapshots of
-      the other views (settings editor, account manager, space
-      browser, thread panel, log); `kyubi-net`'s log-event list (insta
-      is not a dev-dependency there yet) and `kyubi-tor`'s (`tor/`'s
-      workspace has no insta); - fuzz targets for the other parsers
-      the design names: the keymap parser, once the user keymap file
-      and its loader exist (`kyubi-ui/src/keymap.rs`: "come later"; a
-      target needs its parse in a file without GPUI, as
-      `formatted_body` includes `html.rs`), and saved layouts and
+      - view tests: the drift test over the feature-module crates'
+      actions, which `kyubi-ui`'s tests do not link; - snapshots: the
+      keymap schema, once the user keymap loader generates one; golden
+      snapshots of the other views (settings editor, account manager,
+      space browser, thread panel, log); `kyubi-net`'s log-event list
+      (insta is not a dev-dependency there yet) and `kyubi-tor`'s
+      (`tor/`'s workspace has no insta); - fuzz targets for the other
+      parsers the design names: the keymap parser, once the user
+      keymap file and its loader exist (`kyubi-ui/src/keymap.rs`:
+      "come later"; a target needs its parse in a file without GPUI,
+      as `formatted_body` includes `html.rs`), and saved layouts and
       `session/windows.enc` once they exist. Built on 2026-12-12 (M6
       task 1C): `settings_jsonc`, `settings_yaml`, `settings_toml`,
       `helper_stdout` and `attachment`
@@ -6874,12 +6801,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Mock servers dropped in a fresh poll. An async test that drops a
       `MatrixMockServer` when tokio's budget for the current poll is
       used up spins for ever ([check-ledger.md](docs/check-ledger.md),
-      2026-12-22). One test did in about 1 % of its runs and is mended;
-      the 40 or so other files of `kyubi-matrix` tests that start one
-      are not looked at. Intended: one helper that owns the server and
-      drops it with a budget of its own, used by all of them, or a fix
-      in `wiremock`. Done when no test drops a mock server by itself and
-      a loop of the suite shows no hang.
+      2026-12-22 and 2026-12-23). Three tests did and are mended; the 40
+      or so other files of `kyubi-matrix` tests that start one are not
+      looked at. The helper is `tests/mock_server.rs` (2026-12-23),
+      which `notify`, `mark_read` and `downloads` use: a server dropped
+      on a thread of its own. Remaining: the other files. Done when no
+      test drops a mock server by itself and a loop of the suite shows
+      no hang.
 
 ## Feature modules
 
@@ -7912,15 +7840,18 @@ What is left:
     out of docks without a link; the item's earlier text had every
     thread tab land in the timeline's own group. With the setting off,
     the shell's `insert` still puts a docked timeline's thread tab in
-    the dock, which LT-16 does not cover (`insert` is not an open). The
-    T1b check of the tab mode: built 2026-12-14 (M6 task 16C), not yet
-    run, in the same test: with `threads.open_in = "tab"` set in the
-    application file, `t` opens a thread as a tab in its timeline's
-    group, and `t` on another message opens that thread in the first's
-    place, one thread tab left, the first gone (`tab_replaces`,
-    default). Passed in CI run 49186555229 (2026-12-14), gui-linux and
-    gui-windows, before the test's later NextUnread step failed there,
-    and with the whole test in CI run 49189565835 (2026-12-14).
+    the dock, which LT-16 does not cover (`insert` is not an open).
+    *2026-12-22:* the shell no longer uses `insert` for it; both values
+    go through `open_thread_tab`
+    ([D330](docs/architecture.md#decision-records)). The T1b check of
+    the tab mode: built 2026-12-14 (M6 task 16C), not yet run, in the
+    same test: with `threads.open_in = "tab"` set in the application
+    file, `t` opens a thread as a tab in its timeline's group, and `t`
+    on another message opens that thread in the first's place, one
+    thread tab left, the first gone (`tab_replaces`, default). Passed in
+    CI run 49186555229 (2026-12-14), gui-linux and gui-windows, before
+    the test's later NextUnread step failed there, and with the whole
+    test in CI run 49189565835 (2026-12-14).
 
   - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
     S5c): a thread timeline's forwarder holds the account's seat in the
@@ -8107,10 +8038,7 @@ What is left:
     place, which the pointer path now reads too (the selected row's, the
     event's until one is selected); tested by
     `view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`.
-    Left: its green run (CI), and paging keys by the screen (`ctrl-d`,
-    `pagedown`), which a timeline panel lacks too until the rows on
-    screen are passed ("The owner's answers to Q158 and Q170 in the core
-    and the timeline");
+    The paging keys were added on 2026-12-22. Left: its green run (CI);
 
   - newer rows than the context brought are never asked for
     (`paginate_forwards`): when to ask is a decision with no core rule,
@@ -9031,10 +8959,8 @@ What is left:
     - rows hold no focus handle, so the selected row does not take GPUI
       focus and `Replace` splices with none (ui-and-keyboard.md,
       Keyboard selection and focusable rows);
-    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action,
-      and `g u` no rule (§36 reading 13); the four paging keys are
-      specified since 2026-12-12 (TL-15 to TL-17) and are the open item
-      "The timeline's paging keys";
+    - done 2026-12-22: `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and
+      `g u` have their actions (§36 reading 13);
     - a page whose rows arrive before its answer stops `g g`'s loading
       until the next move ([Q170](docs/open-questions.md#for-the-user));
     - scrolling, revealing and the tail state run only in a live
@@ -9151,46 +9077,26 @@ What is left:
       with `keys.enc`; and the size of an `OAuthSession` (Q37). Done
       when those are.
 
-- [ ] Turning `network.require_tor` on leaves connected accounts
-      connected. The setting is read when kyubi starts ("The "require
-      Tor" setting was never read", under Done), so `direct` and `proxy`
-      accounts keep their connections, and another `direct` account can
-      be added, until kyubi is restarted; the settings editor says so.
-      Intended outcome: turning it on disconnects every account that
-      does not use Tor at once and refuses new ones, by the core's
-      answer (NP-4). Turning it off again can wait for a restart. Done
-      when a test turns it on under a running `direct` account and sees
-      its sync end with no further request.
-
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
-      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
-      passing `privacy.timing.startup_delay_max_secs` as the gate delay
-      bound (the supervisor draws each account's delay from the core,
-      TM-10, but its only callers are tests, which pass 0; delays are
-      whole seconds; [Q120](docs/open-questions.md#for-the-user));
-      `dormant`, which needs the paused-account state and
+      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)).
+      The app starts the helper with the first `tor` account and stops
+      it after the last, with `network.tor.bridges` and the startup
+      delay's bound, and has "Restart Tor"
+      ([D312](docs/architecture.md#decision-records), 2026-12-22; Done,
+      below). Left: `dormant`, which needs the paused-account state and
       `network.tor.dormant_when_idle`; rebuilding a running account's
       client when the helper's port changes
       ([Restart](docs/privacy-and-security.md#restart), step 5);
-      starting the supervisor from the app when the first `tor` account
-      appears and stopping it with the last, as `helper_needed` (RS-9)
-      answers, with `network.tor.bridges` and `network.tor.transports`
-      as its `configure`; onboarding that offers `tor` (the account
-      manager adds `direct` accounts only); the status-bar segment,
-      "waiting for Tor" and the "Restart Tor" action (D25);
-      `.well-known` discovery over an onion server name (Q14's
-      remainder); packaging `kyubi-tor` beside the `kyubi` executable,
-      where `HelperCommand::beside_executable` looks and which nothing
-      tests yet; `build_client`, which waits for a `tor` account's gate
-      with no bound of its own, so only the caller's timeout ends a wait
-      on a helper that never becomes ready; a bridge report to a running
-      actor, after which a `tor` account whose sync service stopped
-      while it waited for Tor must have that service started by the
-      actor, as no restart timer does (verification.md §45, stale input
-      (d), D107); and the `tor` tier in Linux CI. Done when a `tor`
-      account added through the app survives a helper restart on a new
-      port, with each gate opening after its own delay.
+      `network.tor.transports`; a segment for Tor in the status bar and
+      "waiting for Tor" on an account that was restored (the login form
+      shows both); `.well-known` discovery over an onion server name
+      (Q14's remainder); a test that `kyubi-tor` stands beside the
+      installed `kyubi`, where `HelperCommand::beside_executable` looks
+      (`app.yml` builds both); and the `tor` tier in Linux CI. Delays
+      are whole seconds ([Q120](docs/open-questions.md#for-the-user)).
+      Done when a `tor` account added through the app survives a helper
+      restart on a new port, with each gate opening after its own delay.
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
@@ -9225,14 +9131,14 @@ What is left:
       filters `@stored:`, `@managed` and `@deprecated`; an editor for a
       map's entries in place of JSON; the row menu ("Use for all
       profiles" (D145), copy ID, copy as JSONC, YAML or TOML, open in
-      file); space, room and condition-block targets and the user's lock
-      file; fan-out to all accounts in a room; the confirmation before
-      moving a security-ordered setting toward its unsafe end; hiding
-      deprecated settings; the settings text view and the Problems
-      panel; and writes off the UI thread. A file edited outside kyubi
-      is seen only at the next start until the watcher exists (the
-      settings store item below). Done when each is built or dropped
-      from configuration.md.
+      file); condition-block targets and the user's lock file; fan-out
+      to all accounts in a room; the confirmation before moving a
+      security-ordered setting toward its unsafe end; hiding deprecated
+      settings; the settings text view and the Problems panel; and
+      writes off the UI thread. A file edited outside kyubi is seen only
+      at the next start until the watcher exists (the settings store
+      item below). Done when each is built or dropped from
+      configuration.md.
 
 - [ ] Settings per profile, account and room
       ([D145, D146](docs/architecture.md#decision-records),
@@ -9242,9 +9148,10 @@ What is left:
       (D150). Built 2026-12-22: what cannot be read counts as its safest
       value (D147), and a room's and a space's own values are sealed in
       the account's `rooms.enc`, changed through its actor
-      (`Command::ChangeRoomSettings`), which nothing in the interface
-      sends yet. A profile the account manager was not told of at the
-      start refuses every login without Tor, saying that
+      (`Command::ChangeRoomSettings`). Built 2026-12-22: the editor of
+      one room or space, opened from its menu, and
+      `room::ResetSettings`. A profile the account manager was not told
+      of at the start refuses every login without Tor, saying that
       `network.require_tor` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
@@ -9254,14 +9161,13 @@ What is left:
       leaves before that profile's last frame is replaced: lift it only
       after the new profile's first frame, by a rule beside SC-1 to
       SC-3, with a test, before a switch is offered. To do, in the
-      plan's order: the editor's room and space targets, the menu's
-      `room::OpenSettings` and `room::ResetSettings`, the move of old
-      plain tables into the sealed file, and dropping a room's values
-      when the user forgets it; presets; the two-window theme test
-      (Q424). Q422 and Q423 are open. Done when a view test sets a
-      setting on two profiles and one room and each context reads its
-      own value, and a test shows that no file under `<config>` holds a
-      room ID after a room edit.
+      plan's order: the move of old plain tables into the sealed file,
+      and dropping a room's values when the user forgets it, once the
+      app can forget a room; presets; the two-window theme test (Q424).
+      Q422 and Q423 are open. Done when a view test sets a setting on
+      two profiles and one room and each context reads its own value,
+      and a test shows that no file under `<config>` holds a room ID
+      after a room edit.
 
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
@@ -9439,9 +9345,9 @@ What is left:
       `the_window_leads_to_an_unverified_device`; the T1a test
       `e2ee::a_second_device_verified_by_the_first_reads_old_messages`.
 
-      Left: opening the panel when a request arrives (the item below;
+      The panel opens by itself when a request arrives since 2026-12-22;
       the view's attention to a new tab out of sight is open in
-      [Q251](docs/open-questions.md#for-the-user)); the invite dialog's
+      [Q251](docs/open-questions.md#for-the-user). Left: the invite dialog's
       sentence when the invitee is another local account, which needs
       an own-account decision for invites: for the verus-specifier, an
       answer over the account's user ID, the typed user ID and the
@@ -9474,92 +9380,6 @@ What is left:
       verus-specifier: an answer over the steps of the flows with one
       user, whose property is that a request is permitted only when
       every one has ended. Done when it verifies and the actor asks it.
-
-- [ ] An open that leaves focus where it is, for a panel the app opens
-      without the user's action
-      ([accounts-and-crypto.md, Verification](docs/accounts-and-crypto.md#verification)).
-      The design opens an account's verification panel, in the
-      background, when a request arrives; `kyubi_core::layout::open`
-      always focuses for `Target`, and focus moves only on the user's
-      action, so the panel leaves a notice instead. For the
-      verus-specifier: an `OpenKind` (or a separate edit) whose inputs
-      are the workspace, the context's facts and where the account's
-      panels are, and whose property is that the focused panel and group
-      are unchanged and the new panel is in a group of the centre. Done
-      when it verifies and the panel opens through it on an arriving
-      request.
-
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
-      proved the same day by the verus-prover (M6 task 2A), and not yet
-      called: LT-47, `Layout::open_background`
-      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
-      a separate edit in the new `layout::background`, in the
-      frozen-spec commit "Freeze the spec of an open that leaves focus
-      (LT-47)". It takes the facts, the registry's rows and the window's
-      profile (LT-44), leaves the focused group, the focused panel, the
-      zoom and the focus history as they are, and makes its panel as a
-      tab of the centre's most recently focused group that is not
-      activated, or in the place of a start panel that is not focused.
-      It refuses a focused start panel's group with `NoPlace`. "Where
-      the account's panels are" is not an input.
-
-      The owner confirmed the readings on 2026-12-12
-      ([Q251](docs/open-questions.md#for-the-user)): where the panel
-      lands, that a focused start panel refuses the open (so a request
-      that arrives while the user is on the start panel still gets the
-      notice and no panel), and that the edit is an undo step stand as
-      specified. How the view draws attention to a new tab that is out
-      of sight is still open there.
-
-      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
-      `open_background` and the proofs of its three lemmas, against the
-      frozen spec; the gate on `kyubi-core` has no error, and Verus
-      rejected every planned mutant (ledger entry "Workspace and layout
-      tree (an open that leaves focus)").
-
-      Changed on 2026-12-12 by the verus-specifier (plan task 4S2) for
-      D79: LT-52, in the commit "Freeze the spec change of a background
-      open's profile (LT-52)". `open_background(facts, homes)` takes no
-      profile and asks the workspace's own (LT-48), like the other
-      checked edits. The body changed in one token and the specifier's
-      focused run of `layout::background` gave 16 verified and 0
-      errors; the planned mutants (ledger entry "Workspace and layout
-      tree (a background open reads the workspace's profile)") are not
-      run. Done by the verus-prover (plan task 4P2, 2026-12-13): its
-      focused run gave the same count, the gate on `kyubi-core` has no
-      error in this module, and nothing needed changing; the ledger
-      entry now says verified. The mutants are not run (D84).
-
-      Open for the shell (plan task 12B): an arriving verification
-      request asks `open_background` with the registry's rows, which no
-      call of `kyubi-ui` passes yet (the item on profiles above), and
-      leaves the notice on a refusal. The workspace is made with its
-      window's profile (LT-48); the call hands none. No unconfirmed
-      reading is built in by the call beyond those Q251 confirmed.
-
-      Done by plan task 5T3 (2026-12-13), by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ui`'s layout tests, `tests/layout/background.rs`,
-      its expected arrangements written from
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification),
-      this item and the answer to Q251, not from the specification
-      functions: hand-drawn workspaces for each case of LT-47 (the tab
-      after the active one of the focused group, the centre's most
-      recent group with focus in a dock, a zoom, a start panel out of
-      focus replaced, a focused one refusing, an open context left as it
-      is, the open as an undo step and an open after an undo emptying
-      the redo stack); LT-52 in a workspace of each profile with the
-      test's own rows; and sixty random runs of a user's edits with a
-      background open after each, which leaves focus, the focused panel,
-      the zoom and the focus history (every group's `previous_group`) as
-      they were and lands where the test's own record of focus says.
-      Checked 2026-12-13 against the proved body and against the frozen
-      spec's stub, in a scratch crate on `kyubi-core` alone: it passes
-      on the one and fails on the other. Left out, as neither the design
-      nor the item says them: which refusal wins when two apply, an open
-      of a start panel's facts, a spent panel counter, and the links
-      that named a replaced start panel.
 
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,
@@ -9836,8 +9656,10 @@ What is left:
       forget or keep it; KV-14's walk-through keeps it when the last
       permit is refused); whether a leave, a ban or a declined invite
       ends the wait, and with what the panel says; a time limit (D47
-      names none); whether a direct room the SDK already finds but the
-      other user has only been invited to counts as none; whether a
+      names none); whether a direct room
+      the SDK already finds but the other user has only been invited to,
+      or has left, counts as none (for one who left, matrix-sdk 0.20.1
+      invites and sends in one call); whether a
       second request to the same user joins the running wait; and
       whether a wait outlives the actor's stop. A leave on cancel would
       be a request to the homeserver, which egress row 42 of
@@ -9974,6 +9796,17 @@ promote its candidate questions to
 [open-questions.md](docs/open-questions.md) and record the user's
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
+
+- [ ] Forward messages the key pool opened. A message this account shows
+      with another local account's key is refused
+      ([D252](docs/architecture.md#decision-records)), because the pool
+      gives its text alone (`PooledContent::Message`): neither whether
+      that is a file's name nor whether it hides a spoiler. Done when
+      the pool gives the formatted body and the file as the account's
+      own rows have them, `forwarded_as` says what such a message is
+      forwarded as and whether it asks first (`RowAction::Forward`,
+      KS-24), and a test holds that a spoiler and a file name read
+      through the pool are not sent in clear.
 
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
@@ -10388,12 +10221,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       forward, moving a panel, the n-th group, copying a message, the
       n-th reaction and a picker over a short list. Left of the table,
       each with the action it names: the quick switcher, the help sheet,
-      editing and redacting a message, multi-select, a sender's details,
-      mentioning, the first unread message, search, the composer's bold,
-      italic and code chords, and the picker's full emoji list. Left of
-      the plan: everything else above. `ctrl-w`'s functions without a
-      chord in `kyubi` (zoom, merge, swap, rotate, equal sizes,
-      collapse, resize) are in the palette alone. *Rebuilt (2026-12-20,
+      multi-select, a sender's details, mentioning, the first unread
+      message, search, the composer's bold, italic and code chords, and
+      the picker's full emoji list. Left of the plan: everything else
+      above. `ctrl-w`'s functions without a chord in `kyubi` (zoom,
+      merge, swap, rotate, equal sizes, collapse, resize) are in the
+      palette alone. *Rebuilt (2026-12-20,
       [D119](docs/architecture.md#decision-records)):* the `kyubi`
       preset has no `space` leader. Its panel chords take the panel
       modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS), and
@@ -10597,22 +10430,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Done when:* a view test opens it from a room with three images
       and a file, finds all four, and opens one in the viewer.
 
-- [ ] Hidden profiles and per-profile layouts
+- [ ] An off-switch for the saved layout
       ([plan](docs/plans/profile-switcher.md),
-      [Q347, Q357](docs/open-questions.md#for-the-user)). *Problem:*
-      every account starts at launch whatever its profile, and layouts
-      are saved per window, so a profile switch would keep nothing.
-      *Intended outcome:* as Q347 is answered: layouts saved per profile
-      and sealed (D32) with an off-switch, and a profile-scope choice of
-      what a hidden profile's accounts do, starting and stopping them
-      through the core's startup schedule (D11, D73). *Done when:* a
-      view test switches profile and back with each layout restored, and
-      a harness test hides a `stop` profile and finds its accounts
-      stopped and restarted on the schedule. Layouts are saved per
-      profile since 2026-12-20 (D118, 5db513b8f; tested by
-      `session_tests::a_profile_switch_saves_one_entry_and_restores_another`).
-      What remains: the off-switch, and what a hidden profile's accounts
-      do.
+      [D118](docs/architecture.md#decision-records)). *Problem:* each
+      profile's layout is saved, sealed, with no way to ask for none.
+      *Intended outcome:* a profile-scope setting that keeps nothing of
+      the layout and removes the entry already saved. *Done when* a
+      profile with it off starts from `classic` after a restart and its
+      entry is gone from `session/windows.enc`.
 
 - [ ] A removed account named in another profile's saved layout
       ([D118](docs/architecture.md#decision-records)). *Problem:* since
@@ -10663,29 +10488,311 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] Sending one message to several rooms (`/broadcast`)
+- [ ] A file in a message to several rooms
       ([plan](docs/plans/multi-room-send.md),
       [D132](docs/architecture.md#decision-records),
-      [Q402 to Q410](docs/open-questions.md#for-the-user)). *Problem:* a
-      message goes to one (account, room) at a time; posting the same
-      text to a tab group's rooms, to what is on screen, or to rooms
-      across spaces and accounts means retyping it in each.
-      *Intended outcome:* the plan's picker (the window's relations and
-      each account's spaces, subspaces, rooms and open threads, with
-      checkboxes), the `--group`, `--shown` and `--open` flags, the
-      confirmation before sending through more than one account,
-      attachments and mentions sent as the composer sends them, every
-      account at once and one room at a time within each; decisions in
-      `kyubi-core::broadcast` (BR-1 to BR-13), the command in a
-      `broadcast` feature module. Recorded as D132 with Q402 to Q410
-      answered (2026-12-21); next, the composer and views in
-      ui-and-keyboard.md and the module in features-and-mscs.md, then
-      the core's spec. *Done when:* the core's properties are proved,
-      and a `kyubi-ctl` script with two fixture accounts sends a
-      broadcast with an attachment and finds it in each peer's room, the
-      cross-account confirmation shown first.
+      [Q410](docs/open-questions.md#for-the-user)).
+      *Built (2026-12-22):* `/broadcast`, the picker, the question and
+      the run for text
+      ([D230, D231](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
+      *Problem:* the answer to Q410 lets a broadcast carry a file, and
+      it carries none. *Intended outcome:* the file goes through
+      `kyubi-media` and the review once, before the picker opens; each
+      room then gets its own upload through its account's client, under
+      its own `AttachmentPermit`, with a fresh key where the room is
+      encrypted, and the draft as its caption. *Done when:* a
+      `kyubi-ctl` script with two fixture accounts sends a file to rooms
+      of both and finds it in each peer's room, the question shown
+      first.
 
 ## Done
+
+- [x] Hear of every message of a burst. *Problem:* in a room that no
+      panel shows, only the newest of several messages that arrive
+      between two sync answers reached kyubi (bug B376,
+      [bug ledger](docs/bug-ledger.md)), so a mention before it raised
+      no notification and was not in the inbox. *Done 2026-12-23*
+      ([D432](docs/architecture.md#decision-records)): where the server
+      says that a room's part was cut short, the account asks for the
+      room's older messages, one room at a time. Whether to ask, when to
+      stop and what was missed is `kyubi_core::notify` (NT-27 to NT-29,
+      verified); the asking is `kyubi_matrix::account::missed`.
+      *Checked:* Verus; the mock homeserver tests in
+      `crates/kyubi-matrix/tests/notify.rs`; bursts sent to the running
+      app on a local tuwunel.
+
+- [x] The profiles' property test (PF-1 to PF-15, component 92;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)).
+      Done 2026-12-22: `kyubi-ui`'s `profiles_tests.rs`, written from
+      D134, D240, D241 and configuration.md without the specification.
+      Its 13 tests pass on the proved bodies; on the frozen spec's stubs
+      12 fail, and the one that only bounds a delay passes.
+
+- [x] A profile switcher in the title bar
+      ([D134, D240, D241, D242](docs/architecture.md#decision-records),
+      [plan](docs/plans/profile-switcher.md)). Done 2026-12-22. Launch
+      activates one profile (`--profile`, `application.start_profile`,
+      or the one last shown); the chip in the title bar opens the
+      switcher, which shows, makes, renames and disconnects profiles; an
+      account moves to another profile without a new login. Each has its
+      action, key and palette entry (`kyubi-ui`
+      `workspace/palette_tests.rs`). Evidence: `kyubi-matrix`'s
+      `restore::an_inactive_profiles_account_connects_nowhere`,
+      `only_the_activated_profiles_accounts_are_read_and_started` and
+      `a_moved_account_starts_in_its_new_profile_alone`; the tests of
+      `workspace::stage_tests`; the rules proved as component 92; and a
+      live run with two accounts in two profiles on the seeded
+      homeserver, on Linux. Not looked at yet: the live app on Windows
+      and macOS.
+
+- [x] An open that leaves focus where it is, for a panel the app opens
+      without the user's action
+      ([accounts-and-crypto.md, Verification](docs/accounts-and-crypto.md#verification)).
+      The design opens an account's verification panel, in the
+      background, when a request arrives; `kyubi_core::layout::open`
+      always focuses for `Target`, and focus moves only on the user's
+      action, so the panel leaves a notice instead. For the
+      verus-specifier: an `OpenKind` (or a separate edit) whose inputs
+      are the workspace, the context's facts and where the account's
+      panels are, and whose property is that the focused panel and group
+      are unchanged and the new panel is in a group of the centre. Done
+      when it verifies and the panel opens through it on an arriving
+      request.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      called: LT-47, `Layout::open_background`
+      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
+      a separate edit in the new `layout::background`, in the
+      frozen-spec commit "Freeze the spec of an open that leaves focus
+      (LT-47)". It takes the facts, the registry's rows and the window's
+      profile (LT-44), leaves the focused group, the focused panel, the
+      zoom and the focus history as they are, and makes its panel as a
+      tab of the centre's most recently focused group that is not
+      activated, or in the place of a start panel that is not focused.
+      It refuses a focused start panel's group with `NoPlace`. "Where
+      the account's panels are" is not an input.
+
+      The owner confirmed the readings on 2026-12-12
+      ([Q251](docs/open-questions.md#for-the-user)): where the panel
+      lands, that a focused start panel refuses the open (so a request
+      that arrives while the user is on the start panel still gets the
+      notice and no panel), and that the edit is an undo step stand as
+      specified. How the view draws attention to a new tab that is out
+      of sight is still open there.
+
+      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
+      `open_background` and the proofs of its three lemmas, against the
+      frozen spec; the gate on `kyubi-core` has no error, and Verus
+      rejected every planned mutant (ledger entry "Workspace and layout
+      tree (an open that leaves focus)").
+
+      Changed on 2026-12-12 by the verus-specifier (plan task 4S2) for
+      D79: LT-52, in the commit "Freeze the spec change of a background
+      open's profile (LT-52)". `open_background(facts, homes)` takes no
+      profile and asks the workspace's own (LT-48), like the other
+      checked edits. The body changed in one token and the specifier's
+      focused run of `layout::background` gave 16 verified and 0
+      errors; the planned mutants (ledger entry "Workspace and layout
+      tree (a background open reads the workspace's profile)") are not
+      run. Done by the verus-prover (plan task 4P2, 2026-12-13): its
+      focused run gave the same count, the gate on `kyubi-core` has no
+      error in this module, and nothing needed changing; the ledger
+      entry now says verified. The mutants are not run (D84).
+
+      Open for the shell (plan task 12B): an arriving verification
+      request asks `open_background` with the registry's rows, which no
+      call of `kyubi-ui` passes yet (the item on profiles above), and
+      leaves the notice on a refusal. The workspace is made with its
+      window's profile (LT-48); the call hands none. No unconfirmed
+      reading is built in by the call beyond those Q251 confirmed.
+
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`'s layout tests, `tests/layout/background.rs`,
+      its expected arrangements written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification),
+      this item and the answer to Q251, not from the specification
+      functions: hand-drawn workspaces for each case of LT-47 (the tab
+      after the active one of the focused group, the centre's most
+      recent group with focus in a dock, a zoom, a start panel out of
+      focus replaced, a focused one refusing, an open context left as it
+      is, the open as an undo step and an open after an undo emptying
+      the redo stack); LT-52 in a workspace of each profile with the
+      test's own rows; and sixty random runs of a user's edits with a
+      background open after each, which leaves focus, the focused panel,
+      the zoom and the focus history (every group's `previous_group`) as
+      they were and lands where the test's own record of focus says.
+      Checked 2026-12-13 against the proved body and against the frozen
+      spec's stub, in a scratch crate on `kyubi-core` alone: it passes
+      on the one and fails on the other. Left out, as neither the design
+      nor the item says them: which refusal wins when two apply, an open
+      of a start panel's facts, a spent panel counter, and the links
+      that named a replaced start panel.
+
+      Done (2026-12-22): `Workspace::open_verification_behind` asks
+      `open_background` with the accounts and their profiles when a
+      request arrives, and leaves the notice where the core refuses or
+      the new tab is not on screen. View tests
+      `an_arriving_request_opens_the_panel_behind_the_room` and
+      `an_arriving_request_takes_an_unfocused_start_panels_place`. How a
+      tab out of sight draws attention beyond the notice and the
+      navigator's banner stays open in Q251 (5).
+
+- [x] The form for a new account asks how it connects, and logs in
+      through the browser
+      ([D310, D311](docs/architecture.md#decision-records)). Done
+      2026-12-22: the form offers each policy the core allows with its
+      address and warnings, logs in by password, single sign-on or
+      OAuth, asks before OAuth, copies the login page's address and
+      takes the final one back, warns of a user who is already here, and
+      stops a login. An add that fails signs its device out and removes
+      its files (component 98, AA-1 to AA-11, proved). Tested:
+      `it::adding` in `kyubi-matrix` against `MatrixMockServer`,
+      `tor_login` in `kyubi-e2e` against a stand-in for `kyubi-tor`, the
+      view tests in `add_account_tests.rs`, and by eye in the running
+      app on Linux against a stand-in homeserver. Not tested against a
+      real OAuth server or over the real Tor network.
+
+- [x] The app starts `kyubi-tor` when an account needs it
+      ([D312](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `kyubi_matrix::account::tor_service`, `network.tor.bridges`,
+      `privacy.timing.startup_delay_max_secs` as the gates' bound, the
+      status in the login form, "Restart Tor", and a bridge report to a
+      running account (AS-11). Tested: `tor_login` in `kyubi-e2e` and
+      `the_bridges_setting_resolves` in `kyubi`.
+
+- [x] A status bar that says where you are, what just happened and how
+      each account is (the owner's request, 2026-12-22;
+      [D420](docs/architecture.md#decision-records),
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar)). Done
+      2026-12-22: every part is a button, messages leave after 6 to 20
+      seconds and failures stay, an account speaks up only with
+      something to say, and a right click hides the keys, the accounts
+      or the bar. Rules in `kyubi_core::status_bar`, proved. Tested:
+      `view_tests/status_bar.rs`; looked at in the running app in light
+      and dark, from 500 to 2400 pixels, and with the server gone.
+
+- [x] Message search, room info, paging keys and the first unread
+      message ([D360 to D362](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#search)). Done
+      2026-12-22: a search of a room or of every room of an account over
+      the messages its encrypted event cache holds, with nothing new
+      stored and tantivy gone; a view that says what a room is;
+      `ctrl-d`, `ctrl-u`, `pagedown` and `pageup` in timelines and event
+      panels; and `g u`. `kyubi-core::message_search` (component 103,
+      MS-1 to MS-11) is proved. Automation protocol 43. Tested:
+      `kyubi-matrix`'s `tests/search.rs`, `account/search_tests.rs` and
+      `account/unread_tests.rs`, and `kyubi-ui`'s `view_tests::search`,
+      `unread` and `paging`; and looked at in the running app against a
+      test homeserver, in both appearances.
+
+- [x] Timed mutes, quiet hours and "Did this notify?"
+      ([D340 to D342](docs/architecture.md#decision-records), proposed;
+      [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
+      or an account can be muted for a while on this machine, quiet
+      hours are settings with days, and one command says why a message
+      did or did not notify and leads to the setting. Decided by
+      `kyubi-core::quiet` (component 101, verified). Tested:
+      `workspace/quiet_tests.rs`, `kyubi-matrix`'s `tests/quiet.rs` and
+      `tests/notify.rs`, and tried in the running app on Linux over a
+      local fixture server. To take it out again: the three `quiet`
+      modules and the calls of them, with the settings
+      `notifications.quiet_*`. Left: the independent test (below
+      "Verified core") and whether a mention gets through (Q640).
+
+- [x] Hand-drawn refusals of the layout edits. Done 2026-12-22:
+      `kyubi-ui`'s `tests/layout/refusals.rs`, 20 cases with the errors
+      taken from
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations): for
+      each edit one call it must carry out and one it must refuse, and
+      for LT-36 the calls with nothing to do, after which `redo` is as
+      it was. They run in CI's test job. Their author had read the
+      specification, which D77 would rather not; the ledger says so.
+
+- [x] The property test of forwarding (ME-11 and ME-12, component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by an agent that wrote neither the spec nor the
+      proof and read neither (D77), from
+      [D252](docs/architecture.md#decision-records) and the prose of
+      section 93, in `kyubi-ui`'s `message_edit_tests.rs`: all sixteen
+      inputs of `forwarded_as`, all forty of `place_forward`, and the
+      two together. Checked: its five tests pass on the proved bodies
+      and all five fail on the frozen spec's stubs (`0ffb607c`).
+
+- [x] The property test of what holds a room's sends back (ME-10,
+      component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by the same agent (D77), from
+      [D251](docs/architecture.md#decision-records) and the prose of
+      section 93, in `kyubi-matrix`'s `tests/held_by.rs`: every list of
+      up to six requests, every place of the one that failed and one
+      past the end, with the queue on and off. Checked: its three tests
+      pass on the proved body, and all three fail on a body that answers
+      only `Nothing`, only `Unknown` or the first of the list. The
+      frozen spec had no stub of `held_by`.
+
+- [x] Forward a message to another room
+      ([D252](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `g f`, a message's menu and the palette ask for a room of any
+      account in the window; a text then waits in that room's composer
+      and a file in its attachment review, for the user to send
+      (`kyubi-ui` `workspace/forward.rs`). What is forwarded and whether
+      the room can take it are ME-11 and ME-12, proved. The copy names
+      neither the room nor the sender. Tested: 18 view tests in
+      `view_tests/forward.rs`, reviewed by the `shell-reviewer` (B209).
+      The upload itself is the attachment review's, tested with it.
+      Left: messages the key pool opened, open above.
+
+- [x] What editing and deleting messages left out: a failed message can
+      be sent again, and a moderator can give a reason
+      ([D251](docs/architecture.md#decision-records)). Done 2026-12-22:
+      a bar over the composer names what failed and holds back the
+      room's sends, with "Send again" (`g a`) and a way to give it up
+      (`g x`), also in the message's menu and the palette (`kyubi-ui`
+      `workspace/unsent.rs`, `kyubi-matrix` `account/held.rs`); the
+      question before deleting somebody else's message has a field for a
+      reason. Tested: `it::message_edits` against the mock homeserver,
+      with refused requests and lost connections, and five view tests in
+      `view_tests/message_edit.rs`, at 50 seeds.
+
+- [x] Edit and delete messages
+      ([D250](docs/architecture.md#decision-records)), which the design
+      had promised since the first keymap. Done 2026-12-22: `e`, `up` in
+      an empty composer and the message's menu edit; `shift-d`, `delete`
+      and the menu delete after a question; in rooms and in threads
+      (`kyubi-ui` `workspace/message_edit.rs`). An edit takes the
+      send-as permit by value (`kyubi-matrix` `account/edits.rs`), which
+      was the open item "Message edits take the send-as permit".
+      Automation protocol 46 shows an open edit and the question.
+      Tested: `view_tests/message_edit.rs` (17 tests, 50 seeds),
+      `it::message_edits` against the mock homeserver, which holds that
+      nothing leaves for a message the account may not change or for a
+      command meant for another account.
+
+- [x] The property test of message edits and deletions (ME-1 to ME-8,
+      component 93;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      written 2026-12-22 by the implementer of the composer's edits, by
+      neither Verus role (D77), from the bullets of
+      [D250](docs/architecture.md#decision-records), in `kyubi-ui`'s
+      `message_edit_tests.rs`. Checked: its six tests pass on the proved
+      bodies and all six fail on the frozen spec's stubs.
+
+- [x] Message edits and deletions, component 93 (ME-1 to ME-10;
+      [verification.md §93](docs/verification.md#93-message-edits-and-deletions),
+      [D250](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `kyubi-core::message_edit` says which message may be edited, from
+      which text an edit starts, what becomes of the draft it puts
+      aside, what sending it does and what may be deleted. The spec was
+      frozen in `119a2eed` and audited (D89) without a change to a
+      contract; the seven bodies and the two open lemmas are proved
+      (ledger entry "Message edits and deletions, verified"). Checked:
+      `check-verus` 51114545528, `kyubi-core` with `--no-cheating`,
+      5,534 verified, 0 errors. The independent test is open under
+      *Verified core*.
 
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done
@@ -10745,6 +10852,50 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::threads::a_list_that_fails_at_once_drops_the_waiting_move`
       and `a_press_after_a_refused_list_asks_again`.
 
+- [x] Labels that need data the models lack: the time in a timeline
+      row's label ("sender, time, text"), which `TimelineRow` does not
+      carry, and the unread count in a room entry's, which the navigator
+      model does not carry. Done when both are in the labels and the GUI
+      tier reads them. Built 2026-12-13 (M6 task 11B): `TimelineRow`
+      carries `time` (the event's `origin_server_ts`) and `RoomEntry`
+      the room's unread messages and notifications beside its mentions;
+      `kyubi_ui::workspace::labels` formats the time in the local zone
+      (`YYYY-MM-DD HH:MM`, left out when no calendar holds it) and the
+      entry's badge through the core's `room_badge` without threads; the
+      snapshot (protocol 21) carries `time` on rows and `unread`,
+      `count` and `mentions` on room entries. Tested by `labels::tests`
+      (the wording, two zones, times past the calendar) and
+      `view_tests::labels` (the snapshot's times and badges, and each
+      entry's label from its own counts); not yet run. Built 2026-12-14
+      (M6 task 16C): the GUI tier reads both labels from GPUI's tree
+      (`kyubi-e2e/tests/gui.rs`, `entry_and_row_labels`, in
+      `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`):
+      once account 1's `archive` entry counts something unread, its
+      label is "archive, N unread, M mentions, as ..." with the
+      snapshot's badge, and the row of the last message reads "sender,
+      time, text", the time's minute agreeing with the snapshot's `time`
+      up to a quarter-hour zone offset (the test reads no zone). Passed
+      in CI run 49186555229 (2026-12-14), gui-linux and gui-windows.
+      Done 2026-12-22: a module row's label, a poll's among them, and
+      that of a row whose module is off are written by the same function
+      as a message's (`labels::row_head`), so they say the time too, and
+      a count reads "1 mention" and leaves none out.
+
+- [x] The accessibility contract held in process, over every view
+      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
+      the live-window test covers roles, labels and IDs, but runs only
+      under `just e2e`. Done 2026-12-22, without gpui-base's
+      `test_support`, which `cargo deny` refuses: gpui 0.3.0's test
+      window gives GPUI's own tree. `kyubi-ui`'s
+      `workspace/contract_tests.rs` judges every frame each view test
+      draws, and each step of the workspace walk
+      ([testing-and-automation.md §4](docs/testing-and-automation.md#4-gpui-view-tests)).
+      Its first run found B341, and the walk B342
+      ([bug-ledger.md](docs/bug-ledger.md)). Checked: `kyubi-ui`'s tests
+      and 300 walks of another seed in the cloud container. What the
+      dump does not carry, the `accessibility_id`s, stays with the
+      live-window test.
+
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
@@ -10779,6 +10930,59 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [Q580](docs/open-questions.md#for-the-user), whether an invitation
       notifies.
 
+- [x] A message that could not be sent goes out by itself (bug B39,
+      [D320](docs/architecture.md#decision-records), proposed). Done
+      2026-12-22: matrix-sdk switches a room's send queue off after a
+      recoverable error and leaves the rest to its caller. The core says
+      when it is switched on again (`kyubi_core::send_queue`, "Kept
+      sends" in [verification.md](docs/verification.md), verified): with
+      each step of the account into `Syncing`, and after a growing delay
+      of its own (1–2 s up to 30–60 s) where a send fails while the
+      account syncs. The account's actor does it
+      (`account/actor/resend.rs`). What an earlier run left unsent goes
+      once this run's room list is complete. Tested: `kyubi-matrix`'s
+      `send_queue` (from D320, by neither Verus role), and `kyubi-e2e`'s
+      `outage` module, which cuts the network and sees each message sent
+      once, in order. Whether a server's own `retry_after` should be
+      honoured is [Q621](docs/open-questions.md#for-the-user). The row
+      "Tor helper killed mid-request" of testing-and-automation.md still
+      has no test of its own.
+
+- [x] The known privacy bugs of the audits
+      ([K](docs/audits/2026-12-16-core-specs/K.md),
+      [S](docs/audits/2026-12-16-core-specs/S.md),
+      [M](docs/audits/2026-12-16-core-specs/M.md),
+      [N](docs/audits/2026-12-16-core-specs/N.md) N-3,
+      [P](docs/audits/2026-12-16-core-specs/P.md),
+      [D](docs/audits/2026-12-16-core-specs/D.md) D-2; bugs B57 and B260
+      to B269, whose entries name the tests). Done 2026-12-22: every
+      settings lookup says its room and whether it is for a thread, so a
+      room set to private receipts gets no public one and `[thread]`
+      blocks apply; the key pool's question comes before the send-as
+      question; a pooled sticker or poll keeps its row; a result that
+      arrives after the pool was turned off is not shown (K-1 has its
+      test); a second vote no longer loses the first; an alias a joined
+      room claims is asked of the homeserver when its link is followed;
+      "Remove account" warns where key backup is off; on Linux a
+      notification's body is escaped
+      ([D321](docs/architecture.md#decision-records), NT-26, verified)
+      and a merged one is not posted beside the first; own accounts that
+      have not started count as own; and a thread's rule covers replies
+      of every type. K-7 and K-8 had been fixed with the pool's
+      own-answer rules (KS-44): the ask reads what the row's own account
+      decrypted. Open above: P-7.
+
+- [x] Turning `network.require_tor` on ends connections that do not use
+      Tor (bug B266). Done 2026-12-22: once the setting resolves to
+      `true` for a profile, its `direct` and `proxy` accounts stop at
+      once, by the core's answer (NP-4), and a login into it is refused
+      or, under way, ended
+      ([D322](docs/architecture.md#decision-records), proposed); the
+      status line says why. Turning it off waits for a restart, which
+      the settings editor says. Tested: `kyubi-ui`'s
+      `view_tests/require_tor.rs`, `kyubi-matrix`'s `restore` and
+      `kyubi-e2e`'s `outage`, with a stop during a request.
+
 - [x] The end-to-end tests
       `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
       and
@@ -10800,6 +11004,30 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       sets around `do`, `keys` and `type`, and which the plain copy, the
       secret clipboard and the text fields' copy and cut ask. Tested:
       `copy_tests` in `kyubi-automation`, `view_tests/copies.rs`.
+
+- [x] Pictures are sent by default
+      ([D290](docs/architecture.md#decision-records)). Done 2026-12-22:
+      a JPEG, PNG, WebP or GIF picture is decoded, turned upright,
+      converted to sRGB, shrunk in premultiplied alpha to
+      `privacy.attachments.max_dimension`, cleared of colours nobody can
+      see, and written as JPEG at `privacy.attachments.jpeg_quality` or
+      as lossless WebP (`kyubi_media::process`), as the core's
+      `scaled_size`, `clear_hidden`, `image_encoding` and `encoded_as`
+      say (AT-20 to AT-23, AT-32; component 96, WR-1 to WR-8). The
+      output goes through the keep list and the independent parser like
+      a stranger's file. The event declares `size`, `w` and `h` of the
+      bytes uploaded. An item whose parser reads only part of it (HEIC,
+      AVIF, PDF, ZIP) says so (audit AT-4), and a confirmation counts
+      only for findings on the screen (AT-2). The dialog shows the
+      picture as it is sent, its dimensions and each choice as a button
+      with its key; a picture on the clipboard and a dropped file open
+      it; closing its panel discards the item. It takes in the items on
+      the size and format of a re-encoded image, on straight alpha, on
+      the declared size and on the independent test. Tested:
+      `kyubi-media`'s `tests/written.rs` and `tests/reencode.rs` (by
+      neither Verus role, D77), `pipeline.rs` and `corpus.rs`,
+      `kyubi-matrix`'s `it::attachments`, `kyubi-ui`'s
+      `view_tests::attaching`; looked at in the running app.
 
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
@@ -10894,6 +11122,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       over a message's text selects it for `ctrl-c`, `y` and the menu.
       Tested with the mouse alone in `workspace/mouse_tests.rs`, and
       tried with a real pointer in the app on Linux CI.
+
+- [x] The message search's property test (MS-1 to MS-10;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). Done 2026-12-22:
+      `crates/kyubi-matrix/tests/message_search_rules.rs`, against the
+      standard library's own `split`, `contains`, `starts_with` and
+      sort, and the shell's three obligations in
+      `account/search_tests.rs`. Every test of the core fails on the
+      frozen spec's stubs and passes on the proved bodies.
 
 - [x] The copied text's property test (PC-1 to PC-7;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -14465,43 +14702,39 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `a_stripped_jpeg_with_an_orientation_passes_the_permit` (the
       clause below), and PNG, animated GIF, WebP, audio, text, WebM, PDF
       and ZIP items. Left: `ReEncode` decodes, orients and converts to
-      sRGB (`decode::prepare`) and then returns `MediaError::Undecided`,
-      since the size and the output format have no core decision
-      (below), and `decode::encode` takes both from its caller; once
-      they exist, the JPEG it writes carries a JFIF segment the re-parse
-      lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
-      return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
-      Workspace). The corpus test of section 17's row runs through the
-      real parsers since 2026-12-07 (M6 R5-A, `tests/corpus.rs`): 20
-      files that ffmpeg, ExifTool and Python's zipfile wrote with
-      made-up metadata (`scripts/media-corpus.sh`), first run by CI.
-      `kyubi_media::Prepared` is the processed item the send permit's
-      `item` names: only a run of the step builds one, so the inventory
-      the permit reads and the bytes uploaded come from the same run. As
-      specified: the processing step sniffs an item, parses it into an
-      `Inventory` and asks `attachment_action`, then does what it
-      answers and nothing else. For `Strip` of an image it lists the
-      file's parts in order, asks `jpeg_verdict`, `png_verdict`,
-      `webp_verdict` (also of the chunks inside an animation frame) or
-      `gif_verdict` for each, asks `kept_places` which to write, and for
-      a WebP file writes the `VP8X` flags `webp_flags` gives. For
-      `ReEncode` it applies the transform `orientation_transform` names;
-      for `Strip` it inserts the block `orientation_block` gives, when
-      it gives one. The independent re-parse leaves an EXIF block that
-      `orientation_of_block` recognises out of the inventory it hands
-      `attachment_permit`, and lists every other as a finding. It
-      compares no marker, chunk type, flag or tag value itself. Done
-      when the corpus test of section 17's row runs through the real
-      parsers and a test shows a stripped JPEG with an orientation
-      passing the permit with no finding.
+      sRGB (`decode::prepare`) and stopped there until D290 (Done,
+      "Pictures are sent by default"). `ReEncode` of HEIC or AVIF and
+      `Strip` of video return `MediaError::FfmpegNotBuilt` (the HEIC and
+      AVIF item under Workspace). The corpus test of section 17's row
+      runs through the real parsers since 2026-12-07 (M6 R5-A,
+      `tests/corpus.rs`): 20 files that ffmpeg, ExifTool and Python's
+      zipfile wrote with made-up metadata (`scripts/media-corpus.sh`),
+      first run by CI. `kyubi_media::Prepared` is the processed item the
+      send permit's `item` names: only a run of the step builds one, so
+      the inventory the permit reads and the bytes uploaded come from
+      the same run. As specified: the processing step sniffs an item,
+      parses it into an `Inventory` and asks `attachment_action`, then
+      does what it answers and nothing else. For `Strip` of an image it
+      lists the file's parts in order, asks `jpeg_verdict`,
+      `png_verdict`, `webp_verdict` (also of the chunks inside an
+      animation frame) or `gif_verdict` for each, asks `kept_places`
+      which to write, and for a WebP file writes the `VP8X` flags
+      `webp_flags` gives. For `ReEncode` it applies the transform
+      `orientation_transform` names; for `Strip` it inserts the block
+      `orientation_block` gives, when it gives one. The independent
+      re-parse leaves an EXIF block that `orientation_of_block`
+      recognises out of the inventory it hands `attachment_permit`, and
+      lists every other as a finding. It compares no marker, chunk type,
+      flag or tag value itself. Done when the corpus test of section
+      17's row runs through the real parsers and a test shows a stripped
+      JPEG with an orientation passing the permit with no finding.
     - For the verus-specifier, found while writing these: two decisions
       of the image pipeline have no core function. The size an image is
       scaled to, from its width and height,
       `privacy.attachments.max_dimension` and whether original quality
       was asked for, with the rounding; and whether the output is JPEG
-      or PNG, from whether the image has alpha. Until they are specified
-      `kyubi-media` does not decide them: its re-encode stops with
-      `MediaError::Undecided` (2026-12-07).
+      or PNG, from whether the image has alpha. Both are specified and
+      asked since 2026-12-22 (D290).
     - The tests of `kyubi-media`'s `tests/processing.rs` run first in
       CI. Three readings of the action are
       [Q161](docs/open-questions.md#for-the-user).
@@ -14544,8 +14777,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
   the per-destination Tor route", "ICE servers from `ice_kept`", "The
   saved-file name in a "Save as" dialog", "Onboarding asks
   `env_in_force`" and "The size and format of a re-encoded image, for
-  the verus-specifier". `format`'s caller (ID-15) is open in "Matrix
-  links in the shell".
+  the verus-specifier" (done, "Pictures are sent by default").
+  `format`'s caller (ID-15) is open in "Matrix links in the shell".
 
 - [x] Verification requested by another user in a DM
       ([Verification](docs/accounts-and-crypto.md#verification)). The
@@ -15083,3 +15316,88 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the layout, and its two-account test under a zoom": the paging
       keys, which have no actions yet (Q272), and the zoom form of the
       two-account test.
+
+- [x] Prove the thread place
+      ([D330](docs/architecture.md#decision-records); LT-16, LT-30 and
+      LT-43 as amended; ledger entry of 2026-12-22, "Workspace and
+      layout tree (the thread place, tab mode without replacing, and
+      link repair's wording)"). *Problem:* the specification is frozen
+      and three bodies in `kyubi-core::layout`'s `open.rs` do not meet
+      it: `create_plan_op` keeps the old target, `open_settle` makes no
+      link and `thread_tab_op` ignores `replaces`. Until they do, `t`
+      sets no thread place and `threads.tab_replaces` off does nothing,
+      since the shell only calls the core, so this does not land without
+      its proof. *Done when* the D89 audit is answered, the three bodies
+      are proved, the whole crate passes under `--no-cheating`, the
+      mutants planned in the entry are run, and B272 and B273 are
+      closed.
+
+      Done 2026-12-22: 5,944 verified and 0 errors under
+      `--no-cheating`, 0 findings of `verus-api-check.py`. The audit's
+      answers, the mutants run and the one private contract that had to
+      change are in the ledger entry.
+
+- [x] Hand-drawn thread places, in `kyubi-ui`, written by neither Verus
+      role ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's "Threads beside their timeline" and D330 and
+      not from the specification functions, as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: the arrangement, the focus and the links written out
+      for a timeline's first and next thread beside another
+      conversation, in a group too small to split, in a dock with and
+      without a thread place, with the thread open already and with the
+      open refused; one undo after each; `open_thread_tab` with
+      `replaces` off in the centre, in a dock and with the thread open;
+      and a closed group whose link has two groups to choose from, the
+      nearest not the last in reading order. *Done when* the tests exist
+      and pass on the proved body, and those for B272 and B273 fail on
+      the frozen one.
+
+      Done 2026-12-22: `tests/layout/thread_places.rs`, 14 cases, by the
+      agent that answered the audit and had read the specification, so a
+      weaker check than D77 asks. On the bodies as frozen, 7 fail, those
+      for B272 and B273 among them.
+
+- [x] Prove what a layout edit leaves alone, for the verus-prover
+      (findings L1-3, L1-8 to L1-12, L2-1 and L2-10, bugs B274 and
+      B275). Specified on 2026-12-22, audited
+      ([D89](docs/architecture.md#decision-records)) and amended on
+      2026-12-23 (ledger entry "Workspace and layout tree (what an edit
+      leaves alone)", which names the seven functions whose obligations
+      fail as frozen). No body is thought wrong. Done when all of
+      `kyubi-core` verifies under `--no-cheating` with the contracts as
+      frozen, or as changed with a reason in the entry, and the wrong
+      bodies planned there have been run, by an agent in neither Verus
+      role, and are refused.
+
+      Done 2026-12-23: 5,994 verified and 0 errors under
+      `--no-cheating`, 0 findings of `verus-api-check.py`; the mutants
+      run and those not run are in the ledger entry.
+
+- [x] Hand-drawn tests of what a layout edit leaves alone, in
+      `kyubi-ui`, written by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations) and not
+      from the specification functions: the weights, the order of the
+      children, the tabs and active tabs, the docks, the zoom, the marks
+      and the focus history written out before and after `split`,
+      `split_out`, `open` beside a group on each side, `move`,
+      `move_group`, `merge`, `close` of the zoomed group and of another,
+      `close_account`, `prune` and `shape_only`. Among them the audit's
+      inputs: 3,000 and 7,000 split beside the second; 2,000, 3,000 and
+      5,000 with the third merged into the second; a hidden bottom dock
+      through a move and a merge; 7,000 and 3,000 through `shape_only`.
+      Owed among them for two bugs: B274, the right dock's last panel
+      closed with a hidden left dock next in the focus history, through
+      `close`, `close_group`, `close_account` and a load that drops
+      panels, and with no other group in the history; and B275, `merge`
+      and `merge_previous` of a group whose second tab is in front, into
+      a group with several tabs, into one with the start panel, and of a
+      group that holds the start panel. And the order: two rooms alone
+      in two centre groups through `shape_only`, by the numbers of the
+      start panels. Done when the tests run in CI's test job.
+
+      Done 2026-12-23: `tests/layout/frames.rs`, 19 cases, by the agent
+      that answered the audit and had read the specification, so a weaker
+      check than D77 asks.

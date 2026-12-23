@@ -7,7 +7,7 @@
 //! ([verification.md §17](../../../docs/verification.md#17-attachment-decisions),
 //! AT-4 and AT-7): the media event carries exactly the name, `body` and
 //! `filename` of the core's `AttachmentPermit`, the upload carries the
-//! processed bytes and no file name, and a permit for another item, room or
+//! processed bytes, their size and dimensions and no file name, and a permit for another item, room or
 //! account uploads nothing. That no other path uploads is
 //! `kyubi-e2e`'s inventory test and clippy's `disallowed-methods`. Every
 //! identifier and file is synthetic.
@@ -15,11 +15,12 @@
 use std::time::Duration;
 
 use kyubi_core::attachment::{
-    AttachmentPermit, Unstrippable, Upload, UploadDest, attachment_permit,
+    AttachmentPermit, Unstrippable, Upload, UploadDest, attachment_permit, orientation_block,
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::attachments::{RoomAttachments, settings, upload};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
@@ -29,7 +30,7 @@ use matrix_sdk::ruma::{UInt, event_id, mxc_uri, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The media repository's upload path. The client's own `POST /keys/upload`
 /// is not an attachment.
@@ -37,6 +38,15 @@ const MEDIA_UPLOAD: &str = "/_matrix/media/v3/upload";
 
 /// A plain text file: the step leaves it as it is, and finds nothing.
 const NOTE: &[u8] = b"A note with no metadata.\n";
+
+/// A PNG of one pixel.
+const PIXEL: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x68, 0x70, 0x50, 0x00,
+    0x00, 0x02, 0x24, 0x00, 0xe1, 0xab, 0x59, 0x62, 0x27, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
 
 /// A client that has joined one unencrypted room, with its timeline.
 struct Room {
@@ -122,6 +132,7 @@ impl Room {
                 &self.keys,
                 SendAs::new(self.acct),
                 self.room,
+                LookupFor::Room,
                 None,
             )
             .await
@@ -201,6 +212,7 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
     assert_eq!(event["body"], "file.txt");
     assert!(event.get("filename").is_none(), "{event}");
     assert_eq!(event["info"]["mimetype"], "text/plain");
+    assert_eq!(event["info"]["size"], NOTE.len());
     assert!(!event.to_string().contains("notes"), "{event}");
     assert_eq!(r.uploads().await, vec![NOTE.to_vec()]);
     for (query, _) in r.requests("POST", MEDIA_UPLOAD).await {
@@ -209,6 +221,134 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
             "the upload names no file"
         );
     }
+}
+
+/// A photo of 3 by 2 pixels as a phone writes one: lying on its side, with
+/// what stands it up and a comment in the file.
+fn photo() -> Vec<u8> {
+    let image = kyubi_media::prepare(kyubi_media::ImageFormat::Png, PIXEL).expect("a PNG");
+    let target = kyubi_media::EncodeTarget {
+        width: 3,
+        height: 2,
+        format: kyubi_media::OutputFormat::Jpeg { quality: 90 },
+    };
+    let mut jpeg = kyubi_media::encode(&image, target).expect("a JPEG");
+    // Behind the start marker: EXIF whose orientation is 6, and a comment.
+    let mut block = b"Exif\0\0".to_vec();
+    block.extend(orientation_block(6).expect("a turn"));
+    let mut segments = vec![0xff, 0xe1];
+    segments.extend(u16::try_from(block.len() + 2).expect("short").to_be_bytes());
+    segments.extend(block);
+    segments.extend(b"\xff\xfe\x00\x0dsecret note");
+    jpeg.splice(2..2, segments);
+    jpeg
+}
+
+/// A picture sent with the registered defaults: the event's `info` has the
+/// size, width and height of the JPEG that was uploaded, not those of the
+/// file it was made from, and neither holds what the file said beside its
+/// pixels. A kept name says the format that is sent (D290).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_goes_out_re_encoded_with_its_own_size() {
+    let r = room().await;
+    r.server
+        .mock_upload()
+        .expect_mime_type("image/jpeg")
+        .ok(mxc_uri!("mxc://hs.test/photo"))
+        .mount()
+        .await;
+    r.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let file = photo();
+    assert_eq!(
+        kyubi_media::dimensions(kyubi_media::ImageFormat::Jpeg, &file),
+        Some((2, 3)),
+        "the file lies on its side"
+    );
+    let step = settings(RoomAttachments::DEFAULTS, None, NetworkPolicy::Direct);
+    let item = Prepared::new(file.clone(), &step).expect("re-encoded");
+    assert_eq!(item.done(), Done::ReEncoded);
+    let name = item.kept_name("Photo 1.HEIC");
+    let wanted = Upload {
+        acct: core_acct(r.acct),
+        dest: UploadDest::Room(r.room.0),
+        item: item.item(),
+        sniffed: item.sniffed(),
+        caption: None,
+        keep_name: true,
+        original: &name,
+    };
+    let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
+        .expect("nothing is left to find");
+    upload(&r.timeline, r.send_permit().await, permit, item)
+        .await
+        .expect("queued");
+    let sent = r.until_sent().await;
+    let event = sent.first().expect("the media event was sent");
+    let uploads = r.uploads().await;
+    let uploaded = uploads.first().expect("one upload");
+    assert_eq!(event["msgtype"], "m.image");
+    assert_eq!(event["body"], "Photo 1.jpg");
+    assert_eq!(event["info"]["size"], uploaded.len());
+    assert_ne!(uploaded.len(), file.len());
+    assert_eq!(event["info"]["w"], 2);
+    assert_eq!(event["info"]["h"], 3);
+    let info = event["info"].as_object().expect("an object");
+    let mut fields: Vec<&str> = info.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["h", "mimetype", "size", "w"], "and nothing else");
+    assert!(!uploaded.windows(6).any(|w| w == b"secret"));
+}
+
+/// The attachment settings are taken only when every one was read and is a
+/// value its setting takes: no default stands in for one that is not
+/// (Q306).
+#[test]
+fn one_unread_setting_stops_them_all() {
+    let good = || {
+        [
+            json!(true),
+            json!(false),
+            json!(true),
+            json!("refuse"),
+            json!("when-unclean"),
+            json!(1200),
+            json!(70),
+        ]
+        .map(Some)
+    };
+    let read = RoomAttachments::from_values(&good()).expect("every value reads");
+    assert_eq!((read.max_dimension, read.jpeg_quality), (1200, 70));
+    assert!(read.keep_filenames);
+    for at in 0..good().len() {
+        let mut values = good();
+        values[at] = None;
+        assert_eq!(RoomAttachments::from_values(&values), None, "{at} unread");
+    }
+    for (at, wrong) in [
+        (5, json!(0)),
+        (5, json!(16_385)),
+        (5, json!(-1)),
+        (5, json!("2048")),
+        (5, json!(4_294_968_320_u64)),
+        (6, json!(0)),
+        (6, json!(101)),
+        (6, json!(341)),
+        (6, json!(84.5)),
+    ] {
+        let mut values = good();
+        values[at] = Some(wrong.clone());
+        assert_eq!(
+            RoomAttachments::from_values(&values),
+            None,
+            "{wrong} is none"
+        );
+    }
+    let defaults = RoomAttachments::DEFAULTS;
+    assert_eq!((defaults.max_dimension, defaults.jpeg_quality), (2048, 85));
 }
 
 /// With a caption the caption is the `body` and the name the `filename`;

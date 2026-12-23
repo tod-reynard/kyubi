@@ -34,6 +34,7 @@ mod drops;
 mod edit;
 mod extents;
 mod focus;
+mod frame;
 mod geometry;
 mod history;
 mod in_place;
@@ -367,6 +368,21 @@ pub enum Visibility {
     Hidden,
     /// Drawn only while one of its groups has focus.
     AutoHide,
+}
+
+impl Visibility {
+    /// Whether two visibilities are the same.
+    pub(crate) fn same(self, other: Visibility) -> (r: bool)
+        ensures
+            r == (self == other),
+    {
+        matches!(
+            (self, other),
+            (Visibility::Shown, Visibility::Shown)
+                | (Visibility::Hidden, Visibility::Hidden)
+                | (Visibility::AutoHide, Visibility::AutoHide)
+        )
+    }
 }
 
 /// What kind of view a panel holds, as far as the layout needs to know.

@@ -64,7 +64,8 @@ use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
-use kyubi_matrix::account::room_settings::RoomSettingValues;
+use kyubi_matrix::account::read_only::READ_ONLY;
+use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
@@ -72,6 +73,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
+use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
 
 pub mod diagnostics;
@@ -223,6 +225,9 @@ struct AccountGate {
     /// The room-scope settings of each watched room, as its actor resolved
     /// them (D54).
     room_settings: HashMap<RoomKey, RoomSettingValues>,
+    /// The same settings for the room's threads, where `[thread]` blocks
+    /// hold; kept and dropped with `room_settings`.
+    thread_settings: HashMap<RoomKey, RoomSettingValues>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -474,6 +479,7 @@ impl FeatureState {
                 gate.watched.remove(&room);
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
+                gate.thread_settings.remove(&room);
                 gate.room.remove(&room);
                 gate.claims.remove(&room);
                 let Some(handle) = handle(index) else {
@@ -591,10 +597,15 @@ impl FeatureState {
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
-            AccountEvent::RoomSettings { room, values } => {
+            AccountEvent::RoomSettings {
+                room,
+                values,
+                in_thread,
+            } => {
                 let gate = self.gate(index);
                 if gate.keeps_answer(*room) {
                     gate.room_settings.insert(*room, values.clone());
+                    gate.thread_settings.insert(*room, in_thread.clone());
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
@@ -645,20 +656,34 @@ impl FeatureState {
         }
     }
 
-    /// `timeline.unsupported_events` for a timeline panel's room: the
+    /// A watched room's settings as its actor resolved them, for the room's
+    /// own panels or for its threads'.
+    fn settings_for(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Option<&RoomSettingValues> {
+        let gate = self.accounts.get(index)?;
+        match target {
+            LookupFor::Room => gate.room_settings.get(&room),
+            LookupFor::Thread => gate.thread_settings.get(&room),
+        }
+    }
+
+    /// `timeline.unsupported_events` for a panel of a room or a thread: the
     /// room's own value once its actor resolved it, else the account's,
     /// since the setting governs only how a row looks.
     pub fn unsupported_events(
         &self,
         index: usize,
         room: RoomKey,
+        target: LookupFor,
         acct: &str,
         cx: &App,
     ) -> UnsupportedEvents {
         let room = self
-            .accounts
-            .get(index)
-            .and_then(|g| g.room_settings.get(&room))
+            .settings_for(index, room, target)
             .and_then(|values| values.get(UNSUPPORTED_EVENTS))
             .and_then(serde_json::Value::as_str);
         // The room's value when it was read, else the account's: the core
@@ -669,17 +694,43 @@ impl FeatureState {
         )
     }
 
-    /// Whether `composer.markdown` is on for a room, so that its composer
+    /// Whether `composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
     /// send and sends nothing when it cannot, so no default stands in here.
-    pub fn composer_markdown(&self, index: usize, room: RoomKey) -> bool {
-        let value = self
-            .accounts
-            .get(index)
-            .and_then(|g| g.room_settings.get(&room))
-            .and_then(|values| values.get(MARKDOWN));
-        flag_value(flag_read(value))
+    pub fn composer_markdown(&self, index: usize, room: RoomKey, target: LookupFor) -> bool {
+        flag_value(flag_read(self.room_value(index, room, target, MARKDOWN)))
+    }
+
+    /// Whether `composer.read_only` is on for a room or a thread of it, so
+    /// that its panels say so in place of the composer (D350). A value its
+    /// actor has not resolved shows the composer; the actor refuses what is
+    /// sent from it for as long as it cannot read the setting.
+    pub fn read_only(&self, index: usize, room: RoomKey, target: LookupFor) -> bool {
+        flag_value(flag_read(self.room_value(index, room, target, READ_ONLY)))
+    }
+
+    /// The value of the room-scope setting `key` as account `index`'s actor
+    /// last resolved it for `room`, or for a thread of it: one of
+    /// `room_setting_keys`.
+    pub fn room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> Option<&serde_json::Value> {
+        self.settings_for(index, room, target)
+            .and_then(|values| values.get(key))
+    }
+
+    /// Whether [`Self::composer_markdown`] says what `room` of account
+    /// `index` has: its settings have been read, or nothing reads them,
+    /// since the room is not watched.
+    pub fn knows_room_settings(&self, index: usize, room: RoomKey) -> bool {
+        self.accounts.get(index).is_none_or(|gate| {
+            gate.room_settings.contains_key(&room) || !gate.watched.contains(&room)
+        })
     }
 
     /// The resolutions for a panel's context: the room's, once its facts
@@ -904,13 +955,13 @@ impl FeatureState {
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 
 /// The room-scope settings a room watch asks its actor to resolve: every
-/// module's flag, `timeline.unsupported_events` and `composer.markdown`.
+/// module's flag, and the settings the workspace reads itself.
 fn room_setting_keys(modules: &Modules) -> Vec<String> {
     modules
         .modules()
         .iter()
         .map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS.to_owned(), MARKDOWN.to_owned()])
+        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
         .collect()
 }
 

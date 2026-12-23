@@ -30,7 +30,7 @@
 //! The file holds one window for each profile, named by the profile (D118).
 //! A window reads the entry of its own profile and writes over that entry
 //! alone; the other profiles' entries are kept as they were read and
-//! written back unchanged ([`parse_profile`], [`write_profile`]). Of two
+//! written back unchanged ([`parse_profile`], [`Windows`]). Of two
 //! entries of one profile the first is read, and the later ones are not
 //! written back: no window could ever read them. An entry of the profile
 //! that is not of the form is an error, which still carries the other
@@ -475,7 +475,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<WindowsFile, ParseError> {
 }
 
 /// Writes the file's plaintext, every window from its form: the tests'
-/// form; a save writes with [`write_profile`].
+/// form; a save writes with [`Windows`].
 ///
 /// # Errors
 ///
@@ -606,20 +606,128 @@ pub(crate) fn parse_profile(
     OtherWindows::split(raw.windows, profile)
 }
 
-/// Writes the plaintext of a file whose entry of `own`'s profile is `own`,
-/// with `others` as they were read.
-///
-/// # Errors
-///
-/// [`ParseError::Form`] if serialization fails, which it does not for this
-/// form.
-pub(crate) fn write_profile(
-    own: &WindowFile,
-    others: &OtherWindows,
-) -> Result<Vec<u8>, ParseError> {
-    let windows = others.joined(own)?;
-    serde_json::to_vec(&serde_json::json!({ "version": VERSION, "windows": windows }))
-        .map_err(|_json| ParseError::Form)
+/// Which profile the window showed last, as the file says it: what a start
+/// with `application.start_profile = "last"` activates (D241).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum LastShown {
+    /// The file says nothing of it: no build that records it has written
+    /// it.
+    #[default]
+    Unrecorded,
+    /// The last session ended with no profile active, or what the file says
+    /// cannot be read.
+    Nobody,
+    /// This profile, by name.
+    Profile(String),
+}
+
+/// The file as one process holds it between its reads and its writes: every
+/// profile's entry as it was read or last saved, and the profile shown last.
+/// Each profile's workspace saves its own entry into it (D240), so a save of
+/// one never writes back what another's was before. Its values may name
+/// contexts, so it has no `Debug`.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Windows {
+    /// The entries, in the file's order.
+    windows: Vec<serde_json::Value>,
+    /// The profile shown last.
+    pub(crate) last: LastShown,
+}
+
+/// The file's record of the profile shown last, whatever its form.
+#[derive(Deserialize)]
+struct RawLast {
+    #[serde(default, deserialize_with = "present")]
+    last: Option<serde_json::Value>,
+}
+
+/// A field that is there, `null` included.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
+}
+
+impl Windows {
+    /// The file `bytes` holds. One that is not of the form, or of another
+    /// version, holds no entry, as [`parse_profile`] reads it; its record of
+    /// the profile shown last then names nobody, since there may have been
+    /// one.
+    pub(crate) fn parse(bytes: &[u8]) -> Self {
+        let raw = serde_json::from_slice::<RawWindows>(bytes)
+            .ok()
+            .filter(|raw| raw.version == VERSION);
+        let Some(raw) = raw else {
+            return Self {
+                windows: Vec::new(),
+                last: LastShown::Nobody,
+            };
+        };
+        let last = serde_json::from_slice::<RawLast>(bytes).map_or(LastShown::Nobody, |raw| {
+            match raw.last {
+                None => LastShown::Unrecorded,
+                Some(serde_json::Value::String(name)) => LastShown::Profile(name),
+                Some(_) => LastShown::Nobody,
+            }
+        });
+        Self {
+            windows: raw.windows,
+            last,
+        }
+    }
+
+    /// Puts `own` in its profile's place, any later entry of that profile
+    /// left out ([`OtherWindows`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Form`] if serialization fails, which it does not for
+    /// this form.
+    pub(crate) fn put(&mut self, own: &WindowFile) -> Result<(), ParseError> {
+        let others = match OtherWindows::split(self.windows.clone(), own.profile.as_deref()) {
+            Ok((_, others)) => others,
+            Err(unparsed) => unparsed.others,
+        };
+        self.windows = others.joined(own)?;
+        Ok(())
+    }
+
+    /// The window's geometry the entry of profile `profile` holds, if there
+    /// is such an entry and it can be read (D121).
+    pub(crate) fn geometry(&self, profile: Option<&str>) -> Option<GeometryFile> {
+        OtherWindows::split(self.windows.clone(), profile)
+            .ok()
+            .and_then(|(own, _)| own)
+            .and_then(|own| own.window)
+    }
+
+    /// The names of the profiles that have an entry, the default's as
+    /// [`DEFAULT_PROFILE`].
+    pub(crate) fn profiles(&self) -> Vec<String> {
+        self.windows
+            .iter()
+            .filter(|entry| entry.is_object())
+            .filter_map(|entry| RawProfile::deserialize(entry).ok())
+            .map(|named| named.profile.unwrap_or_else(|| DEFAULT_PROFILE.to_owned()))
+            .collect()
+    }
+
+    /// The plaintext of the file.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Form`] if serialization fails, which it does not for
+    /// this form.
+    pub(crate) fn bytes(&self) -> Result<Vec<u8>, ParseError> {
+        let mut file = serde_json::json!({ "version": VERSION, "windows": self.windows });
+        let last = match &self.last {
+            LastShown::Unrecorded => None,
+            LastShown::Nobody => Some(serde_json::Value::Null),
+            LastShown::Profile(name) => Some(serde_json::Value::String(name.clone())),
+        };
+        if let (Some(last), Some(file)) = (last, file.as_object_mut()) {
+            file.insert("last".to_owned(), last);
+        }
+        serde_json::to_vec(&file).map_err(|_json| ParseError::Form)
+    }
 }
 
 /// How a window's panels and their contexts are named. The shell

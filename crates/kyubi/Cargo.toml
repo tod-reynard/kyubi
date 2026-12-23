@@ -13,7 +13,9 @@ workspace = true
 [features]
 # The feature modules in the first release's default set (features-and-mscs.md,
 # Build tier).
-default = ["feature-spaces", "feature-threads", "feature-pins", "feature-polls", "feature-reporting"]
+default = ["feature-spaces", "feature-threads", "feature-pins", "feature-polls", "feature-reporting", "feature-broadcast"]
+# The broadcast module: sending one message to several rooms (D132).
+feature-broadcast = ["dep:kyubi-feature-broadcast"]
 # The pins module: pinned events (m.room.pinned_events).
 feature-pins = ["dep:kyubi-feature-pins"]
 # The polls module: polls (MSC3381).
@@ -40,6 +42,7 @@ gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true
 kyubi-feature-api.workspace = true
+kyubi-feature-broadcast = { workspace = true, optional = true }
 kyubi-feature-pins = { workspace = true, optional = true }
 kyubi-feature-polls = { workspace = true, optional = true }
 kyubi-feature-reporting = { workspace = true, optional = true }
@@ -57,6 +60,11 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macr
 tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
+
+# The settings portal, for the desktop's contrast setting (D401).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+ashpd.workspace = true
+futures-util.workspace = true
 
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).

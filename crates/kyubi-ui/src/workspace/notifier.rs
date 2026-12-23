@@ -9,7 +9,7 @@
 //! of each event their push rules flag (`AccountEvent::Notification`). For
 //! each, the notifier converts the facts into `kyubi_core::notify`'s
 //! `EventFacts`, with the account as the layout interns it, and asks
-//! `decide_notification` with the settings the actor resolved for the
+//! `kyubi_core::quiet`'s `decide_with_quiet` (D340, D341) with the settings the actor resolved for the
 //! event's (account, room) and the records of the notifications shown so
 //! far. It posts a `Show`, replaces the earlier notification of the event
 //! on a `Merge` (one tag an event, which is a room's and an ID's), keeps the returned record, and posts
@@ -52,10 +52,8 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
 use kyubi_core::layout::{AcctRef, OpenKind};
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
-use kyubi_core::notify::{
-    AccountNames, EventFacts, NotifyAnswer, SharedEvent, Shown, TitleReader, decide_notification,
-    posted_text,
-};
+use kyubi_core::notify::{AccountNames, EventFacts, SharedEvent, Shown, TitleReader, posted_text};
+use kyubi_core::quiet::{Outcome, QuietAnswer, QuietFacts, Reason, decide_with_quiet};
 use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -81,6 +79,9 @@ pub(super) struct Notifier {
     latest: Option<u64>,
     /// The latest posted notification's title and body, for the snapshot.
     latest_text: Option<(String, String)>,
+    /// Whether `notifications.enabled` read off for an account here the last
+    /// time the settings were looked at.
+    pub(super) muted: bool,
 }
 
 /// The names the window has for `account`, for a notification's title.
@@ -102,16 +103,19 @@ impl Notifier {
     /// event's number; `names` gives an account's names by its index. The
     /// desktop is given the title for the desktop, and
     /// [`Self::latest_text`], which snapshots carry, the one for a snapshot
-    /// (NT-25).
-    /// Returns the tag and the number of what it posted.
+    /// (NT-25). `quiet` is what the window knows of mutes and quiet hours.
+    /// Returns the tag and the number of what it posted, or why it posted
+    /// nothing; none only for an account or a room the layout has no number
+    /// for.
     pub(super) fn post(
         &mut self,
-        window: u64,
+        (window, profile): (u64, u32),
         account: usize,
         facts: &NotifyFacts,
+        quiet: &QuietFacts,
         names: &dyn Fn(usize) -> AccountNames,
         cx: &mut App,
-    ) -> Option<(SharedString, u64)> {
+    ) -> Option<Result<(SharedString, u64), Reason>> {
         let raw = u32::try_from(account.checked_add(1)?).ok()?;
         // A notification cannot mask a spoiler, so a message whose
         // formatted body may hold one never puts its body in one.
@@ -136,9 +140,11 @@ impl Notifier {
         // (NT-17); the actor has no clock of it and passed `false`.
         let mut settings = facts.settings;
         settings.do_not_disturb = do_not_disturb(cx);
-        let notification = match decide_notification(&event, settings, &facts.own, &self.shown) {
-            NotifyAnswer::Silent(_) => return None,
-            NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
+        let answer = decide_with_quiet(&event, settings, &facts.own, &self.shown, quiet);
+        let merges = matches!(answer, QuietAnswer::Merge(_));
+        let notification = match answer {
+            QuietAnswer::Silent(reason) => return Some(Err(reason)),
+            QuietAnswer::Show(n) | QuietAnswer::Merge(n) => n,
         };
         let opens = index_of(notification.opens.account)?;
         // The names the window has for each account named, in order: which
@@ -165,17 +171,22 @@ impl Notifier {
         self.opens
             .insert(number, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(number);
-        let tag = notify::tag(window, number);
+        let tag = notify::tag(window, profile, number);
+        if merges && !notify::REPLACES {
+            // The first account's notification of this event stays the only
+            // one: a second would stand beside it (bug B269).
+            return Some(Ok((tag, number)));
+        }
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
                 title: posted.title.into(),
-                body: posted.body.into(),
+                body: notify::body_text(posted.body),
                 actions: Vec::new(),
             },
             cx,
         );
-        Some((tag, number))
+        Some(Ok((tag, number)))
     }
 
     /// The window's number for `event`: the one it has, or the next.
@@ -371,6 +382,7 @@ impl Workspace {
         facts: &NotifyFacts,
         cx: &mut Context<'_, Self>,
     ) {
+        self.note_arrived(account, facts);
         let accounts = &self.accounts;
         let names = |index: usize| {
             accounts.get(index).map_or(
@@ -381,17 +393,25 @@ impl Workspace {
                 names_of,
             )
         };
-        if let Some((tag, id)) =
-            self.notifier
-                .post(self.window.as_u64(), account, facts, &names, cx)
-        {
-            notify::route(tag, self.window, id, cx);
-        }
+        let quiet = self.quiet_facts(account, facts.room, facts.hours, cx);
+        let place = (self.window.as_u64(), self.profile_number);
+        let posted = self
+            .notifier
+            .post(place, account, facts, &quiet, &names, cx);
+        let outcome = match posted {
+            Some(Ok((tag, id))) => {
+                notify::route(tag, self.window, &cx.entity(), id, cx);
+                Outcome::Shown
+            }
+            Some(Err(reason)) => Outcome::Silent(reason),
+            None => return,
+        };
+        self.decided(account, facts.event, outcome);
     }
 
     /// `notifications::Open`: opens the room notification `id` names, or
     /// the latest's, through the account it names first.
-    pub(super) fn open_notified(
+    pub(crate) fn open_notified(
         &mut self,
         id: Option<u64>,
         window: &mut Window,
@@ -474,13 +494,12 @@ impl Workspace {
     }
 
     /// The core's `badge_total` over the window's accounts: each account's
-    /// highlights, as its room list counts them, and whether it is muted
-    /// (`notifications.muted`, D66).
+    /// highlights, as its room list counts them, without its muted rooms,
+    /// and whether it is muted (`notifications.muted`, D66, or for a while,
+    /// D340).
     pub(super) fn badge(&self) -> u64 {
-        let counts: Vec<AccountCounts> = self
-            .accounts
-            .iter()
-            .map(|a| account_counts(a.rooms.iter().map(|r| r.highlights), a.muted))
+        let counts: Vec<AccountCounts> = (0..self.accounts.len())
+            .map(|account| self.quiet_counts(account))
             .collect();
         badge_total(&counts)
     }
@@ -494,14 +513,25 @@ impl Workspace {
         }
     }
 
-    /// After a settings write: where `notifications.enabled` reads off for
-    /// the profile of an account here, kyubi's toast history is cleared
-    /// (D62).
-    pub(super) fn notifications_settings_changed(&self, cx: &Context<'_, Self>) {
+    /// After a settings write: where `notifications.enabled` now reads off
+    /// for the profile of an account here and did not before, kyubi's toast
+    /// history is cleared (D62). The history is the whole application's, so
+    /// a profile that has them off already clears nothing of the others'.
+    pub(super) fn notifications_settings_changed(&mut self, cx: &Context<'_, Self>) {
+        let off = self.notifications_off(cx);
+        if off && !std::mem::replace(&mut self.notifier.muted, off) {
+            notify::clear_history_if_delivered(cx);
+        }
+        self.notifier.muted = off;
+    }
+
+    /// Whether `notifications.enabled` reads off for the profile of an
+    /// account here.
+    pub(super) fn notifications_off(&self, cx: &Context<'_, Self>) -> bool {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-            return;
+            return false;
         };
-        let off = self.accounts.iter().any(|account| {
+        self.accounts.iter().any(|account| {
             settings
                 .0
                 .stack(&kyubi_settings::store::Context::Window {
@@ -509,10 +539,7 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::Notifications>())
                 .is_ok_and(|group| !group.enabled)
-        });
-        if off {
-            notify::clear_history_if_delivered(cx);
-        }
+        })
     }
 }
 
@@ -525,10 +552,12 @@ mod tests {
     use kyubi_core::notify::{
         AccountNames, ContentLevel, NotifySettings, SharedEvent, ThreadReply,
     };
+    use kyubi_core::quiet::QuietFacts;
     use kyubi_core::thread_rules::{Subscription, ThreadNotify};
     use kyubi_matrix::account::notify::NotifyFacts;
     use kyubi_matrix::account::rows::RoomKey;
 
+    use super::super::quiet::NO_HOURS;
     use super::{Notifier, account_counts, title};
 
     /// The title shows the core's total over unmuted accounts, and an
@@ -628,18 +657,31 @@ mod tests {
                 room: 40,
                 id: event,
             },
+            at: 0,
+            root: None,
             sender: 500,
             encrypted: false,
             push_notify: true,
             push_highlight: false,
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
+            sender_named: true,
             body: BODY.to_owned(),
             html: None,
             settings: settings(content),
             own: OWN.to_vec(),
+            hours: NO_HOURS,
         }
     }
+
+    /// No mute and no quiet hours.
+    const LOUD: QuietFacts = QuietFacts {
+        room: None,
+        account: None,
+        hours: NO_HOURS,
+        now: 0,
+        at: None,
+    };
 
     /// The names of two accounts whose user IDs are not known.
     fn names(index: usize) -> AccountNames {
@@ -652,7 +694,8 @@ mod tests {
     /// One account's notification is titled with its user ID; one that two
     /// accounts share names them by their labels, so that no single record
     /// says both IDs are one person's (D96). What the snapshot gives never
-    /// has an ID.
+    /// has an ID. Where the desktop cannot replace a notification, the
+    /// first one stays, with its one ID (B269).
     #[gpui::test]
     fn a_shared_notification_does_not_tie_two_user_ids(cx: &mut TestAppContext) {
         identity(cx);
@@ -661,10 +704,15 @@ mod tests {
             drawn: Some(format!("@user{index}:hs.invalid")),
             label: Some(format!("Account {}", index + 1)),
         };
-        for (account, title) in [(0, "@user0:hs.invalid"), (1, "Account 1, Account 2")] {
+        let shared = if crate::notify::REPLACES {
+            "Account 1, Account 2"
+        } else {
+            "@user0:hs.invalid"
+        };
+        for (account, title) in [(0, "@user0:hs.invalid"), (1, shared)] {
             cx.update(|cx| {
-                let _posted =
-                    notifier.post(1, account, &facts(7, ContentLevel::Generic), &names, cx);
+                let facts = facts(7, ContentLevel::Generic);
+                let _posted = notifier.post((1, 0), account, &facts, &LOUD, &names, cx);
             });
             let delivered = cx.delivered_system_notifications();
             assert_eq!(delivered.len(), 1);
@@ -676,7 +724,7 @@ mod tests {
 
     fn post(cx: &mut TestAppContext, notifier: &mut Notifier, account: usize, facts: &NotifyFacts) {
         cx.update(|cx| {
-            let _posted = notifier.post(1, account, facts, &names, cx);
+            let _posted = notifier.post((1, 0), account, facts, &LOUD, &names, cx);
         });
     }
 
@@ -704,7 +752,9 @@ mod tests {
         assert_eq!(cx.shown_system_notifications().len(), 0);
         assert_eq!(cx.delivered_system_notifications().len(), 0);
         let counts = cx.update(|cx| crate::notify::counts(cx));
-        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, 2));
+        // The second account's is a merge.
+        let withheld = if crate::notify::REPLACES { 2 } else { 1 };
+        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, withheld));
         // The records are kept: the latest still opens its room.
         assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
         assert_eq!(notifier.opens(Some(1)), Some((0, RoomKey(10))));
@@ -740,7 +790,8 @@ mod tests {
 
     /// One event two accounts receive posts once, then replaces that
     /// notification with one that names both accounts, cut to what both
-    /// contexts allow.
+    /// contexts allow. On Linux, where GPUI cannot replace one, nothing is
+    /// posted beside the first (B269).
     #[gpui::test]
     fn an_event_two_accounts_receive_shows_once_and_names_both(cx: &mut TestAppContext) {
         identity(cx);
@@ -750,16 +801,22 @@ mod tests {
         // The same account again adds nothing.
         post(cx, &mut notifier, 1, &facts(7, ContentLevel::Sender));
         let shown = cx.shown_system_notifications();
-        assert_eq!(shown.len(), 2, "a show, then the merge");
         let delivered = cx.delivered_system_notifications();
         assert_eq!(delivered.len(), 1, "one notification for the event");
-        let merged = &delivered[0];
-        assert_eq!(merged.title.as_ref(), "Account 1, Account 2");
-        assert_eq!(
-            merged.body.as_ref(),
-            format!("{SENDER_NAME}: New message"),
-            "the merge shows no more than the sender level allows"
-        );
+        if crate::notify::REPLACES {
+            assert_eq!(shown.len(), 2, "a show, then the merge");
+            let merged = &delivered[0];
+            assert_eq!(merged.title.as_ref(), "Account 1, Account 2");
+            assert_eq!(
+                merged.body.as_ref(),
+                format!("{SENDER_NAME}: New message"),
+                "the merge shows no more than the sender level allows"
+            );
+        } else {
+            assert_eq!(shown.len(), 1, "the first stays the only one");
+        }
+        let (title, _) = notifier.latest_text().expect("one was decided");
+        assert_eq!(title, "Account 1, Account 2", "the snapshot names both");
         assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
     }
 
@@ -777,7 +834,8 @@ mod tests {
         "another room's text".clone_into(&mut forged.body);
         let mut opened = Vec::new();
         for (account, facts) in [(0, &first), (1, &forged)] {
-            let posted = cx.update(|cx| notifier.post(1, account, facts, &names, cx));
+            let posted = cx.update(|cx| notifier.post((1, 0), account, facts, &LOUD, &names, cx));
+            let posted = posted.and_then(Result::ok);
             opened.push(notifier.opens(posted.map(|(_, id)| id)));
         }
         assert_eq!(

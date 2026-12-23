@@ -26,23 +26,26 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
-    ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot,
-    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
+    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot,
+    BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot,
+    BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
+    DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
+    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
     ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
-use kyubi_ui::{ActionAnswer, Workspace};
+use kyubi_ui::snapshot::{ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap};
+use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -73,7 +76,7 @@ fn build_id() -> String {
 
 type Job = (Request, oneshot::Sender<Reply>);
 
-/// Starts the endpoint for `window`'s `workspace`, with its discovery file
+/// Starts the endpoint for `window`'s `stage`, with its discovery file
 /// under `data_root`.
 ///
 /// # Errors
@@ -86,7 +89,7 @@ pub fn start(
     data_root: &Path,
     tokio: &tokio::runtime::Handle,
     window: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    stage: Entity<Stage>,
     reveal: RevealInputs,
     cx: &mut App,
 ) -> anyhow::Result<()> {
@@ -108,14 +111,14 @@ pub fn start(
     let screenshots = dir.join("screenshots");
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some((request, reply)) = jobs_rx.recv().await {
-            let response = handle(request, window, &workspace, &screenshots, &reveal, cx).await;
+            let response = handle(request, window, &stage, &screenshots, &reveal, cx).await;
             // Where the app stood when it answered, on every reply from
             // the main thread (testing-and-automation.md, Subcommands).
             let at = cx.update(|cx| {
-                let ws = workspace.read(cx);
+                let stage = stage.read(cx);
                 Stamp {
-                    revision: ws.revision(),
-                    frame: ws.frames(),
+                    revision: stage.revision(cx),
+                    frame: stage.frames(cx),
                 }
             });
             let _sent = reply.send(Reply {
@@ -448,13 +451,13 @@ async fn write_reply(
 async fn handle(
     request: Request,
     window: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
+    stage: &Entity<Stage>,
     screenshots: &Path,
     reveal: &RevealInputs,
     cx: &mut AsyncApp,
 ) -> Response {
-    let withheld = sends_input(&request) && cx.update(|cx| withhold_copies(reveal, workspace, cx));
-    let response = answer(request, window, workspace, screenshots, reveal, cx).await;
+    let withheld = sends_input(&request) && cx.update(|cx| withhold_copies(reveal, stage, cx));
+    let response = answer(request, window, stage, screenshots, reveal, cx).await;
     if withheld {
         cx.update(|cx| end_input(window, cx));
     }
@@ -480,8 +483,8 @@ fn sends_input(request: &Request) -> bool {
 
 /// Withholds copies unless the core lets this session show its text in
 /// clear; says whether it did.
-fn withhold_copies(reveal: &RevealInputs, workspace: &Entity<Workspace>, cx: &mut App) -> bool {
-    let homeservers = workspace.read(cx).account_homeservers();
+fn withhold_copies(reveal: &RevealInputs, stage: &Entity<Stage>, cx: &mut App) -> bool {
+    let homeservers = stage.read(cx).account_homeservers(cx);
     let clear = permit(reveal, &homeservers, Reveal::SnapshotText);
     let withhold = !text_in_clear(clear.as_ref());
     if withhold {
@@ -511,7 +514,7 @@ fn end_input(window: AnyWindowHandle, cx: &mut App) {
 async fn answer(
     request: Request,
     window: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
+    stage: &Entity<Stage>,
     screenshots: &Path,
     reveal: &RevealInputs,
     cx: &mut AsyncApp,
@@ -594,7 +597,8 @@ async fn answer(
                 let action = cx
                     .build_action(&action, args)
                     .map_err(|e| error(ErrorCode::UnknownAction, &e.to_string()))?;
-                let revision = workspace.read(cx).revision();
+                let revision = stage.read(cx).revision(cx);
+                let workspace = stage.read(cx).workspace().clone();
                 let handle = match panel {
                     None => None,
                     Some(id) => {
@@ -613,7 +617,7 @@ async fn answer(
                         window.draw(cx).clear(cx);
                         // What the status line holds is an earlier
                         // action's, or the window's own (AG-9).
-                        workspace.update(cx, |ws, _| ws.before_action());
+                        stage.update(cx, |stage, cx| stage.before_action(cx));
                         match handle {
                             None => {
                                 window.dispatch_action(action, cx);
@@ -654,11 +658,13 @@ async fn answer(
                     // taken for this one's. The core drops the answer of an
                     // action that moved the edit revision (AG-11; Q331).
                     let (answer, text) = cx.update(|cx| {
-                        let ws = workspace.read(cx);
-                        let ActionAnswer { answer, text } = ws.action_answer();
-                        let clear = permit(reveal, &ws.account_homeservers(), Reveal::StatusText);
+                        let stage = stage.read(cx);
+                        let ActionAnswer { answer, text } =
+                            stage.workspace().read(cx).action_answer();
+                        let homeservers = stage.account_homeservers(cx);
+                        let clear = permit(reveal, &homeservers, Reveal::StatusText);
                         (
-                            after_edits(answer, before, ws.revision()),
+                            after_edits(answer, before, stage.revision(cx)),
                             answer_text(text, clear.as_ref()),
                         )
                     });
@@ -667,7 +673,7 @@ async fn answer(
                         DoAnswer::Refused => error(ErrorCode::Refused, &text),
                         DoAnswer::Failed => error(ErrorCode::Failed, &text),
                         DoAnswer::Dispatched => {
-                            let after = cx.update(|cx| workspace.read(cx).revision());
+                            let after = cx.update(|cx| stage.read(cx).revision(cx));
                             Response::Dispatched {
                                 revision_changed: after != before,
                             }
@@ -690,9 +696,9 @@ async fn answer(
             });
             match sent {
                 Ok(Ok(())) => {
-                    let before = cx.update(|cx| workspace.read(cx).revision());
+                    let before = cx.update(|cx| stage.read(cx).revision(cx));
                     settle(window, cx).await;
-                    let after = cx.update(|cx| workspace.read(cx).revision());
+                    let after = cx.update(|cx| stage.read(cx).revision(cx));
                     Response::Dispatched {
                         revision_changed: after != before,
                     }
@@ -702,9 +708,12 @@ async fn answer(
             }
         }
         Request::Snapshot { unredacted } => cx.update(|cx| {
-            let ws = workspace.read(cx);
             let clear = if unredacted {
-                let asked = permit(reveal, &ws.account_homeservers(), Reveal::SnapshotText);
+                let asked = permit(
+                    reveal,
+                    &stage.read(cx).account_homeservers(cx),
+                    Reveal::SnapshotText,
+                );
                 if asked.is_none() {
                     return error(
                         ErrorCode::NotFixtureSession,
@@ -715,10 +724,13 @@ async fn answer(
             } else {
                 None
             };
-            Response::Snapshot(Box::new(convert(&ws.snapshot(cx), clear.as_ref())))
+            let stage = stage.read(cx);
+            let mut snapshot = convert(&stage.workspace().read(cx).snapshot(cx), clear.as_ref());
+            add_profiles(&mut snapshot, stage, clear.as_ref(), cx);
+            Response::Snapshot(Box::new(snapshot))
         }),
         Request::Type { text } => {
-            let before = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            let before = cx.update(|cx| stage.read(cx).busy_and_data_revision(cx).1);
             let sent = cx.update(|cx| {
                 window.update(cx, |_, window, cx| {
                     window.draw(cx).clear(cx);
@@ -731,17 +743,20 @@ async fn answer(
                 return error(ErrorCode::Failed, "the window is gone");
             }
             settle(window, cx).await;
-            let after = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            let after = cx.update(|cx| stage.read(cx).busy_and_data_revision(cx).1);
             Response::Dispatched {
                 revision_changed: after != before,
             }
         }
         Request::Logs { since, show } => cx.update(|cx| {
-            let ws = workspace.read(cx);
             let clear = if show.is_empty() {
                 None
             } else {
-                let asked = permit(reveal, &ws.account_homeservers(), Reveal::LogField);
+                let asked = permit(
+                    reveal,
+                    &stage.read(cx).account_homeservers(cx),
+                    Reveal::LogField,
+                );
                 if asked.is_none() {
                     return error(
                         ErrorCode::NotFixtureSession,
@@ -775,11 +790,11 @@ async fn answer(
             // Observed after a frame, so a settled answer means the frame
             // after the last change has been drawn (Waiting for idle).
             let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
-            let ws = workspace.read(cx);
-            let (busy, data_revision) = ws.busy_and_data_revision();
+            let stage = stage.read(cx);
+            let (busy, data_revision) = stage.busy_and_data_revision(cx);
             Response::Idle {
                 busy,
-                revision: ws.revision(),
+                revision: stage.revision(cx),
                 data_revision,
             }
         }),
@@ -788,7 +803,7 @@ async fn answer(
             let pixels = cx.update(|cx| {
                 permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::Pixels,
                 )
             });
@@ -840,7 +855,7 @@ async fn answer(
             Response::Session {
                 fixture: permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::OsTree,
                 )
                 .is_some_and(|permit| permit.reveals(Reveal::OsTree)),
@@ -850,7 +865,7 @@ async fn answer(
             let clear = if unredacted {
                 let asked = permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::SnapshotText,
                 );
                 if asked.is_none() {
@@ -1090,6 +1105,15 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     }
 }
 
+/// What holds back the sends of a panel's room, for the wire.
+fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
+    UnsentSnapshot {
+        what: unsent.what.to_owned(),
+        failure: unsent.failure.to_owned(),
+        retried: unsent.retried,
+    }
+}
+
 /// Display text as the snapshot shows it: in clear only under the core's
 /// permit to show a snapshot's text, otherwise a length marker.
 fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
@@ -1098,6 +1122,34 @@ fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
     } else {
         format!("(redacted, {} chars)", text.chars().count())
     }
+}
+
+/// Adds what the stage knows to the shown workspace's snapshot: the
+/// profiles there are and the switcher. The revisions and what is in flight
+/// are the stage's, as `idle` and every reply count them.
+fn add_profiles(snapshot: &mut Snapshot, stage: &Stage, clear: Option<&RevealPermit>, cx: &App) {
+    let (busy, data_revision) = stage.busy_and_data_revision(cx);
+    snapshot.revision = stage.revision(cx);
+    snapshot.data_revision = data_revision;
+    snapshot.busy = busy;
+    snapshot.profiles = stage
+        .rows(cx)
+        .iter()
+        .map(|row| ProfileSnapshot {
+            reference: row.number,
+            label: shown(&row.title, clear),
+            state: row.state.name().to_owned(),
+            accounts: row.accounts,
+            mentions: row.mentions,
+            shares_address: row.shares_address_with.is_some(),
+        })
+        .collect();
+    snapshot.switcher = stage
+        .switcher(cx)
+        .map(|(asking, selected)| SwitcherSnapshot {
+            asking: asking.to_owned(),
+            selected,
+        });
 }
 
 fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
@@ -1158,7 +1210,22 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 .latest
                 .as_ref()
                 .map(|(_, body)| shown(body, clear)),
+            muted_accounts: snap.notifications.quiet.accounts,
+            muted_rooms: snap.notifications.quiet.rooms,
+            dialog: snap
+                .notifications
+                .quiet
+                .dialog
+                .as_ref()
+                .map(|d| QuietDialogSnapshot {
+                    title: shown(&d.title, clear),
+                    text: d.text.clone(),
+                    choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    selected: d.selected,
+                }),
         },
+        profiles: Vec::new(),
+        switcher: None,
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
             row: format!("msg:{}", v.row),
@@ -1167,6 +1234,46 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             nth: v.nth,
             count: v.count,
         }),
+        broadcast: snap.broadcast.as_ref().map(convert_broadcast),
+    }
+}
+
+/// The window's messages to several rooms, which name nothing to redact.
+fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnapshot {
+    BroadcastSnapshot {
+        flow: snap.flow.as_ref().map(|flow| BroadcastFlowSnapshot {
+            stage: flow.stage.to_owned(),
+            picker: flow.picker,
+            rows: flow
+                .rows
+                .iter()
+                .map(|row| BroadcastRowSnapshot {
+                    kind: row.kind.to_owned(),
+                    depth: row.depth,
+                    checked: row.checked.to_owned(),
+                    barred: row.barred.map(str::to_owned),
+                    folded: row.folded,
+                })
+                .collect(),
+            selected: flow.selected,
+            accounts: flow
+                .accounts
+                .iter()
+                .map(|(account, rooms)| BroadcastShareSnapshot {
+                    account: format!("acct:{account}"),
+                    rooms: *rooms,
+                })
+                .collect(),
+            left_out: flow.left_out,
+            left_first: flow.left_first,
+        }),
+        run: snap.run.map(|run| BroadcastRunSnapshot {
+            sent: run.sent,
+            failed: run.failed,
+            sending: run.sending,
+            waiting: run.waiting,
+        }),
+        unsent: snap.unsent,
     }
 }
 
@@ -1243,6 +1350,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
+                    muted: e.muted,
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -1267,7 +1375,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             report,
             reply_to,
             confirm,
+            editing,
+            deletion,
+            unsent,
             send_as,
+            read_only,
+            paste,
             link,
             poll,
             attachment,
@@ -1334,11 +1447,23 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 by: c.by.map(|n| format!("acct:{n}")),
                 text: shown(&c.text, clear),
             }),
+            editing: editing.map(|k| format!("msg:{k}")),
+            deletion: deletion.as_ref().map(|d| {
+                Box::new(DeletionSnapshot {
+                    row: d.row.map_or_else(String::new, |k| format!("msg:{k}")),
+                    unsent: d.unsent,
+                    text: shown(&d.text, clear),
+                    reason_chars: d.reason_chars,
+                })
+            }),
+            unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            read_only: *read_only,
+            paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p
@@ -1376,6 +1501,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     name: a.name.clone(),
                     mime_type: a.mime_type.map(str::to_owned),
                     len: a.len.and_then(|n| u64::try_from(n).ok()),
+                    width: a.dimensions.map(|(width, _)| width),
+                    height: a.dimensions.map(|(_, height)| height),
+                    animated: a.animated,
+                    pictured: a.pictured,
                     caption_chars: a.caption_chars,
                 })
             }),
@@ -1394,6 +1523,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         },
         ModelSnap::Settings {
             account,
+            room,
+            resetting,
             targets,
             format,
             notice,
@@ -1406,6 +1537,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
+            room: room.map(|k| format!("room:{k}")),
+            resetting: *resetting,
             targets: targets
                 .iter()
                 .map(|(name, selected)| SettingsTargetSnapshot {
@@ -1539,7 +1672,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark,
             count,
             mentions,
+            editing,
+            deletion,
+            unsent,
             send_as,
+            read_only,
+            paste,
             link,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
@@ -1579,12 +1717,24 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark: (*mark).to_owned(),
             count: *count,
             mentions: *mentions,
+            editing: editing.map(|k| format!("msg:{k}")),
+            deletion: deletion.as_ref().map(|d| {
+                Box::new(DeletionSnapshot {
+                    row: d.row.map_or_else(String::new, |k| format!("msg:{k}")),
+                    unsent: d.unsent,
+                    text: shown(&d.text, clear),
+                    reason_chars: d.reason_chars,
+                })
+            }),
+            unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            read_only: *read_only,
+            paste: paste.as_deref().map(|text| shown(text, clear)),
         },
         ModelSnap::Members {
             account,
@@ -1629,6 +1779,74 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 member: format!("user:{}", c.member),
                 text: shown(&c.text, clear),
             }),
+        },
+        ModelSnap::Search {
+            account,
+            account_label,
+            room,
+            room_name,
+            query,
+            state,
+            found,
+            looked,
+            unreadable,
+            older,
+            results,
+            selected,
+        } => PanelModel::Search {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: room.map(|k| format!("room:{k}")),
+            room_name: room_name.as_deref().map(|n| shown(n, clear)),
+            query: shown(query, clear),
+            state: (*state).to_owned(),
+            found: *found,
+            looked: *looked,
+            unreadable: *unreadable,
+            older: (*older).to_owned(),
+            results: results
+                .iter()
+                .map(|f| FoundSnapshot {
+                    reference: format!("found:{}", f.result),
+                    room: format!("room:{}", f.room),
+                    sender: f.sender.as_deref().map(|n| shown(n, clear)),
+                    time: f.time,
+                    has: f.has.map(str::to_owned),
+                    text: shown(&f.text, clear),
+                })
+                .collect(),
+            selected: selected.map(|k| format!("found:{k}")),
+        },
+        ModelSnap::RoomInfo {
+            account,
+            account_label,
+            room,
+            room_name,
+            state,
+            topic,
+            has_address,
+            joined,
+            invited,
+            encrypted,
+            join_rule,
+            history,
+            role,
+            version,
+        } => PanelModel::RoomInfo {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, clear),
+            state: (*state).to_owned(),
+            topic: topic.as_deref().map(|t| shown(t, clear)),
+            has_address: *has_address,
+            joined: *joined,
+            invited: *invited,
+            encrypted: *encrypted,
+            join_rule: join_rule.map(str::to_owned),
+            history: history.map(str::to_owned),
+            role: role.map(str::to_owned),
+            version: version.clone(),
         },
         ModelSnap::Event {
             account,
@@ -1734,8 +1952,17 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 user_chars: a.user_chars,
                 homeserver_chars: a.homeserver_chars,
                 password: a.password,
+                connection: a.connection.to_owned(),
+                connections: a.connections.iter().map(|c| (*c).to_owned()).collect(),
+                endpoint_chars: a.endpoint_chars,
+                warnings: a.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                signed_in: a.signed_in.map(str::to_owned),
                 sending: a.sending,
+                stopping: a.stopping,
+                page: a.page.map(str::to_owned),
+                not_an_answer: a.not_an_answer,
                 problem: a.problem.map(str::to_owned),
+                left: a.left.map(str::to_owned),
             }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {
@@ -1779,6 +2006,29 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: *selected,
+        },
+        ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            filter: inbox.filter.to_owned(),
+            show_read: inbox.show_read,
+            waiting: inbox.waiting,
+            rows: inbox
+                .rows
+                .iter()
+                .map(|row| InboxRowSnapshot {
+                    kind: row.kind.to_owned(),
+                    account: format!("acct:{}", row.account),
+                    room: format!("room:{}", row.room),
+                    message: row.message,
+                    name: shown(&row.name, clear),
+                    text: row.text.as_ref().map(|text| shown(text, clear)),
+                    unread: row.unread,
+                    mention: row.mention,
+                    thread: row.thread,
+                    read: row.read,
+                })
+                .collect(),
+            selected: inbox.selected,
+            asking: inbox.asking,
         },
         ModelSnap::Source {
             account,
@@ -1882,6 +2132,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             recovery_entry_open: v.recovery_entry_open,
             recovery_task: v.recovery_task.map(str::to_owned),
             clipboard: v.clipboard.map(str::to_owned),
+            reset: Some(ResetSnapshot {
+                question: v.reset.question.map(str::to_owned),
+                safer: v.reset.safer.iter().map(|s| (*s).to_owned()).collect(),
+                stage: v.reset.stage.to_owned(),
+                said: v.reset.said.map(str::to_owned),
+                approval: v.reset.approval,
+                offers: v.reset.offers.iter().map(|s| (*s).to_owned()).collect(),
+            }),
         },
     }
 }
@@ -1979,7 +2237,7 @@ mod do_tests {
     use kyubi_core::action_answer::DoAnswer;
     use kyubi_core::dirs::RootSource;
     use kyubi_core::network::UrlParts;
-    use kyubi_ui::Workspace;
+    use kyubi_ui::Stage;
     use kyubi_ui::accounts::CopySource;
     use kyubi_ui::actions::FocusNext;
 
@@ -2018,13 +2276,13 @@ mod do_tests {
         clippy::default_trait_access,
         reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
     )]
-    fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
+    fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Stage>) {
         cx.update(|cx| {
             kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
         });
         let opening =
-            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
-        let (window, workspace) = cx
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown, None));
+        let (window, stage) = cx
             .foreground_executor()
             .block_test(opening)
             .expect("a window");
@@ -2043,19 +2301,23 @@ mod do_tests {
             });
         });
         cx.run_until_parked();
-        (window, workspace)
+        (window, stage)
     }
 
     /// The raw ID of a panel of the preset, as `do --panel` names it.
-    fn drawn(cx: &TestAppContext, workspace: &Entity<Workspace>) -> u64 {
+    fn drawn(cx: &TestAppContext, stage: &Entity<Stage>) -> u64 {
         (0..8)
-            .find(|id| workspace.read_with(cx, |ws, _| ws.panel_focus_handle(*id).is_some()))
+            .find(|id| {
+                stage.read_with(cx, |stage, cx| {
+                    stage.workspace().read(cx).panel_focus_handle(*id).is_some()
+                })
+            })
             .expect("a drawn panel")
     }
 
     /// What the line would answer now, without a `do` that passes it.
-    fn line(cx: &TestAppContext, workspace: &Entity<Workspace>) -> (DoAnswer, String) {
-        let now = workspace.read_with(cx, |ws, _| ws.action_answer());
+    fn line(cx: &TestAppContext, stage: &Entity<Stage>) -> (DoAnswer, String) {
+        let now = stage.read_with(cx, |stage, cx| stage.workspace().read(cx).action_answer());
         (now.answer, now.text)
     }
 
@@ -2063,11 +2325,11 @@ mod do_tests {
     fn dispatch(
         cx: &mut TestAppContext,
         window: AnyWindowHandle,
-        workspace: &Entity<Workspace>,
+        stage: &Entity<Stage>,
         action: &str,
         panel: Option<u64>,
     ) -> Response {
-        dispatch_in(cx, window, workspace, action, panel, RootSource::Flag)
+        dispatch_in(cx, window, stage, action, panel, RootSource::Flag)
     }
 
     /// [`dispatch`] in a session whose root came from `root`: a fixture
@@ -2075,7 +2337,7 @@ mod do_tests {
     fn dispatch_in(
         cx: &mut TestAppContext,
         window: AnyWindowHandle,
-        workspace: &Entity<Workspace>,
+        stage: &Entity<Stage>,
         action: &str,
         panel: Option<u64>,
         root: RootSource,
@@ -2085,7 +2347,7 @@ mod do_tests {
             args: serde_json::Value::Null,
             panel,
         };
-        let workspace = workspace.clone();
+        let stage = stage.clone();
         let mut app = cx.to_async();
         let task = cx.foreground_executor().spawn(async move {
             let reveal = RevealInputs {
@@ -2097,7 +2359,7 @@ mod do_tests {
                 }],
             };
             let screenshots = std::path::Path::new("unused");
-            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+            handle(request, window, &stage, screenshots, &reveal, &mut app).await
         });
         cx.run_until_parked();
         // `settle` waits a millisecond for the tasks the action started.
@@ -2112,11 +2374,11 @@ mod do_tests {
     /// still in the status line.
     #[gpui::test]
     fn do_answers_refused_only_for_its_own_action(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let drawn = drawn(cx, &workspace);
+        let (window, stage) = open(cx);
+        let drawn = drawn(cx, &stage);
         for panel in [None, None, Some(drawn), Some(drawn)] {
             let Response::Error { code, message } =
-                dispatch(cx, window, &workspace, "timeline::CopySource", panel)
+                dispatch(cx, window, &stage, "timeline::CopySource", panel)
             else {
                 panic!("a source copied with nothing selected");
             };
@@ -2124,13 +2386,13 @@ mod do_tests {
             assert_eq!(message, NO_SOURCE);
         }
         for quiet in ["do_tests::Quiet", "palette::Open"] {
-            let answer = dispatch(cx, window, &workspace, quiet, None);
+            let answer = dispatch(cx, window, &stage, quiet, None);
             assert!(
                 matches!(answer, Response::Dispatched { .. }),
                 "{quiet} is dispatched, whatever was refused before"
             );
             assert_eq!(
-                line(cx, &workspace),
+                line(cx, &stage),
                 (DoAnswer::Dispatched, NO_SOURCE.to_owned()),
                 "{quiet} leaves the text in the line, passed"
             );
@@ -2163,15 +2425,15 @@ mod do_tests {
     /// behind the wait would answer `Refused` for the first.
     #[gpui::test]
     fn a_result_that_lands_after_the_read_answers_no_do(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let answer = dispatch(cx, window, &workspace, "do_tests::RefusedLater", None);
+        let (window, stage) = open(cx);
+        let answer = dispatch(cx, window, &stage, "do_tests::RefusedLater", None);
         assert!(matches!(answer, Response::Dispatched { .. }));
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "the refusal landed before the reply, and no `do` has passed it"
         );
-        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", None);
+        let answer = dispatch(cx, window, &stage, "do_tests::Quiet", None);
         assert!(matches!(answer, Response::Dispatched { .. }));
     }
 
@@ -2180,9 +2442,9 @@ mod do_tests {
     /// every path (gpui 0.3.0), and the dispatch bubbles up to them.
     #[gpui::test]
     fn an_app_wide_action_aimed_at_a_panel_is_dispatched(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let panel = Some(drawn(cx, &workspace));
-        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", panel);
+        let (window, stage) = open(cx);
+        let panel = Some(drawn(cx, &stage));
+        let answer = dispatch(cx, window, &stage, "do_tests::Quiet", panel);
         assert!(matches!(answer, Response::Dispatched { .. }));
     }
 
@@ -2191,16 +2453,16 @@ mod do_tests {
     /// the line is passed as any later `do` would have passed it.
     #[gpui::test]
     fn a_request_refused_after_the_mark_passes_the_line(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
+        let (window, stage) = open(cx);
         cx.update(|cx| then(window, CopySource.boxed_clone(), cx));
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "a refusal no `do` dispatched"
         );
-        let panel = Some(drawn(cx, &workspace));
+        let panel = Some(drawn(cx, &stage));
         let Response::Error { code, message } =
-            dispatch(cx, window, &workspace, "do_tests::Unhandled", panel)
+            dispatch(cx, window, &stage, "do_tests::Unhandled", panel)
         else {
             panic!("an action without a handler was dispatched");
         };
@@ -2210,7 +2472,7 @@ mod do_tests {
             "neither the panel's dispatch path nor the app handles the action"
         );
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Dispatched, NO_SOURCE.to_owned())
         );
     }
@@ -2220,9 +2482,9 @@ mod do_tests {
     /// dispatched. The refusal alone is what the line would answer.
     #[gpui::test]
     fn an_action_that_moved_the_revision_answers_dispatched(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let before = workspace.read_with(cx, |ws, _| ws.revision());
-        let answer = dispatch(cx, window, &workspace, "do_tests::MovesThenRefused", None);
+        let (window, stage) = open(cx);
+        let before = stage.read_with(cx, Stage::revision);
+        let answer = dispatch(cx, window, &stage, "do_tests::MovesThenRefused", None);
         assert!(
             matches!(
                 answer,
@@ -2232,9 +2494,9 @@ mod do_tests {
             ),
             "moved, and not answered as refused"
         );
-        assert_ne!(workspace.read_with(cx, |ws, _| ws.revision()), before);
+        assert_ne!(stage.read_with(cx, Stage::revision), before);
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "the text came after the move"
         );
@@ -2297,7 +2559,7 @@ mod copy_tests {
 
     struct Probe {
         window: AnyWindowHandle,
-        workspace: gpui::Entity<kyubi_ui::Workspace>,
+        stage: gpui::Entity<kyubi_ui::Stage>,
         taken: Rc<Taking>,
         outcomes: Outcomes,
     }
@@ -2311,8 +2573,8 @@ mod copy_tests {
             kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
         });
         let opening =
-            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
-        let (window, workspace) = cx
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown, None));
+        let (window, stage) = cx
             .foreground_executor()
             .block_test(opening)
             .expect("a window");
@@ -2323,7 +2585,7 @@ mod copy_tests {
             cx.set_global(ClipboardGlobal(installed));
             let kept = Rc::clone(&outcomes);
             cx.on_action(move |_: &CopyProbe, cx| {
-                let outcome = clipboard::copy("probe", cx);
+                let outcome = clipboard::copy("probe", None, cx);
                 kept.borrow_mut().push(outcome);
             });
             cx.bind_keys([
@@ -2337,7 +2599,7 @@ mod copy_tests {
         cx.run_until_parked();
         Probe {
             window: window.into(),
-            workspace,
+            stage,
             taken,
             outcomes,
         }
@@ -2349,11 +2611,11 @@ mod copy_tests {
         request: Request,
         reveal: RevealInputs,
     ) -> Response {
-        let (window, workspace) = (probe.window, probe.workspace.clone());
+        let (window, stage) = (probe.window, probe.stage.clone());
         let mut app = cx.to_async();
         let task = cx.foreground_executor().spawn(async move {
             let screenshots = std::path::Path::new("unused");
-            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+            handle(request, window, &stage, screenshots, &reveal, &mut app).await
         });
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(5));
@@ -2394,7 +2656,7 @@ mod copy_tests {
                 assert_eq!(probe.outcomes.borrow_mut().split_off(0), [outcome]);
                 assert_eq!(probe.taken.0.borrow_mut().split_off(0).is_empty(), real);
                 cx.update(|cx| {
-                    assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+                    assert_eq!(clipboard::copy("the user's", None, cx), Ok(Copied::Made));
                 });
                 probe.taken.0.borrow_mut().clear();
             }
@@ -2432,13 +2694,18 @@ mod copy_tests {
             assert!(!waiting, "{prefix} waits for nothing");
             assert_eq!(focus, focused, "{prefix} left the focus where it was");
             cx.update(|cx| {
-                assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+                assert_eq!(clipboard::copy("the user's", None, cx), Ok(Copied::Made));
             });
             wait(cx);
             assert!(probe.outcomes.borrow().is_empty(), "{prefix} copied later");
         }
         let _answer = send(cx, &probe, keys("f8"), fixture());
+        // The list of pending keys opens and holds the sequence, until a key
+        // that is not part of it lets the shorter binding act.
         wait(cx);
+        assert!(probe.outcomes.borrow().is_empty(), "f8 waits");
+        let _answer = send(cx, &probe, keys("escape"), fixture());
+        cx.run_until_parked();
         assert_eq!(*probe.outcomes.borrow(), [Ok(Copied::Made)]);
     }
 
@@ -2461,9 +2728,9 @@ mod copy_tests {
             };
             assert!(matches!(code, ErrorCode::Refused), "{message}");
             assert_eq!(message, STATUS_WITHHELD);
-            let shown = probe
-                .workspace
-                .read_with(cx, |workspace, _| workspace.action_answer().text);
+            let shown = probe.stage.read_with(cx, |stage, cx| {
+                stage.workspace().read(cx).action_answer().text
+            });
             assert_eq!(
                 shown,
                 "Log records not copied: automation may not copy from real accounts"
@@ -2670,6 +2937,60 @@ mod reveal {
 
     /// D175: the latest message in a navigator's row is message content.
     #[test]
+    fn a_search_and_a_topic_are_shown_only_under_a_permit_for_text() {
+        let search = ModelSnap::Search {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: Some(1),
+            room_name: Some("general".to_owned()),
+            query: "green tea".to_owned(),
+            state: "shown",
+            found: 1,
+            looked: 1,
+            unreadable: 0,
+            older: "can",
+            results: vec![kyubi_ui::snapshot::FoundSnap {
+                result: 1,
+                room: 1,
+                sender: Some("Hana".to_owned()),
+                time: 0,
+                has: None,
+                text: "Green tea at noon".to_owned(),
+            }],
+            selected: None,
+        };
+        let info = ModelSnap::RoomInfo {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: 1,
+            room_name: "general".to_owned(),
+            state: "shown",
+            topic: Some("Tea and trains".to_owned()),
+            has_address: true,
+            joined: 1,
+            invited: 0,
+            encrypted: None,
+            join_rule: None,
+            history: None,
+            role: None,
+            version: None,
+        };
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        for (model, words) in [
+            (search, &["green tea", "Green tea", "Hana", "general"][..]),
+            (info, &["Tea and trains", "general"][..]),
+        ] {
+            let written = |clear| {
+                serde_json::to_string(&convert_model(&model, clear)).expect("a snapshot is JSON")
+            };
+            for word in words {
+                assert!(written(text.as_ref()).contains(word), "{word}");
+                assert!(!written(None).contains(word), "{word}");
+            }
+        }
+    }
+
+    #[test]
     fn a_rooms_latest_message_is_shown_only_under_a_permit_for_text() {
         let model = ModelSnap::Navigator {
             account: Some(1),
@@ -2691,6 +3012,7 @@ mod reveal {
                 unread: false,
                 count: 0,
                 mentions: 0,
+                muted: false,
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

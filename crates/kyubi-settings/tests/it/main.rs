@@ -29,6 +29,8 @@ mod rooms;
 mod schema;
 #[path = "../shape.rs"]
 mod shape;
+#[path = "../stack.rs"]
+mod stack;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../write.rs"]

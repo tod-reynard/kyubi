@@ -22,11 +22,12 @@ use kyubi_matrix::account::crypto::{
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
-use super::Workspace;
 use super::verification::actions as verification;
 use super::view_tests::{members_two, workspace};
+use super::{PanelKind, Workspace};
 use crate::secret_clipboard::{ClipboardError, SecretClipboard, SecretClipboardGlobal, SecretCopy};
 use crate::snapshot::ModelSnap;
+use crate::views::ViewKind;
 use crate::workspace::VerificationSnap;
 
 /// The recovery key the fake actor gives out, and the test types.
@@ -114,7 +115,7 @@ impl SecretClipboard for FakeClipboard {
 }
 
 /// The focused verification panel's view model.
-fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> VerificationSnap {
+pub(super) fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> VerificationSnap {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
@@ -138,7 +139,7 @@ fn step(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, step: Verific
 
 /// Opens account 1's verification panel, as `verification::Open` with the
 /// account named does.
-fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+pub(super) fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_verification(&verification::Open { account: Some(1) }, window, cx);
     });
@@ -159,6 +160,20 @@ fn emoji() -> Vec<SasEmoji> {
             description: (*description).to_owned(),
         })
         .collect()
+}
+
+/// Focuses the start panel, which a new window shows but does not focus.
+fn focus_start(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        let start = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| ws.panel_kind(*p) == PanelKind::View(ViewKind::Start))
+            .expect("a new window has a start panel");
+        ws.activate_panel(start.raw(), window, cx);
+    });
+    cx.run_until_parked();
 }
 
 /// A request from another device is accepted, SAS is started, the emoji
@@ -507,6 +522,7 @@ fn the_window_leads_to_an_unverified_device(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(banner(cx), Some(("This device is not verified", "Verify")));
+    focus_start(&workspace, cx);
     step(
         &workspace,
         cx,
@@ -528,6 +544,104 @@ fn the_window_leads_to_an_unverified_device(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(panel(&workspace, cx).device, "verified");
+}
+
+/// A request that arrives while a room is focused opens the account's panel
+/// as a tab behind the room's (LT-47, Q251): focus stays, the notice and the
+/// banner say a request waits, and the panel lists it once it is shown. A
+/// second request opens no second panel. On a focused start panel nothing
+/// opens and the notice alone says it.
+#[gpui::test]
+fn an_arriving_request_opens_the_panel_behind_the_room(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let requested = || VerificationStep::Requested { own_user: true };
+    let open_panels = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            ws.layout
+                .panels()
+                .into_iter()
+                .filter(|p| matches!(ws.panel_model(*p, cx), Some(ModelSnap::Verification(_))))
+                .count()
+        })
+    };
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (ws.notice.is_some(), ws.verify_banner().is_some())
+        })
+    };
+
+    focus_start(&workspace, cx);
+    step(&workspace, cx, requested());
+    assert_eq!(open_panels(cx), 0, "the start panel keeps its place");
+    assert_eq!(said(cx), (true, true));
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let room = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    assert!(!said(cx).0, "the open cleared the notice");
+    for flow in [4, 5] {
+        workspace.update(cx, |ws, cx| {
+            let event = AccountEvent::Verification {
+                flow: FlowKey(flow),
+                step: requested(),
+            };
+            ws.verification_event(0, event, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(open_panels(cx), 1);
+        assert_eq!(
+            cx.update(|_, cx| workspace.read(cx).layout.focused_panel()),
+            room,
+            "focus moves only on the user's action"
+        );
+        assert_eq!(said(cx), (true, true));
+    }
+
+    open(&workspace, cx);
+    assert_eq!(open_panels(cx), 1);
+    assert_eq!(panel(&workspace, cx).flows.len(), 3);
+    assert!(!said(cx).1, "the panel says it now");
+}
+
+/// A start panel that is not focused, as in a new window, gives its place to
+/// the panel of an arriving request (Q251), which is then on screen: no
+/// notice and no banner beside it.
+#[gpui::test]
+fn an_arriving_request_takes_an_unfocused_start_panels_place(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let before = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let requested = VerificationStep::Requested { own_user: true };
+    step(&workspace, cx, requested);
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.layout.focused_panel(), before);
+        let kinds = |kind| {
+            ws.layout
+                .panels()
+                .into_iter()
+                .any(|p| ws.panel_kind(p) == kind)
+        };
+        assert!(kinds(PanelKind::Verification(0)));
+        assert!(!kinds(PanelKind::View(ViewKind::Start)));
+        assert_eq!(ws.verify_banner(), None);
+        assert_eq!(ws.notice, None);
+    });
 }
 
 /// `members::RequestVerification` asks the selected member to verify,

@@ -15,10 +15,14 @@ mod account_edges;
 mod account_state;
 #[path = "../actor_timelines.rs"]
 mod actor_timelines;
+#[path = "../adding.rs"]
+mod adding;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]
 mod avatars;
+#[path = "../broadcast.rs"]
+mod broadcast;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
@@ -37,8 +41,14 @@ mod facts;
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
+#[path = "../held_by.rs"]
+mod held_by;
+#[path = "../links.rs"]
+mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../mark_read.rs"]
+mod mark_read;
 #[path = "../matrix_to.rs"]
 mod matrix_to;
 #[path = "../matrix_uri.rs"]
@@ -49,6 +59,12 @@ mod media;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../message_edits.rs"]
+mod message_edits;
+#[path = "../message_search_rules.rs"]
+mod message_search_rules;
+#[path = "../mock_server.rs"]
+mod mock_server;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]
@@ -71,6 +87,10 @@ mod pool_confirm;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../quiet.rs"]
+mod quiet;
+#[path = "../read_only.rs"]
+mod read_only;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipts.rs"]
@@ -91,10 +111,14 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../search.rs"]
+mod search;
 #[path = "../send.rs"]
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../send_queue.rs"]
+mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
 #[path = "../space_edits.rs"]

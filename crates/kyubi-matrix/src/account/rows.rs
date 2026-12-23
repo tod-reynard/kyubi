@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
+use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -41,6 +42,7 @@ use matrix_sdk_ui::timeline::{
 
 use super::avatars::{AvatarKey, Face, seed};
 use super::downloads::{FileKey, SentFile};
+use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
@@ -106,6 +108,16 @@ pub struct RoomEntry {
     /// (D175). Message content: it is in no log or `Debug` output, and a
     /// snapshot redacts it.
     pub latest: Option<Latest>,
+}
+
+/// What the inbox knows of a room beside its entry (D430).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoomActivity {
+    /// The time of its latest message, in milliseconds since the Unix
+    /// epoch; 0 where it has none.
+    pub at: u64,
+    /// Whether the account's push rules mute the room itself.
+    pub silenced: bool,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -202,8 +214,13 @@ impl SendFailure {
     }
 
     /// The failure of a send the SDK's send queue reports with `error`.
-    fn of(error: &matrix_sdk::Error) -> Self {
-        match QueueWedgeError::from(error) {
+    pub(crate) fn of(error: &matrix_sdk::Error) -> Self {
+        Self::of_wedge(&QueueWedgeError::from(error))
+    }
+
+    /// The failure of a send the SDK's store holds as `error`.
+    pub(crate) fn of_wedge(error: &QueueWedgeError) -> Self {
+        match error {
             QueueWedgeError::CrossVerificationRequired => Self::UnverifiedDevice,
             QueueWedgeError::IdentityViolations { .. } => Self::IdentityChanged,
             QueueWedgeError::InsecureDevices { .. } => Self::InsecureDevices,
@@ -507,6 +524,11 @@ pub struct RowSource {
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.
     pub utd: Option<Utd>,
+    /// What of it an edit replaces, whoever sent it (D250).
+    pub replaces: Replaces,
+    /// The account's own edit or deletion of it that the homeserver does
+    /// not have yet.
+    pub unsent: Option<Unsent>,
 }
 
 /// An image message's image, by what the event declares of it. The sender
@@ -1129,7 +1151,7 @@ impl Keys {
 /// The avatar of the one other person in a direct room, by how many people
 /// the account has the room as direct with and the members its summary
 /// names.
-fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
+pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
     match heroes {
         [other] if direct_targets == 1 => other.avatar_url.clone(),
         _ => None,
@@ -1166,6 +1188,17 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
         direct_with: direct_with(item),
         latest: latest(item),
     }
+}
+
+/// A room-list item's [`RoomActivity`], with the room's key.
+pub fn activity(keys: &Keys, item: &RoomListItem) -> (RoomKey, RoomActivity) {
+    let activity = RoomActivity {
+        at: item
+            .latest_event_timestamp()
+            .map_or(0, |at| super::notify::not_after_now(at.get().into())),
+        silenced: item.cached_user_defined_notification_mode() == Some(RoomNotificationMode::Mute),
+    };
+    (keys.room(item.room_id()), activity)
 }
 
 /// The user IDs a direct room is with, sorted. A third-party identifier
@@ -1250,6 +1283,8 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         file: file(keys, event),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
+        replaces: Replaces::of(event),
+        unsent: Unsent::of(event),
     }
 }
 
@@ -1441,6 +1476,7 @@ pub fn row(
         None => (item_own(undecryptable, None), None),
     };
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
+    let mut pooled_text = None;
     let (content, pool) = match (row_standing(own, result), mark) {
         // The client's own refusal, or a row whose answer is not known:
         // it shows as the client holds it.
@@ -1457,6 +1493,10 @@ pub fn row(
         ) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
+                PooledContent::Dispatched { event_type, text } => {
+                    pooled_text = Some(text);
+                    RowContent::OtherMessageLike { event_type }
+                }
                 PooledContent::Other => RowContent::Other,
             },
             Some(RowPool::Shown { by, room, shield }),
@@ -1475,15 +1515,17 @@ pub fn row(
     let source = pool
         .is_none()
         .then(|| Arc::new(with_own_answer(source(keys, event), own)));
-    let fallback = content
-        .is_dispatched()
-        .then(|| {
-            source
-                .as_deref()
-                .and_then(RowSource::latest)
-                .map(|json| Arc::new(FallbackText::from_json(json)))
-        })
-        .flatten();
+    let fallback = pooled_text.or_else(|| {
+        content
+            .is_dispatched()
+            .then(|| {
+                source
+                    .as_deref()
+                    .and_then(RowSource::latest)
+                    .map(|json| Arc::new(FallbackText::from_json(json)))
+            })
+            .flatten()
+    });
     TimelineRow {
         key,
         sender: Some(keys.user(event.sender())),

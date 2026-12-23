@@ -65,6 +65,7 @@ use kyubi_matrix::account::spaces::{
 };
 
 use super::space_edit::EditUi;
+use super::status::StatusLine;
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
@@ -1515,7 +1516,7 @@ impl Workspace {
                 if matches!(outcome, Ok(Ok(()))) {
                     this.notice = Some("Joined".into());
                 } else {
-                    this.status = Some("Join failed".into());
+                    this.status = Some(StatusLine::failed("Join failed"));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1743,8 +1744,9 @@ impl Workspace {
                     // The SDK stops at the first failure: what came before
                     // it was left.
                     _ => {
-                        this.status =
-                            Some("Leave failed; rooms listed before the failure were left".into());
+                        this.status = Some(StatusLine::failed(
+                            "Leave failed; rooms listed before the failure were left",
+                        ));
                     }
                 }
                 this.data_revision += 1;
@@ -2099,6 +2101,7 @@ impl Workspace {
             .and_then(crate::accounts::AccountModel::drawn_id)
             .map(str::to_owned);
         let count = rows.len();
+        let asking = leave.is_some();
         let entries: Vec<AnyElement> = rows
             .iter()
             .enumerate()
@@ -2163,7 +2166,11 @@ impl Workspace {
                     // A row shown in place adds the number its
                     // expansion pages under, which does not move when
                     // rows above it change.
-                    .when(selected, StatefulInteractiveElement::aria_active_descendant)
+                    // The keys move the leave question's choice while it waits.
+                    .when(
+                        selected && !asking,
+                        StatefulInteractiveElement::aria_active_descendant,
+                    )
                     .selectable(
                         match list {
                             None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
@@ -2277,7 +2284,7 @@ impl Workspace {
                         } else {
                             Toggled::False
                         })
-                        .aria_selected(selected)
+                        .keys_on(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
                         .selectable(

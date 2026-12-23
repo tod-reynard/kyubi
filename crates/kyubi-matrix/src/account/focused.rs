@@ -37,7 +37,7 @@ use matrix_sdk_ui::timeline::{
     TimelineReadReceiptTracking,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
@@ -138,6 +138,8 @@ pub enum FocusEvent {
 /// An open focused timeline.
 struct Open {
     timeline: Arc<Timeline>,
+    /// What its rows' keys are made with.
+    generation: u64,
     forward: JoinHandle<()>,
 }
 
@@ -150,6 +152,8 @@ pub struct Focused {
     seat: Option<Seat>,
     open: HashMap<u64, Open>,
     opened: u64,
+    /// The pages being loaded.
+    pages: JoinSet<()>,
 }
 
 impl Focused {
@@ -162,6 +166,7 @@ impl Focused {
             seat: None,
             open: HashMap::new(),
             opened: 0,
+            pages: JoinSet::new(),
         }
     }
 
@@ -226,6 +231,7 @@ impl Focused {
             focus,
             Open {
                 timeline,
+                generation,
                 forward: task,
             },
         );
@@ -235,14 +241,15 @@ impl Focused {
     /// of its own, and answers how it went: a timeline that is not open,
     /// and a failed request, answer [`PageAnswer::Failed`], logged by the
     /// command's name alone. `busy` is held until it ends.
-    pub fn paginate(&self, focus: u64, done: oneshot::Sender<PageAnswer>, busy: BusyGuard) {
+    pub fn paginate(&mut self, focus: u64, done: oneshot::Sender<PageAnswer>, busy: BusyGuard) {
         let Some(open) = self.open.get(&focus) else {
             tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "focus_paginate");
             let _answered = done.send(PageAnswer::Failed);
             return;
         };
         let timeline = Arc::clone(&open.timeline);
-        tokio::spawn(
+        while self.pages.try_join_next().is_some() {}
+        self.pages.spawn(
             async move {
                 let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
                     PageAnswer::Loaded { reached_start }
@@ -260,6 +267,13 @@ impl Focused {
         );
     }
 
+    /// Focused timeline `focus`, if it is open, and what its rows' keys are
+    /// made with.
+    pub fn open_timeline(&self, focus: u64) -> Option<(Arc<Timeline>, u64)> {
+        let open = self.open.get(&focus)?;
+        Some((Arc::clone(&open.timeline), open.generation))
+    }
+
     /// Closes focused timeline `focus`, if it is open.
     pub fn close(&mut self, focus: u64) {
         if let Some(open) = self.open.remove(&focus) {
@@ -267,8 +281,9 @@ impl Focused {
         }
     }
 
-    /// Ends every focused timeline's task.
+    /// Ends every focused timeline's task and every page being loaded.
     pub fn stop(&mut self) {
+        self.pages.abort_all();
         for (_, open) in self.open.drain() {
             open.forward.abort();
         }

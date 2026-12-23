@@ -115,6 +115,8 @@ icons! {
     /// The kamon mark: the nine-tails monochrome mark
     /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
+    /// A bell struck through: notifications are held back.
+    BellOff => "lucide/bell-off",
     /// A magnifier.
     Search => "lucide/search",
     /// A closed padlock: encrypted.
@@ -149,6 +151,8 @@ icons! {
     Pin => "lucide/pin",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
+    /// An eye: a room the account only reads (D350).
+    Eye => "lucide/eye",
     /// A pencil: an edited message (D138).
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
@@ -159,6 +163,8 @@ icons! {
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
     Reset => "lucide/undo-2",
+    /// A tray: the inbox (D430).
+    Inbox => "lucide/inbox",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.
@@ -194,6 +200,10 @@ icons! {
     Expand => "lucide/panel-left-open",
     /// A panel with an arrow into it: show icons only.
     Collapse => "lucide/panel-left-close",
+    /// Two sheets, one over the other: copy.
+    Copy => "lucide/copy",
+    /// The letter i in a circle: what a room is.
+    Info => "lucide/info",
     /// A globe: a room that is not encrypted.
     Globe => "lucide/globe",
     /// A warning triangle.

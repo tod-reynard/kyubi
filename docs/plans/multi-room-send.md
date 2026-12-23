@@ -2,8 +2,11 @@
 
 Status: **accepted** as [D132](../architecture.md#decision-records) on
 2026-12-21, with the owner's answers to
-[Q402 to Q410](../open-questions.md#for-the-user); nothing is built. The
-draft record and questions below are kept as they were written;
+[Q402 to Q410](../open-questions.md#for-the-user). Built on 2026-12-22
+except for attachments ([TODO.md](../../TODO.md)); where the build
+differs, [D230 and D231](../architecture.md#decision-records) and
+[ui-and-keyboard.md](../ui-and-keyboard.md#sending-to-several-rooms) say
+how. The draft record and questions below are kept as they were written;
 architecture.md and open-questions.md hold the recorded forms. D132 and
 Q402 to Q410 were free on every branch of `origin` and of the owner's
 clone that day (the highest taken were D130 and Q400).
@@ -388,6 +391,17 @@ pub struct Run { /* private */ }
 impl Run { pub fn start(plan: BroadcastPlan) -> (r: Run);
            pub fn step(&mut self, heard: Option<Heard>) -> (next: Next); }
 ```
+
+The specification frozen on 2026-12-22 is
+[verification.md §49](../verification.md#49-sending-to-several-rooms),
+which replaces the sketch and the list below: there is no `same_room`,
+since the window's room numbers compare across accounts, and a parent is
+`All` when its toggle unchecks (BR-4). Its audit of the same day changed
+the API again: `barred` reads the target and the event type's own level,
+`plan` takes the composer's account after a flag and asks when a target
+goes through another ([D230](../architecture.md#decision-records)),
+refuses an account outside the profile, and a question is confirmed only
+while its targets can still receive.
 
 Properties to state, for the specifier to sharpen:
 

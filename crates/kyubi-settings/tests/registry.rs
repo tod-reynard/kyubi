@@ -5,7 +5,7 @@
 //! metadata rules of configuration.md that the derive cannot check from the
 //! attributes alone.
 
-use kyubi_settings::groups::{Attachments, JpegQuality, MaxDimension, Timeline, Window};
+use kyubi_settings::groups::{Application, Attachments, JpegQuality, MaxDimension, Timeline};
 use kyubi_settings::{
     MergeKind, Registry, SafeOrderDecl, Scope, Setting, SettingMeta, Storage, SyncMode, Tag,
 };
@@ -33,13 +33,15 @@ fn inventory_collects_every_first_setting() {
         "keymap.preset",
         "keyboard.hint_alphabet",
         "accounts.marker_tag",
-        "window.default_profile",
+        "application.start_profile",
         "composer.confirm_send",
         "composer.send_key",
         "composer.spellcheck.languages",
         "timeline.show_membership_events",
         "timeline.event_visibility",
         "timeline.unsupported_events",
+        "broadcast.confirm_accounts",
+        "broadcast.preselect",
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
@@ -54,6 +56,8 @@ fn inventory_collects_every_first_setting() {
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.timing.within_profile",
+        "profile.label",
         "privacy.typing.send",
         "encryption.backup_download",
         "encryption.receive_from",
@@ -68,6 +72,11 @@ fn inventory_collects_every_first_setting() {
         "notifications.show_account",
         "notifications.from_own_accounts",
         "notifications.muted",
+        "notifications.quiet_hours",
+        "notifications.quiet_from",
+        "notifications.quiet_to",
+        "notifications.quiet_days",
+        "notifications.quiet_whole_days",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -84,10 +93,15 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
+        ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
+        ("appearance.status_bar.shown", json!(true)),
+        ("appearance.status_bar.keys", json!(true)),
+        ("appearance.status_bar.accounts", json!(true)),
+        ("appearance.status_bar.keep_messages", json!(false)),
         (
             "appearance.identity_colours.account_rail_avatar",
             json!(true),
@@ -113,13 +127,15 @@ fn defaults_are_the_documented_ones() {
         ("keymap.preset", json!("kyubi")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
-        ("window.default_profile", json!("default")),
+        ("application.start_profile", json!("last")),
         ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
         ("composer.spellcheck.languages", json!([])),
         ("timeline.show_membership_events", json!(true)),
         ("timeline.event_visibility", json!({})),
         ("timeline.unsupported_events", json!("show")),
+        ("broadcast.confirm_accounts", json!("ask")),
+        ("broadcast.preselect", json!("room")),
         ("privacy.device_name", json!("")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
@@ -136,6 +152,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.clipboard.secret_clear_secs", json!(45)),
         ("privacy.clipboard.mark_messages", json!(false)),
         ("privacy.timing.startup_delay_max_secs", json!(30)),
+        ("privacy.timing.within_profile", json!(false)),
+        ("profile.label", json!("")),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
         // D135: decrypt from any device, with a warning shield.
@@ -144,13 +162,31 @@ fn defaults_are_the_documented_ones() {
         ("key_pool.enabled", json!(true)),
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
+        ("network.default_policy", json!("direct")),
         ("network.tor.detect_environment", json!(true)),
+        ("network.tor.bridges", json!([])),
         ("notifications.enabled", json!(true)),
         ("notifications.content", json!("generic")),
         ("notifications.images", json!(false)),
         ("notifications.show_account", json!(true)),
         ("notifications.from_own_accounts", json!(false)),
         ("notifications.muted", json!(false)),
+        ("notifications.quiet_hours", json!(false)),
+        ("notifications.quiet_from", json!("22:00")),
+        ("notifications.quiet_to", json!("08:00")),
+        (
+            "notifications.quiet_days",
+            json!([
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+            ]),
+        ),
+        ("notifications.quiet_whole_days", json!([])),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -172,7 +208,8 @@ fn documented_scopes_and_merge_kinds() {
     let mut expected = [
         "log.filter",
         "keymap.preset",
-        "window.default_profile",
+        "application.start_profile",
+        "network.tor.bridges",
         "network.tor.detect_environment",
         "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
@@ -181,16 +218,23 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(application, expected);
     for key in [
         "appearance.mode",
+        "appearance.contrast",
         "appearance.focus_border",
         "appearance.expand_palette",
         "appearance.emoji",
         "appearance.identity_colours.account_rail_avatar",
         "network.require_tor",
+        "profile.label",
         "privacy.clipboard.secret_clear_secs",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
     assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
+    // D134: a profile or one account turns the delays on.
+    assert_eq!(
+        meta("privacy.timing.within_profile").max_scope,
+        Scope::Account
+    );
     // privacy-and-security.md, Clipboard: marking is the safe end of
     // `mark_messages`, which a room may set.
     assert_eq!(
@@ -263,6 +307,8 @@ fn documented_scopes_and_merge_kinds() {
         Scope::Room
     );
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
+    assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
+    assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);
     // configuration.md's notification rows: room scope but for the label.
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);
     assert_eq!(meta("notifications.images").max_scope, Scope::Room);
@@ -273,6 +319,18 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
     // D66: an account's mute is set at account scope.
     assert_eq!(meta("notifications.muted").max_scope, Scope::Account);
+    // D341: quiet hours can be set for one room, and a more specific set of
+    // days replaces the wider one.
+    for key in [
+        "notifications.quiet_hours",
+        "notifications.quiet_from",
+        "notifications.quiet_to",
+        "notifications.quiet_days",
+        "notifications.quiet_whole_days",
+    ] {
+        assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
+        assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
+    }
     assert_eq!(meta("composer.confirm_send").merge, MergeKind::Replace);
     assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(
@@ -535,8 +593,8 @@ fn from_values_reads_typed_values_and_keeps_defaults() {
     assert!(timeline.event_visibility.is_empty());
 
     let err =
-        Window::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
-    assert_eq!(err.key, Some("window.default_profile"));
+        Application::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
+    assert_eq!(err.key, Some("application.start_profile"));
 }
 
 #[test]

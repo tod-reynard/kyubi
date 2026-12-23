@@ -112,6 +112,10 @@ pub enum SpaceEditError {
     /// parent.
     #[error("the room was added, but its parent space could not be set")]
     Parent(#[source] Box<matrix_sdk::Error>),
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 /// What this account knows of `space` for an edit of its children, from

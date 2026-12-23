@@ -67,6 +67,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Settings fixed when the Client is built](#settings-fixed-when-the-client-is-built)
   - [Cross-signing bootstrap](#cross-signing-bootstrap)
   - [Recovery and key backup](#recovery-and-key-backup)
+  - [Resetting the identity](#resetting-the-identity)
   - [Verification](#verification)
   - [Dehydrated devices](#dehydrated-devices)
   - [Excluding insecure devices (MSC4153)](#excluding-insecure-devices-msc4153)
@@ -378,19 +379,32 @@ after a long outage the next one starts again from the shortest delay.
 
 ### Adding an account
 
-*Built, 2026-12-17:* the account manager's form
-([ui-and-keyboard.md](ui-and-keyboard.md#views)) adds an account by
-password, over the `direct` policy alone, and says so before anything is
-sent. It asks for the whole user ID, `@name:example.org`, and the SDK
-discovers the homeserver from the server name; an address is typed only
-for a server that its name does not lead to. After the login the
-session's user ID is compared with the one typed, without regard to
-ASCII case. If they differ, kyubi logs the new session out and adds no
-account (`AddFailure::OtherUser`, or `OtherUserSignedIn` when the server
-did not take the logout within 20 seconds,
-[D96](architecture.md#decision-records)). The choice of a policy, OAuth,
-QR login and the warning about a user who is already signed in are not
-built (TODO.md, "The form for a new account").
+*Built, 2026-12-17, and with every policy and the browser since
+2026-12-22 ([D310, D311](architecture.md#decision-records)):* the
+account manager's form ([ui-and-keyboard.md](ui-and-keyboard.md#views))
+adds an account under the policy chosen in it, by password or through
+the browser. For a password it asks for the whole user ID,
+`@name:example.org`, and the SDK discovers the homeserver from the
+server name; an address is typed only for a server that its name does
+not lead to. After the login the session's user ID is compared with the
+one typed, without regard to ASCII case. If they differ, kyubi logs the
+new session out and adds no account (`AddFailure::OtherUser`, or
+`OtherUserSignedIn` when the server did not take the logout within 20
+seconds, [D96](architecture.md#decision-records)). A login through the
+browser needs only the server; a whole user ID typed beside it is
+compared the same way. QR login and a chosen device name are not built
+([TODO.md](../TODO.md), "What the login form still lacks").
+
+**Stopping and undoing** (component 98,
+[verification.md](verification.md#98-adding-an-account)). The user can
+stop an add. Until the login is sent it ends at once; after that the
+server's answer is waited for, since it may be a new device (AA-1). An
+add that stopped or failed signs its device out and removes its registry
+entry, stores, store key and session, unless the account may have
+published its cross-signing identity: then it stays as an account
+(AA-2). The form says whether a device is left on the server, or may be
+(AA-3). The login request is sent once, without matrix-sdk's retries, so
+that a refusal means that no device was made.
 
 **Status: proposed**, constrained by [D6][dr], [D13][dr], [D16][dr] and
 [D23][dr]. The device-name and client-metadata rules below are decided
@@ -452,9 +466,11 @@ before the account exists are the egress decision's onboarding stage
      accepts ([D23][dr]): no `client_name`, never a `logo_uri`, and a
      `policy_uri` or `tos_uri` only if a server requires one. The spec
      and MAS require a `client_uri`, so it stays; it is the residual
-     fingerprint, and its host depends on
-     [Q18](open-questions.md#for-the-user)
-     ([privacy-and-security.md](privacy-and-security.md#oauth-client-metadata)).
+     fingerprint: a page on GitHub Pages that names kyubi. OAuth is
+     therefore taken only where the server offers no single sign-on, and
+     after the user agreed to be marked as a user of kyubi ([D311][dr],
+     AA-11;
+     [privacy-and-security.md](privacy-and-security.md#oauth-client-metadata)).
      The authorization server may derive a device name from the browser
      (MAS does), so the first request of the rebuilt `Client` in step 5
      clears that name where the server allows it ([D23][dr]). Setting an
@@ -484,18 +500,20 @@ before the account exists are the egress decision's onboarding stage
      on 2026-11-18. Support is probed per server with
      `oauth().msc_4388_rendezvous_server_supported()`, and the method is
      a gated feature ([features-and-mscs.md](features-and-mscs.md)).
-   - **Legacy SSO**: `login_sso`, behind matrix-sdk's `sso-login`
-     feature, which starts a local redirect server. It has the same
-     browser caveat as OAuth. Like password login it sends no
+   - **Legacy SSO** (`m.login.sso`), the first choice for a login
+     through the browser, because it registers nothing. The steps are
+     kyubi's own (`account/login.rs`), not the SDK's `login_sso`, which
+     opens the browser itself and hears one request only. It has the
+     same browser caveat as OAuth. Like password login it sends no
      `initial_device_display_name` unless the user chose a name after
      the spec's warning ([D23][dr]).
 4. **Persist.** The serialized session goes to the keyring (or to
    `session.enc`), then the registry entry is written, with the next
    free "Account N" as its label. If the process dies in between, the
    next start finds an orphan store directory with no registry entry and
-   deletes it. *Not built:* the orphan check; and an add that failed
-   leaves its store key and store directories (TODO.md, "Removing an
-   account").
+   deletes it. *Not built:* the orphan check (TODO.md, "Removing an
+   account"). An add that failed removes its store key and store
+   directories itself since 2026-12-22 (AA-2).
 5. **Rebuild on the account's own route.** kyubi drops the onboarding
    `Client` and builds the account's `Client` from the same store
    directories, with the `kyubi-net` client for the account stage: under
@@ -519,28 +537,33 @@ before the account exists are the egress decision's onboarding stage
    ([privacy-and-security.md](privacy-and-security.md)).
 7. **Encryption setup**
    ([Encryption per account](#encryption-per-account)).
-8. **Start the actor.** A newly added account starts at once. The random
-   start delay applies at application startup, when several accounts
-   would otherwise come online together ([D11][dr]).
+8. **Start the actor.** A newly added account starts at once. A random
+   start delay applies when its profile is activated, and only where
+   `privacy.timing.within_profile` is on for it ([D134][dr]).
 
 Two registry entries may hold the same user ID only if the user logs in
 twice on purpose. The add-account view warns when the user ID is already
-present
+present, or may be where an account's user ID cannot be read (AA-6,
+built 2026-12-22)
 ([The same user ID logged in twice](#the-same-user-id-logged-in-twice)).
+It looks at the accounts of the window's own profile only: what another
+profile holds is not told here (D134).
 
 ### Restoring at startup
 
 **Status: built 2026-12-07 ([D73][dr], proposed;
 `kyubi_matrix::account::manager::Manager::restore_listing`).** For each
-enabled registry entry, in random order and after an independent random
-delay ([D11][dr]). `kyubi-core` computes the order and every delay from
-two inputs: a random seed for each account, which `kyubi-matrix` draws
-from the OS, and `privacy.timing.startup_delay_max_secs` (default 30),
-which `kyubi` resolves at start. This paragraph said one seed for all
-accounts until 2026-12-05; a seed for each account is how
-`startup_schedule` was verified
-([verification.md](verification.md#11-timing-schedule), readings of
-2026-12-05). The shell only waits ([D15][dr],
+enabled registry entry of a profile, when the profile is activated
+([D134][dr]; one profile at application start), at once or, where
+`privacy.timing.within_profile` is on for the account, after an
+independent random delay ([D11][dr]). `kyubi-core` computes the order
+and every delay from two inputs: a random seed for each account, which
+`kyubi-matrix` draws from the OS, and
+`privacy.timing.startup_delay_max_secs` (default 30), which `kyubi`
+resolves at start. This paragraph said one seed for all accounts until
+2026-12-05; a seed for each account is how `startup_schedule` was
+verified ([verification.md](verification.md#11-timing-schedule),
+readings of 2026-12-05). The shell only waits ([D15][dr],
 [Timing linkage](#timing-linkage-d11)). Tested in the live window since
 2026-12-14 (M6 17A): the T1b test
 `with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync`
@@ -912,8 +935,10 @@ sends from the wrong account.
    context first. Replying to, quoting or reacting to a row the key pool
    decrypted asks for confirmation each time
    ([Acting on a pooled message](#acting-on-a-pooled-message)).
-3. **Forwarding.** Forwarding from context A to a room through account B
-   shows B's marker in the picker. Media is
+3. **Forwarding** (built 2026-12-22,
+   [D252](architecture.md#decision-records)). Forwarding from context A
+   to a room through account B shows B's marker in the picker, and the
+   message waits in B's composer until the user sends it. Media is
    **re-uploaded through B's client** with fresh encryption keys.
    Reusing A's `mxc://` URI, or A's file key, would tie B's message to
    A's upload.
@@ -929,6 +954,30 @@ sends from the wrong account.
    names the account's user ID and the room's address, or in a direct
    room the other people's user IDs (D92, D104). A draft stands alone:
    the avatar and the colour still name the account.
+6. **Read-only.** With `composer.read_only` on for a room, a space, an
+   account or a profile, the account only reads there
+   ([D350](architecture.md#decision-records)). Its actor refuses every
+   command that others in the room would see, before the send-as check,
+   and also while the setting cannot be read; read receipts go out
+   private and typing notices not at all. An edit, a deletion and
+   sending again are refused as a message is; what was never sent may
+   still be taken back. Joining, leaving, reporting and verifying stay
+   possible. What is refused is the core's `act_check`.
+7. **Paste check.** Kyubi remembers which account the last copy was made
+   as, and `composer.paste_check` (`other-account` | `other-profile` |
+   `never`) has a timeline or thread panel of another account ask before
+   that text is pasted there ([D351](architecture.md#decision-records)).
+   By default only accounts of different profiles ask. When to ask is
+   the core's `CopyNote`.
+
+*Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
+gate is `kyubi_matrix::account::read_only`, whose `match` names every
+command of the actor. In the window a line, "Read-only as" and the
+account, stands in place of the composer
+([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)), and the actions
+that would write say why they do nothing. The note of a copy is
+`kyubi_ui::paste_check`: the account, its profile and a hash of the text
+under a key made at random for the run, in memory alone.
 
 ### Notifications and unread counts
 
@@ -982,9 +1031,16 @@ resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
 line says when a timed one has ended. GPUI has no taskbar badge, and
 mute has no setting yet ([Q148](open-questions.md#for-the-user)).
-*Built (2026-12-05):* nothing that an account's first sync of a session
-delivers is reported, so the backlog of that sync does not notify (NT-10
-of [verification.md](verification.md#10-notification-decision)). Later
+*Built (2026-12-23, [D432][dr]):* where several messages of a room
+arrive at once, the sync brings the newest alone and says that it was
+cut short. The account then asks for the others
+(`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
+if the sync had brought them, before the newest (NT-27 to NT-29). It
+asks about one room at a time, and only in rooms the session heard of
+before and that are not known to be muted. *Built (2026-12-05):* nothing
+that an account's first sync of a session delivers is reported, so the
+backlog of that sync does not notify (NT-10 of
+[verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
 older than the session's start is not reported either (NT-16), which
@@ -1000,7 +1056,40 @@ that cannot be read reports nothing, as NT-12 does for the others. The
 window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
-not touched.
+not touched. *Built (2026-12-22, [D430, D431][dr]):* the inbox
+([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
+facts in the window, whether or not they notified. Each actor also
+reports, from its own sync and store and with no request, how far the
+account has read each room (its own receipts, sent from any device),
+each deletion of a message, and each room's latest activity and whether
+its push rules silence it. `Command::MarkRead` is the one thing the
+inbox sends: a receipt for each room named, and one for each of its
+threads with a message in the inbox or a reply newer than the rest of
+the room. A time ahead of this machine's clock counts as now, or one
+message dated years ahead would make all later ones count as read.
+
+#### Timed mutes, quiet hours and reasons
+
+**Status: proposed** ([D340, D341 and D342][dr]), built 2026-12-22. The
+actions and keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#quiet).
+
+- **A timed mute** silences one room, or one account, for a number of
+  minutes, until the next 08:00, or until it is taken off. It is kept
+  sealed in the account's own store and ends by the wall clock. The push
+  rules on the homeserver are not touched.
+- **Quiet hours** are the settings `notifications.quiet_hours`,
+  `.quiet_from`, `.quiet_to`, `.quiet_days` and `.quiet_whole_days`,
+  resolved for the event's (account, room).
+- **The decision.** `kyubi_core::quiet` asks the notification decision
+  first, and silences what that would show while a mute or quiet hours
+  hold. An event the decision silences anyway keeps that reason.
+- **The total.** The highlights of a muted room are left out of the
+  badge total, and so are those of an account whose timed mute holds.
+  Quiet hours take nothing out.
+- **"Does this notify?"** answers for a message with what was decided
+  when it came, and with the push rule that matches it where nothing was
+  decided; for a room, with what would happen to a new message now.
 
 ### No side effects across accounts
 
@@ -1090,11 +1179,8 @@ identity:
      ([Verification](#verification)).
   2. **Enter the recovery key**: `recovery().recover(key)` imports the
      cross-signing secrets and the backup key from secret storage.
-  3. **Reset identity**: `recovery().reset_identity()` returns an
-     `IdentityResetHandle` whose `auth_type()` says whether a password
-     or the OAuth browser flow is needed. The dialog says that other
-     users will see a changed identity and that old history may become
-     unreadable.
+  3. **Reset the identity**, when neither is left
+     ([Resetting the identity](#resetting-the-identity)).
 - A device logged in by QR (MSC4108) receives the secrets during login
   and skips this step.
 
@@ -1201,8 +1287,183 @@ key nor the field's text reaches the snapshot, a log line or an error.
 The view test `the_recovery_key_is_shown_once_and_never_snapshotted`
 checks the snapshot and GPUI's clipboard for the key. The marker states
 are built (2026-12-13,
-[Cross-signing bootstrap](#cross-signing-bootstrap)); the
-`is_last_device()` check is not.
+[Cross-signing bootstrap](#cross-signing-bootstrap)), and so is the
+`is_last_device()` check, which the reset's question reads (2026-12-22).
+
+### Resetting the identity
+
+**Status: decided ([D390][dr]); the choices it lists as proposed are
+proposed.** A reset is the way out for a user who has no other verified
+device and no recovery key: the account gets a new cross-signing
+identity, signed for by the login, a new key backup and a new recovery
+key. What it costs is said before anything is sent: encrypted messages
+this device cannot read stay unreadable for good once the old backup is
+gone, the user's other devices have to be verified again, and everyone
+who verified the user sees that their identity changed.
+
+**The order.** matrix-sdk's `Recovery::reset_identity()` deletes the key
+backup on the server and switches secret storage off *before* it asks
+the server to take the new keys (0.20.1, `encryption/recovery/mod.rs`
+L435–462 *[source]*). A user who then cancels, mistypes the password or
+loses the connection has lost the backup and still has the old identity.
+Kyubi does not call it. It makes the same calls in another order, so
+that nothing is deleted until the server holds the new identity:
+
+1. `Encryption::reset_cross_signing()` makes new keys and offers them to
+   the server. The keys are written to the store only once the server
+   took them (`UncommittedCrossSigningReset::commit` *[source]*).
+2. If the server wants the user to authenticate, the user gives their
+   password, or approves the reset on the server's own page (`m.oauth`).
+3. Once the server took the new keys, this device is signed with them,
+   if the SDK has not done so already.
+4. The old backup is deleted (`Backups::disable_and_delete`). Its key
+   cannot be read with the new identity, and a device the user lost may
+   still hold it.
+5. `Recovery::enable()` makes a new backup, which this device fills with
+   every room key it holds, and new secret storage, and answers with the
+   new recovery key, shown once.
+
+**The run.** One reset runs at a time in an account, and
+`kyubi_core::identity_reset` decides each move from the run's stage and
+what just happened (component 106):
+
+| Stage | What it waits for | What leads on |
+|---|---|---|
+| none | the user | the user confirms: ask the server (step 1). Refused while a verification between the account's own devices is going or while recovery is being set up or used |
+| asking | the server's answer | taken: sign the device. The server wants a password, or an approval: ask the user. It wants something else, or the request failed: the run ends, unchanged |
+| password | the user | a password: send it. Cancel: the run ends, unchanged |
+| approval | the user | the user says they approved it: ask the server again, until it takes the keys or two minutes have passed. Cancel: the run ends, unchanged |
+| checking | the server's answer | taken: sign the device. A wrong password: ask for it again. No approval within the time: back to approval. Stopped: the run ends, as cancelled. Anything else: the run ends, as failed. Cancel: stop waiting |
+| signing, deleting the backup, setting up recovery | the server's answers | each in turn; the last ends the run with the recovery key. A failure stops the run at that step. A backup in the way of the new one, which only setting up recovery meets, stops it at deleting the backup |
+| stopped | the user | try again: the step it stopped at, and then the ones after it |
+
+- **Unchanged means that nothing was deleted.** Every way a run ends
+  before the server took the new keys leaves the backup, secret storage
+  and the device's own keys as they were.
+- **Sync rests while new keys are offered**, from the request until its
+  answer, and goes on after. An answer to a key query that the server
+  gave before it took the keys would otherwise make matrix-sdk 0.20.1
+  throw the new private keys away (B333). One task of the SDK's outlives
+  the pause; if it still did that, the identity is new, the run ends as
+  failed or stops while signing, and another reset repairs it.
+- **It begins once the client has started.** A reset, setting recovery
+  up, using a recovery key and making a new one wait for what the SDK
+  does for encryption at a start, which may be making a backup (B334).
+- **A cancel during a request does not take the request back.** The run
+  remembers it and ends when the answer comes, unless the answer is that
+  the server took the keys: then the identity has changed and the run
+  goes on to its end, since stopping there would leave an account
+  without a working backup. For the same reason nothing can be cancelled
+  once the keys are taken.
+- **A cancel stops the waiting.** The SDK repeats a request for up to
+  two minutes: for an approval always, and for a password when the
+  server answers it with a 401 that names no error, as one that wants
+  another stage does. A cancel during either tells the SDK to stop, and
+  the run ends as cancelled once it has.
+- **A request that failed is not called cancelled.** It may have reached
+  the server before its answer was lost, so the run ends as failed, also
+  when the user had cancelled before.
+- **A backup in the way.** The SDK makes no new backup while the server
+  has one that this device does not use. If the server made the new
+  backup and its answer was lost, every further try would meet it. The
+  run then stops at deleting the backup, and trying again deletes it and
+  sets recovery up anew. The deletion is ordered by the core as any
+  other: the account deletes a backup in no other place of a reset.
+- **An answer counts only in the stage that waits for it.** Any other
+  changes nothing.
+
+**What the dialog offers instead.** Before the user confirms, the
+account reads whether this is its last device
+(`Recovery::is_last_device`) and whether recovery exists. The dialog
+names the ways that lose nothing: another device, unless the account is
+known to have none, and the recovery key, unless recovery is known to be
+off. A read that failed counts as "there may be one".
+
+**Where the reset is offered.** Its button is shown while the device is
+known not to be verified, or while recovery is incomplete, and not while
+a reset runs. A device whose state is not known yet does not show it by
+itself. The palette offers the reset for any account.
+
+**What else waits.** While a reset runs, one that stopped at a step
+included, the account refuses to set up recovery, to take the recovery
+key, to make a new recovery key and to verify this device with another:
+each of them writes or reads what the reset is replacing. The core
+answers for all four.
+
+**Whether the server took the keys** is read from the crypto store and
+not from the call's result alone: `CrossSigningResetHandle::auth`
+answers `Ok` both when it finished and when it was cancelled, and an
+error when the keys were taken and the upload of a signature after them
+failed *[source]*. The own identity's master key in the store is
+compared with the one from before the request. Another one, whose
+private keys this device holds, means taken, also when the call failed.
+The same one does not, also when the call says it succeeded, and neither
+does a read that failed. A new key without its private keys is another
+client's identity, and does not count. The core decides it from the two
+reads and the end of the call.
+
+**Which way to authenticate** is read from what the server offers with
+its first refusal: its own approval page (`m.oauth`), else the password
+where that alone completes one of the ways, counting the stages the
+server says are done. Kyubi offers nothing else, and the run then ends.
+
+**If the answer is lost** on the way back, the server may have taken
+keys that nobody holds. The account then still has its backup, the run
+ends as failed, and the device shows as not verified after the next key
+query; another reset repairs it. After a cancel the SDK does not tell a
+lost answer from a stopped wait (`auth` answers `Ok` to both
+*[source]*), so a run cancelled while a password or an approval is
+checked can end as cancelled there.
+
+**After a restart** no reset runs: where it stood is not stored. The way
+on is a new reset, which repairs whatever the first one left. In most
+cases its button is there: the device is not verified, or recovery is
+incomplete because this device never had the key of the old backup. It
+is not there where this device holds every secret, as when it had that
+key, or when the old backup was deleted and the SDK made another at the
+start. Recovery then counts as enabled, although secret storage still
+holds the old identity's secrets. A new recovery key puts that right,
+since it writes this device's secrets, and so does a reset from the
+palette *[source-read, not tested]*. Nothing tells the user so yet.
+
+**The approval page** is the homeserver's own address, opened in the
+system browser by the rules for any link
+([privacy-and-security.md](privacy-and-security.md#egress-inventory),
+row 5): shown in full, opened only when the user asks, with a warning
+for a `proxy` account, and only ever copied for a Tor account. An
+address that is no web page's is neither opened nor copied.
+
+**While a reset runs the account counts as having no recovery key** in
+"Remove account"'s key-loss check, whatever the SDK says: it says that
+recovery is enabled before anybody was given the new key.
+
+**A new recovery key without a reset.** Where recovery is enabled, which
+the SDK says when secret storage is set up and this device holds every
+secret, a user who lost only the recovery key gets a new one with
+`Recovery::reset_key()`: the same identity and the same backup, in
+secret storage under a new key. The old recovery key stops working. In
+any other state of recovery it is refused, since secret storage is
+written anew from this device and a secret it lacks would be lost. When
+it fails, the server may have taken the new key all the same, so the
+panel says that the old one may have stopped working and to make one
+again. That the device is verified is not asked. It is refused while a
+reset runs, as above.
+
+*Built, 2026-12-22.* The actor's `Command::ResetIdentity` carries the
+user's moves, and `AccountEvent::IdentityReset` says where the run
+stands; `account/identity_reset.rs` asks the core and makes the calls.
+`Command::RenewRecoveryKey` makes a new recovery key without a reset.
+The verification panel asks, shows and offers both
+([ui-and-keyboard.md](ui-and-keyboard.md#verification-panel)). The T1a
+tests `a_reset_gives_a_new_identity_and_deletes_nothing_before_it`,
+`a_reset_that_stops_goes_on_where_it_stopped` (a refused deletion, then
+a new backup whose answer the harness relay loses) and
+`a_new_recovery_key_takes_the_old_ones_place` run them against tuwunel,
+which asks for the password. An approval on a server's page (`m.oauth`)
+is tested against matrix-sdk's mock server (T0,
+`a_reset_waits_for_the_approval_and_can_be_cancelled`) up to the step
+after the server took the keys; against a real server it needs OAuth
+accounts (tier T2).
 
 ### Verification
 
@@ -1216,12 +1477,12 @@ are built (2026-12-13,
   kyubi's own devices have by default, is shown by its device ID. kyubi
   does not invent a name for it, locally or on the server ([D23][dr]).
 - **Own devices.** An incoming request opens a verification panel in
-  that account's context, with the account marker in its title. The
-  panel may be in the background when the request arrives. Several
-  accounts can have requests open at once, and a request for account A
-  is never shown in a dialog that could be read as B's. On a desktop the
-  QR method is "show QR" (`m.qr_code.show.v1`). Scanning needs a camera,
-  which most desktops lack.
+  that account's context, with the account marker in its title, behind
+  what the user is at ([Q251](open-questions.md#for-the-user); built
+  2026-12-22). Several accounts can have requests open at once, and a
+  request for account A is never shown in a dialog that could be read as
+  B's. On a desktop the QR method is "show QR" (`m.qr_code.show.v1`).
+  Scanning needs a camera, which most desktops lack.
 - **Other users.** `UserIdentity::request_verification()` sends the
   request in a DM room shared with that user, creating one if needed
   ([users.rs L147–153](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/identities/users.rs#L147)
@@ -1845,8 +2106,7 @@ Where the build differs from or adds to the text below:
   2026-12-04), and the actor refuses each unconfirmed one too.
 - **What is not built.** The shield of a pooled row as the decrypting
   account's view (the timeline draws the row's own shield since D135),
-  forwarding (no forward action exists), and the per-message backup
-  fetch of `once-and-per-message`
+  and the per-message backup fetch of `once-and-per-message`
   ([Backups and their download](#backups-and-their-download)).
 
 #### Which accounts are asked
@@ -2067,9 +2327,17 @@ a message it had no visible way to read, which can link the two
 accounts. It offers to continue, or to re-open the event in the
 decrypting account's context, where the action needs no confirmation
 ([Choosing send-as](#choosing-send-as)). Both choices are named actions
-([D25][dr]). Forwarding a pooled message from R's context is also an
-action on its content and asks the same confirmation (proposed beyond
-D46; the owner's list names reply, quote and react).
+([D25][dr]). Forwarding a pooled message from R's context was proposed
+to ask the same; since 2026-12-22 it is refused instead, under `allow`
+too, and the refusal names the way round, which is to forward it from an
+account that read it ([D252](architecture.md#decision-records)): the
+pool does not say whether the text is a file's name or hides a spoiler.
+
+Deleting a pooled message asks once, not twice: the question every
+deletion asks carries the pool's warning as well
+([D250](architecture.md#decision-records), built 2026-12-22). Its answer
+counts as this confirmation. An edit never meets the pool, since an
+account edits only what its own client reads.
 
 A read receipt never asks: an account sends receipts for messages it
 cannot read anyway, and receipts follow the focus rules
@@ -2276,21 +2544,29 @@ ID do not cross-verify, and the pair's profiles are not asked.
 
 ## Timing linkage (D11)
 
-**Status: proposed ([D11][dr]).** Accounts that act together can be
-linked by colluding homeservers, even when Tor keeps their circuits
-apart ([research/tor-privacy.md §2.5](research/tor-privacy.md)). The
+**Status: [D134][dr] is accepted, [D11][dr] proposed.** Accounts that
+must not be linked go in separate profiles: only an activated profile's
+accounts connect, and what moves several profiles at once without the
+user is spread by random delays. Within one profile kyubi makes no such
+promise, and a profile or an account may turn its own start and stop
+delays on (`privacy.timing.within_profile`). Accounts that act together
+can be linked by colluding homeservers, even when Tor keeps their
+circuits apart
+([research/tor-privacy.md §2.5](research/tor-privacy.md)). The
 mitigations in this document:
 
 | Activity | Mitigation |
 |---|---|
-| Application start | Each account's actor starts after an independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30), in random order. |
+| Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
+| Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
+| Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
 | Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
-| Sending to several rooms (`/broadcast`) | Every account at once, one room at a time within each, with no delay: the same text links the accounts however the sends are timed, and the confirmation says so ([D132][dr]). |
+| Sending to several rooms (`/broadcast`) | Every account at once, one room at a time within each, with no delay: the same text links the accounts however the sends are timed, and the confirmation says so ([D132][dr]). Built 2026-12-22. |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
 | Reconnecting after a network outage | `SyncService`'s offline mode, which brings every account back within about a second, is not used ([Q72](open-questions.md#settled-by-a-test-or-prototype), [D73][dr]). Restarting each actor after its own delay waits on a core decision of when (TODO.md, timed delays). |
 
@@ -2326,6 +2602,8 @@ in
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |
+| `composer.read_only` | room (safety order `true` ⊑ `false`) | replace | `false` |
+| `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
 | `notifications.muted` | account | replace | `false` ([D66][dr]) |

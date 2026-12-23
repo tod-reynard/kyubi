@@ -316,6 +316,30 @@ fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// A set has a button for each of its values, which a press puts in or
+/// takes out; `enter` types the set as words.
+#[gpui::test]
+fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let key = "notifications.quiet_whole_days";
+    select(cx, key);
+    assert_eq!(shown(&workspace, cx).row(key).widget, "set");
+    let here = |cx: &mut VisualTestContext| shown(&workspace, cx).row(key).here.clone();
+    click(cx, &format!(".{key}.value.sunday"));
+    click(cx, &format!(".{key}.value.saturday"));
+    assert_eq!(here(cx).as_deref(), Some(r#"["saturday","sunday"]"#));
+    click(cx, &format!(".{key}.value.sunday"));
+    assert_eq!(here(cx).as_deref(), Some(r#"["saturday"]"#));
+    click(cx, &format!(".{key}.value.saturday"));
+    assert_eq!(here(cx).as_deref(), Some("[]"), "the last one off");
+    keys(cx, "enter");
+    assert!(shown(&workspace, cx).editing);
+    cx.simulate_input("friday, monday");
+    keys(cx, "enter");
+    assert_eq!(here(cx).as_deref(), Some(r#"["friday","monday"]"#));
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// A number is typed in a field in its row: text that does not fit is
 /// refused there and stays to be corrected, and the field has the keys
 /// again when its panel does.
@@ -421,7 +445,8 @@ fn a_window_says_that_settings_could_not_be_read(cx: &mut TestAppContext) {
         let settings = load(&dir);
         cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
         let (ws, cx) = workspace_in(cx, Vec::new(), KeymapPreset::Kyubi);
-        let said = cx.update(|_, cx| ws.read(cx).notice.clone().unwrap_or_default());
+        let said = cx.update(|_, cx| ws.read(cx).notice.clone());
+        let said = said.as_deref().unwrap_or_default();
         assert_eq!(said.contains("kyubi config check"), lost, "{said}");
     }
 }

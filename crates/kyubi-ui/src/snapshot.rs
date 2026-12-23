@@ -8,7 +8,7 @@
 /// A window's workspace.
 #[derive(Debug)]
 pub struct WorkspaceSnap {
-    /// `light` or `dark`.
+    /// `light` or `dark`, or `high-contrast-light` or `high-contrast-dark`.
     pub appearance: &'static str,
     /// The elements that take identity colours, by their key under
     /// `appearance.identity_colours` (D116).
@@ -37,6 +37,8 @@ pub struct WorkspaceSnap {
     pub announcement: Option<String>,
     /// The process's desktop notifications.
     pub notifications: NotificationsSnap,
+    /// The message being sent to several rooms (D132), or being prepared.
+    pub broadcast: Option<crate::workspace::BroadcastSnap>,
     /// The media viewer, while it is open (D301).
     pub viewer: Option<ViewerSnap>,
 }
@@ -77,6 +79,33 @@ pub struct NotificationsSnap {
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,
+    /// The timed mutes that hold, and the dialog about them.
+    pub quiet: QuietSnap,
+}
+
+/// Timed mutes and the dialog of mutes and of "Does this notify?" (D340,
+/// D342).
+#[derive(Debug, Default)]
+pub struct QuietSnap {
+    /// How many accounts are muted for a while.
+    pub accounts: usize,
+    /// How many rooms are, over all accounts.
+    pub rooms: usize,
+    /// The open dialog.
+    pub dialog: Option<QuietDialogSnap>,
+}
+
+/// The dialog of mutes and of "Does this notify?".
+#[derive(Debug, PartialEq, Eq)]
+pub struct QuietDialogSnap {
+    /// Its title, which may name a room or an account.
+    pub title: String,
+    /// What it says, a line for each paragraph.
+    pub text: String,
+    /// Its buttons, by ID, in order.
+    pub choices: Vec<&'static str>,
+    /// Which button is selected.
+    pub selected: usize,
 }
 
 /// One label of hint mode, and what it names.
@@ -218,6 +247,12 @@ pub enum ModelSnap {
         selection_shown: bool,
         /// The key of the row the next message replies to.
         reply_to: Option<u64>,
+        /// The key of the row the composer edits.
+        editing: Option<u64>,
+        /// The question before a deletion, while it waits.
+        deletion: Option<Box<DeletionSnap>>,
+        /// What holds back the sends of the room, while something does.
+        unsent: Option<UnsentSnap>,
         /// The pinned-events list above the rows, while it is shown.
         pinned: Option<PinnedSnap>,
         /// The report dialog, while it is open.
@@ -227,6 +262,12 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350).
+        read_only: bool,
+        /// The question before text copied as another account is pasted,
+        /// while it waits (D351).
+        paste: Option<String>,
         /// A link's question, while it waits (`link_opener.rs`).
         link: Option<LinkAskSnap>,
         /// The poll dialog, while it is open (polls module).
@@ -252,6 +293,11 @@ pub enum ModelSnap {
     Settings {
         /// The account's position, from 1; none for a window's editor.
         account: Option<usize>,
+        /// The interned key of the room or space it is for, if it is for one
+        /// and a list or a panel has named it.
+        room: Option<u64>,
+        /// Whether it asks before it resets the room's own settings.
+        resetting: bool,
         /// Each scope it can edit, by name, and whether it is the edited one.
         targets: Vec<(String, bool)>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
@@ -330,9 +376,21 @@ pub enum ModelSnap {
         count: u64,
         /// Its unread mentions.
         mentions: u64,
+        /// The key of the row the composer edits.
+        editing: Option<u64>,
+        /// The question before a deletion, while it waits.
+        deletion: Option<Box<DeletionSnap>>,
+        /// What holds back the sends of the room, while something does.
+        unsent: Option<UnsentSnap>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350).
+        read_only: bool,
+        /// The question before text copied as another account is pasted,
+        /// while it waits (D351).
+        paste: Option<String>,
         /// The question a link asks before it opens, while it waits.
         link: Option<LinkAskSnap>,
     },
@@ -366,6 +424,67 @@ pub enum ModelSnap {
         /// The question before a new direct chat with a member, while it
         /// waits (`room::StartDm`).
         chat: Option<ChatAskSnap>,
+    },
+    /// A search view (D360): the messages of one room, or of every room of
+    /// the account, that hold the query, newest first.
+    Search {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room searched, by its interned key; none for every room.
+        room: Option<u64>,
+        /// That room's display name.
+        room_name: Option<String>,
+        /// What is typed; empty for nothing.
+        query: String,
+        /// `searching`, `shown` or `failed`.
+        state: &'static str,
+        /// How many messages were found, shown or not.
+        found: usize,
+        /// How many messages were looked through.
+        looked: usize,
+        /// How many could not be decrypted.
+        unreadable: usize,
+        /// Whether older messages can be loaded: `never`, `can`,
+        /// `loading`, `failed` or `start`, when the whole room is loaded.
+        older: &'static str,
+        /// The messages shown.
+        results: Vec<FoundSnap>,
+        /// The selected result's number.
+        selected: Option<u64>,
+    },
+    /// A room info view (D362). The room's address and ID are not here
+    /// (D92).
+    RoomInfo {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `loading`, `shown` or `unknown`.
+        state: &'static str,
+        /// The room's topic.
+        topic: Option<String>,
+        /// Whether it has an address to copy.
+        has_address: bool,
+        /// How many members have joined it.
+        joined: u64,
+        /// How many are invited.
+        invited: u64,
+        /// Whether it is encrypted, once the account knows.
+        encrypted: Option<bool>,
+        /// Who can join it, by the rule's name.
+        join_rule: Option<&'static str>,
+        /// Who can read it, by the rule's name.
+        history: Option<&'static str>,
+        /// The account's own role.
+        role: Option<&'static str>,
+        /// The room version.
+        version: Option<String>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
@@ -441,6 +560,8 @@ pub enum ModelSnap {
         /// The selected entry's position in `entries`; none when empty.
         selected: Option<usize>,
     },
+    /// The inbox (D430).
+    Inbox(crate::workspace::InboxSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
@@ -574,6 +695,24 @@ pub struct MemberSnap {
     /// `creator`, `administrator`, `moderator` or `user`: the SDK's reading
     /// of the power level.
     pub role: &'static str,
+}
+
+/// One message a search found. No user ID and no event ID: the message is
+/// named by the actor's number for the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundSnap {
+    /// The result's number.
+    pub result: u64,
+    /// The room's interned key.
+    pub room: u64,
+    /// The sender's display name, if they set one.
+    pub sender: Option<String>,
+    /// When it was sent, in milliseconds since the epoch.
+    pub time: u64,
+    /// What it has besides text.
+    pub has: Option<&'static str>,
+    /// The part of its text shown.
+    pub text: String,
 }
 
 /// One thread of a thread list.
@@ -721,7 +860,8 @@ pub struct SettingRowSnap {
     pub title: &'static str,
     /// The name of the section it is listed under.
     pub section: &'static str,
-    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`.
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
+    /// `json` or `set`.
     pub widget: &'static str,
     /// Its effective value in the editor's context, as JSON.
     pub value: String,
@@ -805,6 +945,8 @@ pub struct EntrySnap {
     pub count: u64,
     /// The badge's unread mentions (TH-6).
     pub mentions: u64,
+    /// Whether the room is muted for a while (D340).
+    pub muted: bool,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,
@@ -904,6 +1046,32 @@ pub struct PoolSnap {
     pub by_label: String,
     /// The badge's or the notice's text, which names that account.
     pub text: String,
+}
+
+/// The question before a message is deleted (`message_edit.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeletionSnap {
+    /// The row's key; `None` where the message that was not sent is asked
+    /// about, which may be in no row.
+    pub row: Option<u64>,
+    /// Whether the message was not sent yet, and is only taken back.
+    pub unsent: bool,
+    /// The dialog's text, which names the panel's account.
+    pub text: String,
+    /// How long the reason typed so far is, where one can be given. The
+    /// reason itself is the user's text.
+    pub reason_chars: Option<usize>,
+}
+
+/// What holds back the sends of a panel's room (`unsent.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnsentSnap {
+    /// `message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.
+    pub what: &'static str,
+    /// Why it was not sent, as a row names it.
+    pub failure: &'static str,
+    /// Whether the account sends it again by itself.
+    pub retried: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

@@ -13,6 +13,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Div, Role, SharedString, div};
 use kyubi_core::layout::PanelId;
 use kyubi_core::readers::{Receipt, readers_end, row_readers};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowReader, TimelineRow};
 
 use super::id_draw::Drawn;
@@ -221,9 +222,13 @@ impl Workspace {
             return None;
         };
         let model = self.accounts.get(account)?;
-        let setting = self
-            .features
-            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let setting = self.features.unsupported_events(
+            account,
+            room,
+            LookupFor::Room,
+            &model.acct.to_string(),
+            cx,
+        );
         let rows = model.timelines.get(&room)?;
         let (places, _) = self.drawn_positions(account, room, &modules, setting);
         let at = rows.iter().position(|r| r.key == key)?;

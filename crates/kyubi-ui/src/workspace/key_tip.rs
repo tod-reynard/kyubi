@@ -35,6 +35,28 @@ pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
         .child(keys.to_owned())
 }
 
+/// The tooltip of a button that is no workspace's: `words`, then `keys`.
+pub(crate) fn plain_tip(
+    tokens: Tokens,
+    words: SharedString,
+    keys: Option<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        let (tokens, words, keys) = (tokens.clone(), words.clone(), keys.clone());
+        let tooltip = Tooltip::element(move |_, _| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .child(crate::emoji::text(words.clone()))
+                .children(keys.as_ref().map(|keys| key_cap(&tokens, keys)))
+        })
+        .build(window, cx);
+        cx.new(|_| Tip(tooltip)).into()
+    }
+}
+
 /// What a button's tooltip says before its key.
 pub(super) enum Words {
     /// What the button does, or whom it stands for: always shown.

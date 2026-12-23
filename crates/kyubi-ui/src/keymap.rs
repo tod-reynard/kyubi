@@ -41,6 +41,7 @@ use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
+use crate::workspace::room_settings_actions as room_settings;
 use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
@@ -230,20 +231,33 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 /// list beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
 const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
-                   && !send_confirming && !link_asking && !dialog_open";
+                   && !send_confirming && !link_asking && !dialog_open && !deleting \
+                   && !paste_asking";
+
+/// [`ROW`] in a thread panel.
+const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
+                          && !paste_asking";
+
+/// The same in an event panel.
+const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
+    use crate::workspace::message_edit_actions as edits;
+    use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
-    const SET: &str = "SettingsEditor && !Input";
-    // Not while the list of a setting's values is open over the rows.
-    const SET_ROWS: &str = "SettingsEditor && !Input && !choosing";
+    // Not while it asks before a room's own settings go.
+    const SET: &str = "SettingsEditor && !Input && !resetting";
+    const SET_ASKS: &str = "SettingsEditor && resetting && !Input";
+    // Nor while the list of a setting's values is open over the rows.
+    const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
@@ -256,6 +270,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
     rows.extend([
@@ -265,6 +280,24 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        // The profile switcher, in text too, on the chord other apps with
+        // several workspaces use for it (D134). The brackets some of them
+        // step with need AltGr on many layouts.
+        all(
+            "secondary-shift-s",
+            actions::profile::OpenSwitcher,
+            "Workspace",
+        ),
+        all(
+            "secondary-shift-pagedown",
+            actions::profile::Next,
+            "Workspace",
+        ),
+        all(
+            "secondary-shift-pageup",
+            actions::profile::Previous,
+            "Workspace",
+        ),
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
@@ -359,6 +392,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // layouts"), so `space w s` is not bound.
         vim("space w o", actions::OpenLayout { name: None }, WS),
         vim("space w r", actions::ResetLayout, WS),
+        vim("space w p", actions::profile::OpenSwitcher, WS),
+        vim("space w ]", actions::profile::Next, WS),
+        vim("space w [", actions::profile::Previous, WS),
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
@@ -464,6 +500,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
+        all("f2", actions::profile::RenameSelected, SWITCH),
         all("shift-enter", actions::switcher::OpenTab, SWITCHER),
         all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
         all(
@@ -518,7 +556,30 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             "Composer > Input",
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
+        all("up", edits::EditLast, "(Composer && empty) > Input"),
     ]);
+    // Editing and deleting the selected message (ui-and-keyboard.md, Default
+    // keymap: TimelineEvent; D250), and the question before a deletion,
+    // which the panel's context names `deleting` while it waits.
+    for row in [ROW, THREAD_ROW] {
+        rows.extend([
+            bare("e", edits::EditMessage, row),
+            bare("shift-d", edits::DeleteMessage, row),
+            all("delete", edits::DeleteMessage, row),
+            bare("g a", unsent::SendAgain, row),
+            bare("g x", unsent::GiveUp, row),
+        ]);
+    }
+    for asking in [
+        "Timeline && deleting && !Input",
+        "ThreadPanel && deleting && !Input",
+        "DeleteReason > Input",
+    ] {
+        rows.extend([
+            all("enter", edits::Confirm, asking),
+            all("escape", edits::Cancel, asking),
+        ]);
+    }
     // The navigator's dialog that creates or joins (D177), whose field
     // pushes `Input` inside `CreateJoinField`.
     rows.extend(
@@ -547,6 +608,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", accounts::SelectOldestRow, TL),
         bare("shift-g", accounts::SelectNewestRow, TL),
         all("end", accounts::SelectNewestRow, TL),
+        all("ctrl-d", accounts::HalfPageDown, TL),
+        all("ctrl-u", accounts::HalfPageUp, TL),
+        all("pagedown", accounts::PageDown, TL),
+        all("pageup", accounts::PageUp, TL),
         // The event panel's moves, as the timeline's (D68, D25).
         bare("j", event::SelectNextRow, EVENT),
         all("down", event::SelectNextRow, EVENT),
@@ -556,6 +621,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", event::SelectOldestRow, EVENT),
         bare("shift-g", event::SelectNewestRow, EVENT),
         all("end", event::SelectNewestRow, EVENT),
+        all("ctrl-d", event::HalfPageDown, EVENT),
+        all("ctrl-u", event::HalfPageUp, EVENT),
+        all("pagedown", event::PageDown, EVENT),
+        all("pageup", event::PageUp, EVENT),
         vim("r", accounts::Reply, TL),
         bare(">", accounts::Quote, TL),
         bare("g s", accounts::ViewSource, TL),
@@ -588,6 +657,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::paste::Confirm, PASTE),
+        all("escape", accounts::paste::Cancel, PASTE),
     ]);
     // Hint mode (ui-and-keyboard.md, Hint mode; D122): `secondary-j` in
     // every preset, from anywhere, text included, and from hint mode itself,
@@ -617,6 +688,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("shift-f10", menu::Open::default(), WS),
             all("menu", menu::Open::default(), WS),
             bare(".", menu::Open::default(), ROW),
+            bare(".", menu::Open::default(), THREAD_ROW),
             bare(".", menu::Open::default(), NAV),
             bare(".", menu::Open::default(), "Members && !Input"),
             all("down", menu::SelectNext, MENU),
@@ -629,7 +701,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", menu::Close, MENU),
         ]);
     }
-    rows.extend(media_rows(ROW, "EventPanel && !Input && !link_asking"));
+    rows.extend(media_rows(ROW, EVENT_ROW));
+    // The selected message put into another room, for the user to send
+    // (ui-and-keyboard.md, Forwarding a message; D252).
+    for row in [ROW, THREAD_ROW, EVENT_ROW] {
+        rows.push(bare("g f", crate::workspace::forward_actions::Forward, row));
+    }
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
@@ -664,6 +741,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", message_text::Copy, "MessageText > Input"),
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
+    rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     rows.extend(
         DIGITS
             .into_iter()
@@ -716,6 +794,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("]", pins::NextPinned, TL),
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
+            bare("g u", accounts::GoToUnread, TL),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -743,6 +822,49 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", members::CancelStartDm, ASKING),
             all("escape", members::ClearFilter, FILTER),
             all("enter", members::LeaveFilter, FILTER),
+        ]);
+    }
+    // The message search and the room info (ui-and-keyboard.md, Search and
+    // Room info): the search field pushes `Input` inside `SearchField`.
+    {
+        use crate::workspace::room_info_actions as info;
+        use crate::workspace::search_actions as search;
+        const FOUND: &str = "MessageSearch && !Input";
+        const FIELD: &str = "SearchField > Input";
+        const INFO: &str = "RoomInfo && !Input";
+        rows.extend([
+            bare("/", search::InRoom, TL),
+            vim("space o /", search::InAccount, WS),
+            vim("space o i", info::Open, WS),
+            bare("j", search::SelectNext, FOUND),
+            all("down", search::SelectNext, FOUND),
+            bare("k", search::SelectPrev, FOUND),
+            all("up", search::SelectPrev, FOUND),
+            bare("g g", search::SelectFirst, FOUND),
+            all("home", search::SelectFirst, FOUND),
+            bare("shift-g", search::SelectLast, FOUND),
+            all("end", search::SelectLast, FOUND),
+            all("enter", search::Open::default(), FOUND),
+            bare("o", search::Open::default(), FOUND),
+            bare("l", search::Open::default(), FOUND),
+            bare("/", search::FocusField, FOUND),
+            bare("a", search::ToggleScope, FOUND),
+            all("alt-a", search::ToggleScope, FIELD),
+            bare("b", search::LoadOlder, FOUND),
+            all("enter", search::LeaveField, FIELD),
+            all("down", search::LeaveField, FIELD),
+            all("escape", search::ClearField, FIELD),
+            bare("y", info::CopyAddress, INFO),
+            bare("shift-y", info::CopyId, INFO),
+            bare("/", search::InRoom, INFO),
+            bare("j", source::ScrollDown, INFO),
+            all("down", source::ScrollDown, INFO),
+            bare("k", source::ScrollUp, INFO),
+            all("up", source::ScrollUp, INFO),
+            bare("g g", source::ScrollToTop, INFO),
+            all("home", source::ScrollToTop, INFO),
+            bare("shift-g", source::ScrollToBottom, INFO),
+            all("end", source::ScrollToBottom, INFO),
         ]);
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
@@ -836,6 +958,15 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const KEY_SHOWN: &str = "Verification && key_shown && !Input";
         const ENTRY: &str = "RecoveryEntry > Input";
         const MEMBERS: &str = "Members && !Input";
+        // What the panel asks, and the stages of a reset (`reset.rs`).
+        // `ctrl-enter` answers the question that costs something, as it does
+        // for an account's removal.
+        const ASKS_RESET: &str = "Verification && asks_reset && !Input";
+        const ASKS_KEY: &str = "Verification && asks_new_key && !Input";
+        const RESET: &str = "Verification && reset && !Input";
+        const APPROVAL: &str = "Verification && reset_approval && !Input";
+        const STOPPED: &str = "Verification && reset_stopped && !Input";
+        const PASSWORD: &str = "ResetPassword > Input";
         rows.extend([
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
@@ -855,6 +986,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", verification::SubmitRecoveryKey, ENTRY),
             all("escape", verification::CancelRecoveryKey, ENTRY),
             bare("shift-v", verification::RequestVerification, MEMBERS),
+            bare("shift-n", verification::RenewRecoveryKey, VERIFY),
+            bare("shift-i", verification::ResetIdentity, VERIFY),
+            all("ctrl-enter", verification::ConfirmQuestion, ASKS_RESET),
+            all("escape", verification::CancelQuestion, ASKS_RESET),
+            all("enter", verification::ConfirmQuestion, ASKS_KEY),
+            all("escape", verification::CancelQuestion, ASKS_KEY),
+            all("enter", verification::SubmitResetPassword, PASSWORD),
+            all("escape", verification::CancelReset, PASSWORD),
+            all("escape", verification::CancelReset, RESET),
+            all("enter", verification::ResetApproved, APPROVAL),
+            bare("o", verification::OpenApproval, APPROVAL),
+            bare("c", verification::CopyApproval, APPROVAL),
+            all("enter", verification::RetryReset, STOPPED),
         ]);
     }
     // Inviting to a timeline's room, and the choices for a failed invite
@@ -922,6 +1066,38 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ]
         }));
     }
+    // Sending to several rooms (`broadcast::Open`, whose own key is the
+    // module's): the picker's filter pushes `Input` inside
+    // `BroadcastPicker`, and `empty` stands beside it while nothing is typed.
+    // Plain `enter` sends nothing, so that no message goes to several rooms
+    // by the key that sends it to one.
+    {
+        use crate::workspace::broadcast_actions as broadcast;
+        use crate::workspace::broadcast_actions::Relation;
+        const FILTER: &str = "BroadcastPicker > Input";
+        const EMPTY: &str = "BroadcastPicker && empty > Input";
+        const ASKED: &str = "BroadcastConfirm";
+        let check = |relation| broadcast::CheckRelation { relation };
+        rows.extend([
+            all("down", broadcast::SelectNext, FILTER),
+            all("up", broadcast::SelectPrev, FILTER),
+            all("tab", broadcast::Toggle, FILTER),
+            all("shift-tab", broadcast::ToggleBack, FILTER),
+            all("left", broadcast::Fold, EMPTY),
+            all("right", broadcast::Unfold, EMPTY),
+            all("alt-g", check(Relation::Group), FILTER),
+            all("alt-d", check(Relation::Shown), FILTER),
+            all("alt-o", check(Relation::Open), FILTER),
+            all("alt-a", broadcast::ToggleMatches, FILTER),
+            all("alt-c", broadcast::Clear, FILTER),
+            all("secondary-enter", broadcast::Send, FILTER),
+            all("escape", broadcast::Cancel, FILTER),
+            all("ctrl-enter", broadcast::Confirm, ASKED),
+            all("escape", broadcast::Decline, ASKED),
+            vim("space b s", broadcast::Stop, WS),
+            vim("space b r", broadcast::RetryFailed, WS),
+        ]);
+    }
     // Attaching a file from the composer (ui-and-keyboard.md, Composer),
     // and the attachment review dialog, whose caption field pushes `Input`
     // inside `AttachmentCaption`.
@@ -959,7 +1135,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::account_removal_actions as removal;
         // The form for a new account: its fields push `Input` inside
         // `AddAccountField` and, the last one, `AddAccountPassword`.
-        const ADDING: &str = "AccountManager && adding && !Input";
+        const ADDING: &str = "AccountManager && adding && !login_page && !Input";
+        // The server's login page, whose one field is in `AddAccountAnswer`.
+        const LOGIN_PAGE: &str = "AccountManager && login_page && !Input";
+        const ADD_ANSWER: &str = "AddAccountAnswer > Input";
         const ADD_FIELD: &str = "AddAccountField > Input";
         const ADD_PASSWORD: &str = "AddAccountPassword > Input";
         use crate::workspace::add_account_actions as add;
@@ -967,8 +1146,29 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             [
                 all("tab", add::NextField, field),
                 all("shift-tab", add::PrevField, field),
-                all("alt-h", add::ToggleHomeserver, field),
                 all("escape", add::Cancel, field),
+            ]
+        }));
+        rows.extend(
+            [ADDING, ADD_FIELD, ADD_PASSWORD]
+                .into_iter()
+                .flat_map(|at| {
+                    [
+                        all("alt-h", add::ToggleHomeserver, at),
+                        all("alt-c", add::NextConnection, at),
+                        all("alt-b", add::SubmitBrowser, at),
+                        all("ctrl-enter", add::UseOAuth, at),
+                    ]
+                }),
+        );
+        rows.extend([LOGIN_PAGE, ADD_ANSWER].into_iter().flat_map(|at| {
+            [
+                all("enter", add::Answer, at),
+                all("alt-o", add::OpenPage, at),
+                all("alt-l", add::CopyPage, at),
+                all("tab", add::NextField, at),
+                all("shift-tab", add::PrevField, at),
+                all("escape", add::Cancel, at),
             ]
         }));
         rows.extend([
@@ -983,6 +1183,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", add::Submit, ADD_PASSWORD),
             bare("r", manager::RenameDevice, AM),
             bare("shift-d", manager::RemoveAccount, AM),
+            bare("m", actions::profile::MoveAccount::default(), AM),
             bare("shift-f", manager::ForgetAccount, AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
@@ -1001,6 +1202,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The other presets open settings with `secondary-,` instead.
     rows.extend([
         vim("ctrl-,", actions::OpenSettings, "Workspace"),
+        all(
+            "secondary-shift-,",
+            room_settings::OpenSettings::default(),
+            "Workspace",
+        ),
+        bare("shift-x", room_settings::ResetSettings::default(), SET_ROWS),
+        all(
+            "shift-delete",
+            room_settings::ResetSettings::default(),
+            SET_ROWS,
+        ),
+        all("enter", room_settings::ConfirmReset, SET_ASKS),
+        bare("y", room_settings::ConfirmReset, SET_ASKS),
+        all("escape", room_settings::CancelReset, SET_ASKS),
+        bare("n", room_settings::CancelReset, SET_ASKS),
         bare("j", settings_editor::SelectNext, SET),
         all("down", settings_editor::SelectNext, SET),
         bare("k", settings_editor::SelectPrev, SET),
@@ -1030,15 +1246,71 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
     ]);
-    // The latest desktop notification's room (D62), as activating it does.
-    rows.extend([
-        vim("space o n", crate::notify::actions::Open::default(), WS),
-        vim(
-            "space n d",
-            crate::notify::actions::DoNotDisturb::default(),
-            WS,
-        ),
-    ]);
+    // The inbox (D430) and "do not disturb".
+    {
+        use crate::notify::actions as inbox;
+        const IN: &str = "Notifications && !Input";
+        const ASKING: &str = "MarkingAllRead && !Input";
+        rows.extend([
+            vim("space o n", inbox::OpenInbox, WS),
+            vim("space n n", inbox::OpenNextUnread, WS),
+            vim("space n d", inbox::DoNotDisturb::default(), WS),
+            bare("j", inbox::SelectNext, IN),
+            all("down", inbox::SelectNext, IN),
+            bare("k", inbox::SelectPrev, IN),
+            all("up", inbox::SelectPrev, IN),
+            bare("g g", inbox::SelectFirst, IN),
+            all("home", inbox::SelectFirst, IN),
+            bare("shift-g", inbox::SelectLast, IN),
+            all("end", inbox::SelectLast, IN),
+            all("enter", inbox::OpenSelected, IN),
+            bare("i", inbox::WriteSelected, IN),
+            bare("p", inbox::PreviewSelected, IN),
+            bare(
+                "v",
+                inbox::SplitSelected {
+                    direction: inbox::SplitArg::Right,
+                },
+                IN,
+            ),
+            bare(
+                "s",
+                inbox::SplitSelected {
+                    direction: inbox::SplitArg::Down,
+                },
+                IN,
+            ),
+            bare("shift-r", inbox::MarkRead::default(), IN),
+            bare("shift-a", inbox::MarkAllRead, IN),
+            bare("]", inbox::NextFilter, IN),
+            bare("[", inbox::PrevFilter, IN),
+            bare("r", inbox::ToggleRead, IN),
+            all("enter", inbox::ConfirmMarkAll, ASKING),
+            all("escape", inbox::CancelMarkAll, ASKING),
+        ]);
+    }
+    // Timed mutes, and why something notified (D340, D342), with the
+    // dialog of both.
+    {
+        use crate::workspace::quiet_actions as quiet;
+        const DIALOG: &str = "QuietDialog";
+        rows.extend([
+            vim("space q m", quiet::Mute::default(), WS),
+            vim("space q u", quiet::Unmute::default(), WS),
+            vim("space q w", quiet::Why::default(), WS),
+            vim("space q r", quiet::Why { room: true }, WS),
+            all("down", quiet::SelectNext, DIALOG),
+            all("up", quiet::SelectPrev, DIALOG),
+            all("tab", quiet::SelectNext, DIALOG),
+            all("shift-tab", quiet::SelectPrev, DIALOG),
+            all("ctrl-n", quiet::SelectNext, DIALOG),
+            all("ctrl-p", quiet::SelectPrev, DIALOG),
+            bare("j", quiet::SelectNext, DIALOG),
+            bare("k", quiet::SelectPrev, DIALOG),
+            all("enter", quiet::Confirm, DIALOG),
+            all("escape", quiet::Close, DIALOG),
+        ]);
+    }
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from
@@ -1067,7 +1339,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const THREAD: &str = "ThreadPanel && !Input && !send_confirming && !link_asking";
     const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
@@ -1101,7 +1372,7 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
-    for context in [timeline, THREAD, event] {
+    for context in [timeline, THREAD_ROW, event] {
         rows.push(classic("enter", media::Open::default(), context));
         rows.push(bare("o", media::Open::default(), context));
         rows.push(all("secondary-s", media::Save::default(), context));
@@ -1296,19 +1567,28 @@ pub const fn panel_modifier(os: OperatingSystem) -> &'static str {
 /// D119's `secondary` chords that open things and act on the app, each in
 /// text too. `secondary-p` opens the palette beside `secondary-shift-p` and
 /// `f1`; inside the palette's input `ctrl-p` is still the previous entry,
-/// that binding being deeper (D104). `secondary-f` waits for a search
-/// action (D101: a key is bound once its action exists).
+/// that binding being deeper (D104). `secondary-f` searches the room in
+/// focus and `secondary-shift-f` every room, as editors search a file and
+/// all files (D361).
 fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
         kyubi("secondary-p", actions::palette::Open, WS),
-        kyubi("secondary-,", actions::OpenSettings, WS),
-        kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
+        kyubi("secondary-f", crate::workspace::search_actions::InRoom, WS),
+        // Over the input's own search, which a composer does not have.
         kyubi(
-            "secondary-shift-m",
-            crate::notify::actions::Open::default(),
+            "secondary-f",
+            crate::workspace::search_actions::InRoom,
+            "Composer > Input",
+        ),
+        kyubi(
+            "secondary-shift-f",
+            crate::workspace::search_actions::InAccount,
             WS,
         ),
+        kyubi("secondary-,", actions::OpenSettings, WS),
+        kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
+        kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
         kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),

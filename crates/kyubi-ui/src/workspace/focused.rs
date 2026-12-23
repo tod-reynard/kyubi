@@ -72,14 +72,14 @@ use kyubi_core::layout::{
 };
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Screen, list_call, move_selection,
+    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
 use super::focused_row::Shows;
-use super::timeline_list::{Ask, OnScreen, Record, screen_of, waits};
+use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
@@ -150,7 +150,7 @@ struct FocusedPanel {
     stepped: Option<(u64, Option<Screen>)>,
     /// Moves pressed while the rows had changed since the latest layout,
     /// waiting for the next one, in order.
-    waiting: VecDeque<Move>,
+    waiting: VecDeque<RowMove>,
     /// When older rows are asked for (TL-11 to TL-13).
     watch: Rc<RefCell<PageWatch>>,
     /// Whether a diff did not fit the rows (TL-3): the timeline is asked
@@ -211,6 +211,14 @@ pub mod actions {
             SelectOldestRow,
             /// Select the newest loaded row of the focused event panel.
             SelectNewestRow,
+            /// Move the selection half a page down the focused event panel.
+            HalfPageDown,
+            /// Move the selection half a page up the focused event panel.
+            HalfPageUp,
+            /// Move the selection a page down the focused event panel.
+            PageDown,
+            /// Move the selection a page up the focused event panel.
+            PageUp,
         ]
     );
 }
@@ -271,6 +279,11 @@ pub(super) struct FocusedUi {
 }
 
 impl FocusedUi {
+    /// The selected row of event panel `context`.
+    pub(super) fn chosen_in(&self, context: u64) -> Option<RowKey> {
+        self.contexts.get(&context).and_then(FocusedPanel::chosen)
+    }
+
     /// What a context key names, if it is an event panel's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         self.contexts
@@ -479,8 +492,11 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
-        if ask {
+        let opened = self
+            .edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
+            .is_some();
+        // The homeserver is asked only once a panel shows the answer.
+        if ask && opened {
             self.ask_focused(key, account, room, target);
         }
         self.data_revision += 1;
@@ -612,7 +628,7 @@ impl Workspace {
             let Some(panel) = self.focused.contexts.get_mut(&focus) else {
                 continue;
             };
-            let waiting: Vec<Move> = panel.waiting.drain(..).collect();
+            let waiting: Vec<RowMove> = panel.waiting.drain(..).collect();
             for step in waiting {
                 self.move_event_now(focus, step, cx);
             }
@@ -917,12 +933,13 @@ impl Workspace {
 
     /// `event::SelectNextRow` and the other moves: moves the focused event
     /// panel's selection by `step` where the core says (TL-4 to TL-7,
-    /// TL-18), reveals the row, and steps the panel's watch with its place
-    /// (TL-11), as a timeline panel's moves do. `j` and `k` pressed while
-    /// the rows have changed since the list's latest layout wait for the
-    /// next one (§36, reading 44). Nothing moves where the panel holds no
+    /// TL-15 to TL-18), reveals the row, and steps the panel's watch with
+    /// its place (TL-11), as a timeline panel's moves do. `j`, `k` and the
+    /// paging keys pressed while the rows have changed since the list's
+    /// latest layout wait for the next one (§36, reading 44). Nothing moves where the panel holds no
     /// row the selection may rest on.
-    pub(super) fn move_event_row(&mut self, step: Move, cx: &mut Context<'_, Self>) {
+    pub(super) fn move_event_row(&mut self, step: impl Into<RowMove>, cx: &mut Context<'_, Self>) {
+        let step = step.into();
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
             return;
         };
@@ -940,13 +957,13 @@ impl Workspace {
     /// Moves event panel `focus`'s selection by `step` now, with the rows
     /// on screen as its list's latest layout drew them, none while that
     /// layout is stale, and steps the watch at once.
-    fn move_event_now(&mut self, focus: u64, step: Move, cx: &mut Context<'_, Self>) {
+    fn move_event_now(&mut self, focus: u64, step: RowMove, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused.contexts.get_mut(&focus) else {
             return;
         };
         let rows = panel.list_rows();
         let screen = screen_of(panel.on_screen());
-        if let Some(to) = move_selection(&rows, panel.chosen().map(|k| k.0), screen, step) {
+        if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
             panel.list.scroll_to_reveal_item(to.place);
         }

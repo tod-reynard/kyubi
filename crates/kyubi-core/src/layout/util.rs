@@ -786,6 +786,37 @@ pub(crate) proof fn lemma_keep_agree<T>(s: Seq<T>, p1: spec_fn(T) -> bool, p2: s
     }
 }
 
+/// Keeping all that `p1` keeps but for one element takes that element out.
+pub(crate) proof fn lemma_keep_all_but<T>(
+    s: Seq<T>,
+    p1: spec_fn(T) -> bool,
+    p2: spec_fn(T) -> bool,
+    j: int,
+)
+    requires
+        s.no_duplicates(),
+        0 <= j < keep(s, p1).len(),
+        forall|i: int|
+            0 <= i < s.len() ==> (p2(#[trigger] s[i]) <==> p1(s[i]) && s[i] != keep(s, p1)[j]),
+    ensures
+        keep(s, p2) == keep(s, p1).remove(j),
+    decreases s.len(),
+{
+    let t = s.drop_last();
+    let x = keep(s, p1)[j];
+    let z = s.last();
+    if p1(z) && j == keep(t, p1).len() {
+        lemma_keep_agree(t, p1, p2);
+        assert(keep(s, p1).remove(j) =~= keep(t, p1));
+    } else {
+        lemma_keep_all_but(t, p1, p2, j);
+        if p1(z) {
+            lemma_keep_contains(t, p1, x);
+            assert(keep(s, p1).remove(j) =~= keep(t, p1).remove(j).push(z));
+        }
+    }
+}
+
 /// `keep` changes nothing when every element satisfies `pred`.
 pub(crate) proof fn lemma_keep_all<T>(s: Seq<T>, pred: spec_fn(T) -> bool)
     requires

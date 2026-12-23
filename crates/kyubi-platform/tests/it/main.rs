@@ -9,6 +9,8 @@
 
 #[path = "../acl.rs"]
 mod acl;
+#[path = "../contrast.rs"]
+mod contrast;
 #[path = "../names.rs"]
 mod names;
 #[path = "../received.rs"]

@@ -8,7 +8,7 @@
 //! (`kyubi_core::dirs::choose_root`, DR-1 to DR-4) and, in a development
 //! build started with `--automation`, whether the automation endpoint may
 //! start (`automation_may_start`, AG-1 to AG-4); which store keeps the
-//! secrets (`kyubi_core::storage::choose_secret_store`, ST-1 to ST-3), which
+//! secrets (`kyubi_core::storage::choose_secret_store`, ST-3 to ST-5), which
 //! also says whether the harness allowlist is in force (D26). It loads the
 //! settings store with the command line's `--set` values (D34, SR-22),
 //! installs kyubi's logging layer, which redacts every value before the
@@ -25,12 +25,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod contrast;
 mod features;
 mod logs;
 mod room_settings;
 mod wakes;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -40,10 +41,13 @@ use std::sync::Arc;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
+use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
+use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_settings::groups::KeymapPreset;
-use kyubi_settings::store::{AccountInfo, Context, FileId, Place, Settings};
+use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
+use kyubi_ui::stage::{ProfileSettings, ProfileSettingsGlobal};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -83,6 +87,10 @@ const KEYMAP_PRESET: &str = "keymap.preset";
 /// The longest start delay of an account (D11).
 const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
 
+/// The setting that makes an account wait before it starts and stops with
+/// its profile (D134).
+const WITHIN_PROFILE: &str = "privacy.timing.within_profile";
+
 /// The command line.
 #[derive(Debug, Default)]
 struct Args {
@@ -93,6 +101,9 @@ struct Args {
     /// value for a key replaces an earlier one. They are never written to a
     /// file (SR-22).
     sets: Vec<(String, String)>,
+    /// `--profile <name>`: the profile to show instead of the one
+    /// `application.start_profile` names (D134).
+    profile: Option<String>,
     /// `--window shown|background|minimized`, accepted only with `--automation`.
     window: Option<kyubi_ui::WindowPresence>,
 }
@@ -113,13 +124,14 @@ enum Run {
     },
 }
 
-const USAGE: &str = "kyubi takes --data-root <dir>, --automation, --set <key>=<value>, \
-     --log-filter <directives>, --window <presence>; or logs <file>; or config \
+const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name>, --automation, \
+     --set <key>=<value>, --log-filter <directives>, --window <presence>; or logs <file>; or config \
      check|path|defaults|schema|get";
 
 /// Parses the command line: `logs <file> [--show FIELD]...`, `config ...`,
-/// or the app's `--data-root <dir>`, `--automation`, `--set <key>=<value>`,
-/// `--log-filter <directives>` and `--window <presence>`.
+/// or the app's `--data-root <dir>`, `--profile <name>`, `--automation`,
+/// `--set <key>=<value>`, `--log-filter <directives>` and
+/// `--window <presence>`.
 fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
     let mut it = argv.into_iter().peekable();
     if it.peek().and_then(|a| a.to_str()) == Some("logs") {
@@ -148,6 +160,11 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
                 let dir = it.next().ok_or("--data-root needs a directory")?;
                 args.data_root = Some(PathBuf::from(dir));
             }
+            Some("--profile") => {
+                let name = it.next().ok_or("--profile needs a profile's name")?;
+                let name = name.to_str().ok_or("--profile takes UTF-8 text")?;
+                args.profile = Some(name.to_owned());
+            }
             Some("--set") => {
                 let pair = it.next().ok_or("--set needs <key>=<value>")?;
                 let pair = pair.to_str().ok_or("--set takes UTF-8 text")?;
@@ -174,7 +191,12 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
                 });
             }
             // `config` comes first, after `--data-root` at most.
-            Some("config") if !args.automation && args.sets.is_empty() && args.window.is_none() => {
+            Some("config")
+                if !args.automation
+                    && args.sets.is_empty()
+                    && args.window.is_none()
+                    && args.profile.is_none() =>
+            {
                 let (data_root, command) = config::parse(&mut it, args.data_root)?;
                 return Ok(Run::Config { data_root, command });
             }
@@ -340,10 +362,10 @@ fn resolved_detect_environment(settings: &Settings) -> Result<bool, String> {
         .ok_or_else(|| "network.tor.detect_environment is not a boolean".to_owned())
 }
 
-/// `privacy.timing.startup_delay_max_secs` as the store resolves it: an
-/// application-scope setting, read once at start. A value that does not
-/// resolve stops the start, as for `network.direct.ipv4_only`: it bounds
-/// the delays that keep accounts from starting together (D11).
+/// `privacy.timing.startup_delay_max_secs` as the store resolves it, an
+/// application-scope setting. A value that does not resolve keeps the
+/// profile from connecting, as for `network.direct.ipv4_only`: it bounds the
+/// delays of the accounts that wait before they start (D134).
 fn resolved_startup_delay(settings: &Settings) -> Result<u32, String> {
     let resolved = settings
         .stack(&Context::Window {
@@ -358,14 +380,71 @@ fn resolved_startup_delay(settings: &Settings) -> Result<u32, String> {
         .ok_or_else(|| format!("{STARTUP_DELAY_MAX} is not a number of seconds"))
 }
 
-/// What the restore at start is given: the start delay's bound, and each
-/// registry account's client settings resolved in its own context, where
-/// its own layer counts (TODO.md, threads at restore). The accounts were
-/// registered with the store from the registry just before.
+/// `network.tor.bridges` as the store resolves it: an application-scope
+/// setting, read once at start. A value that does not resolve stops the
+/// start: a user who needs bridges must not be connected without them.
+fn resolved_bridges(settings: &Settings) -> Result<Vec<String>, String> {
+    settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
+        .map(|tor| tor.bridges)
+        .map_err(|e| format!("network.tor.bridges did not resolve: {e}"))
+}
+
+/// The one Tor helper of the application, `kyubi-tor` beside the running
+/// executable, started once an account needs it (RS-9). Without the
+/// executable's own path there is none, and a `tor` account waits.
+fn tor_service(
+    settings: &Settings,
+    dirs: &Dirs,
+    runtime: tokio::runtime::Handle,
+) -> Result<Option<TorService>, String> {
+    let config = TorConfig {
+        bridges: resolved_bridges(settings)?,
+        ..TorConfig::default()
+    };
+    let gate_delay_max_secs = resolved_startup_delay(settings)?;
+    Ok(HelperCommand::beside_executable().ok().map(|command| {
+        TorService::new(
+            runtime,
+            TorSetup {
+                command,
+                dirs: TorDirs {
+                    state: dirs.data.join("tor").join("state"),
+                    cache: dirs.cache.join("tor"),
+                },
+                config,
+                gate_delay_max_secs,
+                linger: LINGER,
+            },
+        )
+    }))
+}
+
+/// Whether the account of `context` waits its own random time before it
+/// starts and stops with its profile (`privacy.timing.within_profile`,
+/// D134).
+fn resolved_within_profile(settings: &Settings, context: &Context<'_>) -> Result<bool, String> {
+    let resolved = settings
+        .stack(context)
+        .and_then(|stack| stack.get(WITHIN_PROFILE))
+        .map_err(|e| format!("{WITHIN_PROFILE} did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_bool()
+        .ok_or_else(|| format!("{WITHIN_PROFILE} is not a boolean"))
+}
+
+/// What connecting a profile is given for `accounts`, its own: the delays'
+/// bound, which of them wait, and each account's client settings resolved
+/// in its own context, where its own layer counts (TODO.md, threads at
+/// restore).
 fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInputs, String> {
     let mut inputs = RestoreInputs {
         max_secs: resolved_startup_delay(settings)?,
-        accounts: std::collections::HashMap::new(),
+        ..RestoreInputs::default()
     };
     for acct in accounts {
         let context = Context::Account {
@@ -374,11 +453,29 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
         };
         let id = kyubi_matrix::storage::AcctId::parse(acct)
             .map_err(|e| format!("the registry names a bad acct-id: {e}"))?;
+        if resolved_within_profile(settings, &context)? {
+            inputs.spread.insert(id);
+        }
         inputs
             .accounts
             .insert(id, client_settings(settings, &context)?);
     }
     Ok(inputs)
+}
+
+/// What the window reads whenever it connects `profile` or adds an account
+/// to it: the settings as they are at that moment, for a login into the
+/// profile and for each of the profile's accounts.
+fn settings_of_profile(settings: &Settings, profile: &str) -> Result<ProfileSettings, String> {
+    let accounts: Vec<String> = settings
+        .accounts()
+        .filter(|(_, info)| info.profile == profile)
+        .map(|(acct, _)| acct.to_owned())
+        .collect();
+    Ok(ProfileSettings {
+        client: client_settings(settings, &Context::Window { profile })?,
+        restore: restore_inputs(settings, &accounts)?,
+    })
 }
 
 /// Every setting a client is built with, as the store resolves it in
@@ -395,21 +492,12 @@ fn client_settings(settings: &Settings, context: &Context<'_>) -> Result<ClientS
     })
 }
 
-/// The client settings of each profile there is at the start, which a login
-/// into it takes: the account manager adds accounts whose account scope is
-/// still empty. These are the default profile, every profile with a
-/// settings directory, and `registered`, those of the registry's accounts.
-fn profile_settings(
-    settings: &Settings,
-    registered: &[String],
-) -> Result<BTreeMap<String, ClientSettings>, String> {
-    let mut names = BTreeSet::from([kyubi_core::settings::DEFAULT_PROFILE.to_owned()]);
-    names.extend(registered.iter().cloned());
-    names.extend(settings.files().filter_map(|file| match &file.id {
-        FileId::Profile(name) => Some(name.clone()),
-        _ => None,
-    }));
-    names
+/// The client settings of each profile there is, which a login into it
+/// takes: the account manager adds accounts whose account scope is still
+/// empty.
+fn profile_settings(settings: &Settings) -> Result<BTreeMap<String, ClientSettings>, String> {
+    settings
+        .profiles()
         .into_iter()
         .map(|name| {
             let resolved = client_settings(settings, &Context::Window { profile: &name })?;
@@ -568,8 +656,8 @@ fn read_harness(root: &Path) -> Result<Option<Vec<String>>, String> {
         .ok_or_else(|| "the harness file is damaged: it lists no homeservers".to_owned())
 }
 
-/// The accounts' state at rest: the secret store the core chose (ST-1 to
-/// ST-3), the harness allowlist, in force exactly when that store is the
+/// The accounts' state at rest: the secret store the core chose (ST-3 to
+/// ST-5), the harness allowlist, in force exactly when that store is the
 /// fixture store, whose conditions are D26's, and the account book: the
 /// state key and the sealed registry, opened as the core's
 /// `state_key_action` says (ST-8, ST-18).
@@ -753,29 +841,30 @@ fn main() -> ExitCode {
     };
     // The homeservers of the accounts stored in the root, for the gate
     // (AG-1: no stored account outside the harness allowlist). Each account
-    // resolves its settings with its own profile and network policy (D37).
-    let mut registered: Vec<String> = Vec::new();
-    let mut profiles: Vec<String> = Vec::new();
+    // resolves its settings with its own profile and network policy (D37),
+    // and the profiles there are include every account's (D241).
     let stored: Vec<String> = match accounts.book.registry() {
         Ok(registry) => registry
             .accounts
             .into_iter()
             .map(|e| {
-                let acct = e.acct.to_string();
-                profiles.push(e.profile.clone());
                 settings.set_account(
-                    &acct,
+                    &e.acct.to_string(),
                     AccountInfo {
                         profile: e.profile,
                         network: e.network.kind(),
                     },
                 );
-                registered.push(acct);
                 e.homeserver
             })
             .collect(),
         Err(e) => return refuse(&e.to_string()),
     };
+    if let Some(name) = &args.profile
+        && kyubi_ui::stage::refuses_launch(name, &settings)
+    {
+        return refuse("--profile names no profile there is");
+    }
     let automation = match start_gate(
         build,
         args.automation,
@@ -856,12 +945,12 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
-    let by_profile = match profile_settings(&settings, &profiles) {
+    let by_profile = match profile_settings(&settings) {
         Ok(by_profile) => by_profile,
         Err(reason) => return refuse(&reason),
     };
-    let restore = match restore_inputs(&settings, &registered) {
-        Ok(inputs) => inputs,
+    let tor = match tor_service(&settings, &dirs, handle.clone()) {
+        Ok(tor) => tor,
         Err(reason) => return refuse(&reason),
     };
     // Room-scope settings lookups: the actors send them, the window
@@ -873,10 +962,13 @@ fn main() -> ExitCode {
         account_manager(accounts, &dirs, handle.clone(), &redactor),
         |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
     );
+    let manager = match tor {
+        Some(tor) => manager.with_tor(tor),
+        None => manager,
+    };
     let manager = Arc::new(
         manager
             .with_detect_environment(detect_environment)
-            .with_restore(restore)
             .with_room_settings(lookups)
             // The window tells the pool `key_pool.enabled` for each profile
             // (kyubi-ui, when an account starts and after a settings write).
@@ -901,10 +993,12 @@ fn main() -> ExitCode {
     // endpoint, and only when the core admitted it (AG-1 to AG-4). Which
     // delivery a session gets is the core's answer (NT-19, D64).
     let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
+    let profile = args.profile;
     let app = gpui_platform::application().with_assets(kyubi_ui::assets::Assets);
     app.run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
+        contrast::watch(cx);
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
@@ -917,6 +1011,7 @@ fn main() -> ExitCode {
         if let Some(settings) = settings.take() {
             cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
         }
+        cx.set_global(ProfileSettingsGlobal(std::rc::Rc::new(settings_of_profile)));
         if let Some(lookups) = lookups_rx.take() {
             room_settings::serve(lookups, cx);
         }
@@ -927,7 +1022,7 @@ fn main() -> ExitCode {
         }
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
-        let opening = kyubi_ui::open_main_window(cx, presence);
+        let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
         let handle = handle.clone();
         cx.spawn(async move |cx| {
             let opened = opening.await;
@@ -955,11 +1050,11 @@ fn window_opened(
     cx: &mut gpui::App,
 ) {
     match opened {
-        Ok((window, workspace)) => {
+        Ok((window, stage)) => {
             // A resume or a network change wakes every account (D107).
-            wakes::watch(&workspace, cx);
+            wakes::watch(&stage, cx);
             if let Some(start) = automation
-                && let Err(e) = start(window.into(), workspace, handle, cx)
+                && let Err(e) = start(window.into(), stage, handle, cx)
             {
                 let _reported = refuse(&format!("the automation endpoint did not start: {e}"));
                 failed.set(true);
@@ -981,7 +1076,7 @@ fn window_opened(
 type StartEndpoint = Box<
     dyn FnOnce(
         gpui::AnyWindowHandle,
-        gpui::Entity<kyubi_ui::Workspace>,
+        gpui::Entity<kyubi_ui::Stage>,
         &tokio::runtime::Handle,
         &mut gpui::App,
     ) -> anyhow::Result<()>,
@@ -1017,8 +1112,8 @@ fn start_gate(
         root: source,
         harness: harness.unwrap_or_default(),
     };
-    Ok(Some(Box::new(move |window, workspace, handle, cx| {
-        kyubi_automation::start(permit, &root, handle, window, workspace, reveal, cx)
+    Ok(Some(Box::new(move |window, stage, handle, cx| {
+        kyubi_automation::start(permit, &root, handle, window, stage, reveal, cx)
     })))
 }
 
@@ -1390,7 +1485,7 @@ mod tests {
         };
         assert_eq!(restored(&settings, &strict), (true, false));
         assert_eq!(restored(&settings, &plain), (false, true));
-        let logins = profile_settings(&settings, &["unwritten".to_owned()])
+        let logins = profile_settings(&settings)
             .expect("the profiles resolve")
             .into_iter()
             .map(|(name, own)| (name, own.require_tor, own.ipv4_only))
@@ -1400,9 +1495,8 @@ mod tests {
             [
                 (default.to_owned(), false, false),
                 ("strict".to_owned(), true, false),
-                ("unwritten".to_owned(), false, false),
             ],
-            "the default profile, the registry's and those with a directory"
+            "the default profile and the accounts' own"
         );
 
         settings
@@ -1454,7 +1548,7 @@ mod tests {
                     .expect("the account's settings")
                     .require_tor
             };
-            let logins = profile_settings(&settings, &["strict".to_owned()])
+            let logins = profile_settings(&settings)
                 .expect("the profiles resolve")
                 .values()
                 .map(|own| own.require_tor)
@@ -1614,6 +1708,26 @@ mod tests {
         let inputs = restore_inputs(&settings, &[]).expect("no accounts restore");
         assert_eq!(inputs.max_secs, 0);
         assert!(inputs.accounts.is_empty());
+    }
+
+    /// `network.tor.bridges` is empty by default, and what is set reaches
+    /// the helper's configuration.
+    #[test]
+    fn the_bridges_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-bridges-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_bridges(&settings), Ok(Vec::new()));
+        // An address of the documentation range (RFC 5737).
+        let bridge = "192.0.2.7:443 0123456789ABCDEF0123456789ABCDEF01234567";
+        std::fs::create_dir_all(&dir).expect("the directory");
+        std::fs::write(
+            dir.join("settings.jsonc"),
+            format!("{{\"network.tor.bridges\": [\"{bridge}\"]}}"),
+        )
+        .expect("the file is written");
+        settings = load_settings(&dir).expect("the config loads");
+        assert_eq!(resolved_bridges(&settings), Ok(vec![bridge.to_owned()]));
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// The restore resolves `features.threads` and `threads.subscriptions`

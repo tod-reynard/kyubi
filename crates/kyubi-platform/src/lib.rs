@@ -179,6 +179,31 @@ pub fn attach_parent_console() -> bool {
     }
 }
 
+/// Whether the user asked the operating system for high contrast: a contrast
+/// theme on Windows, "Increase contrast" on macOS. `None` when the system
+/// does not say, and elsewhere, where a desktop is asked through its
+/// settings portal, which is no call of this crate's.
+#[must_use]
+#[cfg_attr(
+    target_os = "macos",
+    expect(clippy::unnecessary_wraps, reason = "Windows may not say")
+)]
+pub fn high_contrast() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        windows::high_contrast()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        Some(workspace.accessibilityDisplayShouldIncreaseContrast())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
+}
+
 /// Shows `text` in an error dialog titled `title` and returns when the
 /// user closes it: for a start refused where nobody reads stderr. Windows
 /// only; elsewhere it goes to stderr.

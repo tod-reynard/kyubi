@@ -48,6 +48,8 @@ use kyubi_matrix::account::spaces::{JoinedRoom, SpaceRef, space_reply};
 
 use super::Workspace;
 use super::room_picker::RoomPicker;
+use super::staged::InPlace as _;
+use super::status::StatusLine;
 use crate::accounts::Text;
 use crate::snapshot::SpaceEditSnap;
 
@@ -502,7 +504,7 @@ impl Workspace {
             let Ok(mut rooms) = answer.await else {
                 return;
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let still = this
                     .browsers
                     .get(&context)
@@ -515,9 +517,9 @@ impl Workspace {
                 let space = this.browsers.get(&context).and_then(|b| b.handle.clone());
                 rooms.retain(|r| Some(&r.handle) != space.as_ref());
                 let workspace = cx.entity().downgrade();
-                let mode = this.mode;
-                let picker =
-                    cx.new(|cx| RoomPicker::new(workspace, context, rooms, name, mode, window, cx));
+                let tokens = this.tokens.clone();
+                let picker = cx
+                    .new(|cx| RoomPicker::new(workspace, context, rooms, name, tokens, window, cx));
                 picker.update(cx, |p, cx| p.focus(window, cx));
                 this.room_picker = Some(picker);
                 if let Some(edit) = this
@@ -716,26 +718,23 @@ impl Workspace {
                 if matches!(outcome, Ok(Ok(()) | Err(SpaceEditError::Parent(_)))) {
                     this.reload_browser(context, cx);
                 }
-                this.status = Some(
-                    match (outcome, what) {
-                        (Ok(Ok(())), Edit::Add(_, ParentAsk::Canonical)) => {
-                            "Added the room, and made this its home space"
-                        }
-                        (Ok(Ok(())), Edit::Add(..)) => "Added the room to the space",
-                        (Ok(Ok(())), Edit::Remove) => "Removed the room from the space",
-                        (Ok(Err(SpaceEditError::NotAllowed)), _) => {
-                            "Refused: that account may no longer change this space's rooms"
-                        }
-                        (Ok(Err(SpaceEditError::ParentNotAllowed)), _) => {
-                            "Refused: that account may no longer set the room's home space"
-                        }
-                        (Ok(Err(SpaceEditError::Parent(_))), _) => {
-                            "Added the room, but its home space could not be set"
-                        }
-                        _ => "The space's rooms could not be changed",
+                this.status = Some(match (outcome, what) {
+                    (Ok(Ok(())), Edit::Add(_, ParentAsk::Canonical)) => {
+                        "Added the room, and made this its home space".into()
                     }
-                    .into(),
-                );
+                    (Ok(Ok(())), Edit::Add(..)) => "Added the room to the space".into(),
+                    (Ok(Ok(())), Edit::Remove) => "Removed the room from the space".into(),
+                    (Ok(Err(SpaceEditError::NotAllowed)), _) => {
+                        "Refused: that account may no longer change this space's rooms".into()
+                    }
+                    (Ok(Err(SpaceEditError::ParentNotAllowed)), _) => {
+                        "Refused: that account may no longer set the room's home space".into()
+                    }
+                    (Ok(Err(SpaceEditError::Parent(_))), _) => {
+                        StatusLine::failed("Added the room, but its home space could not be set")
+                    }
+                    _ => StatusLine::failed("The space's rooms could not be changed"),
+                });
                 this.refresh_joined(cx);
                 this.data_revision += 1;
                 cx.notify();

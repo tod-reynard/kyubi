@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kyubi_core::send::PrivacyRead;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
@@ -42,9 +43,33 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
+use super::rows::RoomKey;
 use crate::log_events;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
+
+/// What a room-scope lookup is for: the panel's own kind, which the
+/// `[thread]` condition reads
+/// ([configuration.md](../../../docs/configuration.md#the-initial-set)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookupFor {
+    /// The room: its main timeline, or anything that is not a thread's.
+    Room,
+    /// A thread of the room.
+    Thread,
+}
+
+impl LookupFor {
+    /// The lookup for the thread `thread` of a room, or for the room
+    /// itself for none.
+    #[must_use]
+    pub const fn of<T>(thread: Option<&T>) -> Self {
+        match thread {
+            Some(_) => Self::Thread,
+            None => Self::Room,
+        }
+    }
+}
 
 /// One room-scope lookup: the room's inputs, the keys wanted and where the
 /// values go. It carries a room ID, so it has no `Debug` that prints one,
@@ -55,6 +80,9 @@ pub struct RoomLookup {
     /// The room; `None` asks for the account's values outside any room,
     /// and the facts and the graph then say nothing.
     pub room_id: Option<OwnedRoomId>,
+    /// Whether the room is asked about as a space: its own `spaces` table
+    /// then applies, which a room's lookup never reads for the room itself.
+    pub as_space: bool,
     /// Its condition facts.
     pub facts: Facts,
     /// The account's space facts; the store pins and the core selects the
@@ -87,6 +115,8 @@ pub enum RoomRequest {
     Given(RoomsGiven),
     /// Say what the sealed text is with changes made to it.
     Edit(RoomEdit),
+    /// Report where the values of a room's settings come from.
+    Report(RoomReportRequest),
 }
 
 impl RoomRequest {
@@ -101,7 +131,7 @@ impl RoomRequest {
                 let _gone = given.taken.send(());
                 None
             }
-            Self::Edit(_) => None,
+            Self::Edit(_) | Self::Report(_) => None,
         }
     }
 }
@@ -135,6 +165,15 @@ impl std::fmt::Debug for RoomChange {
     }
 }
 
+/// What becomes of a room's or a space's own settings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RoomEditKind {
+    /// These changes are made to them, in order.
+    Change(Vec<RoomChange>),
+    /// They all go.
+    Clear,
+}
+
 /// A change to one room's or space's own settings, for the store to check
 /// and to apply to the text it holds. It carries a room ID, as
 /// [`RoomLookup`] does.
@@ -145,8 +184,8 @@ pub struct RoomEdit {
     pub room_id: OwnedRoomId,
     /// Whether it is a space, whose settings its rooms take too.
     pub space: bool,
-    /// The changes, applied in order.
-    pub changes: Vec<RoomChange>,
+    /// What becomes of its settings.
+    pub kind: RoomEditKind,
     /// The new text, or why the changes are refused.
     pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
 }
@@ -155,12 +194,42 @@ impl std::fmt::Debug for RoomEdit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RoomEdit")
             .field("space", &self.space)
-            .field("changes", &self.changes)
+            .field("kind", &self.kind)
             .finish_non_exhaustive()
     }
 }
 
-/// Why a room's own settings did not change. No message names the room.
+/// A request to report the settings of one room or space for the settings
+/// editor, which knows the room by its key alone: whoever serves it gives
+/// the editor the report under that key and the account. It carries a room
+/// ID, as [`RoomLookup`] does.
+pub struct RoomReportRequest {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// The room or space, as the interface names it.
+    pub room: RoomKey,
+    /// The room or space.
+    pub room_id: OwnedRoomId,
+    /// Whether it is a space.
+    pub space: bool,
+    /// Its condition facts.
+    pub facts: Facts,
+    /// The account's space facts.
+    pub graph: SpaceGraph,
+    /// Answered once the report is there.
+    pub reported: oneshot::Sender<()>,
+}
+
+impl std::fmt::Debug for RoomReportRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomReportRequest")
+            .field("space", &self.space)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a room's own settings did not change, or could not be shown. No
+/// message names the room.
 #[derive(Debug, thiserror::Error)]
 pub enum RoomSettingsError {
     /// The account does not hold the room any more.
@@ -237,14 +306,14 @@ impl SealedRooms {
         let _taken = lookups.give(self.acct, self.read().await).await;
     }
 
-    /// Makes `changes` to the own settings of a room, or of a space: the
-    /// store checks them and gives the new text, which is sealed and written
-    /// before the store takes it.
-    pub(crate) async fn change(
+    /// Edits the own settings of a room, or of a space: the store checks the
+    /// edit and gives the new text, which is sealed and written before the
+    /// store takes it.
+    pub(crate) async fn edit(
         &self,
         room_id: OwnedRoomId,
         space: bool,
-        changes: Vec<RoomChange>,
+        kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
         let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
         let (reply, answer) = oneshot::channel();
@@ -254,7 +323,7 @@ impl SealedRooms {
                 account: self.acct.to_string(),
                 room_id,
                 space,
-                changes,
+                kind,
                 reply,
             }))
             .map_err(|_closed| RoomSettingsError::NoStore)?;
@@ -276,6 +345,31 @@ impl SealedRooms {
             .give(self.acct, RoomsRead::Text(text))
             .await
             .ok_or(RoomSettingsError::NoStore)
+    }
+
+    /// Has the store report the settings of the room `inputs` describe,
+    /// which the interface names `room`.
+    pub(crate) async fn report(
+        &self,
+        room: RoomKey,
+        space: bool,
+        inputs: RoomInputs,
+    ) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let (reported, answer) = oneshot::channel();
+        lookups
+            .0
+            .send(RoomRequest::Report(RoomReportRequest {
+                account: self.acct.to_string(),
+                room,
+                space,
+                facts: inputs.facts,
+                graph: inputs.graph(),
+                room_id: inputs.room_id,
+                reported,
+            }))
+            .map_err(|_closed| RoomSettingsError::NoStore)?;
+        answer.await.map_err(|_closed| RoomSettingsError::NoStore)
     }
 
     /// Sets the file aside and starts again with no room settings. A file
@@ -328,9 +422,18 @@ impl RoomSettingsLookups {
         inputs: &RoomInputs,
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
-        let room = Some(inputs.room_id.clone());
-        self.send(account, room, inputs.facts, inputs.graph(), keys)
-            .await
+        self.send(account, Some(inputs), false, keys).await
+    }
+
+    /// Asks for `keys` in the space `inputs` describe, whose own `spaces`
+    /// table counts. `None` when nothing serves the lookups any more.
+    pub(crate) async fn ask_space(
+        &self,
+        account: &str,
+        inputs: &RoomInputs,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
+        self.send(account, Some(inputs), true, keys).await
     }
 
     /// Asks for `keys` as they stand for `account` outside any room.
@@ -340,7 +443,17 @@ impl RoomSettingsLookups {
         account: &str,
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
-        let facts = Facts {
+        self.send(account, None, false, keys).await
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room: Option<&RoomInputs>,
+        as_space: bool,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
+        const NO_ROOM: Facts = Facts {
             direct: false,
             encrypted: false,
             join_rule: JoinRule::Other,
@@ -349,25 +462,14 @@ impl RoomSettingsLookups {
             favourite: false,
             thread: false,
         };
-        let graph = SpaceGraph { rooms: Vec::new() };
-        self.send(account, None, facts, graph, keys).await
-    }
-
-    async fn send(
-        &self,
-        account: &str,
-        room_id: Option<OwnedRoomId>,
-        facts: Facts,
-        graph: SpaceGraph,
-        keys: &[String],
-    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
-                room_id,
-                facts,
-                graph,
+                room_id: room.map(|r| r.room_id.clone()),
+                as_space,
+                facts: room.map_or(NO_ROOM, |r| r.facts),
+                graph: room.map_or_else(|| SpaceGraph { rooms: Vec::new() }, RoomInputs::graph),
                 keys: keys.to_vec(),
                 reply,
             }))
@@ -388,6 +490,29 @@ impl RoomSettingsLookups {
             .ok()?;
         answer.await.ok()
     }
+}
+
+/// What reading the boolean room-scope setting `key` for `room` gave: its
+/// value; a read that failed, when nothing answers or the value is no
+/// boolean; or no settings to read, when `route`, the account's `acct-id`
+/// and its settings route, is none.
+pub(crate) async fn privacy(
+    client: &Client,
+    route: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    target: LookupFor,
+    key: &str,
+) -> PrivacyRead {
+    let Some((account, lookups)) = route else {
+        return PrivacyRead::Absent;
+    };
+    let inputs = read_inputs_for(client, room, target).await;
+    let value = lookups
+        .ask(account, &inputs, &[key.to_owned()])
+        .await
+        .and_then(|values| values.into_iter().next().flatten())
+        .and_then(|value| value.as_bool());
+    value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
 }
 
 /// The resolved values of a watched room's room-scope settings, as the UI
@@ -440,6 +565,13 @@ pub(crate) struct RoomInputs {
 }
 
 impl RoomInputs {
+    /// The same inputs, for a thread of the room.
+    pub(crate) fn in_thread(&self) -> Self {
+        let mut inputs = self.clone();
+        inputs.facts.thread = true;
+        inputs
+    }
+
     /// The graph in the core's types. `settings_parent` is the store's to
     /// fill from the account file.
     fn graph(&self) -> SpaceGraph {
@@ -468,8 +600,40 @@ impl RoomInputs {
     }
 }
 
-/// Reads a room's inputs from the client's local state: nothing is sent.
+/// Reads the inputs of a lookup for `room` itself, where no thread can be
+/// meant; see [`read_inputs_for`].
 pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
+    read_inputs_for(client, room, LookupFor::Room).await
+}
+
+/// Reads the inputs of a lookup for `room`, or for a thread of it, from the
+/// client's local state: nothing is sent.
+pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: LookupFor) -> RoomInputs {
+    read_inputs_beside(client, room, target, &Spaces::read(client).await).await
+}
+
+/// The facts of the spaces an account has joined, read once for the lookups
+/// of many rooms.
+pub(crate) struct Spaces(Vec<(OwnedRoomId, Node)>);
+
+impl Spaces {
+    /// Reads them from the client's local state: nothing is sent.
+    pub(crate) async fn read(client: &Client) -> Self {
+        let mut spaces = Vec::new();
+        for space in client.joined_space_rooms() {
+            spaces.push((space.room_id().to_owned(), node(client, &space).await));
+        }
+        Self(spaces)
+    }
+}
+
+/// [`read_inputs_for`] with the account's spaces read before.
+pub(crate) async fn read_inputs_beside(
+    client: &Client,
+    room: &Room,
+    target: LookupFor,
+    spaces: &Spaces,
+) -> RoomInputs {
     let facts = Facts {
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
@@ -483,14 +647,11 @@ pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
         },
         low_priority: room.is_low_priority(),
         favourite: room.is_favourite(),
-        thread: false,
+        thread: target == LookupFor::Thread,
     };
     let mut nodes = vec![node(client, room).await];
-    for space in client.joined_space_rooms() {
-        if space.room_id() != room.room_id() {
-            nodes.push(node(client, &space).await);
-        }
-    }
+    let beside = spaces.0.iter().filter(|(id, _)| id != room.room_id());
+    nodes.extend(beside.map(|(_, space)| space.clone()));
     RoomInputs {
         room_id: room.room_id().to_owned(),
         facts,

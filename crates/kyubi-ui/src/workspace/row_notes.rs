@@ -12,16 +12,41 @@
 //! the status line.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Hsla, Role, SharedString, div};
+use gpui::{AnyElement, Context, Div, Hsla, Role, SharedString, div};
 use kyubi_matrix::account::rows::{RowPool, SendState, TimelineRow};
 
+use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
 use super::navigator_view::{drawn_tip, id_ranges};
 use super::trust_mark::{self, Level};
 use super::{Workspace, head_line, row_actions};
 use crate::accounts::Reader;
-use crate::assets::{Icon, icon};
+use crate::assets::{Icon, MONO, icon};
 use crate::theme::{Tokens, scaled};
+
+/// The size of a note's icon, in design pixels.
+const MARK: f32 = 11.;
+
+/// The gap between two of a row's marks, and between them and what stands
+/// beside them.
+pub(super) const MARK_GAP: f32 = 8.;
+
+/// A place as wide as `notes` icons and then `time` are in a row's head,
+/// with nothing drawn in it: what floats over the head stands beside this,
+/// so that it neither covers a mark nor takes the pointer from it.
+pub(super) fn marks_apart(notes: usize, time: Option<String>) -> Div {
+    let (_, _, size) = HeadText::Time.face();
+    div()
+        .invisible()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .gap_x(scaled(MARK_GAP))
+        .font_family(MONO)
+        .text_size(scaled(size))
+        .children((0..notes).map(|_| div().flex_none().w(scaled(MARK))))
+        .children(time.map(|time| div().flex_none().child(time)))
+}
 
 /// What a note says of its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +158,7 @@ impl Note {
             .flex()
             .items_center()
             .debug_selector(move || format!("row-{p}-{key}-{name}"))
-            .child(icon(self.kind.icon(), 11.).text_color(self.kind.colour(t)))
+            .child(icon(self.kind.icon(), MARK).text_color(self.kind.colour(t)))
             .into_any_element()
     }
 }
@@ -175,7 +200,7 @@ impl Workspace {
                 Reader::Eye => self
                     .accounts
                     .iter()
-                    .find(|a| a.acct == by)
+                    .find(|a| !a.removed && a.acct == by)
                     .and_then(|a| a.drawn_id())
                     .map(str::to_owned),
                 Reader::Tree => None,
@@ -193,6 +218,10 @@ impl Workspace {
                 format!("Not sent: {}", failure.text()),
             )),
             _ => {}
+        }
+        if let Some((text, failed)) = super::unsent::change_note(r) {
+            let kind = failed.map_or(Kind::Sending, |why| Kind::NotSent(why.text()));
+            notes.push(Note::plain(kind, trust_mark::capitalised(&text)));
         }
         notes
     }

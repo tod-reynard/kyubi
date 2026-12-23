@@ -70,7 +70,7 @@ family moved to the 0.20.1 security release on 2026-12-21):
 | Crate | Version | Used in | Features |
 |---|---|---|---|
 | `matrix-sdk` | `0.20.1` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`; `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
-| `matrix-sdk-ui` | `0.20.1` | `kyubi-matrix` | default `rustls-aws-lc-rs`, plus `experimental-search` for the Search view |
+| `matrix-sdk-ui` | `0.20.1` | `kyubi-matrix` | default `rustls-aws-lc-rs`; not `experimental-search`, whose index names files by room ID (D360) |
 | `matrix-sdk-base` | `0.20.1` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
 | `ruma` | `0.18.0` (2026-11-16) | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | each module enables the `unstable-mscNNNN` features it needs; the cfg `ruma_unstable_exhaustive_types` stays unset |
 | `reqwest` | `0.13.5` (2026-09-08) | `kyubi-net` only | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` |
@@ -297,15 +297,35 @@ the routes. What an implementer must carry:
 - **OAuth.** `ClientMetadata` is the minimum the server accepts: no
   `client_name`, never `logo_uri`, `policy_uri` or `tos_uri` only if a
   server requires one; the required `client_uri` is the residual
-  fingerprint, inventory row 40, and its host waits on a domain
-  ([Q18][qu], [D39][dr]; [D23][dr];
+  fingerprint, inventory row 40: `login::CLIENT_URI`, a page on GitHub
+  Pages ([D311][dr]; [D23][dr];
   [OAuth client metadata](../privacy-and-security.md#oauth-client-metadata),
   where keeping the metadata byte-identical across installs is
   proposed). For `tor` and `tor-external` accounts kyubi never opens the
   system browser itself: it offers QR login, or shows the URL to copy or
-  scan and accepts the redirect pasted back into `finish_login`
-  (proposed). The device authorization grant has no public API in 0.20
-  ([Q64][qw]).
+  scan and accepts the redirect pasted back into `finish_login` (built
+  2026-12-22, `account/login.rs`, but for QR). OAuth is taken only where
+  the server offers no single sign-on, and after the user agreed (AA-11,
+  `browser_method`). The device authorization grant has no public API in
+  0.20 ([Q64][qw]).
+- **One request per login (2026-12-22, read in 0.20.1).**
+  `matrix_auth().login_username(..)` and its siblings retry a failed
+  `/login` up to three times and report the last answer, so a refusal
+  does not say that no device was made. `account/login.rs` sends
+  `/login` itself, once, and hands the answer to `restore_session`.
+- **The way back from a browser (2026-12-22, read in 0.20.1).** Don't
+  use `utils::local_server`: it ends with the first request it hears,
+  which any local user can send, and frees its port for them to take.
+  `kyubi_net::LoopbackListener` keeps the port, takes it from the same
+  range, and answers with a sentence that names no program.
+- **OAuth requests have no time limit (2026-12-22, read in 0.20.1).**
+  `oauth()` sends registration, tokens, refresh and revocation through
+  the bare reqwest client, without `RequestConfig`. Put a timeout around
+  every call: `login.rs`'s `PAGE_LIMIT`, `adding.rs`'s `ANSWER_LIMIT`
+  and the actor's `SIGN_OUT_LIMIT` are those. `finish_login` also asks
+  `whoami` after the tokens are set, and retries it for minutes. And
+  `login(..).build()` fetches the server's metadata again after
+  `cached_server_metadata()`, so judge it after the build as well.
 - **Persist.** On login and on every `SessionChange::TokensRefreshed`,
   write `Client::session()` to the keyring under the `acct-id` (or
   `session.enc`), then the registry entry.
@@ -385,9 +405,18 @@ make kyubi stand out among SDK clients; privacy wins there
   again when the tab or the space graph changes
   ([Spaces](../features-and-mscs.md#spaces),
   [Navigator](../ui-and-keyboard.md#navigator)).
-- **Send queue.** The send path takes the `SendPermit` by value. When
-  the queue disables itself (skill gotcha 13), the actor re-enables it
-  with `set_enabled(true)` once sync is `Running` again (proposed).
+- **Send queue.** The send path takes the `SendPermit` by value. When a
+  room's queue disables itself (skill gotcha 13), the actor switches
+  every room's on again with `SendQueue::set_enabled(true)`, when
+  `kyubi_core::send_queue` says so (D320, built 2026-12-22,
+  `account/actor/resend.rs`): on a step into `Syncing`, or after its own
+  growing delay. It listens to `SendQueue::subscribe` alone, a broadcast
+  of 32 updates in 0.20.1, so a `Lagged` counts as a possible failure.
+  `set_enabled(true)` also starts the queues of rooms with requests an
+  earlier run left, so the first call of a run waits until the room list
+  is complete (`account::saved::list_complete`). Nothing else in kyubi
+  starts them but opening their room. Call `set_enabled(false)` only as
+  an actor ends: nothing would switch it on for a room opened later.
 
 ## Timelines, threads and spaces
 
@@ -913,11 +942,31 @@ whether `Room::get_encryption_info` finds the row's session.
     receiver, and `stop` then waits forever on a loop that keeps
     syncing. An actor stopped soon after it starts hits it: seen
     2026-12-12 as the restore tests hanging under load, on Linux in CI
-    and on Windows under `cargo nextest --stress-count`. The actor's
-    stop goes through `actor::stop_sync`, which asks the room list's
-    loop to stop again every 100 ms (`RoomListService::stop_sync`, the
-    only public one) until `stop` returns. Call `SyncService::stop`
-    nowhere else.
+    and on Windows under `cargo nextest --stress-count`, and 2026-12-22
+    in the encryption's loop, stopped 4 ms after a start (B335). Every
+    start and stop goes through `actor::sync::AccountSync`: its stop
+    waits until 500 ms after the last start, then asks the room list's
+    loop again every 100 ms (`RoomListService::stop_sync`, the only
+    public one) until `stop` returns. Call `SyncService::stop` nowhere
+    else.
+12. **A late `/keys/query` answer wipes a new identity's private keys.**
+    matrix-sdk 0.20.1 stores the identity of a cross-signing reset once
+    the server took it, and takes every key-query answer it handles
+    after that for a newer one. One the server gave before still holds
+    the old identity, and `IdentityManager::check_private_identity`
+    clears the new private keys for it (read and seen 2026-12-22, B333).
+    Sync rests while a reset offers new keys
+    (`account::identity_reset::rest`). A task that a sync response
+    leaves behind goes on after a stop
+    (`SlidingSync::send_sync_request`), so the pause also makes one
+    query of its own.
+13. **A client that starts may make a key backup of its own.** With
+    `auto_enable_backups`, `Recovery::setup` makes one where the server
+    has none, and does not see one that `Recovery::enable` is making at
+    the same moment. The later one replaces the first, whose key is the
+    one in secret storage (B334). What touches recovery, the backup or
+    the identity first waits for the end of the client's start
+    (`account::crypto::Settled`).
 
 ## Review checklist
 

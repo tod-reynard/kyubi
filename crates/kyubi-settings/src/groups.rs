@@ -55,6 +55,19 @@ pub enum AppearanceMode {
     Dark,
 }
 
+/// How strongly the theme's colours stand apart (D400, D401).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Contrast {
+    /// Follow the operating system's high-contrast setting.
+    #[default]
+    System,
+    /// The ordinary light and dark themes.
+    Normal,
+    /// The high-contrast light and dark themes.
+    High,
+}
+
 /// The colour of the focused panel's border, while the centre is split.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -152,6 +165,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
+    /// # Contrast
+    /// Whether the light and dark themes are the high-contrast ones: text at
+    /// 7:1 or more against what it is on, stronger borders, nothing drawn
+    /// faint, no colours a sender chose, and hidden spoilers with a label.
+    #[setting(max_scope = "profile", keywords = ["high contrast", "accessibility", "theme", "vision", "legible"])]
+    pub contrast: Contrast,
+
     /// How large everything in the window is drawn, in percent of its usual
     /// size: text, icons, pictures and the space between them.
     #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
@@ -183,10 +203,48 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_border: FocusBorder::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
+        }
+    }
+}
+
+/// # Status bar
+/// The bar at the foot of the window (D420).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.status_bar", order = 102)]
+pub struct StatusBar {
+    /// # Show the status bar
+    /// Hidden, it still appears while it has a message, such as why
+    /// something was refused.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "hide", "bottom"])]
+    pub shown: bool,
+    /// # Show keys
+    /// A few keys that lead on from where the keyboard is.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
+    pub keys: bool,
+    /// # Show accounts
+    /// Each account, with its state when it is not connected.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
+    pub accounts: bool,
+    /// # Keep messages
+    /// A message stays until it is dismissed or another takes its place.
+    /// Off, it leaves after 6 to 20 seconds, by its length; what failed
+    /// always stays.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "message", "timeout", "time limit"])]
+    pub keep_messages: bool,
+}
+
+impl Default for StatusBar {
+    fn default() -> Self {
+        Self {
+            shown: true,
+            keys: true,
+            accounts: true,
+            keep_messages: false,
         }
     }
 }
@@ -422,21 +480,21 @@ pub struct AccountMarkers {
     pub marker_tag: MarkerTag,
 }
 
-/// A profile name: a lowercase letter or digit, then up to 31 lowercase
-/// letters, digits, `_` or `-`.
+/// Which profile kyubi connects when it starts: `last`, `ask`, or a
+/// profile's name, which has the same form (D241).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ProfileName(pub String);
+pub struct StartProfile(pub String);
 
-impl Default for ProfileName {
+impl Default for StartProfile {
     fn default() -> Self {
-        Self("default".to_owned())
+        Self("last".to_owned())
     }
 }
 
-impl JsonSchema for ProfileName {
+impl JsonSchema for StartProfile {
     fn schema_name() -> Cow<'static, str> {
-        "ProfileName".into()
+        "StartProfile".into()
     }
 
     fn inline_schema() -> bool {
@@ -448,15 +506,48 @@ impl JsonSchema for ProfileName {
     }
 }
 
-/// # Windows
+/// # Starting kyubi
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "window", order = 300)]
-pub struct Window {
-    /// # Profile of new windows
-    /// The profile a new window opens with, unless `kyubi --profile` names
-    /// one or the window is restored with its own.
-    #[setting(max_scope = "application", keywords = ["profile"])]
-    pub default_profile: ProfileName,
+#[setting(group = "application", order = 300)]
+pub struct Application {
+    /// # Profile to start with
+    /// The profile whose accounts connect when kyubi starts. `last` is the
+    /// profile you used last. `ask` connects nothing and shows your
+    /// profiles. Anything else is the name of a profile.
+    /// `kyubi --profile` overrides this for one run.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "start", "launch", "last", "ask"])]
+    pub start_profile: StartProfile,
+}
+
+/// What a profile is called: up to 64 characters of any text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProfileLabel(pub String);
+
+impl JsonSchema for ProfileLabel {
+    fn schema_name() -> Cow<'static, str> {
+        "ProfileLabel".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "maxLength": 64 })
+    }
+}
+
+/// # This profile
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "profile", order = 90)]
+pub struct Profile {
+    /// # Profile label
+    /// What the profile is called in the window. Empty shows the name of
+    /// its settings folder. The label is kept in plain text, as every
+    /// setting is.
+    #[setting(max_scope = "profile", keywords = ["profile", "name", "rename", "title"])]
+    pub label: ProfileLabel,
 }
 
 /// The order the navigator lists rooms in.
@@ -527,6 +618,22 @@ pub enum ConfirmSend {
     Always,
 }
 
+/// Which pastes ask first (D351). Variants are listed from the safest to the
+/// least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteCheck {
+    /// Text copied as any other account.
+    OtherAccount,
+    /// Text copied as an account of another profile.
+    #[default]
+    OtherProfile,
+    /// None.
+    Never,
+}
+
 /// # Composer
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "composer", order = 500)]
@@ -541,6 +648,17 @@ pub struct Composer {
     /// messages go out exactly as typed.
     #[setting(keywords = ["markdown", "formatting", "spoiler", "bold", "highlight"])]
     pub markdown: bool,
+    /// # Ask before pasting from another account
+    /// Ask first when text copied as one of your accounts is pasted into a
+    /// message of another. Only copies made in kyubi are known.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["paste", "copy", "clipboard", "wrong account"])]
+    pub paste_check: PasteCheck,
+    /// # Read-only
+    /// Read here and send nothing the others would see: no messages,
+    /// reactions or votes, nor that you are writing, and read receipts stay
+    /// private. Joining, leaving and verifying still work.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["read-only", "read only", "lurk", "watch", "wrong account"])]
+    pub read_only: bool,
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,
@@ -552,6 +670,8 @@ impl Default for Composer {
         Self {
             confirm_send: ConfirmSend::default(),
             markdown: true,
+            paste_check: PasteCheck::default(),
+            read_only: false,
             send_key: SendKey::default(),
         }
     }
@@ -566,6 +686,54 @@ pub struct Spellcheck {
     /// `en-GB`. Languages set at every scope are combined.
     #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
+}
+
+/// Whether sending one message to several rooms asks first when it goes
+/// through more than one account. Variants are listed from the safest to the
+/// least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BroadcastAccounts {
+    /// Ask, naming each account.
+    #[default]
+    Ask,
+    /// Send without asking.
+    Allow,
+}
+
+/// Which rooms are ticked when the list of rooms to send to opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum BroadcastPreselect {
+    /// The room or thread you are writing in.
+    #[default]
+    Room,
+    /// Every room and thread open in the same tab group.
+    Group,
+    /// The room or thread each tab group shows.
+    Shown,
+    /// Every room and thread open in the window.
+    Open,
+}
+
+/// # Sending to several rooms
+/// Sending one message to several rooms at once.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "broadcast", order = 520)]
+pub struct Broadcast {
+    /// # Ask before sending through several accounts
+    /// Ask before one message goes out through more than one of your
+    /// accounts, or through another account than the one you are writing
+    /// with. Anyone who sees the same text from two accounts at once can
+    /// tell that they belong to one person.
+    #[setting(max_scope = "profile", safe = "variants", tags = ["privacy"], keywords = ["confirm", "several", "accounts", "broadcast"])]
+    pub confirm_accounts: BroadcastAccounts,
+    /// # Rooms ticked at first
+    /// Which rooms are ticked when you choose the rooms to send to.
+    #[setting(max_scope = "profile", keywords = ["several", "rooms", "select", "broadcast"])]
+    pub preselect: BroadcastPreselect,
 }
 
 /// How an event type is shown in the timeline.
@@ -1018,23 +1186,31 @@ impl Default for Clipboard {
 }
 
 /// # Connection timing
-/// Delays that keep your accounts from acting at the same moment, so a
-/// server cannot link them by when they connect.
+/// Accounts that nobody may link belong in different profiles: only the
+/// profiles you connect are online. These delays also keep the accounts
+/// inside one profile from starting and stopping at the same moment.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.timing", order = 640)]
 pub struct Timing {
-    /// # Longest start delay
-    /// The longest wait, in seconds, before an account starts when kyubi
-    /// starts. Each account waits its own random time up to this. 0 starts
-    /// every account at once.
+    /// # Delay each account in a profile
+    /// Whether an account waits its own random time before it connects when
+    /// its profile is connected, and before it stops when the profile is
+    /// disconnected. Off, the accounts of a profile start and stop together.
+    #[setting(max_scope = "account", safe = true, tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts", "profile"])]
+    pub within_profile: bool,
+    /// # Longest delay
+    /// The longest random wait, in seconds, of an account that waits before
+    /// it starts or stops. 0 is no wait.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
     pub startup_delay_max_secs: u32,
 }
 
 impl Default for Timing {
-    /// 30 seconds (D11).
+    /// No delays within a profile (D134); 30 seconds where they are on
+    /// (D11).
     fn default() -> Self {
         Self {
+            within_profile: false,
             startup_delay_max_secs: 30,
         }
     }
@@ -1156,6 +1332,21 @@ impl Default for KeyPool {
     }
 }
 
+/// How a new account reaches its homeserver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DefaultPolicy {
+    /// Directly: the servers see this computer's IP address.
+    #[default]
+    Direct,
+    /// Through the Tor client that comes with kyubi.
+    Tor,
+    /// Through a Tor client you run yourself.
+    TorExternal,
+    /// Through a SOCKS5 or HTTP proxy.
+    Proxy,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1166,6 +1357,13 @@ pub struct Network {
     /// is on. A profile can add the requirement, never remove it.
     #[setting(max_scope = "profile", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
     pub require_tor: bool,
+
+    /// # Connection of new accounts
+    /// The connection that the form for a new account starts with. You can
+    /// choose another one there, and an account keeps the one it was added
+    /// with. On Tails and Whonix the form starts with the system's own Tor.
+    #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
+    pub default_policy: DefaultPolicy,
 }
 
 /// # Direct connections
@@ -1192,12 +1390,20 @@ pub struct Tor {
     /// kyubi treats them like any other system.
     #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
     pub detect_environment: bool,
+
+    /// # Tor bridges
+    /// Bridge lines, one an entry, for a network that blocks Tor. This file
+    /// keeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so
+    /// far.
+    #[setting(max_scope = "application", restricted, tags = ["network"], keywords = ["bridge", "censorship", "blocked"])]
+    pub bridges: Vec<String>,
 }
 
 impl Default for Tor {
     fn default() -> Self {
         Self {
             detect_environment: true,
+            bridges: Vec::new(),
         }
     }
 }
@@ -1216,6 +1422,60 @@ pub enum NotifyContent {
     Sender,
     /// The message text as well, outside encrypted rooms.
     Full,
+}
+
+/// A day of the week, for the quiet hours.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuietDay {
+    /// Monday.
+    Monday,
+    /// Tuesday.
+    Tuesday,
+    /// Wednesday.
+    Wednesday,
+    /// Thursday.
+    Thursday,
+    /// Friday.
+    Friday,
+    /// Saturday.
+    Saturday,
+    /// Sunday.
+    Sunday,
+}
+
+impl QuietDay {
+    /// Every day, from Monday.
+    pub const ALL: [Self; 7] = [
+        Self::Monday,
+        Self::Tuesday,
+        Self::Wednesday,
+        Self::Thursday,
+        Self::Friday,
+        Self::Saturday,
+        Self::Sunday,
+    ];
+}
+
+/// A time of day in 24 hours, `HH:MM`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct QuietTime(pub String);
+
+impl JsonSchema for QuietTime {
+    fn schema_name() -> Cow<'static, str> {
+        "QuietTime".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" })
+    }
 }
 
 /// # Notifications
@@ -1253,6 +1513,30 @@ pub struct Notifications {
     /// homeserver stay as they are.
     #[setting(max_scope = "account", keywords = ["mute", "silence", "quiet", "account"])]
     pub muted: bool,
+    /// # Quiet hours
+    /// Show no desktop notification during the hours and days set below, by
+    /// this computer's clock. Unread marks stay as they are.
+    #[setting(keywords = ["quiet", "hours", "schedule", "night", "do not disturb"])]
+    pub quiet_hours: bool,
+    /// # Quiet from
+    /// When the quiet hours begin, as a time of day such as `22:00`.
+    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    pub quiet_from: QuietTime,
+    /// # Quiet until
+    /// When the quiet hours end, as a time of day such as `08:00`. A time
+    /// before the start is on the next day. The same time as the start means
+    /// that there are none.
+    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    pub quiet_to: QuietTime,
+    /// # Days quiet hours begin on
+    /// The days on which the quiet hours begin. The night before Monday
+    /// morning begins on Sunday.
+    #[setting(keywords = ["quiet", "hours", "days", "week", "workdays"])]
+    pub quiet_days: BTreeSet<QuietDay>,
+    /// # Days that are quiet throughout
+    /// Days that are quiet from midnight to midnight, such as a weekend.
+    #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
+    pub quiet_whole_days: BTreeSet<QuietDay>,
 }
 
 impl Default for Notifications {
@@ -1264,6 +1548,11 @@ impl Default for Notifications {
             show_account: true,
             from_own_accounts: false,
             muted: false,
+            quiet_hours: false,
+            quiet_from: QuietTime("22:00".to_owned()),
+            quiet_to: QuietTime("08:00".to_owned()),
+            quiet_days: BTreeSet::from(QuietDay::ALL),
+            quiet_whole_days: BTreeSet::new(),
         }
     }
 }

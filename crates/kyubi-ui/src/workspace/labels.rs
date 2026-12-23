@@ -61,18 +61,18 @@ pub(super) fn row_head_in(sender: &str, time: Option<u64>, text: &str, zone: &Ti
     clippy::disallowed_methods,
     reason = "kyubi-ui's display formatter, the sanctioned reader of the OS time zone"
 )]
-fn system_zone() -> TimeZone {
+pub(super) fn system_zone() -> TimeZone {
     TimeZone::system()
 }
 
 /// [`row_head_in`] in this machine's zone.
-pub(super) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
+pub(crate) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
     row_head_in(sender, time, text, &system_zone())
 }
 
 /// When somebody read a message, to its minute in this machine's zone, for
 /// a tooltip: `YYYY-MM-DD HH:MM`.
-pub(super) fn moment(ms: u64) -> Option<String> {
+pub(crate) fn moment(ms: u64) -> Option<String> {
     time_text(ms, &system_zone())
 }
 
@@ -81,6 +81,26 @@ pub(super) fn moment(ms: u64) -> Option<String> {
 pub(super) fn clock(ms: u64) -> Option<String> {
     let full = time_text(ms, &system_zone())?;
     full.split_once(' ').map(|(_, minute)| minute.to_owned())
+}
+
+/// When something in a list happened, short: its minute if that was within
+/// the last day, else its date, in this machine's zone.
+pub(super) fn lately(ms: u64) -> Option<String> {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())?;
+    let full = time_text(ms, &system_zone())?;
+    let (date, minute) = full.split_once(' ')?;
+    Some(
+        if now.saturating_sub(ms) < DAY {
+            minute
+        } else {
+            date
+        }
+        .to_owned(),
+    )
 }
 
 /// The day a rule between rows names, such as "Wednesday 2026-12-16", in
@@ -191,6 +211,7 @@ impl Workspace {
             unread: badge.unread,
             count: badge.count,
             mentions: badge.mentions,
+            muted: self.room_is_muted(self.nav.account, row.room),
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),
@@ -291,7 +312,7 @@ mod tests {
         assert_eq!((busy.count, busy.mentions), (3, 1));
         assert_eq!(
             entry_label("general", busy, None, "work"),
-            "general, 3 unread, 1 mentions, as work"
+            "general, 3 unread, 1 mention, as work"
         );
         // TH-7: an unread message that does not notify still marks the
         // room unread.

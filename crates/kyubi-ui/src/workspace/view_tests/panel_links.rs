@@ -329,12 +329,23 @@ fn a_policy_that_turned_strict_opens_nothing(cx: &mut TestAppContext) {
 
 /// Shows [`rows`] in the focused event panel of `account`.
 fn show_event_rows(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, account: usize) {
+    event_rows(workspace, cx, account, rows());
+}
+
+/// Shows `rows` in the focused event panel of `account`.
+pub(super) fn event_rows(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    account: usize,
+    rows: Vec<TimelineRow>,
+) {
     let panel = focused(workspace, cx);
     workspace.update(cx, |ws, cx| {
         let PanelKind::Event(_, _, focus) = ws.panel_kind(panel) else {
             panic!("an event panel has the focus");
         };
-        ws.show_focused_rows(focus, account, rows(), Some(RowKey(22)));
+        let last = rows.last().map(|row| row.key);
+        ws.show_focused_rows(focus, account, rows, last);
         ws.data_revision += 1;
         cx.notify();
     });

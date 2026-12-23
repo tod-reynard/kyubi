@@ -32,6 +32,8 @@ fuzz_target!(|data: &[u8]| {
             strip: true,
             original_quality,
             unstrippable: Unstrippable::Ask,
+            max_dimension: 2048,
+            jpeg_quality: 85,
             ffmpeg: None,
             policy: NetworkPolicy::Direct,
         };

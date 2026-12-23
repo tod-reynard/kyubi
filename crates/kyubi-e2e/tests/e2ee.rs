@@ -21,9 +21,10 @@ use std::time::Duration;
 
 use eyeball_im::Vector;
 use kyubi_core::egress::Stage;
+use kyubi_core::identity_reset::ResetStep;
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::network::Environment;
-use kyubi_e2e_peer::relay::Relay;
+use kyubi_e2e_peer::relay::{Fault, Relay};
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SendError, SendOutcome,
@@ -32,6 +33,10 @@ use kyubi_matrix::account::actor::{
 use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
+};
+use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
+use kyubi_matrix::account::identity_reset::{
+    Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
@@ -49,7 +54,10 @@ use matrix_sdk::encryption::verification::{SasVerification, Verification};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use secrecy::SecretString;
+use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
+
+use crate::real::settings_route;
 
 /// How long one scenario step may take.
 const STEP: Duration = Duration::from_secs(60);
@@ -146,6 +154,10 @@ struct Account {
     steps: Vec<(FlowKey, VerificationStep)>,
     device: Option<DeviceStatus>,
     failed_invites: Vec<InviteKey>,
+    /// Where the identity reset stands, as last reported.
+    reset: Option<ResetReport>,
+    /// The recovery key a reset gave out.
+    new_key: Option<RecoveryKey>,
     /// The rows of each open thread timeline.
     threads: HashMap<ThreadKey, Vector<TimelineRow>>,
 }
@@ -213,11 +225,19 @@ impl Account {
         let options = actor::Options {
             pool,
             receive_from: how.receive_from,
-            room_settings: None,
+            room_settings: how.confirm_send.map(|value| {
+                settings_route(vec![
+                    ("composer.confirm_send", json!(value)),
+                    ("composer.markdown", json!(true)),
+                ])
+            }),
             notify: None,
             facts_timer: None,
             own_users: None,
             restart_bounds: None,
+            threading: kyubi_matrix::account::Threading::Off,
+            tor: None,
+            halt: None,
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
@@ -232,6 +252,8 @@ impl Account {
             steps: Vec::new(),
             device: None,
             failed_invites: Vec::new(),
+            reset: None,
+            new_key: None,
             threads: HashMap::new(),
         }
     }
@@ -252,6 +274,8 @@ impl Account {
             AccountEvent::Verification { flow, step } => self.steps.push((flow, step)),
             AccountEvent::Device(status) => self.device = Some(status),
             AccountEvent::InviteFailed { invite, .. } => self.failed_invites.push(invite),
+            AccountEvent::IdentityReset(report) => self.reset = Some(report),
+            AccountEvent::NewRecoveryKey(key) => self.new_key = Some(key),
             AccountEvent::Threads(ThreadEvent::Timeline { thread, diffs, .. }) => {
                 let rows = self.threads.entry(thread).or_default();
                 for diff in diffs {
@@ -267,6 +291,9 @@ impl Account {
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
+            | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::Deleted(_)
+            | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
@@ -277,7 +304,12 @@ impl Account {
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
+            | AccountEvent::Search(_)
+            | AccountEvent::RoomInfo(_)
             | AccountEvent::Typing { .. }
+            | AccountEvent::Mutes(_)
+            | AccountEvent::RedactRights { .. }
+            | AccountEvent::Held { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -444,6 +476,46 @@ impl Account {
         outcome.expect("the verification command succeeds");
     }
 
+    /// Makes a move in the account's identity reset, which the actor takes.
+    async fn reset_move(&mut self, by_user: ResetMove) {
+        let taken: CryptoOutcome = self
+            .ask(|done| Command::ResetIdentity { by_user, done })
+            .await;
+        taken.expect("the reset takes the move");
+    }
+
+    /// Waits until the reset stands at `stage` and says `said`.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper that fails the test with what it waited for"
+    )]
+    async fn reset_until(&mut self, stage: ResetStage, said: Option<Said>) {
+        let deadline = tokio::time::Instant::now() + STEP;
+        while !self
+            .reset
+            .as_ref()
+            .is_some_and(|r| r.stage == stage && r.said == said)
+        {
+            let event = tokio::time::timeout_at(deadline, self.events.recv()).await;
+            let Ok(event) = event else {
+                panic!(
+                    "timed out waiting for the reset to reach {stage:?}, {said:?}; it is at {:?}",
+                    self.reset
+                );
+            };
+            self.apply(event.expect("the actor is running"));
+        }
+    }
+
+    /// Uses `key` on this account's device.
+    async fn recover(&mut self, key: &RecoveryKey) -> CryptoOutcome {
+        self.ask(|done| Command::Recover {
+            key: SecretString::from(key.expose().to_owned()),
+            done,
+        })
+        .await
+    }
+
     /// Sends a verification command that the flow's step does not take and
     /// checks that the actor refuses it.
     async fn refused(
@@ -493,6 +565,9 @@ struct How {
     receive_from: ReceiveFrom,
     /// The pool, the account's profile and its registry order.
     pool: Option<(KeyPool, &'static str, u32)>,
+    /// `composer.confirm_send` for every room; none, and the account has no
+    /// settings route.
+    confirm_send: Option<&'static str>,
 }
 
 impl How {
@@ -1456,6 +1531,186 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
         .await;
 }
 
+/// The identity reset (D390) on a device with neither another device to ask
+/// nor the recovery key. The server asks for the password: a wrong one and a
+/// cancel leave the account as it was, so the old recovery key still
+/// recovers another device. With the right one the reset goes on to its end:
+/// the device is verified by the new identity, which the other devices are
+/// not; a new recovery key comes; and only that one recovers a device then.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_reset_gives_a_new_identity_and_deletes_nothing_before_it() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "reset").await;
+    let hs = &fixture.homeserver;
+    let mut first = Account::login(hs, &user, "reset-1", BackupDownload::Once).await;
+    let old: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let old = old.expect("recovery is set up");
+
+    let mut lost = Account::login(hs, &user, "reset-2", BackupDownload::Once).await;
+    lost.until("the new device reported unverified", |a| {
+        a.device == Some(DeviceStatus::Unverified)
+    })
+    .await;
+    lost.reset_move(ResetMove::Confirm).await;
+    lost.reset_until(ResetStage::Password, None).await;
+    let recovering = lost.recover(&old).await;
+    assert!(
+        matches!(recovering, Err(CryptoError::Resetting)),
+        "recovery waits for the reset to end"
+    );
+    lost.reset_move(ResetMove::password("not the password".to_owned()))
+        .await;
+    lost.reset_until(ResetStage::Password, Some(Said::WrongPassword))
+        .await;
+    lost.reset_move(ResetMove::Cancel).await;
+    let cancelled = Said::Ended(Outcome::Unchanged(Cause::Cancelled));
+    lost.reset_until(ResetStage::Idle, Some(cancelled)).await;
+
+    let mut third = Account::login(hs, &user, "reset-3", BackupDownload::Once).await;
+    third
+        .recover(&old)
+        .await
+        .expect("the old key still recovers: nothing was deleted");
+
+    lost.reset_move(ResetMove::Confirm).await;
+    lost.reset_until(ResetStage::Password, None).await;
+    lost.reset_move(ResetMove::password(user.password.clone()))
+        .await;
+    let finished = Said::Ended(Outcome::Finished);
+    lost.reset_until(ResetStage::Idle, Some(finished)).await;
+    lost.until("a new recovery key", |a| a.new_key.is_some())
+        .await;
+    lost.until_within("the device to be verified", TO_DEVICE_STEP, |a| {
+        a.device == Some(DeviceStatus::Verified)
+    })
+    .await;
+    first
+        .until_within(
+            "the first device to lose its standing",
+            TO_DEVICE_STEP,
+            |a| a.device == Some(DeviceStatus::Unverified),
+        )
+        .await;
+
+    let new = lost.new_key.take().expect("the new recovery key");
+    let mut fourth = Account::login(hs, &user, "reset-4", BackupDownload::Once).await;
+    fourth
+        .recover(&old)
+        .await
+        .expect_err("the old key opens nothing any more");
+    // Not that the device then counts as verified: B336.
+    fourth
+        .recover(&new)
+        .await
+        .expect("the new key recovers a device");
+}
+
+/// A reset whose steps fail after the server took the new keys (IR-6,
+/// IR-16): the old backup's deletion is refused, and then the answer to the
+/// new backup is lost, so that it is on the server and nobody holds its key.
+/// Each time the reset stops and the retry goes on from there; the lost
+/// backup is deleted before another is made.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_reset_that_stops_goes_on_where_it_stopped() {
+    const VERSION: &str = "/_matrix/client/v3/room_keys/version";
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let user = new_user(&fixture, "reset-stop").await;
+    let hs = &fixture.homeserver;
+    let mut first = Account::login(hs, &user, "stop-1", BackupDownload::Once).await;
+    let old: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    old.expect("recovery is set up");
+
+    let mut lost = Account::login(relay.url(), &user, "stop-2", BackupDownload::Once).await;
+    relay.fail(Fault::Refuse, "DELETE", VERSION);
+    lost.reset_move(ResetMove::Confirm).await;
+    lost.reset_until(ResetStage::Password, None).await;
+    lost.reset_move(ResetMove::password(user.password.clone()))
+        .await;
+    let at_deletion = ResetStage::Stopped {
+        at: ResetStep::DeleteBackup,
+    };
+    lost.reset_until(at_deletion, None).await;
+    assert!(relay.refused() >= 1, "the deletion was refused");
+    let recovery: Result<RecoveryKey, CryptoError> =
+        lost.ask(|done| Command::EnableRecovery { done }).await;
+    assert!(
+        matches!(recovery, Err(CryptoError::Resetting)),
+        "a stopped reset is finished first"
+    );
+
+    relay.fail(Fault::LoseAnswer, "POST", VERSION);
+    lost.reset_move(ResetMove::Retry).await;
+    let at_recovery = ResetStage::Stopped {
+        at: ResetStep::SetUpRecovery,
+    };
+    lost.reset_until(at_recovery, None).await;
+    // Whatever the SDK says of recovery by now, nobody holds the new key.
+    let (done, answer) = oneshot::channel();
+    lost.handle
+        .command(Command::ReadKeyLoss { done })
+        .expect("the actor runs");
+    let facts = answer.await.expect("the actor answers");
+    assert_eq!(facts.recovery_set_up, Some(false));
+    relay.relay_all();
+    lost.reset_move(ResetMove::Retry).await;
+    lost.reset_until(at_deletion, None).await;
+    assert!(lost.new_key.is_none(), "no key before the end");
+    lost.reset_move(ResetMove::Retry).await;
+    let finished = Said::Ended(Outcome::Finished);
+    lost.reset_until(ResetStage::Idle, Some(finished)).await;
+    lost.until("a new recovery key", |a| a.new_key.is_some())
+        .await;
+}
+
+/// A new recovery key without a reset: only a device on which recovery is
+/// enabled makes one; the old key then opens nothing, and the new one
+/// recovers a device, which reads the messages backed up before it was made.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_new_recovery_key_takes_the_old_ones_place() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "renew").await;
+    let hs = &fixture.homeserver;
+    let mut first = Account::login(hs, &user, "renew-1", BackupDownload::Once).await;
+    let body = format!("backed up under the first key {}", fixture.run_id);
+    let (_creator, _room_id, _room) =
+        room_with_history(&fixture, &mut first, &user, "renew-room", &[&body]).await;
+    let none: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::RenewRecoveryKey { done }).await;
+    assert!(
+        matches!(none, Err(CryptoError::NoRecovery)),
+        "there is no key to replace yet"
+    );
+    let old: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let old = old.expect("recovery is set up");
+    let new: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::RenewRecoveryKey { done }).await;
+    let new = new.expect("a new key is made");
+
+    let mut second = Account::login(hs, &user, "renew-2", BackupDownload::Once).await;
+    second
+        .recover(&old)
+        .await
+        .expect_err("the old key opens nothing any more");
+    second
+        .recover(&new)
+        .await
+        .expect("the new key recovers the device");
+    let room = second.room("renew-room").await;
+    second.open(room);
+    second
+        .until("the backed-up message to decrypt", |a| a.shows(&body))
+        .await;
+}
+
 /// MSC4268: a kyubi account invites another kyubi account into an encrypted
 /// room with history shared on invite; the invitee joins through its own
 /// actor and decrypts the messages sent before it was invited.
@@ -1889,7 +2144,9 @@ fn shown_by(row: &TimelineRow, by: AcctId) -> bool {
 /// decrypted by A's client and marked with A as the decrypter. Replying to
 /// and reacting to it is refused until confirmed (KS-24). With
 /// `key_pool.enabled` off the row reverts to undecryptable at once; on
-/// again, it is asked again and shown.
+/// again, it is asked again and shown. B confirms its first send of a
+/// session: the pool's question comes before that one, so a reply the pool
+/// refuses leaves the session unconfirmed (bug B57).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn key_pool_decrypts_for_another_account_of_the_profile() {
@@ -1900,7 +2157,11 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     pool.set_enabled(PROFILE, EnabledRead::Value(true));
     let how = |order| How::pooled(&pool, PROFILE, order, ReceiveFrom::CrossSignedOrLegacy);
     let mut first = Account::login_with(&fixture.homeserver, &a, "pool-a", how(0)).await;
-    let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how(1)).await;
+    let how_b = How {
+        confirm_send: Some("first-in-session"),
+        ..how(1)
+    };
+    let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how_b).await;
 
     let name = format!("pool-{}", random_tag());
     let (peer, room_id) = pool_room(&fixture, &name, std::slice::from_ref(&a.user_id)).await;
@@ -1927,9 +2188,13 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
 
     // Acting on a pooled row asks first: unconfirmed, the actor refuses.
     let as_b = second.acct;
+    let as_b_confirmed = SendAs {
+        confirmed_for: Some(as_b),
+        ..SendAs::new(as_b)
+    };
     let refused: SendOutcome = second
         .ask(|done| Command::SendReply {
-            send_as: SendAs::new(as_b),
+            send_as: as_b_confirmed,
             room: at_b,
             row,
             target: Target {
@@ -1962,6 +2227,33 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     assert!(
         matches!(refused, Err(SendError::NeedsConfirmation)),
         "an unconfirmed reaction to a pooled row is refused"
+    );
+    // So does deleting it (D250), before its rights are looked at.
+    let refused: SendOutcome = second
+        .ask(|done| {
+            Command::ChangeMessage(ChangeMessage {
+                send_as: SendAs::new(as_b),
+                target: Target {
+                    acct: as_b,
+                    room: at_b,
+                },
+                place: Place {
+                    room: at_b,
+                    thread: None,
+                    row,
+                },
+                change: Change::Delete {
+                    confirmed: false,
+                    unsent: false,
+                    reason: None,
+                },
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::NeedsConfirmation)),
+        "an unconfirmed deletion of a pooled row is refused"
     );
     // Pinning, unpinning and reporting it ask first too (D56, KS-24).
     let refused: PinOutcome = second
@@ -2009,10 +2301,30 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
             "an unconfirmed report by a pooled row is refused"
         );
     }
+    // The refused reply carried the send-as confirmation and did not use
+    // it up: the session's first send still asks.
+    let refused: SendOutcome = second
+        .ask(|done| Command::SendReply {
+            send_as: SendAs::new(as_b),
+            room: at_b,
+            row,
+            target: Target {
+                acct: as_b,
+                room: at_b,
+            },
+            body: "no account confirmed".to_owned(),
+            confirmed: true,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::ConfirmSend)),
+        "the session's first send asks which account sends"
+    );
     let reply = format!("reply {}", random_tag());
     let sent: SendOutcome = second
         .ask(|done| Command::SendReply {
-            send_as: SendAs::new(as_b),
+            send_as: as_b_confirmed,
             room: at_b,
             row,
             target: Target {

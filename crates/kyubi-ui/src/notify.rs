@@ -31,8 +31,10 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Global, SharedString, SystemNotificationResponse, WindowId};
-use kyubi_core::notify::{Delivery as CoreDelivery, delivery_for, delivery_of};
+use gpui::{App, Entity, Global, SharedString, SystemNotificationResponse, WeakEntity, WindowId};
+use kyubi_core::notify::{Delivery as CoreDelivery, body_as_markup, delivery_for, delivery_of};
+
+use crate::workspace::Workspace;
 
 /// The notification actions (D25).
 pub mod actions {
@@ -64,6 +66,107 @@ pub mod actions {
         #[serde(default)]
         pub id: Option<u64>,
     }
+
+    /// What the inbox lists.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum FilterArg {
+        /// Everything.
+        All,
+        /// Mentions.
+        Mentions,
+        /// Direct messages.
+        Direct,
+        /// Replies in threads.
+        Threads,
+        /// Invitations.
+        Invites,
+    }
+
+    /// List only one kind of thing in the inbox, or everything.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetFilter {
+        /// What it lists.
+        pub filter: FilterArg,
+    }
+
+    /// Select a row of the inbox: a room's, or a message's under it.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Select {
+        /// A room's row, by its interned (account, room) key, as in its
+        /// `.room.<k>` ID.
+        #[serde(default)]
+        pub room: Option<u64>,
+        /// A message's row, by its number, as in its `.message.<n>` ID.
+        #[serde(default)]
+        pub message: Option<u64>,
+    }
+
+    /// Which side of the target a split opens on.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SplitArg {
+        /// To its right.
+        Right,
+        /// Below it.
+        Down,
+    }
+
+    /// Open the inbox's selected row in a split.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SplitSelected {
+        /// Where the split opens.
+        pub direction: SplitArg,
+    }
+
+    /// Mark a room of the inbox read without opening it (D431).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct MarkRead {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    gpui::actions!(
+        notifications,
+        [
+            /// Open the inbox in the bottom dock, or focus it where it is.
+            OpenInbox,
+            /// Open the next unread room of any account, mentions first.
+            OpenNextUnread,
+            /// Select the inbox's next row.
+            SelectNext,
+            /// Select the inbox's previous row.
+            SelectPrev,
+            /// Select the inbox's first row.
+            SelectFirst,
+            /// Select the inbox's last row.
+            SelectLast,
+            /// Open the selected row's room, at the message for a message.
+            OpenSelected,
+            /// Open the selected row's room, ready to write in its composer.
+            WriteSelected,
+            /// Show the selected row's room as a preview and stay in the inbox.
+            PreviewSelected,
+            /// Mark every unread room the inbox shows as read, after a question.
+            MarkAllRead,
+            /// Mark the rooms read that the question names.
+            ConfirmMarkAll,
+            /// Close the question and mark nothing read.
+            CancelMarkAll,
+            /// List the next kind of thing in the inbox.
+            NextFilter,
+            /// List the previous kind of thing in the inbox.
+            PrevFilter,
+            /// Show or hide the messages already read.
+            ToggleRead,
+        ]
+    );
 }
 
 /// The identity GPUI gives the process (on Windows the `AppUserModelID`,
@@ -74,20 +177,53 @@ pub const APP_ID: &str = "Kyubi";
 /// The name the operating system shows for kyubi's notifications.
 pub const APP_NAME: &str = "Kyubi";
 
-/// Which window posted each notification still known, by its tag.
+/// Whether the desktop's notifications are the freedesktop.org ones, which
+/// `gpui_platform` posts on these systems.
+const FREEDESKTOP: bool = cfg!(any(target_os = "linux", target_os = "freebsd"));
+
+/// Whether a notification posted under the tag of an earlier one takes its
+/// place. On Linux `gpui` 0.3.0 gives the notification server no ID to
+/// replace (`gpui_platform_linux`, `system_notifications.rs`), so a second
+/// one would stand beside the first.
+pub(crate) const REPLACES: bool = !FREEDESKTOP;
+
+/// The body to post for the plain text `body`: escaped by the core where
+/// the desktop may read a body as markup, so that nobody's message or name
+/// puts a link into a notification (NT-26, D321), and as it is elsewhere.
+pub(crate) fn body_text(body: String) -> SharedString {
+    if FREEDESKTOP {
+        body_as_markup(&body).into()
+    } else {
+        body.into()
+    }
+}
+
+/// Which window, and which workspace of it, posted each notification still
+/// known, by its tag.
 #[derive(Default)]
-pub(crate) struct Routes(HashMap<SharedString, (WindowId, u64)>);
+pub(crate) struct Routes(HashMap<SharedString, (WindowId, WeakEntity<Workspace>, u64)>);
 
 impl Global for Routes {}
 
-/// The tag of notification `id` of the window numbered `window`.
-pub(crate) fn tag(window: u64, id: u64) -> SharedString {
-    SharedString::from(format!("{window}.{id}"))
+/// The tag of notification `id` of profile number `profile` in the window
+/// numbered `window`. Two profiles may each tell of one event, which has one
+/// number.
+pub(crate) fn tag(window: u64, profile: u32, id: u64) -> SharedString {
+    SharedString::from(format!("{window}.{profile}.{id}"))
 }
 
-/// Notes that `window` posted notification `id` under `tag`.
-pub(crate) fn route(tag: SharedString, window: WindowId, id: u64, cx: &mut App) {
-    cx.default_global::<Routes>().0.insert(tag, (window, id));
+/// Notes that `workspace`, in `window`, posted notification `id` under
+/// `tag`.
+pub(crate) fn route(
+    tag: SharedString,
+    window: WindowId,
+    workspace: &Entity<Workspace>,
+    id: u64,
+    cx: &mut App,
+) {
+    cx.default_global::<Routes>()
+        .0
+        .insert(tag, (window, workspace.downgrade(), id));
 }
 
 /// Whether this process's notifications reach the operating system.
@@ -220,12 +356,13 @@ pub fn init(cx: &mut App, delivery: Delivery) {
     }
 }
 
-/// Carries an activated notification to the window that posted it, as
+/// Carries an activated notification to the workspace that posted it, whose
+/// profile the window shows first (D240), and otherwise as
 /// [`actions::Open`]: the only way a notification moves focus.
 fn activated(response: &SystemNotificationResponse, cx: &mut App) {
-    let Some((window, id)) = cx
+    let Some((window, workspace, id)) = cx
         .try_global::<Routes>()
-        .and_then(|routes| routes.0.get(&response.tag).copied())
+        .and_then(|routes| routes.0.get(&response.tag).cloned())
     else {
         return;
     };
@@ -233,6 +370,17 @@ fn activated(response: &SystemNotificationResponse, cx: &mut App) {
         return;
     };
     let _dispatched = handle.update(cx, |_, window, cx| {
+        // A profile disconnected since has no workspace any more.
+        let Some(workspace) = workspace.upgrade() else {
+            return;
+        };
+        let stage = workspace.read(cx).stage();
+        if let Some(stage) = stage {
+            let _gone = stage.update(cx, |stage, cx| {
+                stage.open_notified(&workspace, id, window, cx);
+            });
+            return;
+        }
         window.dispatch_action(Box::new(actions::Open { id: Some(id) }), cx);
     });
 }

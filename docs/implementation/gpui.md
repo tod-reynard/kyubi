@@ -72,21 +72,15 @@ The workspace alias is `gpui = "=0.3.0"`. `deny.toml` bans `gpui-pre`,
 `gpui-pre-macros` (0.3.16, which gpui-component and gpui-base 1.0.0
 still derive with), all from the crates.io registry. Any other
 `gpui-pre*`, a `gpui-unofficial`, `gpui-fast`, `gpui-ce` or `gpui-kit`
-package, or a `git+` source, is a defect. The exception is `gpui-kit` as
-a dev-dependency for view tests, which
-[testing-and-automation.md](../testing-and-automation.md#4-gpui-view-tests)
-proposes pending
-[Q75](../open-questions.md#settled-by-a-test-or-prototype). Whether its
-presence in a test build rewrites the macros' `gpui::` paths to
-`gpui_kit::` (the skill's gotcha "GPUI's macros emit literal `gpui::`
-paths") has not been checked. Settle that before adding it.
+package, or a `git+` source, is a defect.
 
 Two calls changed shape with 0.3.0 and kyubi depends on both:
 `App::open_window` returns a `Task` whose build closure is `'static`, so
-`kyubi_ui::open_main_window` returns a task too and the binary's start
-continues when it resolves; and `Window::is_action_available_in` takes
-`cx` and counts app-wide action handlers, which the automation
-endpoint's `do --panel` check inherits.
+`kyubi_ui::open_main_window` returns a task too (of a `MainWindow`,
+whose `Stage` holds the active profiles' workspaces, D240) and the
+binary's start continues when it resolves; and
+`Window::is_action_available_in` takes `cx` and counts app-wide action
+handlers, which the automation endpoint's `do --panel` check inherits.
 
 ## Crate placement
 
@@ -927,14 +921,17 @@ The kyubi-specific parts:
   and asserts the global `Theme`'s mode. The one line of glue from the
   callback is untested in CI
   ([Q58](../open-questions.md#settled-by-a-test-or-prototype)).
-- **Accessibility contract.** Only `kyubi-ui` depends on gpui-base, so
-  only its tests can use gpui-base's `test_support` (add `gpui-base`
-  with `features = ["test-support"]` as a dev-dependency). Whether it
-  suits kyubi's assertions is
-  [Q75](../open-questions.md#settled-by-a-test-or-prototype).
-  Screen-reader behaviour (Q11) is checked outside the gate. Orca's is
-  automated by the `orca-linux` workflow, which judges Orca's speech log
-  for `j`/`k` over the timeline and drives its flat review
+- **Accessibility contract.** Every workspace fixture calls
+  `contract_tests::hold`, which judges each frame of the test by the
+  tree GPUI makes for a screen reader
+  ([testing-and-automation.md](../testing-and-automation.md#4-gpui-view-tests)).
+  A new fixture that opens a window calls it too. A new list whose
+  selection keys move marks its entry with `Pressable::keys_on`, or,
+  steered from a text field or drawn with `deferred`, says it through
+  `live_region::selection`. Screen-reader behaviour (Q11) is checked
+  outside the gate. Orca's is automated by the `orca-linux` workflow,
+  which judges Orca's speech log for `j`/`k` over the timeline and
+  drives its flat review
   ([Q131](../open-questions.md#settled-by-a-test-or-prototype)). NVDA's
   was a local session and VoiceOver's needs a Mac and a person
   ([Q127](../open-questions.md#settled-by-a-test-or-prototype)).

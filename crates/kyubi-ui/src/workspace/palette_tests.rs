@@ -16,8 +16,10 @@ use gpui::{
 };
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{OpenKind, Region, Visibility};
+use kyubi_core::quiet::{PushRule, RoomPush};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -42,6 +44,8 @@ use crate::settings::SettingsGlobal;
 /// preset binds where it acts; the others are what the offered actions
 /// beside them do.
 const UNLISTED: &[(&str, &[&str])] = &[
+    ("profile::UnloadSelected", &["profile::Unload"]),
+    ("profile::RenameSelected", &["profile::Rename"]),
     ("navigator::NextAccount", &["navigator::BrowseAccount"]),
     ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
     (
@@ -66,6 +70,15 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("create_join::Cancel", &[]),
     ("leave_room::Confirm", &[]),
     ("leave_room::Cancel", &[]),
+    ("notifications::SelectNext", &[]),
+    ("notifications::SelectPrev", &[]),
+    ("notifications::SelectFirst", &[]),
+    ("notifications::SelectLast", &[]),
+    ("notifications::OpenSelected", &[]),
+    ("notifications::ConfirmMarkAll", &[]),
+    ("notifications::CancelMarkAll", &[]),
+    ("notifications::NextFilter", &["notifications::SetFilter"]),
+    ("notifications::PrevFilter", &["notifications::SetFilter"]),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
@@ -80,6 +93,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::SelectPrev", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
+    ("quiet_dialog::SelectNext", &[]),
+    ("quiet_dialog::SelectPrev", &[]),
+    ("quiet_dialog::Confirm", &[]),
+    ("quiet_dialog::Close", &[]),
     ("palette::Open", &[]),
     ("switcher::OpenTab", &[]),
     ("switcher::OpenRight", &[]),
@@ -101,14 +118,26 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("navigator::Expand", &[]),
     ("navigator::Collapse", &[]),
     ("navigator::ClearFilter", &[]),
+    ("search::SelectNext", &[]),
+    ("search::SelectPrev", &[]),
+    ("search::ClearField", &[]),
+    ("search::LeaveField", &[]),
     ("timeline::SelectNextRow", &[]),
     ("timeline::SelectPrevRow", &[]),
+    ("timeline::HalfPageDown", &[]),
+    ("timeline::HalfPageUp", &[]),
+    ("timeline::PageDown", &[]),
+    ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
     ("event::SelectNextRow", &[]),
     ("event::SelectPrevRow", &[]),
     ("event::SelectOldestRow", &[]),
     ("event::SelectNewestRow", &[]),
+    ("event::HalfPageDown", &[]),
+    ("event::HalfPageUp", &[]),
+    ("event::PageDown", &[]),
+    ("event::PageUp", &[]),
     ("media_viewer::Previous", &[]),
     ("media_viewer::Next", &[]),
     ("media_viewer::ZoomIn", &[]),
@@ -134,8 +163,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("reactions::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),
     ("pooled_row::Cancel", &[]),
+    ("delete_message::Confirm", &[]),
+    ("delete_message::Cancel", &[]),
     ("send_as::Confirm", &[]),
     ("send_as::Cancel", &[]),
+    ("paste::Confirm", &[]),
+    ("paste::Cancel", &[]),
     ("link::Confirm", &[]),
     ("link::Copy", &[]),
     ("link::Cancel", &[]),
@@ -150,6 +183,19 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("invite_dialog::Cancel", &[]),
     ("report_dialog::Send", &[]),
     ("report_dialog::Cancel", &[]),
+    ("broadcast::SelectNext", &[]),
+    ("broadcast::SelectPrev", &[]),
+    ("broadcast::Toggle", &[]),
+    ("broadcast::ToggleBack", &[]),
+    ("broadcast::Fold", &[]),
+    ("broadcast::Unfold", &[]),
+    ("broadcast::ToggleMatches", &[]),
+    ("broadcast::Clear", &[]),
+    ("broadcast::Send", &[]),
+    ("broadcast::Cancel", &[]),
+    ("broadcast::Confirm", &[]),
+    ("broadcast::Decline", &[]),
+    ("broadcast::CheckRelation", &[]),
     ("poll_dialog::Next", &[]),
     ("poll_dialog::AddAnswer", &[]),
     ("poll_dialog::RemoveAnswer", &[]),
@@ -168,7 +214,13 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("add_account::NextField", &[]),
     ("add_account::PrevField", &[]),
     ("add_account::ToggleHomeserver", &[]),
+    ("add_account::NextConnection", &[]),
     ("add_account::Submit", &[]),
+    ("add_account::SubmitBrowser", &[]),
+    ("add_account::UseOAuth", &[]),
+    ("add_account::OpenPage", &[]),
+    ("add_account::CopyPage", &[]),
+    ("add_account::Answer", &[]),
     ("add_account::Cancel", &[]),
     ("account_removal::Confirm", &[]),
     ("account_removal::ConfirmKeyLoss", &[]),
@@ -184,6 +236,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("verification::SelectPrev", &[]),
     ("verification::SubmitRecoveryKey", &[]),
     ("verification::CancelRecoveryKey", &[]),
+    ("verification::ConfirmQuestion", &[]),
+    ("verification::CancelQuestion", &[]),
+    ("verification::SubmitResetPassword", &[]),
+    ("verification::ResetApproved", &[]),
+    ("verification::RetryReset", &[]),
+    ("verification::CancelReset", &[]),
     ("settings_editor::SelectNext", &[]),
     ("settings_editor::SelectPrev", &[]),
     ("settings_editor::SelectFirst", &[]),
@@ -195,6 +253,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("settings_editor::Edit", &[]),
     ("settings_editor::Apply", &[]),
     ("settings_editor::Cancel", &[]),
+    ("room::ConfirmReset", &[]),
+    ("room::CancelReset", &[]),
     ("log::SelectNext", &[]),
     ("log::SelectPrev", &[]),
     ("log::SelectFirst", &[]),
@@ -344,7 +404,8 @@ enum From {
     Dock,
 }
 
-/// An account actor that only counts what it is asked.
+/// An account actor that counts what it is asked, and answers only what
+/// notifies.
 struct Counting {
     acct: AcctId,
     asked: Arc<AtomicUsize>,
@@ -355,8 +416,25 @@ impl AccountHandle for Counting {
         self.acct
     }
 
-    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        // "Does this notify?" opens nothing before it is answered.
+        match command {
+            Command::Quiet(QuietCommand::Message { done, .. }) => {
+                let _answered = done.send(Some(MessageNotifies {
+                    event: None,
+                    own: false,
+                    rule: PushRule::Notifies,
+                }));
+            }
+            Command::Quiet(QuietCommand::Room { done, .. }) => {
+                let _answered = done.send(Some(RoomNotifies {
+                    push: RoomPush::Every,
+                    settings: None,
+                }));
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -677,6 +755,98 @@ fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
         cx.dispatch_action(SetMode { mode });
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| workspace.read(cx).mode), drawn);
+    }
+}
+
+/// The palette offers the contrast that is not in use; it saves the setting
+/// and the whole window is drawn in it, light or dark as before (D400).
+#[gpui::test]
+fn the_contrast_entry_saves_it_and_draws_in_it(cx: &mut TestAppContext) {
+    use actions::appearance::{Contrast, SetContrast};
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let offered = |cx: &mut VisualTestContext| -> bool {
+        let shown = open_palette(&workspace, cx);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|e| e.contains("appearance::SetContrast"))
+                .count(),
+            2,
+            "one of the two, and the system's"
+        );
+        let high = cx.update(|_, cx| workspace.read(cx).tokens.high_contrast);
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+        high
+    };
+    let before = cx.update(|_, cx| workspace.read(cx).mode);
+    assert!(!offered(cx));
+    for (contrast, high) in [(Contrast::High, true), (Contrast::Normal, false)] {
+        cx.dispatch_action(SetContrast { contrast });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            assert_eq!((ws.mode, ws.tokens.high_contrast), (before, high));
+            let which_key = ws.which_key.read(cx);
+            assert_eq!(which_key.tokens().surface, ws.tokens.surface);
+        });
+        assert_eq!(offered(cx), high);
+    }
+}
+
+/// The overlay of pending keys opens when its delay is over, on the timer's
+/// word alone (B346), and keeps the sequence from running out while it is
+/// open; its hints go with the sequence.
+#[gpui::test]
+fn the_pending_keys_are_listed_when_the_delay_is_over(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let after = |ms: u64, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).which_key.read(cx).hints())
+    };
+    assert_eq!(after(400, cx), None, "nothing is pending");
+    cx.simulate_keystrokes("g");
+    assert_eq!(after(299, cx), None, "too early");
+    let hints = after(1, cx).expect("the hints");
+    assert!(hints.iter().any(|(key, _)| key == "t"), "{hints:?}");
+    assert!(hints.iter().all(|(_, label)| !label.is_empty()));
+    assert_eq!(after(5000, cx), Some(hints), "the sequence waits");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(after(0, cx), None, "the sequence ended");
+}
+
+/// `appearance.contrast` follows the system unless it names a contrast
+/// (D401): a change of the system's draws the window again, and is nothing
+/// to a window that asked for one itself.
+#[gpui::test]
+fn the_contrast_follows_the_system_until_one_is_chosen(cx: &mut TestAppContext) {
+    use actions::appearance::{Contrast, SetContrast};
+    use kyubi_core::appearance::OsContrast;
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let high = |says: OsContrast, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::os_contrast::report(says, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).tokens.high_contrast)
+    };
+    assert!(!high(OsContrast::Unknown, cx));
+    assert!(high(OsContrast::High, cx));
+    assert!(!high(OsContrast::Normal, cx));
+    for (contrast, follows) in [
+        (Contrast::Normal, false),
+        (Contrast::High, false),
+        (Contrast::System, true),
+    ] {
+        cx.dispatch_action(SetContrast { contrast });
+        cx.run_until_parked();
+        let (wanted, not_wanted) = (high(OsContrast::High, cx), high(OsContrast::Normal, cx));
+        if follows {
+            assert_eq!((wanted, not_wanted), (true, false));
+        } else {
+            let chosen = contrast == Contrast::High;
+            assert_eq!((wanted, not_wanted), (chosen, chosen));
+        }
     }
 }
 

@@ -1,22 +1,95 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! An account's own room settings that could not be read (D146). They are
-//! sealed, so the user cannot repair the file: the safest values apply to
-//! the account's rooms (D147), the window says so, and
-//! `workspace::DiscardUnreadRoomSettings` starts again without them.
+//! An account's own room settings (D146).
+//!
+//! `room::OpenSettings` opens the settings editor of one room or space: the
+//! focused panel's, the one selected in the navigator, or the space whose
+//! tab the navigator shows. The window knows rooms by key only, so what the
+//! editor lists is a report the account's actor has the settings store make
+//! (`Command::ReportRoomSettings`), made again whenever the settings change,
+//! and a change goes to the actor too, which seals it
+//! (`Command::ChangeRoomSettings`). `room::ResetSettings` takes away
+//! everything the room sets of its own, once the question it puts in that
+//! editor is answered with `room::ConfirmReset`.
+//!
+//! The settings are sealed, so the user cannot repair a file that could not
+//! be read: the safest values apply to the account's rooms (D147), the
+//! window says so, and `workspace::DiscardUnreadRoomSettings` starts again
+//! without them.
 
 use std::collections::BTreeSet;
 
-use gpui::Context;
-use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::room_settings::Discarded;
+use gpui::{
+    AnyElement, Context, EntityId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+};
+use kyubi_matrix::account::actor::{Command, Tab};
+use kyubi_matrix::account::room_settings::{Discarded, RoomSettingsError};
+use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::store::FileId;
 use tokio::sync::oneshot;
 
-use super::Workspace;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
-use crate::settings::SettingsGlobal;
+use super::{PanelKind, SettingsOf, Workspace};
+use crate::settings::{RoomReports, SettingsGlobal};
+use crate::settings_editor::{EditorState, Message, RoomWrite, STILL_SAVING, Subject};
+use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::views::ViewKind;
+
+/// The actions on one room's or space's own settings (D25).
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold a bool"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Open the settings of the focused panel's room, or of the room or
+    /// space selected in the navigator.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = room)]
+    pub struct OpenSettings {
+        /// Of the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
+    /// Ask before taking away everything a room or a space sets of its own:
+    /// the focused panel's, or the one selected in the navigator.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = room)]
+    pub struct ResetSettings {
+        /// Of the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
+    gpui::actions!(
+        room,
+        [
+            /// Answer the settings editor's question yes: the room uses its
+            /// account's settings again.
+            ConfirmReset,
+            /// Answer the settings editor's question no: nothing changes.
+            CancelReset,
+        ]
+    );
+}
+
+/// The question before a room or a space loses its own settings.
+const RESET_ASK: &str = "Reset everything that is set for it alone? Other settings then decide, \
+                         such as this account's. This cannot be undone.";
+
+/// Said once a room or a space lost its own settings.
+const RESET: &str = "Reset: nothing is set for it alone";
+
+/// Said instead where an old plain table still names the room.
+const RESET_IN_FILE: &str = "Reset. The account's settings file still sets some settings for it";
 
 /// Said when an account's sealed room settings, or a part of them, are lost.
 const LOST: &str = "An account's room settings could not all be read, so the safest values are \
@@ -25,7 +98,7 @@ const LOST: &str = "An account's room settings could not all be read, so the saf
 
 /// The accounts, by `acct-id`, whose sealed room settings could not be read
 /// in full.
-pub(super) fn lost(cx: &gpui::App) -> BTreeSet<String> {
+fn lost(cx: &gpui::App) -> BTreeSet<String> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
         return BTreeSet::new();
     };
@@ -36,17 +109,319 @@ pub(super) fn lost(cx: &gpui::App) -> BTreeSet<String> {
     settings.0.unread_files().filter_map(account).collect()
 }
 
+/// The account's answer to a command on a room's settings.
+type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
+
+/// An answer as the editor says it.
+fn in_words(
+    answer: Result<Result<(), RoomSettingsError>, oneshot::error::RecvError>,
+) -> Result<(), String> {
+    match answer {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(format!("Refused: {e}")),
+        Err(_gone) => Err("Refused: the account has stopped".to_owned()),
+    }
+}
+
 impl Workspace {
+    /// The room or space a `room::` settings action is for: with `space`,
+    /// the one whose tab the navigator shows.
+    pub(super) fn settings_room(&self, space: bool) -> Option<(usize, RoomKey)> {
+        let focused = self.layout.focused_panel();
+        let account = self.nav.account;
+        if space {
+            return match self.nav.tab {
+                Tab::Space(space) => Some((account, space)),
+                _ => None,
+            };
+        }
+        self.panel_room(focused).or_else(|| {
+            (self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator))
+                .then(|| self.nav_selected())
+                .flatten()
+                .map(|row| (account, row.room))
+        })
+    }
+
+    /// `room::OpenSettings`: opens the settings editor of a room or a space,
+    /// and says whether it did.
+    pub(super) fn open_room_settings(
+        &mut self,
+        space: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some((account, room)) = self.settings_room(space) else {
+            self.refuse("Refused: no room or space is selected", cx);
+            return false;
+        };
+        if self.accounts.get(account).is_none_or(|a| a.removed) {
+            self.refuse("Refused: no such account", cx);
+            return false;
+        }
+        let of = SettingsOf::Room(account, room);
+        self.open_editor(of, window, cx);
+        let opened = self.layout.focused_panel();
+        self.panel_kind(opened) == PanelKind::Settings(of)
+    }
+
+    /// Asks the account of settings editor `panel` for what the editor of a
+    /// room lists, and draws it once it is there.
+    pub(super) fn report_room(&mut self, panel: u64, of: SettingsOf, cx: &mut Context<'_, Self>) {
+        let SettingsOf::Room(account, room) = of else {
+            return;
+        };
+        let Some(asker) = self.editors.get(&panel).map(EditorState::id) else {
+            return;
+        };
+        let answer = self.ask_room(account, |done| Command::ReportRoomSettings { room, done });
+        cx.spawn(async move |this, cx| {
+            let answer = in_words(answer.await);
+            let _updated = this.update(cx, |ws, cx| {
+                if let (Err(why), Some(editor)) = (answer, ws.asker(panel, asker)) {
+                    editor.fail(None, why);
+                }
+                ws.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The editor that asked an account something, unless it closed since:
+    /// its panel's number may be another editor's by now.
+    fn asker(&mut self, panel: u64, asker: EntityId) -> Option<&mut EditorState> {
+        self.editors.get_mut(&panel).filter(|e| e.id() == asker)
+    }
+
+    /// The settings changed: what the open editors of rooms list is asked
+    /// for again.
+    pub(super) fn report_rooms(&mut self, cx: &mut Context<'_, Self>) {
+        for panel in self.layout.panels() {
+            if let PanelKind::Settings(of) = self.panel_kind(panel)
+                && self.editors.contains_key(&panel.raw())
+            {
+                self.report_room(panel.raw(), of, cx);
+            }
+        }
+    }
+
+    /// Drops the reports of rooms that no editor shows.
+    pub(super) fn drop_reports(&self, cx: &mut Context<'_, Self>) {
+        if !cx.has_global::<RoomReports>() {
+            return;
+        }
+        let shown: Vec<(String, RoomKey)> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter(|panel| self.editors.contains_key(&panel.raw()))
+            .filter_map(|panel| match self.panel_kind(panel) {
+                PanelKind::Settings(SettingsOf::Room(a, room)) => {
+                    self.accounts.get(a).map(|m| (m.acct.to_string(), room))
+                }
+                _ => None,
+            })
+            .collect();
+        cx.global_mut::<RoomReports>()
+            .keep(|acct, room| shown.iter().any(|(a, r)| a == acct && *r == room));
+    }
+
+    /// Sends the account the command that `with` makes, whose answer comes
+    /// back.
+    fn ask_room(
+        &self,
+        account: usize,
+        with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
+    ) -> Answer {
+        let (done, answer) = oneshot::channel();
+        if let Some(model) = self.accounts.get(account) {
+            // An account that has stopped drops the sender, which the
+            // answer says.
+            let _stopped = model.handle.command(with(done));
+        }
+        answer
+    }
+
+    /// Has the account make a change to a room's own settings, for settings
+    /// editor `panel`.
+    pub(super) fn change_room(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        asked: RoomWrite,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let RoomWrite { change, saved } = asked;
+        let changed = self.ask_room(account, |done| Command::ChangeRoomSettings {
+            room,
+            changes: vec![change],
+            done,
+        });
+        self.once_changed(panel, (account, room), |_| saved, changed, window, cx);
+    }
+
+    /// Says how a change ended, once the editor lists what it did: `saved`
+    /// is told whether the account's settings file still sets something for
+    /// the room.
+    fn once_changed(
+        &self,
+        panel: u64,
+        (account, room): (usize, RoomKey),
+        saved: impl FnOnce(bool) -> Message + 'static,
+        changed: Answer,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(asker) = self.editors.get(&panel).map(EditorState::id) else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = in_words(changed.await);
+            let report = this.update(cx, |ws, _| {
+                ws.ask_room(account, |done| Command::ReportRoomSettings { room, done })
+            });
+            if let Ok(report) = report {
+                // A report that failed leaves the one before it, and the
+                // change is made all the same.
+                let _reported = report.await;
+            }
+            let _updated = this.in_place(cx, |ws, window, cx| {
+                let subject = ws.subject(SettingsOf::Room(account, room), cx);
+                let in_file = matches!(subject, Ok(Subject::Room(report)) if report.in_file());
+                if let Some(editor) = ws.asker(panel, asker) {
+                    editor.answered(saved(in_file), answer);
+                    // The value field may have closed.
+                    ws.sync_focus_from(panel, window, cx);
+                }
+                ws.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether settings editor `panel` asks before a room's own settings go.
+    pub(super) fn asks_room_reset(&self, panel: u64) -> bool {
+        self.editors.get(&panel).is_some_and(|e| e.resetting)
+    }
+
+    /// `room::ResetSettings`: opens the room's settings editor, which shows
+    /// what would go, and asks there.
+    pub(super) fn ask_room_reset(
+        &mut self,
+        space: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.open_room_settings(space, window, cx) {
+            return;
+        }
+        let panel = self.layout.focused_panel().raw();
+        if let Some(editor) = self.editors.get_mut(&panel) {
+            editor.mode = crate::settings_editor::Mode::Rows;
+            editor.message = None;
+            editor.resetting = true;
+        }
+        self.sync_focus(window, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `room::ConfirmReset` and `room::CancelReset`: answers the focused
+    /// settings editor's question.
+    pub(super) fn answer_room_reset(
+        &mut self,
+        yes: bool,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Settings(SettingsOf::Room(account, room)) = self.panel_kind(panel) else {
+            return;
+        };
+        let Some(editor) = self.editors.get_mut(&panel.raw()) else {
+            return;
+        };
+        if !std::mem::take(&mut editor.resetting) {
+            return;
+        }
+        if yes && !editor.save() {
+            editor.fail(None, STILL_SAVING);
+        } else if yes {
+            let saved = |in_file| Message {
+                error: false,
+                text: if in_file { RESET_IN_FILE } else { RESET }.to_owned(),
+                key: None,
+            };
+            let reset = self.ask_room(account, |done| Command::ResetRoomSettings { room, done });
+            self.once_changed(panel.raw(), (account, room), saved, reset, window, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Settings editor `p`'s question, while it waits.
+    pub(super) fn render_room_reset(&self, p: u64) -> Option<AnyElement> {
+        if !self.asks_room_reset(p) {
+            return None;
+        }
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.settings.{p}.reset");
+        let yes = Box::new(actions::ConfirmReset);
+        let no = Box::new(actions::CancelReset);
+        Some(
+            div()
+                .id(gpui::SharedString::from(id.clone()))
+                .role(Role::AlertDialog)
+                .aria_label(RESET_ASK)
+                .accessibility_id(id.clone())
+                .m(scaled(11.))
+                .px(scaled(11.))
+                .py(scaled(8.))
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.border)
+                .bg(t.overlay)
+                .flex()
+                .flex_col()
+                .gap(scaled(8.))
+                .child(RESET_ASK)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(scaled(8.))
+                        .child(self.text_button(p, format!("{id}.confirm"), "Reset", true, yes))
+                        .child(self.text_button(p, format!("{id}.cancel"), "Cancel", false, no)),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Those of [`lost`] that are this window's: another profile's are not
+    /// mentioned here (D37).
+    pub(super) fn lost_here(&self, cx: &gpui::App) -> BTreeSet<String> {
+        let mut lost = lost(cx);
+        lost.retain(|acct| {
+            let mut live = self.accounts.iter().filter(|a| !a.removed);
+            live.any(|a| a.acct.to_string() == *acct)
+        });
+        lost
+    }
+
     /// Says so when an account's room settings turn out to be lost, once for
     /// each. Its actor reads them after the window opened, so this runs
     /// whenever the settings change.
     pub(super) fn say_lost_rooms(&mut self, cx: &mut Context<'_, Self>) {
-        let lost = lost(cx);
+        let lost = self.lost_here(cx);
         if !lost.is_subset(&self.lost_rooms) {
             self.notice = Some(match self.notice.take() {
-                None => LOST.into(),
+                None => StatusLine::failed(LOST),
                 Some(said) if said.contains(LOST) => said,
-                Some(said) => format!("{LOST} {said}").into(),
+                Some(said) => StatusLine::failed(format!("{LOST} {said}")),
             });
             cx.notify();
         }
@@ -152,7 +527,7 @@ mod tests {
         cx.update(|_, cx| {
             let ws = ws.read(cx);
             (
-                ws.notice.clone().unwrap_or_default().to_string(),
+                ws.notice.as_deref().unwrap_or_default().to_owned(),
                 ws.status
                     .as_ref()
                     .map_or_else(String::new, |s| s.text().to_string()),

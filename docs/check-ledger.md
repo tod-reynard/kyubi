@@ -3500,6 +3500,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
 
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` once more, flake
+
+- **Check**: the same end-to-end test in a cloud container, once in
+  seven runs of the mock tier, and in none of six runs alone after it.
+- **Change under test**: the message search (D360) merged with the
+  status bar (D420). Nothing the test runs.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`.
+- **Cause**: inferred, as in the entry before.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: none.
+- **Model**: none; the test's code predates this change.
+
 ### 2026-12-22, the palette's table against the select-text box, slip
 
 - **Check**: `an_action_not_offered_is_reached_otherwise`
@@ -3579,6 +3591,63 @@ Backfilled on 2026-12-19 (issue 2).
   this entry. No token of the specification changed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `verusfmt` on `kyubi-core::wrong_account`, slip
+
+- **Check**: format check, the `verusfmt` step of `check.yml`, run
+  51114047226.
+- **Change under test**: `59123dc8`, the proofs of component 102 (D350,
+  D351).
+- **What failed**: `verusfmt` wanted a blank line before a comment in
+  the body of `allow`. The crate had verified.
+- **Cause**: the file was formatted before that comment was written.
+- **Bug**: none.
+- **Follow-up**: formatted in the next commit of the branch.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `settings::the_search_narrows_and_escape_clears_it`, slip
+
+- **Check**: view test, `cargo test -p kyubi-ui --lib` in the cloud
+  container.
+- **Change under test**: the read-only setting and the paste check (D350
+  and D351), before their commit.
+- **What failed**: a search for "typing" selected `composer.read_only`,
+  not `privacy.typing.send`.
+- **Cause**: the new setting's description named typing notices, and the
+  composer's settings are listed first, so the setting that is about
+  typing was no longer the first one found.
+- **Bug**: none; it never left the working tree.
+- **Follow-up**: the description says "nor that you are writing".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `read_only`'s first run in `kyubi-matrix`, wrong check
+
+- **Check**: integration tests, `cargo test -p kyubi-matrix --test it`
+  in the cloud container.
+- **Change under test**: the actor's read-only gate (D350), before its
+  commit.
+- **What failed**: two of the new tests: one found writes where it
+  expected none, the other could not open its space.
+- **Cause**: the tests'. One counted the upload of the account's own
+  keys as a write to a room, and the other's space had neither a create
+  event nor a member.
+- **Bug**: none.
+- **Follow-up**: only requests to a room's address that change something
+  are counted, and the space has its state.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the read-only gate, slip
+
+- **Check**: clippy, `check.yml` run 51124489812.
+- **Change under test**: `26934319`, the gate and its tests (D350).
+- **What failed**: `unnested_or_patterns` on the `match` that names
+  every command, and `clone_on_ref_ptr` in a test.
+- **Cause**: the tests had been run in the container before the push,
+  and clippy had not.
+- **Bug**: none.
+- **Follow-up**: the test clones with `Arc::clone`; the patterns are
+  nested, one arm for each kind of command.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the end-to-end test of SAS with a peer device timed out again, unknown
 
 - **Check**: the end-to-end test
@@ -3649,6 +3718,18 @@ Backfilled on 2026-12-19 (issue 2).
   `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `chunks_exact_to_as_chunks` in `kyubi-media`'s tests, slip
+
+- **Check**: `cargo clippy --workspace --all-targets -- -D warnings` in
+  the cloud container.
+- **Change under test**: the independent test of what a re-encoded
+  picture is written with (D290).
+- **What failed**: `chunks_exact` with a constant size.
+- **Cause**: `as_chunks` is newer than the habit.
+- **Bug**: none.
+- **Follow-up**: the test uses `as_chunks`.
+- **Model**: `claude-sonnet-5-6`, in Claude Code.
+
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
 
 - **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
@@ -3696,6 +3777,346 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the identity reset before its landing, slip
+
+- **Check**: clippy on CI over the branch, `cargo doc` with
+  `-D warnings`, and `cargo test --workspace` in the cloud container.
+- **Change under test**: the identity reset and the new recovery key
+  (D390).
+- **What failed**: clippy, on two `match`es of `kyubi-e2e` that had no
+  arm for the new events; `cargo doc`, on two links from a public
+  module's text to private items; the automation protocol's pinned
+  schema; and `the_window_leads_to_an_unverified_device`.
+- **Cause**: the crates that match every event were not built before the
+  push; the schema's snapshot was not taken with the new protocol
+  number; the view test counted on a start panel with the focus, whose
+  place an arriving request does not take, and a new window's has none.
+- **Bug**: none.
+- **Follow-up**: all fixed before landing. In the same run three tests
+  that need IPv6, or that waited 20 s for a sync while the machine was
+  busy, failed for the container's sake: the last passed when run by
+  itself.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on a frozen spec's stubs, slip
+
+- **Check**: clippy, CI job 157812595306 of `check` run 51105758030.
+- **Change under test**: `9a90194`, the first draft of
+  `kyubi-core::broadcast`'s specification (D132).
+- **What failed**: eleven `unused_self` and one `unnecessary_wraps`, all
+  on stubs that answer one fixed value.
+- **Cause**: a stub that ignores its receiver, or that only ever answers
+  `Some`, is refused by the pedantic lints. Reading a field of `self` in
+  the stub's `let _ = (..)` satisfies the first.
+- **Bug**: none.
+- **Follow-up**: `660fae4`, on which clippy passed.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, verusfmt on an inline comment in an `ensures`, slip
+
+- **Check**: verusfmt in `just lint`, CI job 157831271373 of `check` run
+  51111074200.
+- **Change under test**: `737e82d1`, one clause more in the frozen spec
+  of `kyubi-core::broadcast`.
+- **What failed**: the layout. verusfmt 0.7.4 breaks a call in a `&&&`
+  list over several lines when a comment follows it.
+- **Cause**: verusfmt is not installed where the change was written, and
+  CI had shown the same in the two drafts before.
+- **Bug**: none.
+- **Follow-up**: the comment stands above the list, in the commit that
+  adds this entry.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, verusfmt on quantifiers after an implication, slip
+
+- **Check**: verusfmt in `just lint`, CI job 157869284800 of `check` run
+  51121855458.
+- **Change under test**: `2c3a75d3`, the draft of the revised spec of
+  `kyubi-core::broadcast` (component 49).
+- **What failed**: the layout of four clauses. verusfmt 0.7.4 keeps
+  `==> forall|` and `==> exists|` on the line they fit on and then
+  breaks the bound variable onto its own, and joins a quantifier's body
+  that fits in 100 columns.
+- **Cause**: verusfmt is not installed where the change was written, so
+  the draft went to CI for its layout.
+- **Bug**: none.
+- **Follow-up**: the layout CI printed, in the commit that adds this
+  entry.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, `broadcast::a_send_without_an_answer_ends`, flake
+
+- **Check**: that test of `kyubi-matrix`, a mock-server test, run in the
+  cloud container; it failed in three of six runs.
+- **Change under test**: `a18417d3`, the actor's sends of a broadcast.
+- **What failed**: the send answered `Ok(())` where the test wants "no
+  answer".
+- **Cause**: the test gives a send no time at all, and the mock server
+  could still take the message before the send was taken back.
+- **Bug**: none. A message the server has is rightly reported as sent.
+- **Follow-up**: the mock server now answers after a minute, in the
+  commit that adds this entry; eight runs passed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and two action tests on the broadcast's picker, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` and `kyubi-ui`'s
+  `drift_tests` and `palette_tests`, run in the cloud container.
+- **Change under test**: the picker, the question and the run in
+  `kyubi-ui`, before their commit.
+- **What failed**: eleven lints, such as an `expect` in a function that
+  returns a `Result`, and `broadcast::Press` reached by no key and not
+  in the palette.
+- **Cause**: `Press` is what a click on a row does, and was not named
+  among the actions that have another way by keyboard.
+- **Bug**: none.
+- **Follow-up**: both, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `add_account`'s two hosts, slip
+
+- **Check**: `clippy::byte_char_slices`, in the clippy job of
+  `check.yml` on CI (run 51124019040, job 157876878035) on `a96e5cfa`.
+- **Change under test**: the bodies and proofs of
+  `kyubi-core::add_account`.
+- **What failed**: "can be more succinctly written as a byte str", for
+  the two arrays of byte literals that `on_machine` compares a host
+  with.
+- **Cause**: the prover wrote the bytes as character literals. A byte
+  string has no value in a Verus specification
+  ([verus.md](implementation/verus.md#findings-of-2026-12-05)), and
+  `network` writes such words in hex.
+- **Bug**: none.
+- **Follow-up**: hex in `dcc30b09`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, an inventory row that named a module, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists`, in
+  `kyubi-e2e`, run in a cloud container before the landing.
+- **Change under test**: the egress inventory's code paths for logins
+  through the browser (D311).
+- **What failed**: row 2 named the module `account::login`, and row 5 a
+  module path without its parent.
+- **Cause**: the rows must name functions, by their whole path.
+- **Bug**: none.
+- **Follow-up**: the rows name the functions.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests after the login form's rebuild, slip
+
+- **Check**: `kyubi-ui`'s tests of the login form, of the palette's list
+  of actions left out, and of the keymap's drift, in a cloud container.
+- **Change under test**: the form that asks how an account connects
+  (D310).
+- **What failed**: one test expected an empty form to be sent, and two
+  lists had no place for `add_account::UseConnection`.
+- **Cause**: the form now refuses an empty one, and the new action takes
+  a name as its argument and is a button's.
+- **Bug**: none.
+- **Follow-up**: the test fills the form in, and the action has its row
+  in both lists.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the read-only gate, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: the branch of D350 and D351.
+- **What failed**: two public documentation texts linked to private
+  items (`room_setting_keys`, `asks`).
+- **Cause**: neither the tests nor clippy look at such links.
+- **Bug**: none.
+- **Follow-up**: both are plain code now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a second device's verification request timed out again, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::a_second_device_verified_by_the_first_reads_old_messages`, in
+  the on-ci run 51135549201 on Linux.
+- **Change under test**: the branch of D350 and D351. Its gate sees
+  every command of an account, and lets each through at once in this
+  test, which serves no room settings.
+- **What failed**: "timed out waiting for the request at the first
+  device", as on 2026-12-21; the 37 others passed.
+- **Cause**: the request overtook kyubi's key query, and matrix-sdk
+  drops one whose device it has not stored
+  ([Q247](open-questions.md#waiting-on-upstream)), as another change
+  found the same day.
+- **Bug**: none known.
+- **Follow-up**: the whole tier was run four times more on the same
+  commit (on-ci run 51139064024) and passed each time. The test asks a
+  second time now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_search::hit_put` over its rlimit in copies that do not touch it, environment
+
+- **Check**: Verus, the module alone with the pinned `verus` binary, in
+  the cloud container, while the planned mutants of component 103 ran.
+- **Change under test**: none to `hit_put` or anything it reads: copies
+  of `message_search.rs` with another function changed (mutants 5 and 8
+  to 11), and one with five unrelated specification functions added.
+- **What failed**: "function body check: resource limit (rlimit)
+  exceeded" on `hit_put`; in the copies of mutants 29 and 30 the same on
+  `text_spans`. The module as committed passes, and so does the gate.
+- **Cause**: the solver's context. `hit_put` took from 4.3 to over 30
+  million rlimit units, the default's limit, over 32 copies with
+  unrelated functions added.
+- **Bug**: none.
+- **Follow-up**: `TODO.md`, the item of component 103: the verus-prover
+  splits the proof.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, a view test of the source panel after its scrolling was shared, stale test
+
+- **Check**: the `kyubi-ui` tests in the cloud container.
+- **Change under test**: the room info view takes the source panel's
+  scrolling actions.
+- **What failed**:
+  `view_tests::module_ui::a_long_source_scrolls_by_key`, which pins the
+  refusal's words where neither view has the focus.
+- **Cause**: the change named the room info view in those words.
+- **Bug**: none.
+- **Follow-up**: the test has the new words.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `notify::facts::a_thread_reply_of_any_type_is_put_to_the_thread_rules`, wrong check
+
+- **Check**: `kyubi-matrix`'s `it` tests in the cloud container.
+- **Change under test**: a flagged event's thread is read whatever the
+  event's type (B267).
+- **What failed**: the change's own new test, which waited for a sticker
+  to be reported.
+- **Cause**: Matrix's default push rules flag no `m.sticker`, so the SDK
+  hands the actor none and there is nothing to report.
+- **Bug**: none.
+- **Follow-up**: the mock-server test uses an event that does not
+  decrypt, which the default rules flag, and a unit test reads the
+  thread of each type.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the send queue's actor part, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --locked`, in the
+  cloud container.
+- **Change under test**: the account's actor switches its send queue on
+  again (D320).
+- **What failed**: the command loop borrowed the new state twice in one
+  `select!`; a property test's assertion was no valid format string; a
+  constant called a function that is not `const`; and a test sliced a
+  string by index.
+- **Cause**: slips of the change's author.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `kyubi-ui`'s and `kyubi-e2e`'s tests on the audits' privacy bugs, wrong checks
+
+- **Check**: `kyubi-ui`'s library tests and `kyubi-e2e`'s `outage`
+  tests, in the cloud container.
+- **Change under test**: the fixes of B39 and B260 to B269.
+- **What failed**: three notifier tests that counted the notification a
+  merge posts, on Linux, where it is no longer posted (B269); the
+  composer's colours in a thread; one of two new tests of "require Tor";
+  and, now and then, the new outage tests, whose first send got an empty
+  404.
+- **Cause**: the tests'. The notifier's expected what the fix takes
+  away; the composer's gave the setting for the room and not for its
+  threads, which are read apart now (B261); the "require Tor" tests ran
+  side by side over one settings directory; and the mock server's
+  endpoint for a room's encryption asks for its own token, which the
+  test account did not have.
+- **Bug**: none.
+- **Follow-up**: each test fixed; the notifier's say what each system
+  posts.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay`, flake
+
+- **Check**: `kyubi-e2e`'s `outage` tests, four runs side by side in the
+  cloud container; one of eight runs failed.
+- **Change under test**: as above; the test is older.
+- **What failed**: no sync within 20 s of the wake.
+- **Cause**: the race the test beside it already allows for: the actor
+  publishes `Offline` before its command loop hears of the failure, and
+  a wake between the two is replaced by the failure's two-minute delay.
+- **Bug**: none new; the loss of such a wake is accepted there.
+- **Follow-up**: the test wakes again every 2 s, as the one beside it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_message_left_unsent_waits_for_this_runs_rooms`, a new test
+
+- **Check**: `kyubi-e2e`'s `outage` tests in the cloud container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on B39 and B266 (D320, D322).
+- **What failed**: the kept message never went out once the room list
+  was said to be complete.
+- **Cause**: the test's. It put a mock with a priority over another and
+  dropped its guard. wiremock finds the mock to end by its place in a
+  list that the priority has sorted since (`mock_set.rs`), so it ended
+  another one, and the server went on counting a room too many.
+- **Bug**: none.
+- **Follow-up**: the test mounts one mock after another. Do not give a
+  mock that ends with its guard a priority.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
+
+- **Check**: `verusfmt --check` (lint) and clippy, in `check` runs
+  51107365748 on `3ab378c5` and 51121473786 on `db7bfbf3`.
+- **Change under test**: the spec of quiet and its reasons (component
+  101), its first draft and the draft of its revision after the audit.
+- **What failed**: the layout of six places in the first and two in the
+  second, and in the first clippy's `enum_variant_names` on
+  `Quiet::QuietHours`.
+- **Cause**: verusfmt is not in the cloud container, so its layout is
+  known only from CI. The lint is about a name the design gives.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
+  the type expects the lint, with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `kyubi-e2e` after a new account event, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container.
+- **Change under test**: `AccountEvent::Mutes` (D340).
+- **What failed**: two matches of `kyubi-e2e`'s tests, which name every
+  event, did not name the new one (E0004).
+- **Cause**: the earlier runs had checked only the packages changed.
+- **Bug**: none.
+- **Follow-up**: both name it and do nothing with it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests of quiet and of a set's toggles, slip
+
+- **Check**: `kyubi-ui`'s view tests, run in the cloud container.
+- **Change under test**: the quiet dialog, the answers of "Did this
+  notify?" and the settings editor's toggles for a set.
+- **What failed**: four of the change's own new tests, on their first
+  runs: two on their set-up (no tab room was set, another preset's
+  keys), one on the order in which a typed set is written, and one that
+  pressed `enter` in the same call as the keys that open the dialog,
+  before the actor's answer was drawn.
+- **Cause**: the tests' own expectations. A set is written in the order
+  typed, which its type then reads as a set.
+- **Bug**: none.
+- **Follow-up**: the tests were corrected; none was loosened.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the module of mutes, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: `kyubi-matrix::account::quiet` (D340).
+- **What failed**: the module's text linked a private function.
+- **Cause**: the module is public and the function is not; clippy does
+  not look at links.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the palette's test of keys that run where an action is offered, a limit of the test
 
 - **Check**: `kyubi-ui`'s
@@ -3712,6 +4133,47 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test compares each case of an `||` by itself
   (`covers`).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk with another seed, a stale frame
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=77 WALK_CASES=300`, in the cloud container, and on master by
+  `on-ci` run 51145651366.
+- **Change under test**: the accessibility contract, which the walk now
+  judges too. Master fails the same way without it.
+- **What failed**: "stale frame", 45 quads drawn that a full redraw does
+  not draw.
+- **Cause**: B315, the palette's key hints; with that fixed, the same
+  seed found B347, a hover the space rail did not repaint.
+- **Bug**: B315 and B347 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: both fixed; the steps of each are a test of their own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the high-contrast themes, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over `kyubi-ui`, in
+  the cloud container.
+- **Change under test**: the high-contrast themes (D400).
+- **What failed**: `string_slice`, in the test of labelled spoilers.
+- **Cause**: a style slip.
+- **Bug**: none.
+- **Follow-up**: fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk with seed 5, a tooltip
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=5 WALK_CASES=200`, in the cloud container.
+- **Change under test**: the fixes of B315 and B347.
+- **What failed**: "paint order", the border of a tooltip that reaches
+  over two panels; with that corrected, the accessibility contract,
+  which asked the tooltip for a name.
+- **Cause**: both checks. A tooltip was not marked as an overlay, and
+  its words name or describe the element it is of, so it needs no name.
+- **Bug**: none.
+- **Follow-up**: `Tip` carries the overlay mark, the contract leaves the
+  tooltip's own name out, and the steps are a test.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the switcher's first test run, slip
@@ -3851,6 +4313,163 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `kyubi-ctl` against the inbox's panel model, slip
+
+- **Check**: the type check of the automation build
+  (`e2e/harness/automation-build.sh`), run in the cloud container.
+- **Change under test**: the inbox (D430), as first pushed to its
+  branch.
+- **What failed**: `kyubi-ctl`'s view of a panel does not cover the new
+  `PanelModel::Inbox` (E0004).
+- **Cause**: only the crates that were changed had been type-checked,
+  not those that depend on them.
+- **Bug**: none.
+- **Follow-up**: this entry's commit prints the inbox's rows.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the egress inventory names a type, slip
+
+- **Check**: `inventory_rows_name_code_that_exists` (`kyubi-e2e`), in
+  `check.yml` on the branch.
+- **Change under test**: the inbox (D431), row 44 of
+  [privacy-and-security.md](privacy-and-security.md).
+- **What failed**: the row named `mark_read::MarkReader`, which is no
+  function.
+- **Cause**: the test was not run in the container before the push.
+- **Bug**: none.
+- **Follow-up**: the row names `mark_read::run`, as the test reads it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a proof of the broadcast's arguments, broken by a getter
+
+- **Check**: `check-verus` on the feature's branch.
+- **Change under test**: `Question::targets`, which gives the dialog the
+  rooms to name.
+- **What failed**: `broadcast`'s `lemma_a_message`, about how arguments
+  without a flag are read: its postcondition was not proved.
+- **Cause**: the proof left two steps to the solver, which found them or
+  not depending on what else was in the module.
+- **Bug**: none; the lemma is true.
+- **Follow-up**: the proof states the word's first two bytes and calls
+  the lemma on the four words.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a broadcast to a thread through the actor, slip
+
+- **Check**: `kyubi-matrix`'s
+  `a_broadcast_replies_in_a_thread_and_writes_in_its_room`, on its first
+  run in the cloud container.
+- **Change under test**: the test alone.
+- **What failed**: it expected the plain body without its Markdown
+  marks.
+- **Cause**: a wrong expectation; `body` keeps what was typed (D180).
+- **Bug**: none.
+- **Follow-up**: the expectation is corrected.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two `tor` login tests on Windows
+
+- **Check**: `ci`'s `test (windows-2025)` on a shared landing run; Linux
+  passed.
+- **Change under test**: adding accounts over Tor (D312).
+- **What failed**: in `kyubi-e2e`'s `tor_login`, one login ended with
+  "Tor is not there", and one account never came to wait for Tor.
+- **Cause**: the tests gave the fake helper 4 s to live. A login on the
+  busy Windows runner took longer, so the helper died during the login
+  in the one, and before the account first synced in the other.
+- **Bug**: none in the app: a helper lost during a login ends it, and
+  nothing goes out by another route.
+- **Follow-up**: `kyubi-fake-tor --exit-once-exists FILE` ends the
+  helper at a step the test chooses. A test of an order of events does
+  not set it by a time.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a thread's question before a paste after a merge, real bug
+
+- **Check**: the view test
+  `wrong_account::a_copied_message_asks_in_a_thread`, in the cloud
+  container, before the landing.
+- **Change under test**: the branch of D350 and D351, merged with the
+  opening and saving of received files (D300, D301).
+- **What failed**: `enter` did not answer the question; the draft stayed
+  empty.
+- **Cause**: D300 binds `enter` in a thread panel to opening the
+  selected message's file, in a context that did not know of the
+  question.
+- **Bug**: none that reached master; the two features had not met
+  before.
+- **Follow-up**: the thread's rows for opening and saving stand back
+  while a paste asks, as the timeline's rows do.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two receipt tests of the read-only guard beside SA-16
+
+- **Check**: `a_read_only_room_shows_others_neither_receipt_nor_typing`
+  and `a_typing_notice_ends_when_the_room_becomes_read_only`, in a local
+  trial merge of features that wait to land.
+- **Change under test**: the branch of D350 and D351, merged with the
+  receipts that name their own account (SA-16).
+- **What failed**: both; the actor refused the permits as another
+  account's.
+- **Cause**: the tests gave the actor a random `acct-id` and the permit
+  the panel's. Nothing compared the two before SA-16.
+- **Bug**: none; the refusal is right and the tests were wrong.
+- **Follow-up**: both tests name one account.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, three view tests of the status bar on Windows, wrong check
+
+- **Check**: `kyubi-ui`'s view tests, `test (windows-2025)` of the
+  landing run 51187260747.
+- **Change under test**: the status bar (D420).
+- **What failed**: `a_hidden_bar_appears_for_a_message`,
+  `a_narrow_bar_gives_up_its_keys_first` and
+  `the_parts_are_taken_away_one_by_one`.
+- **Cause**: hiding windows from screen capture is on by default on
+  Windows, and GPUI's test window has no Win32 handle. So every test
+  window with settings said in its bar that it could not be hidden,
+  which covered the keys and kept a hidden bar drawn.
+- **Bug**: none.
+- **Follow-up**: a test build passes over the missing handle in
+  `Workspace::apply_capture`, in the commit of this entry. The interface
+  tests are run on Windows before the next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a thread block in a room's own table, after a merge
+
+- **Check**: `kyubi-settings`'
+  `resolve::a_thread_block_decides_for_threads_alone`, run in the cloud
+  container.
+- **Change under test**: the merge of the settings lookups for threads
+  (B261) with the sealed room settings (D146).
+- **What failed**: every value came back unresolved.
+- **Cause**: since D146 the store resolves nothing in a room until it
+  was given the account's sealed settings, and the test, written before,
+  gave none.
+- **Bug**: none; the account's actor gives them before its first lookup.
+- **Follow-up**: the test gives them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a message left unsent, after the network was cut early
+
+- **Check**: `kyubi-e2e`'s
+  `outage::a_message_left_unsent_goes_out_in_the_next_run`, one run in
+  the cloud container; six runs after it passed.
+- **Change under test**: the merge of the send queue's tries (D320) with
+  other features.
+- **What failed**: the next run sent the first message again before the
+  one left unsent.
+- **Cause**: the test cut the network once the server had the message
+  and not once the client had the answer, so the queue rightly kept it.
+  It goes again under the same transaction ID, which a homeserver takes
+  for the same message; the mock server counts requests. Inferred from
+  the order in matrix-sdk 0.20.1's send queue, which stores "sent" and
+  then reports it; the failing run itself was not traced.
+- **Bug**: none in kyubi; the test's.
+- **Follow-up**: the outage tests wait for the queue's own report before
+  they cut the network.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug
 
 - **Check**: end-to-end, the gui tier on Linux, job 158026643199 of the
@@ -3888,6 +4507,47 @@ Backfilled on 2026-12-19 (issue 2).
   poll; 0 of 891 runs hung after that. The other tests over a mock
   server can hang in the same way: `TODO.md`, "Mock servers dropped in a
   fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a test of the unpin that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end`, run
+  in the cloud container on the merge that was about to land.
+- **Change under test**: message search and room info (D360 to D362),
+  merged with threads, spaces, pins and polls (D380 to D382), which
+  brought the test.
+- **What failed**: the test used a whole core without end, in 3 of 24
+  runs with eight at a time.
+- **Cause**: the one of the space edit's test above, by another way: a
+  stack of the hung process shows `wiremock`'s `MockGuard` waiting for
+  its lock in `drop`, inside a poll whose budget tokio had used up. This
+  test drops one guard for each list it serves, several hundred in all.
+- **Bug**: none in kyubi.
+- **Follow-up**: both tests that serve a list under a guard run
+  `tokio::task::unconstrained`, so their polls have no budget to use up;
+  0 of 96 runs of the two hung after that. The rest is in `TODO.md`,
+  "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a test of the first unread message that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `account::unread::tests::the_place_stays_when_the_receipt_moves_on`,
+  run in the cloud container on the commit CI was checking.
+- **Change under test**: message search and room info (D360 to D362),
+  which brought the test.
+- **What failed**: the test's own checks passed, and then it used a
+  whole core without end: 4 of 52 runs of the library's tests with six
+  at a time, and none of 3,152 runs of the test by itself.
+- **Cause**: the one of the space edit's test (2026-12-22, above), as a
+  stack of the hung process shows: `wiremock`'s `MockServer` waits for a
+  lock in `drop`, in a poll that has used tokio's budget up.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test begins a new poll before it ends; 0 of 403
+  loaded runs hung after that. A new test over a mock server is to be
+  run with others beside it, since by itself it hides this. The rest is
+  in `TODO.md`, "Mock servers dropped in a fresh poll".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a poll asked for again after an outage, wrong check
@@ -3928,4 +4588,387 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it waits for the count, for 5 s at most, as
   `a_fetch_ends_with_its_asker` did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the view tests on Windows, the window's buttons
+
+- **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
+  Windows (CI run 51183706071).
+- **Change under test**: the accessibility contract.
+- **What failed**: "a button that nothing can press", for minimize,
+  maximize and close, in `a_failed_login_is_told_in_the_form`, the first
+  view test the job ran.
+- **Cause**: the bug the contract is for. It had run on Linux alone
+  before, where the window manager draws those buttons in a test.
+- **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: fixed, and the tests were run on Windows before the
+  next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a thread's receipt after a merge without a conflict, real bug
+
+- **Check**: reading the merge, and then
+  `a_threads_receipt_follows_the_rooms_setting`, written for WA-2.
+- **Change under test**: the branch of D350 and D351, merged with the
+  settings lookups of threads (B260, B261).
+- **What failed**: "mark thread read" no longer asked whether the room
+  is read-only, so it could have sent a public receipt there.
+- **Cause**: both sides had changed how `threads.rs` reads
+  `privacy.receipts.public`. The merge took the other side's lines whole
+  and reported no conflict there.
+- **Bug**: none that reached master.
+- **Follow-up**: threads ask `receipts::public_in` again, which now
+  takes the thread. The gate honours a `[thread]` block too, with a test
+  for a reply and a vote.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the checks on following the system's contrast, slips
+
+- **Check**: `check.yml`'s rustdoc (run 51162423075), and clippy on
+  `kyubi-platform` for macOS, in the cloud container.
+- **Change under test**: `appearance.contrast` at `system` (D401).
+- **What failed**: a public item's documentation linked a private one;
+  `unnecessary_wraps` on a function that only macOS always answers.
+- **Cause**: slips of style.
+- **Bug**: none.
+- **Follow-up**: both fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk on a merge of waiting features, bug
+
+- **Check**: `kyubi-ui`'s
+  `walk_tests::the_workspace_holds_under_a_random_walk` (property), in
+  the cloud container.
+- **Change under test**: sending pictures by default (D290), merged with
+  the features that were landing before it.
+- **What failed**: "stale frame", 45 quads only in the frame drawn,
+  after a press, a split, the palette and a close.
+- **Cause**: an open palette kept the element it was opened from after
+  that element's panel had closed. The code was on master already; the
+  change's new actions moved the walk's fixed seed to other steps.
+- **Bug**: B239.
+- **Follow-up**: this entry's commit fixes it.
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  code that failed was not looked up.
+
+### 2026-12-22, clippy on the hand-drawn layout tests
+
+- **Check**: `cargo clippy --workspace --all-targets -D warnings`, in
+  the cloud container.
+- **Change under test**: `tests/layout/refusals.rs` and
+  `tests/layout/thread_places.rs` (B271 to B273).
+- **What failed**: `unwrap_used`, `manual_assert_eq` and
+  `assert_is_empty`, eight places in new test code.
+- **Cause**: the tests had been built and run, not linted.
+- **Bug**: none.
+- **Follow-up**: rewritten as the lints ask.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of a room's settings editor, slips
+
+- **Check**: `cargo clippy --workspace --all-targets --locked` and
+  `cargo test -p kyubi-matrix --test it room_settings`, in the cloud
+  container; then six of `workspace::room_settings_tests`, merged with
+  the accessibility contract of a landing that several features shared.
+- **Change under test**: the editor of one room's settings (D146).
+- **What failed**: `unwrap_in_result`, `map_unwrap_or`,
+  `wrong_self_convention` and `redundant_closure` in the change; a match
+  in `kyubi-ctl` without the panel's new fields; and the actor's test,
+  which took the space for the room. In the merge: "a selected state and
+  no Click", for the editor's one scope tab.
+- **Cause**: style slips, and a test that took the first of the listed
+  rooms, among which the space is. The tab named a scope that no action
+  could choose.
+- **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
+- **Follow-up**: fixed before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc on the module that asks for missed messages, slip
+
+- **Check**:
+  `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`, in the
+  cloud container.
+- **Change under test**: hearing of every message of a burst (D432).
+- **What failed**: "public documentation for `notify` links to private
+  item `missed`", in `kyubi-matrix`.
+- **Cause**: a link to a private module from a public one's text.
+- **Bug**: none.
+- **Follow-up**: named in code font, before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, CI's clippy on the inbox's view tests, slip
+
+- **Check**: `check.yml` on the feature's branch, `cargo clippy` with
+  `build.warnings` set to deny.
+- **Change under test**: the inbox (D430, D431).
+- **What failed**: `clippy::assert_is_empty`, one place in
+  `view_tests/inbox.rs`, and by a look at the container's log two in
+  `kyubi-matrix`'s tests of missed messages (D432).
+- **Cause**: the same lint ran in the cloud container as a warning,
+  which ends with success; only its exit status was read. A merge added
+  a third, `unnested_or_patterns`, in a `match`.
+- **Bug**: none.
+- **Follow-up**: rewritten as the lint asks, and the container's run
+  denies warnings too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, two tests over a mock server that never end, wrong check
+
+- **Check**: `kyubi-matrix`'s `downloads::a_row_names_its_file`, once in
+  a run of the whole suite, and
+  `mark_read::a_reply_that_is_newest_keeps_no_count`, in 1 of 31 runs
+  with eight at a time, in the cloud container.
+- **Change under test**: the inbox (D430 to D432), which brought the
+  second test.
+- **What failed**: each used a whole core without end.
+- **Cause**: the one of 2026-12-22, a `wiremock` server dropped in a
+  poll whose budget tokio had used up; the stack of the first shows it
+  in `MockServer::verify`.
+- **Bug**: none in kyubi.
+- **Follow-up**: `tests/mock_server.rs` holds a server that is dropped
+  on a thread of its own. Its test uses the budget up first: a plain
+  server spins there every time, this one does not. The rest is in
+  `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  first test was not looked up.
+
+### 2026-12-22, the view tests of the profile switcher, slips and one bug
+
+- **Check**: `kyubi-ui`'s tests, in the cloud container.
+- **Change under test**: the profile switcher (D240, D241) and moving an
+  account (D242).
+- **What failed**: the keymap test that no default chord needs `AltGr`;
+  the palette tests that every entry offered does something; the login
+  test that a new account takes its profile's settings; the tests of a
+  disconnect without an account manager; and the mouse test of the chip.
+- **Cause**: `secondary-shift-[` and `]` need `AltGr` on many layouts;
+  the palette offered profile actions in a workspace without a stage; a
+  login replaced the manager's settings by defaults when nothing reads
+  settings; saving and stopping returned early without a manager; and
+  the chip opened what its own press had closed.
+- **Bug**: B190; the others were caught before anything used them.
+- **Follow-up**: the chords are `secondary-shift-pageup` and `pagedown`;
+  the rest is fixed in the change.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the lint job on the profiles component
+
+- **Check**: `check.yml`'s `lint` (`verusfmt --check`), and rustdoc with
+  warnings denied in the cloud container.
+- **Change under test**: component 92 and the profile switcher.
+- **What failed**: verusfmt 0.7.4 cannot parse a match arm of several
+  character ranges (`'a'..='z' | '0'..='9' | '_'`), and the rest of
+  `profiles.rs` was not in its format. Rustdoc found four links to items
+  that had been renamed.
+- **Cause**: verusfmt was not in the container, so the file was
+  formatted by hand and the lint job read late; the links were in module
+  comments that no compiler reads.
+- **Bug**: none.
+- **Follow-up**: the arm is a guard with `matches!`; verusfmt's release
+  for Linux runs in the container.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `message_edit`'s stubs, slip
+
+- **Check**: `check` on the thread's branch, type check and clippy, on
+  Linux, jobs 51104944807 and 51106416618.
+- **Change under test**: the draft of the frozen spec of component 93
+  (D250), whose bodies are stubs.
+- **What failed**: `let_underscore_drop` on a stub that named its unused
+  argument, then `needless_pass_by_value` on `begin_edit`.
+- **Cause**: a stub takes arguments by value that only its proved body
+  uses up.
+- **Bug**: none.
+- **Follow-up**: `d62389b5` and `11987579`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `kyubi-ui` after deleting joined the pool's actions, slip
+
+- **Check**: `check` on the thread's branch, type check, on Linux, job
+  51108115684.
+- **Change under test**: component 93's branch, which added a variant to
+  the core's actions on a message.
+- **What failed**: `workspace/pool_confirm.rs` did not build: a `match`
+  lacked the new variant.
+- **Cause**: only the core crate had been built before the push.
+- **Bug**: none.
+- **Follow-up**: the same branch.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_edit::a_deletion_asks_first`, slip
+
+- **Check**: view test, in a cloud container, before the first push of
+  the window's side.
+- **Change under test**: editing and deleting in the window (D250).
+- **What failed**: the timeline panel took the deletion question's keys
+  but did not draw the question; the thread panel did.
+- **Cause**: the timeline's list of questions was not given the new one.
+- **Bug**: none; it was never pushed.
+- **Follow-up**: `render_confirms` draws it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_edit`'s test of what can't be edited, wrong check
+
+- **Check**: view test, in a cloud container.
+- **Change under test**: as above.
+- **What failed**: the test expected `e` to refuse a message that is
+  still being sent, and it opened.
+- **Cause**: the test's. D250 lets a waiting message be edited; only one
+  that failed can't be.
+- **Bug**: none.
+- **Follow-up**: the test uses a failed message.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `an_action_is_offered_wherever_a_key_runs_it`, slip
+
+- **Check**: view test of the palette, in a cloud container.
+- **Change under test**: as above.
+- **What failed**: `composer::EditLast` and `timeline::CopyText` have
+  keys where the palette did not offer them.
+- **Cause**: the catalogue's rows named the timeline alone, and `y` had
+  just been bound in thread panels.
+- **Bug**: none.
+- **Follow-up**: both rows name every context their keys have.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a thread's question before a deletion, after a merge
+
+- **Check**: `kyubi-ui`'s
+  `view_tests::message_edit::a_thread_panel_edits_and_deletes`, run in
+  the cloud container.
+- **Change under test**: the merge of message edits and deletions (D250)
+  with received files and the image viewer (D300, D301).
+- **What failed**: `enter` in the question "delete this message?" of a
+  thread panel deleted nothing.
+- **Cause**: the new key that opens a message's image had a key context
+  of its own for thread panels, which did not know of the question, so
+  the key went to the message behind it.
+- **Bug**: none on master; it needs both changes.
+- **Follow-up**: the key uses the keymap's one context for a thread's
+  rows, `THREAD_ROW`, which excludes the question.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, forwarding a message with a spoiler to a room not opened yet
+
+- **Check**: `kyubi-ui`'s
+  `view_tests::forward::a_spoiler_is_not_shown_by_forwarding_it`, run in
+  the cloud container.
+- **Change under test**: forwarding messages (D252).
+- **What failed**: a message with a spoiler was refused in a room whose
+  composer reads Markdown, and would hide it again.
+- **Cause**: a room's settings are read when it is first opened, so
+  right after opening it the composer was taken for one without
+  Markdown.
+- **Bug**: none on master; fixed before the first commit of the code.
+- **Follow-up**: a text waits until the room's settings are read.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two tests of sends that failed, beside the retries, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `message_edits::taking_back_what_waits_sends_nothing` and a test that
+  a start alone sends nothing, in a cloud container, on a merge.
+- **Change under test**: what was not sent (D251), merged with the send
+  queue's own retries (D320).
+- **What failed**: more requests than the tests allowed.
+- **Cause**: they expected what failed on the way to wait for the user,
+  and the account now sends it again after a delay and at its first step
+  into `Syncing`. The bar over the composer said the same thing.
+- **Bug**: none; the two were never on `master` together.
+- **Follow-up**: the bar says when Kyubi keeps trying, the tests set the
+  delays, and one holds that a send goes by itself.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, forwarding under the accessibility contract, slip
+
+- **Check**: the contract every view test's frames are held to (D400),
+  in a cloud container, on a merge: 17 tests of `view_tests/forward.rs`.
+- **Change under test**: forwarding a message (D252), whose room list is
+  the quick switcher's.
+- **What failed**: "the focus on TextInput "Filter rooms" says nothing
+  of the selected ListBoxOption".
+- **Cause**: `Palette::chosen_name` asked for the switcher's own listing
+  where it meant any listing of places.
+- **Bug**: none; it was never on `master`.
+- **Follow-up**: it asks `Listing::lists_places`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `key_pool_decrypts_for_another_account_of_the_profile`, slip
+
+- **Check**: end-to-end test (T1a), run in a cloud container before the
+  landing.
+- **Change under test**: deleting messages (D250).
+- **What failed**: "an unconfirmed deletion of a pooled row is refused":
+  it was, but as a send to confirm (`ConfirmSend`).
+- **Cause**: the account asked its send-as check before the key pool's
+  question, as replies did until B57 was fixed: a session could count as
+  confirmed by a deletion that is then refused.
+- **Bug**: none; it was never on `master`.
+- **Follow-up**: a deletion asks the key pool first
+  (`check_and_change`), and again under the permit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `message_edits::a_thread_s_row_is_changed`
+
+- **Check**: integration test of `kyubi-matrix`.
+- **Change under test**: editing messages (D250), fitted to read-only
+  rooms (D350).
+- **What failed**: deleting a row that a thread does not hold was
+  refused as held back instead of as no such row.
+- **Cause**: the test's own settings route answers the settings it names
+  and `None` for any other, and the new gate rightly refuses while it
+  cannot read `composer.read_only`.
+- **Bug**: none.
+- **Follow-up**: the route answers that setting too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the read-only gate's tests hang when their server goes
+
+- **Check**: `kyubi-matrix`'s `it` tests, run by two other threads on a
+  merge with this branch; then 60 runs of `read_only::`, four at a time.
+- **Change under test**: the branch of D350 and D351.
+- **What failed**: a test of `tests/read_only.rs` spun on one core and
+  never ended, in 1 of the 60 runs.
+- **Cause**: wiremock's `MockServer` waits for a lock in its drop,
+  inside one poll, and tokio no longer serves a poll that has used up
+  its budget. The unpin test hung the same way.
+- **Bug**: none in kyubi.
+- **Follow-up**: each of these tests drops its server in a fresh poll
+  (`Rooms::end`): 0 of 400 runs hung.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the a11y tier on Windows after a landing, bug
+
+- **Check**: `gui-windows` of `ci.yml` on master at `8586d960`, run
+  51213287486, which no landing waits for.
+- **Change under test**: none that reaches it; the same commit had
+  passed the same job before it landed (run 51205690004).
+- **What failed**: `a11y::every_view_meets_the_accessibility_contract`:
+  "which-key: no \"Pending keys\" status with hints after `g`".
+- **Cause**: a timer that Windows fired a fraction of a millisecond
+  early, and an overlay that then judged by another clock and did not
+  look again.
+- **Bug**: [B346](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit. The run's log does not
+  show the timer, so the cause rests on the code and on a measurement of
+  such timers on the same kind of machine.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the endpoint's test of keys left waiting, slip
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, run by another feature's
+  session on a merge of the waiting landings.
+- **Change under test**: the fix of [B346](bug-ledger.md).
+- **What failed**: the last assert, "left [], right [Ok(Made)]", three
+  times of three.
+- **Cause**: the test leaves `f8` waiting and expected GPUI's one second
+  to end the wait. The list of pending keys, which never opened under
+  the test's clock before the fix, opens now and holds the sequence, as
+  it always did in the app. Only `kyubi-ui`'s tests had been run before
+  the landing was asked for.
+- **Bug**: none; the test now ends the wait with a key that is not part
+  of the sequence.
+- **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
+  before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.

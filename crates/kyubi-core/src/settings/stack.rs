@@ -65,6 +65,31 @@ pub open spec fn some_policy_block(input: Seq<LayerModel>) -> bool {
     exists|i: int| 0 <= i < input.len() && policy_block(#[trigger] input[i])
 }
 
+/// SR-25. Whether a layer has a depth where its scope has no chain. Only the
+/// profile chain and the space chain have places to count; a layer of any
+/// other scope has depth 0.
+pub open spec fn stray_depth(layer: LayerModel) -> bool {
+    layer.key.depth != 0 && !(layer.key.scope is Profile || layer.key.scope is Space)
+}
+
+/// SR-25. Whether some layer has a depth its scope does not use.
+pub open spec fn some_stray_depth(input: Seq<LayerModel>) -> bool {
+    exists|i: int| 0 <= i < input.len() && stray_depth(#[trigger] input[i])
+}
+
+/// SR-26. Whether a policy layer has a source that is no policy: only the
+/// user's lock file, the machine policy file and the derived policy values
+/// are.
+pub open spec fn stray_policy(layer: LayerModel) -> bool {
+    layer.key.scope is Policy && !(layer.key.source is File || layer.key.source is MachinePolicy
+        || layer.key.source is Derived)
+}
+
+/// SR-26. Whether some policy layer has a source that is no policy.
+pub open spec fn some_stray_policy(input: Seq<LayerModel>) -> bool {
+    exists|i: int| 0 <= i < input.len() && stray_policy(#[trigger] input[i])
+}
+
 /// SR-13. Whether a layer belongs to the context the chain was walked for. A
 /// space layer's table is the space of the chain entry its `depth` names,
 /// and a room layer's table is the room the chain was walked from. Other
@@ -114,7 +139,7 @@ pub open spec fn pins_match(input: Seq<LayerModel>, chain: ChainModel) -> bool {
         )
 }
 
-/// SR-0, SR-13. Why a list of layers is refused, taking the checks in the
+/// SR-0, SR-13, SR-25, SR-26. Why a list of layers is refused, taking the checks in the
 /// order of [`StackError`]'s variants, or `None` when it is accepted. The
 /// answer does not depend on the order the layers are listed in (SR-9).
 pub open spec fn first_error(input: Seq<LayerModel>, chain: ChainModel) -> Option<StackError> {
@@ -128,6 +153,10 @@ pub open spec fn first_error(input: Seq<LayerModel>, chain: ChainModel) -> Optio
         Some(StackError::ChainMismatch)
     } else if !pins_match(input, chain) {
         Some(StackError::PinMismatch)
+    } else if some_stray_depth(input) {
+        Some(StackError::StrayDepth)
+    } else if some_stray_policy(input) {
+        Some(StackError::StrayPolicy)
     } else {
         None
     }
@@ -165,13 +194,14 @@ pub open spec fn is_stack_of(s: Seq<Placed>, input: Seq<LayerModel>, chain: Chai
 }
 
 /// What holds of every stack [`LayerStack::new`] accepted: the conditions of
-/// SR-0 and SR-13, over the stack's model.
+/// SR-0, SR-13 and SR-25, over the stack's model.
 pub open spec fn well_formed(s: Seq<Placed>, chain: ChainModel) -> bool {
     &&& strictly_ordered(s)
     &&& trust_derived(s, chain)
     &&& forall|r: int| 0 <= r < s.len() ==> !policy_block((#[trigger] s[r]).layer)
     &&& forall|r: int| 0 <= r < s.len() ==> !repeats_key((#[trigger] s[r]).layer.entries)
     &&& forall|r: int| 0 <= r < s.len() ==> bound((#[trigger] s[r]).layer, chain)
+    &&& forall|r: int| 0 <= r < s.len() ==> !stray_depth((#[trigger] s[r]).layer)
 }
 
 /// The stack of the layers `input` taken in the order `order`, with the
@@ -231,6 +261,10 @@ pub enum StackError {
     /// The chain says a pin selected a hop, and the layers hold no matching
     /// `settings_parent` entry.
     PinMismatch,
+    /// A layer whose scope has no chain has a depth other than 0.
+    StrayDepth,
+    /// A policy layer comes from a source that is no policy.
+    StrayPolicy,
 }
 
 /// The layers of one context in application order, each with its derived
@@ -276,8 +310,11 @@ impl LayerStack {
     /// It returns `Ok` exactly when no two layers share
     /// `(scope, depth, condition, source)`, no layer defines a key twice, no
     /// policy layer holds a condition block, every space and room layer
-    /// belongs to the chain's context, and every hop the chain says a pin
-    /// selected matches the `settings_parent` entry in the layers (SR-13).
+    /// belongs to the chain's context, every hop the chain says a pin
+    /// selected matches the `settings_parent` entry in the layers (SR-13),
+    /// every layer of a scope other than `profile` and `space` has depth 0
+    /// (SR-25), and every policy layer comes from the user's lock file, the
+    /// machine policy file or the derived values (SR-26).
     /// The result holds the same layers, sorted scope-major (SR-7), each
     /// with the trust `spec_trusted` gives it (SR-13). SR-9: the result
     /// does not depend on the order the layers were listed in.
@@ -291,6 +328,24 @@ impl LayerStack {
             r matches Err(e) ==> first_error(layers_model(layers@), chain@) == Some(e),
             r matches Ok(stack) ==> is_stack_of(stack@, layers_model(layers@), chain@)
                 && well_formed(stack@, chain@) && stack.chain() == chain@,
+            // SR-25. A layer of a scope without a chain has no depth.
+            r is Ok ==> forall|i: int|
+                0 <= i < layers@.len() ==> (#[trigger] layers@[i]).key.depth == 0
+                    || layers@[i].key.scope is Profile || layers@[i].key.scope is Space,
+            r matches Err(e) && e is StrayDepth ==> exists|i: int|
+                0 <= i < layers@.len() && (#[trigger] layers@[i]).key.depth != 0 && (
+                layers@[i].key.scope is Default || layers@[i].key.scope is Application
+                    || layers@[i].key.scope is Account || layers@[i].key.scope is Room
+                    || layers@[i].key.scope is Session || layers@[i].key.scope is Policy),
+            // SR-26. A policy layer has one of the three policy sources.
+            r is Ok ==> forall|i: int|
+                0 <= i < layers@.len() && (#[trigger] layers@[i]).key.scope is Policy ==> (
+                layers@[i].key.source is File || layers@[i].key.source is MachinePolicy
+                    || layers@[i].key.source is Derived),
+            r matches Err(e) && e is StrayPolicy ==> exists|i: int|
+                0 <= i < layers@.len() && (#[trigger] layers@[i]).key.scope is Policy && (
+                layers@[i].key.source is BuiltIn || layers@[i].key.source is Sync
+                    || layers@[i].key.source is CommandLine || layers@[i].key.source is Session),
     {
         let ghost input = layers_model(layers@);
         let Some(order) = sorted_order(&layers) else {
@@ -307,6 +362,16 @@ impl LayerStack {
         }
         if !pins_confirmed(&layers, chain) {
             return Err(StackError::PinMismatch);
+        }
+        if any_stray_depth(&layers) {
+            return Err(StackError::StrayDepth);
+        }
+        if any_stray_policy(&layers) {
+            proof {
+                let i = choose|i: int| 0 <= i < input.len() && stray_policy(#[trigger] input[i]);
+                assert(input[i].key == layers@[i].key);
+            }
+            return Err(StackError::StrayPolicy);
         }
         let mut trust: Vec<bool> = Vec::new();
         let mut i: usize = 0;
@@ -328,6 +393,11 @@ impl LayerStack {
         }
         proof {
             lemma_placed_is_well_formed(input, trust@, order@, chain@);
+            assert forall|i: int| 0 <= i < layers@.len() implies !stray_depth(
+                (#[trigger] layers@[i])@,
+            ) && !stray_policy(layers@[i]@) by {
+                assert(input[i] == layers@[i]@);
+            }
         }
         Ok(LayerStack { layers, order, trust, ghost_chain: Ghost(chain@) })
     }
@@ -547,6 +617,10 @@ proof fn lemma_inv_survives_new_entries(
     }
     assert forall|i: int| 0 <= i < after.len() implies !policy_block(#[trigger] after[i]) by {
         assert(!policy_block(input[i]));
+    }
+    assert forall|i: int| 0 <= i < after.len() implies !stray_depth(#[trigger] after[i])
+        && !stray_policy(after[i]) by {
+        assert(!stray_depth(input[i]) && !stray_policy(input[i]));
     }
     assert forall|i: int| 0 <= i < after.len() implies bound(#[trigger] after[i], chain) by {
         assert(bound(input[i], chain));
@@ -804,6 +878,62 @@ fn any_policy_block(layers: &Vec<Layer>) -> (found: bool)
         }
         proof {
             assert(!policy_block(input[i as int]));
+        }
+        i += 1;
+    }
+    false
+}
+
+/// SR-25. Whether some layer has a depth its scope does not use.
+fn any_stray_depth(layers: &Vec<Layer>) -> (found: bool)
+    ensures
+        found == some_stray_depth(layers_model(layers@)),
+{
+    let ghost input = layers_model(layers@);
+    let mut i: usize = 0;
+    while i < layers.len()
+        invariant
+            i <= layers@.len(),
+            input == layers_model(layers@),
+            forall|k: int| 0 <= k < i ==> !stray_depth(#[trigger] input[k]),
+        decreases layers@.len() - i,
+    {
+        let key = &layers.as_slice()[i].key;
+        if key.depth != 0 && !matches!(key.scope, Scope::Profile | Scope::Space) {
+            proof {
+                assert(stray_depth(input[i as int]));
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// SR-26. Whether some policy layer has a source that is no policy.
+fn any_stray_policy(layers: &Vec<Layer>) -> (found: bool)
+    ensures
+        found == some_stray_policy(layers_model(layers@)),
+{
+    let ghost input = layers_model(layers@);
+    let mut i: usize = 0;
+    while i < layers.len()
+        invariant
+            i <= layers@.len(),
+            input == layers_model(layers@),
+            forall|k: int| 0 <= k < i ==> !stray_policy(#[trigger] input[k]),
+        decreases layers@.len() - i,
+    {
+        let key = &layers.as_slice()[i].key;
+        if matches!(key.scope, Scope::Policy)
+            && !matches!(
+            key.source,
+            Source::File | Source::MachinePolicy | Source::Derived
+        ) {
+            proof {
+                assert(stray_policy(input[i as int]));
+            }
+            return true;
         }
         i += 1;
     }

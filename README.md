@@ -149,7 +149,7 @@ change.
 
 ### Modular features and MSCs
 
-Five feature modules are built and linked by default behind
+Six feature modules are built and linked by default behind
 `kyubi-feature-api`'s runtime gates (build, user flag, server
 capability, room power levels, and egress policy), alongside a generic
 fallback renderer and source viewer for unclaimed events:
@@ -161,6 +161,7 @@ fallback renderer and source viewer for unclaimed events:
 | `kyubi-feature-polls` | Polls (MSC3381), inline renderer, voting, creation dialog, encrypted poll support | Built and tested |
 | `kyubi-feature-pins` | Pinned events (`m.room.pinned_events`) and pinned-events list | Built and tested |
 | `kyubi-feature-reporting` | Reporting rooms, users, and events (MSC4151, MSC4260, MSC4277) | Built and tested |
+| `kyubi-feature-broadcast` | Sending one message to several rooms (`/broadcast`), chosen in a picker or by what is open | Built and tested |
 
 Core timeline support also includes replies, edits, reactions, rich text
 with `matrix:` and `matrix.to` links, avatars, a filterable member list
@@ -262,7 +263,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, five `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |

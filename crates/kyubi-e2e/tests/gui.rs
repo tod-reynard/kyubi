@@ -1251,6 +1251,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     poll_dialog(&ctl);
     report_from_timeline_and_members(&ctl, &fixture);
     pins_and_the_event_panel(&ctl, &fixture);
+    several_rooms(&ctl, &fixture);
     recovery_key_field(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
@@ -1613,6 +1614,89 @@ fn selected_entry_text(list: &Value) -> Option<String> {
         .find(|e| e["reference"] == selected)
         .and_then(|e| e["text"].as_str())
         .map(str::to_owned)
+}
+
+/// One message to rooms of two accounts (the broadcast module; D132). With
+/// a draft in account 1's `general`, `broadcast::Open` lists the rooms with
+/// `general` alone ticked. The filter finds `planning` under both accounts,
+/// and account 2's is ticked. Sending asks first, naming each account's
+/// count, and nothing has left the composer until the answer. After it,
+/// `peer-a` reads the text in `general` from `kyubi-a` and in `planning`
+/// from `kyubi-b`, and the log names the steps.
+fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
+    let room_of_two = |flow: &Value| {
+        let rows = flow["rows"].as_array()?;
+        let second = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r["kind"] == "account")
+            .nth(1)?
+            .0;
+        rows.iter()
+            .enumerate()
+            .skip(second)
+            .find(|(_, r)| r["kind"] == "room" && r["barred"].is_null())
+            .map(|(at, _)| at)
+    };
+    let staged = |s: &Value, stage: &str| {
+        let flow = &s["broadcast"]["flow"];
+        (flow["stage"] == stage).then(|| flow.clone())
+    };
+    let within = Duration::from_secs(30);
+
+    open_room(ctl, 1, "general", "navigator::OpenTab");
+    focus_room(ctl, 1, "general");
+    let seen = last_log_seq(ctl);
+    let text = format!("to several rooms {}", fixture.run_id);
+    let chars = text.chars().count() as u64;
+    ctl.act("timeline::FocusComposer", None);
+    ctl.run(&["type", &text]);
+    ctl.act("broadcast::Open", None);
+    let flow = ctl.until("the list of rooms", within, |s| staged(s, "picking"));
+    assert_eq!(
+        flow["accounts"],
+        json!([{ "account": "acct:1", "rooms": 1 }]),
+        "the composer's own room alone"
+    );
+
+    ctl.run(&["type", "planning"]);
+    let row = ctl.until("planning through account 2", within, |s| {
+        room_of_two(&staged(s, "picking")?)
+    });
+    ctl.act("broadcast::Press", Some(json!({ "row": row })));
+    let both = json!([
+        { "account": "acct:1", "rooms": 1 },
+        { "account": "acct:2", "rooms": 1 },
+    ]);
+    ctl.until("a room of each account", within, |s| {
+        (staged(s, "picking")?["accounts"] == both).then_some(())
+    });
+    ctl.act("broadcast::Send", None);
+    let asked = ctl.until("the question", within, |s| staged(s, "asking"));
+    assert_eq!(asked["accounts"], both);
+    let kept =
+        timeline_in(&ctl.snapshot(), "acct:1", "general").and_then(|t| t["draft_chars"].as_u64());
+    assert_eq!(kept, Some(chars), "the draft is kept until the answer");
+
+    ctl.act("broadcast::Confirm", None);
+    ctl.until("the end of the run", Duration::from_secs(60), |s| {
+        let left = &s["broadcast"];
+        let draft = timeline_in(s, "acct:1", "general")?["draft_chars"].as_u64()?;
+        (left["flow"].is_null() && left["run"].is_null() && draft == 0).then_some(())
+    });
+    for (room, from) in [("general", "user:kyubi-a"), ("planning", "user:kyubi-b")] {
+        let read = ctl.run(&["peer", "peer-a", "wait", room, &text, "--timeout", "60s"]);
+        assert_eq!(read["from"], from, "in {room}");
+    }
+    assert_eq!(
+        log_names_since(ctl, seen, &["broadcast."]),
+        [
+            "broadcast.planned",
+            "broadcast.step",
+            "broadcast.step",
+            "broadcast.done"
+        ]
+    );
 }
 
 /// Pinning through `kyubi-ctl`, and an event the timeline has not loaded
@@ -3337,14 +3421,18 @@ fn nav_entry<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a V
 /// What a room entry's label says of its badge, from the snapshot's
 /// `unread`, `count` and `mentions` (`labels::entry_label`).
 fn badge_text(entry: &Value) -> String {
-    if entry["unread"] == true {
-        format!(
-            "{} unread, {} mentions",
-            entry["count"].as_u64().unwrap_or_default(),
-            entry["mentions"].as_u64().unwrap_or_default()
-        )
-    } else {
-        "nothing unread".to_owned()
+    let number = |key: &str| entry[key].as_u64().unwrap_or_default();
+    if entry["unread"] != true {
+        return "nothing unread".to_owned();
+    }
+    let unread = match number("count") {
+        0 => "unread".to_owned(),
+        count => format!("{count} unread"),
+    };
+    match number("mentions") {
+        0 => unread,
+        1 => format!("{unread}, 1 mention"),
+        mentions => format!("{unread}, {mentions} mentions"),
     }
 }
 
@@ -3643,6 +3731,45 @@ fn status_line(ctl: &Ctl) -> String {
         .map_or_default(|n| a11y::label(n).to_owned())
 }
 
+/// `/broadcast --group` in a thread's composer (D132): the thread, whose
+/// root is `root`, and its room's timeline are the tabs of one group, so the
+/// text goes to each once: as a reply in the thread, after `earlier`, and as
+/// an ordinary message in the room. One account sends, so nothing is asked.
+fn to_the_tab_group(ctl: &Ctl, fixture: &Fixture, root: &str, earlier: &str) {
+    let text = format!("to the tab group {}", fixture.run_id);
+    let command = format!("/broadcast --group {text}");
+    ctl.run(&["type", &command]);
+    let chars = command.chars().count() as u64;
+    ctl.until("the command", Duration::from_secs(10), |s| {
+        (thread_showing(s, root)?["draft_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("composer::Send", None);
+    let of_text = |model: &Value| {
+        model["rows"]
+            .as_array()
+            .map_or(0, |rows| rows.iter().filter(|r| r["text"] == *text).count())
+    };
+    ctl.until("the text in the thread", Duration::from_secs(60), |s| {
+        let thread = thread_showing(s, root)?;
+        let done = s["broadcast"]["run"].is_null() && s["broadcast"]["unsent"].is_null();
+        (done
+            && of_text(thread) == 1
+            && row(thread, earlier).is_some()
+            && thread["draft_chars"] == 0)
+            .then_some(())
+    });
+    ctl.run(&[
+        "peer",
+        "peer-a",
+        "wait",
+        "general",
+        &text,
+        "--timeout",
+        "60s",
+    ]);
+    assert_eq!(status_line(ctl), "Sent to 2 rooms");
+}
+
 /// The names of the thread events in the app's log outline after record
 /// `seen`, by name alone (D22).
 fn thread_events_after(ctl: &Ctl, seen: u64) -> Vec<String> {
@@ -3780,6 +3907,7 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
                 .then(|| thread.clone())
         },
     );
+    to_the_tab_group(&ctl, &fixture, &first, &answer);
     if replied["subscription_offered"] == true && replied["subscription"] != "subscribed" {
         ctl.act("threads::ToggleSubscription", None);
         ctl.until("the thread subscribed", Duration::from_secs(30), |s| {

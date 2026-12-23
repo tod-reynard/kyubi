@@ -18,7 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
 
-use super::super::{PanelKind, Workspace};
+use super::super::{PanelKind, SettingsOf, Workspace};
 use super::{Joined, workspace, workspace_of};
 use crate::actions;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
@@ -113,6 +113,7 @@ fn a_new_tab_lists_what_opens_and_opens_a_room_in_its_place(cx: &mut TestAppCont
         offered,
         vec![
             ("timeline", Some(1), Some(1), "general"),
+            ("notifications", None, None, "Inbox"),
             ("settings", None, None, "Settings"),
             ("account_manager", None, None, "Accounts"),
             ("log", None, None, "Log"),
@@ -171,7 +172,7 @@ fn a_new_tab_opens_the_settings_in_its_place(cx: &mut TestAppContext) {
     cx.dispatch_action(actions::palette::Confirm);
     cx.run_until_parked();
     let (_, kind, at, at_index) = focused(&workspace, cx);
-    assert_eq!(kind, PanelKind::Settings(None));
+    assert_eq!(kind, PanelKind::Settings(SettingsOf::Window));
     assert_eq!((at, at_index), (group, index));
 
     // Settings are open now, so the next new tab leaves them out.

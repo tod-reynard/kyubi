@@ -78,6 +78,8 @@ use super::{AccountState, StepModel};
 #[cfg(verus_only)]
 use super::{SyncReport, spec_signed_out, spec_step, spec_syncs_or_sends};
 use crate::egress::NetworkPolicy;
+#[cfg(verus_only)]
+use crate::send_queue::spec_switches_on;
 use vstd::prelude::*;
 
 verus! {
@@ -766,6 +768,23 @@ pub proof fn lemma_as16_only_a_response_brings_sync_back_among_all_edges(
         spec_edge(state, edge) is Syncing,
     ensures
         edge == EdgeModel::Step(StepModel::Response),
+{
+}
+
+/// SQ-4 over the wider machine (component 99, D320). The steps that ask for
+/// the account's send queue to be switched on: the sync service's `Running`
+/// for an account that starts, and a sync response for one that starts, is
+/// offline or stopped on an error. No other report, rejected token, stop,
+/// unlock, bridge report, pause, resume, server check or login does, from
+/// any state. So the shell need ask `switches_on` after those two steps
+/// alone.
+pub proof fn lemma_sq4_the_steps_that_switch_the_queue_on(state: AccountState, edge: EdgeModel)
+    ensures
+        spec_switches_on(state, spec_edge(state, edge)) <==> {
+            ||| state is Starting && edge == EdgeModel::Step(StepModel::Sync(SyncReport::Running))
+            ||| (state is Starting || state is Offline || state is Error) && edge
+                == EdgeModel::Step(StepModel::Response)
+        },
 {
 }
 

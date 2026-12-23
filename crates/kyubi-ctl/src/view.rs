@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot,
+    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -305,7 +305,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             report,
             reply_to,
             confirm,
+            editing,
+            deletion,
+            unsent,
             send_as,
+            read_only,
+            paste,
             link,
             poll,
             attachment,
@@ -319,7 +324,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("account", account.clone())
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .flag("read-only", *read_only)
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
+                .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
                 .attr_opt("reply-to", reply_to.clone());
@@ -360,12 +367,30 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr_opt("by", confirm.by.clone()),
                 );
             }
+            if let Some(deletion) = deletion {
+                panel = panel.child(
+                    Node::new("alertdialog", deletion.text.clone())
+                        .attr("delete", deletion.row.clone())
+                        .flag("unsent", deletion.unsent)
+                        .attr_opt(
+                            "reason",
+                            deletion.reason_chars.map(|n| format!("{n} chars")),
+                        ),
+                );
+            }
+            if let Some(unsent) = unsent {
+                panel = panel.child(unsent_node(unsent));
+            }
             if let Some(send_as) = send_as {
                 panel = panel.child(
                     Node::new("alertdialog", send_as.text.clone())
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(question) = paste {
+                panel =
+                    panel.child(Node::new("alertdialog", question.clone()).attr("asks", "paste"));
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
@@ -441,6 +466,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         }
         PanelModel::Settings {
             account,
+            room,
+            resetting,
             targets,
             format,
             notice,
@@ -460,6 +487,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             let mut panel = panel
                 .attr_opt("account", account.clone())
+                .attr_opt("room", room.clone())
+                .flag("resetting", *resetting)
                 .attr("format", format.clone())
                 .flag("editing", *editing)
                 .attr("draft", format!("{draft_chars} chars"))
@@ -585,7 +614,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             mark,
             count,
             mentions,
+            editing,
+            deletion,
+            unsent,
             send_as,
+            read_only,
+            paste,
             link,
         } => {
             let mut panel = panel
@@ -593,6 +627,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("thread", thread.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("editing", editing.clone())
+                .flag("read-only", *read_only)
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
@@ -612,12 +648,30 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
             }
+            if let Some(deletion) = deletion {
+                panel = panel.child(
+                    Node::new("alertdialog", deletion.text.clone())
+                        .attr("delete", deletion.row.clone())
+                        .flag("unsent", deletion.unsent)
+                        .attr_opt(
+                            "reason",
+                            deletion.reason_chars.map(|n| format!("{n} chars")),
+                        ),
+                );
+            }
+            if let Some(unsent) = unsent {
+                panel = panel.child(unsent_node(unsent));
+            }
             if let Some(send_as) = send_as {
                 panel = panel.child(
                     Node::new("alertdialog", send_as.text.clone())
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(question) = paste {
+                panel =
+                    panel.child(Node::new("alertdialog", question.clone()).attr("asks", "paste"));
             }
             panel
         }
@@ -664,6 +718,71 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::Search {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            query,
+            state,
+            found,
+            looked,
+            unreadable,
+            older,
+            results,
+            selected,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr_opt("room", room.clone())
+                .attr("query", query.clone())
+                .attr("state", state.clone())
+                .attr("found", found.to_string())
+                .attr("looked", looked.to_string())
+                .attr("unreadable", unreadable.to_string())
+                .attr("older", older.clone())
+                .attr_opt("selected", selected.clone());
+            for result in results {
+                let mut item = Node::new("listitem", result.reference.clone())
+                    .with_ref(result.reference.clone())
+                    .attr("room", result.room.clone())
+                    .attr_opt("sender", result.sender.clone())
+                    .attr("time", result.time.to_string())
+                    .attr_opt("has", result.has.clone())
+                    .flag("selected", selected.as_ref() == Some(&result.reference));
+                item.text = Some(result.text.clone());
+                panel = panel.child(item);
+            }
+            panel
+        }
+        PanelModel::RoomInfo {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            state,
+            topic,
+            has_address,
+            joined,
+            invited,
+            encrypted,
+            join_rule,
+            history,
+            role,
+            version,
+        } => panel
+            .attr("account", account.clone())
+            .attr("room", room.clone())
+            .attr("state", state.clone())
+            .attr_opt("topic", topic.clone())
+            .flag("address", *has_address)
+            .attr("joined", joined.to_string())
+            .attr("invited", invited.to_string())
+            .attr_opt("encrypted", encrypted.map(|e| e.to_string()))
+            .attr_opt("join_rule", join_rule.clone())
+            .attr_opt("history", history.clone())
+            .attr_opt("role", role.clone())
+            .attr_opt("version", version.clone()),
         PanelModel::Event {
             account,
             account_label: _,
@@ -837,6 +956,41 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .flag("encrypted", *encrypted)
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
+        PanelModel::Inbox {
+            filter,
+            show_read,
+            waiting,
+            rows,
+            selected,
+            asking,
+        } => {
+            let mut list = Node::new("listbox", "inbox rows");
+            for (at, row) in rows.iter().enumerate() {
+                list = list.child(
+                    Node::new("option", row.name.clone())
+                        .flag("selected", *selected == Some(at))
+                        .attr("kind", row.kind.clone())
+                        .attr("account", row.account.clone())
+                        .attr("room", row.room.clone())
+                        .attr_opt("message", row.message.map(|n| n.to_string()))
+                        .attr_opt("text", row.text.clone())
+                        .attr_opt("unread", (row.unread > 0).then(|| row.unread.to_string()))
+                        .flag("mention", row.mention)
+                        .flag("thread", row.thread)
+                        .flag("read", row.read),
+                );
+            }
+            let mut panel = panel
+                .attr("filter", filter.clone())
+                .flag("show_read", *show_read)
+                .attr("waiting", waiting.to_string())
+                .child(list);
+            if let Some(rooms) = asking {
+                panel = panel
+                    .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
+            }
+            panel
+        }
         PanelModel::Log {
             query,
             malformed,
@@ -895,6 +1049,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             recovery_entry_open,
             recovery_task,
             clipboard,
+            reset,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -904,6 +1059,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.clone())
                 .attr_opt("recovery_task", recovery_task.clone())
                 .attr_opt("clipboard", clipboard.clone());
+            if let Some(reset) = reset {
+                panel = panel.child(
+                    Node::new("reset", reset.stage.clone())
+                        .attr_opt("question", reset.question.clone())
+                        .attr_opt("said", reset.said.clone())
+                        .attr("safer", reset.safer.join(" "))
+                        .attr("offers", reset.offers.join(" "))
+                        .flag("approval", reset.approval),
+                );
+            }
             for flow in flows {
                 let mut item = Node::new("listitem", flow.reference.clone())
                     .with_ref(flow.reference.clone())
@@ -1324,4 +1489,12 @@ pub(crate) fn snapshot(
         return Ok(out);
     }
     serde_json::to_value(&snap).map_err(failed)
+}
+
+/// What holds back the sends of a panel's room.
+fn unsent_node(unsent: &UnsentSnapshot) -> Node {
+    Node::new("status", String::new())
+        .attr("not_sent", unsent.what.clone())
+        .attr("failure", unsent.failure.clone())
+        .flag("retried", unsent.retried)
 }

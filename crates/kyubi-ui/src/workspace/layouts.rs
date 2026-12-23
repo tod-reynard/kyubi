@@ -17,6 +17,7 @@ use kyubi_core::layout::{
     Visibility, WEIGHT_TOTAL,
 };
 
+use super::send_as::PendingSend;
 use super::{PanelKind, Workspace};
 use crate::palette::Listing;
 use crate::views::ViewKind;
@@ -202,8 +203,8 @@ impl Workspace {
     /// Swaps in a loaded workspace. Its panels are numbered afresh (LT-12),
     /// so no panel number of the old workspace means anything in it: the
     /// state the shell keeps by panel number is dropped, except that the
-    /// focused timeline's composer and selection go to the panel the core
-    /// carried it into, so its draft survives.
+    /// focused timeline's composer, selection, and open edit or deletion go
+    /// to the panel the core carried it into, so its draft survives.
     pub(super) fn replace_layout(
         &mut self,
         layout: Layout,
@@ -217,6 +218,7 @@ impl Workspace {
                     facts,
                     self.composers.remove(&old.raw()),
                     self.timeline_ui.remove(&old.raw()),
+                    self.edits.take(old.raw()),
                 )
             }),
             _ => None,
@@ -229,15 +231,19 @@ impl Workspace {
         let _live = self.layout.focus_group(focus);
         self.forget_panels(cx);
         let now = self.layout.focused_panel();
-        if let Some((facts, composer, ui)) = carried
+        if let Some((facts, composer, ui, edits)) = carried
             && self.layout.facts(now) == Some(facts)
         {
             if let Some(composer) = composer {
                 self.composers.insert(now.raw(), composer);
             }
-            if let Some(ui) = ui {
+            if let Some(mut ui) = ui {
+                if let Some(PendingSend::Change { at, .. }) = &mut ui.send_confirm {
+                    at.panel = now;
+                }
                 self.timeline_ui.insert(now.raw(), ui);
             }
+            self.edits.put(now, edits, cx);
         }
         self.layout_changed(cx);
         self.status = None;
@@ -255,11 +261,13 @@ impl Workspace {
         self.focus_handles.clear();
         self.composers.clear();
         self.timeline_ui.clear();
+        self.edits.clear();
         self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
+        self.end_searches(|_| false);
         self.receipts.forget_panels();
         self.keep_pinned(&none);
         self.keep_reports(&none);

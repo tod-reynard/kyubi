@@ -274,9 +274,10 @@ pub open spec fn drops_the_centre(
 /// LT-50 (D110), LT-12, WF-15: the visibility dock `r` has after a load
 /// took the arrangement `m` to `m2` by dropping panels: hidden when the
 /// drops emptied it, shown when it was hidden and focus fell into it, and
-/// otherwise as it was loaded. `close`'s own statement (LT-4) leaves the
-/// docks' visibility free when a group goes; a load leaves none of it to
-/// chance.
+/// otherwise as it was loaded. The second case never arises: since
+/// 2026-12-23 focus leaves an emptied dock for no hidden one (LT-4, B274),
+/// so a load shows no dock that was saved hidden
+/// (`lemma_lt50_a_load_shows_no_dock`).
 pub open spec fn visibility_after_drops(m: LayoutModel, m2: LayoutModel, r: Region) -> Visibility {
     if m.roots.contains_key(r) && !m2.roots.contains_key(r) {
         Visibility::Hidden
@@ -522,20 +523,21 @@ pub open spec fn open_in_place_contract(
     &&& w2 == pushed(w, w2.now, 1, Seq::empty())
 }
 
-/// What `open_thread_tab(from, facts)` leaves when it succeeds and returns
-/// `p`, as `open_thread_tab` states it (LT-43).
+/// What `open_thread_tab(from, facts, replaces)` leaves when it succeeds
+/// and returns `p`, as `open_thread_tab` states it (LT-43).
 pub open spec fn thread_tab_contract(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     from: PanelId,
     facts: PanelFacts,
+    replaces: bool,
     p: PanelId,
 ) -> bool {
     let m = w.now;
     &&& m.info.contains_key(from)
-    &&& thread_tab_post(m, w2.now, from, facts, p, w.next_panel)
+    &&& thread_tab_post(m, w2.now, from, facts, replaces, p, w.next_panel)
     &&& w2 == (if found(m, facts.context) is None {
-        pushed(w, w2.now, 1, entry_seq(thread_tab_closes(m, from, facts)))
+        pushed(w, w2.now, 1, entry_seq(thread_tab_closes(m, from, facts, replaces)))
     } else {
         replaced(w, w2.now)
     })
@@ -893,8 +895,8 @@ impl Layout {
     /// LT-49: when `facts` are not admitted in the workspace's profile
     /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
     /// before any other refusal, and also when the context is open already.
-    /// Otherwise the edit is `open_thread_tab(from, facts)`, with its
-    /// result and its refusals.
+    /// Otherwise the edit is `open_thread_tab(from, facts, replaces)`, with
+    /// its result and its refusals.
     ///
     /// # Errors
     ///
@@ -905,12 +907,13 @@ impl Layout {
         &mut self,
         from: PanelId,
         facts: PanelFacts,
+        replaces: bool,
         homes: &[AccountHome],
     ) -> (r: Result<PanelId, ProfileError>)
         ensures
             match r {
                 Ok(p) => spec_admits(homes@, old(self)@.profile, facts.accounts)
-                    && thread_tab_contract(old(self)@, final(self)@, from, facts, p),
+                    && thread_tab_contract(old(self)@, final(self)@, from, facts, replaces, p),
                 Err(ProfileError::OtherProfile) => {
                     &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
                     &&& final(self)@ == old(self)@
@@ -927,7 +930,7 @@ impl Layout {
         if !admits(homes, self.profile, facts.accounts) {
             return Err(ProfileError::OtherProfile);
         }
-        match self.open_thread_tab(from, facts) {
+        match self.open_thread_tab(from, facts, replaces) {
             Ok(p) => Ok(p),
             Err(e) => Err(ProfileError::Edit(e)),
         }
@@ -2244,6 +2247,7 @@ pub proof fn lemma_lt48_an_adding_edit_keeps_the_profile(
     axis: Axis,
     side: Side,
     a: AcctRef,
+    replaces: bool,
     p: PanelId,
 )
     ensures
@@ -2251,7 +2255,7 @@ pub proof fn lemma_lt48_an_adding_edit_keeps_the_profile(
         insert_contract(w, w2, facts, group, index, p) ==> w2.profile == w.profile,
         split_contract(w, w2, group, axis, side, facts, p) ==> w2.profile == w.profile,
         replace_context_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
-        thread_tab_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
+        thread_tab_contract(w, w2, from, facts, replaces, p) ==> w2.profile == w.profile,
         open_in_place_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
         close_account_contract(w, w2, a) ==> w2.profile == w.profile,
 {
@@ -2447,17 +2451,18 @@ pub proof fn lemma_lt49_a_thread_tab_names_no_new_account(
     w2: WorkspaceModel,
     from: PanelId,
     facts: PanelFacts,
+    replaces: bool,
     p: PanelId,
 )
     requires
         w.wf(),
         w2.wf(),
-        thread_tab_contract(w, w2, from, facts, p),
+        thread_tab_contract(w, w2, from, facts, replaces, p),
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
     let m = w.now;
-    let plan = thread_tab_plan(m, from);
+    let plan = thread_tab_plan(m, from, replaces);
     assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
         facts,
         a,
@@ -2471,7 +2476,7 @@ pub proof fn lemma_lt49_a_thread_tab_names_no_new_account(
                 0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
                 let i = choose|i: int|
                     0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
-                let entries = entry_seq(thread_tab_closes(m, from, facts));
+                let entries = entry_seq(thread_tab_closes(m, from, facts, replaces));
                 lemma_closed_all_names(w.closed, entries, a, i);
                 if exists|k: int|
                     0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a) {

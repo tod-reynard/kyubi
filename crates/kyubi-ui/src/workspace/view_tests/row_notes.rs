@@ -48,7 +48,7 @@ fn timed(mut row: TimelineRow) -> TimelineRow {
 }
 
 /// A source with `shield`, for a row the account decrypted itself.
-fn shielded(shield: Shield) -> Arc<RowSource> {
+pub(in crate::workspace) fn shielded(shield: Shield) -> Arc<RowSource> {
     Arc::new(RowSource {
         original: Some(Arc::from(r#"{"type":"m.room.message"}"#)),
         latest_edit: None,
@@ -59,6 +59,8 @@ fn shielded(shield: Shield) -> Arc<RowSource> {
         image: None,
         file: None,
         utd: None,
+        replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+        unsent: None,
     })
 }
 

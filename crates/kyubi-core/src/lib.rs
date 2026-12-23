@@ -50,13 +50,37 @@
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]). For received files:
-//! what opening a message does, whether the media viewer fetches an image
-//! whole, which body is accepted, and its zoom ([`received`]).
-//! For a room an account is invited to, has joined or has asked to join: what it may do about it,
-//! which way it is left, and what leaving it warns of ([`membership`]).
-//! For the quick switcher and the new-tab panel: which places a query lists,
-//! and in which order ([`switcher`]).
+//! their order and how many are avatars ([`readers`]). For an account's
+//! identity reset: which call comes next, and that the old key backup is
+//! deleted only once the server took the new keys; what else may touch the
+//! account's recovery meanwhile ([`identity_reset`]). For adding an account:
+//! what an add that is not kept undoes and leaves on the server, whether a user
+//! has an account here already, what becomes of the page of a login through the
+//! browser, and what is warned of about a proxy's address ([`add_account`]).
+//! For the inbox: which messages it lists and which count as read, its groups
+//! and their order, the next unread room, and where its selection goes
+//! ([`inbox`]). For the status bar: how long a message stays, whether the bar
+//! and the accounts' routes are drawn, and which accounts are ([`status_bar`]).
+//! For what an account's send queue kept: when it is tried again
+//! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
+//! the notification decision would show, what the account's push rules mean,
+//! and why a message or a room does or does not notify ([`quiet`]). For
+//! received files: what opening a message does, whether the media viewer
+//! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! For a message sent to several rooms: which rooms a flag or the picker names,
+//! through which account each goes, whether the user is asked first, and in
+//! which order they are sent ([`broadcast`]). For a room an account is invited
+//! to, has joined or has asked to join: what it may do about it, which way it
+//! is left, and what leaving it warns of ([`membership`]). Against acting as
+//! the wrong account: what an account may do where it is read-only, and when a
+//! paste asks first ([`wrong_account`]). For the profiles: which one launch
+//! activates, which are active, shown and stopping, and the delays that keep
+//! them apart ([`profiles`]). For the quick switcher and the new-tab panel:
+//! which places a query lists, and in which order ([`switcher`]). For editing
+//! and deleting messages: which message may be edited, from which text, what
+//! becomes of the draft it puts aside, and what may be deleted; what holds back
+//! a room's sends; and what of a message is forwarded, and what becomes of it
+//! in the room it is forwarded to ([`message_edit`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -90,11 +114,15 @@ pub mod account_state;
 
 pub mod action_answer;
 
+pub mod add_account;
+
 pub mod announce;
 
 pub mod appearance;
 
 pub mod attachment;
+
+pub mod broadcast;
 
 pub mod capture;
 
@@ -120,7 +148,11 @@ pub mod id_escape;
 
 pub mod identity;
 
+pub mod identity_reset;
+
 pub mod ids;
+
+pub mod inbox;
 
 pub mod invite;
 
@@ -138,6 +170,10 @@ pub mod logs;
 
 pub mod members;
 
+pub mod message_search;
+
+pub mod message_edit;
+
 pub mod membership;
 
 pub mod navigator;
@@ -151,6 +187,10 @@ pub mod palette;
 pub mod pins;
 
 pub mod poll;
+
+pub mod profiles;
+
+pub mod quiet;
 
 pub mod readers;
 
@@ -172,11 +212,15 @@ pub mod room_tree;
 
 pub mod send;
 
+pub mod send_queue;
+
 pub mod settings_search;
 
 pub mod settle;
 
 pub mod space;
+
+pub mod status_bar;
 
 pub mod storage;
 
@@ -193,5 +237,7 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod wrong_account;
 
 } // verus!

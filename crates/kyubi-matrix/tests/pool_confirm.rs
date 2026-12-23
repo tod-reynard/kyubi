@@ -28,7 +28,8 @@ fn next_action(action: RowAction) -> Option<RowAction> {
         RowAction::ReadReceipt => Some(RowAction::Pin),
         RowAction::Pin => Some(RowAction::Unpin),
         RowAction::Unpin => Some(RowAction::Report),
-        RowAction::Report => None,
+        RowAction::Report => Some(RowAction::Delete),
+        RowAction::Delete => None,
     }
 }
 
@@ -88,6 +89,9 @@ fn asks_under_ask(action: RowAction) -> bool {
         // reporting its sender, "both keep asking". A report of the sender
         // from the row is the core's `Report`.
         RowAction::Unpin => true,
+        // D250: "For a message read with another account's key the same
+        // dialog carries that warning (D46)".
+        RowAction::Delete => true,
         // D46: "Read receipts are unaffected, since an account sends them
         // for messages it cannot read anyway."
         RowAction::ReadReceipt => false,
@@ -124,12 +128,12 @@ fn owner_asks(action: RowAction, row: Provenance, confirm: ConfirmRead) -> bool 
 }
 
 /// KS-41 against Q138's answer: every action, both provenances and every
-/// read, 64 cases, of which the 21 on a pooled row, for an action that
+/// read, 72 cases, of which the 24 on a pooled row, for an action that
 /// asks, under a read that is not `allow` ask first.
 #[test]
 fn ks41_asks_first_over_every_action_row_and_read() {
     let (actions, rows, reads) = (actions(), rows(), reads());
-    assert_eq!((actions.len(), rows.len(), reads.len()), (8, 2, 4));
+    assert_eq!((actions.len(), rows.len(), reads.len()), (9, 2, 4));
     let mut asked = 0_u32;
     for &action in &actions {
         for &row in &rows {
@@ -144,7 +148,7 @@ fn ks41_asks_first_over_every_action_row_and_read() {
             }
         }
     }
-    assert_eq!(asked, 21);
+    assert_eq!(asked, 24);
 }
 
 /// Q138: under `allow` the two actions the question was about, an unpin

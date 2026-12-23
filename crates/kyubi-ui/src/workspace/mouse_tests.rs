@@ -8,11 +8,11 @@
 use eyeball_im::VectorDiff;
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    TestAppContext, VisualTestContext, point, px,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::Root;
-use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, TimelineRow};
+use kyubi_core::layout::{Axis, OpenKind, Side};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -20,7 +20,9 @@ use super::people::tests::person;
 use super::preset_tests::account_one;
 use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
+use super::view_tests::row_notes::shielded;
 use crate::a11y::Pressables;
+use crate::paste_check;
 
 const NONE: Modifiers = Modifiers {
     control: false,
@@ -211,6 +213,45 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
     assert_eq!(selected_text(cx), "", "a click selects nothing");
+}
+
+/// Selected text is copied as the account of the panel it is selected in,
+/// also when the keys are in another account's composer beside it (D351).
+#[gpui::test]
+fn selected_text_is_copied_as_its_panels_account(cx: &mut TestAppContext) {
+    let (ws, cx, p) = room(cx, vec![message_row(6, false)]);
+    let other = ws.update_in(cx, |ws, window, cx| {
+        ws.accounts.push(account_one());
+        let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+        ws.open_room(1, RoomKey(1), beside, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    settle(cx);
+    assert_ne!(other, p);
+    let text = bounds(cx, &format!("text-{p}-6-0"));
+    drag(
+        cx,
+        point(text.left() + px(0.5), text.center().y),
+        point(text.right() - px(1.), text.center().y),
+    );
+    let selected = selected_text(cx);
+    assert_ne!(selected, "");
+    ws.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers[&other].clone();
+        window.focus(&gpui::Focusable::focus_handle(&composer, cx), cx);
+    });
+    settle(cx);
+    assert_eq!(selected_text(cx), selected, "the selection stays");
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    assert_eq!(clipboard(cx), selected);
+    let (own, asked) = ws.update(cx, |ws, cx| {
+        let into = ws.origin(1).expect("the other account");
+        let every = serde_json::json!("other-account");
+        let asked = paste_check::check(&selected, &into, Some(&every), cx);
+        (ws.accounts[0].acct, asked.expect("it asks"))
+    });
+    assert!(asked.is_from(own));
 }
 
 /// A drag goes on into the next message, and neither shows nor copies a
@@ -468,4 +509,54 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     settle(cx);
     assert!(found(cx, &card).is_none());
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
+}
+
+/// B216: a message's buttons stand beside its marks, whether it is pointed
+/// at or selected, in a wide panel and a narrow one, and the shield's
+/// tooltip opens under the pointer.
+#[gpui::test]
+fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
+    let marked = |key, notes: bool| {
+        let mut row = message_row(key, false);
+        row.time = Some(1_765_000_000_000);
+        if notes {
+            row.source = Some(shielded(Shield::Red("unsigned device")));
+            (row.edited, row.pinned) = (true, true);
+        }
+        row
+    };
+    let rows = vec![marked(6, true), marked(7, false), marked(8, true)];
+    let (ws, cx, p) = room(cx, rows);
+    for width in [1400., 700., 420.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        for row in [6, 7, 8] {
+            for selected in [false, true] {
+                ws.update(cx, |ws, cx| {
+                    ws.timeline_ui.entry(p).or_default().selected = selected.then_some(RowKey(row));
+                    ws.list_keys = Some(p);
+                    cx.notify();
+                });
+                let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+                point_at(cx, frame.center());
+                let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                for other in [6, 7, 8] {
+                    let marks = bounds(cx, &format!("row-{p}-{other}-marks"));
+                    assert!(
+                        !buttons.intersects(&marks),
+                        "{width}, row {row}, marks of {other}: {buttons:?} {marks:?}"
+                    );
+                }
+                assert!(buttons.left() >= frame.left(), "inside the panel");
+            }
+        }
+    }
+    let shield = bounds(cx, &format!("row-{p}-8-shield")).center();
+    point_at(cx, shield);
+    assert!(found(cx, "tip").is_none(), "no tooltip yet");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    settle(cx);
+    assert_eq!(with_buttons(cx, p), [8], "its buttons are there too");
+    assert!(found(cx, "tip").is_some(), "the shield's tooltip");
 }

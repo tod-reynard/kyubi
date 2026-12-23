@@ -187,6 +187,22 @@ pub trait Pressable: StatefulInteractiveElement + ParentElement + Sized {
         .pressable(id, click_handler(panel, action))
     }
 
+    /// Whether the keys are on this element of a list whose container keeps
+    /// the focus: its selected state, and, when `chosen`, the claim to be
+    /// the focused element (`aria_active_descendant`), without which a
+    /// screen reader says nothing as the selection moves (B341). One
+    /// element of a window may claim it in a frame; GPUI panics on a second
+    /// in debug builds.
+    #[must_use]
+    fn keys_on(self, chosen: bool) -> Self {
+        let this = self.aria_selected(chosen);
+        if chosen {
+            this.aria_active_descendant()
+        } else {
+            this
+        }
+    }
+
     /// The parts [`Pressable::pressable`] and its siblings share.
     #[must_use]
     fn pressed_as(self, id: SharedString, press: Press, split: Option<Alternative>) -> Self {
@@ -328,6 +344,33 @@ mod tests {
                 out.push((relative, text));
             }
         }
+    }
+
+    /// An element drawn faint asks the theme how faint
+    /// ([`crate::theme::Tokens::fade`]), so that a high-contrast theme draws
+    /// it whole (D400): no other number is given to an element's `opacity`,
+    /// but for what a drag leaves behind in its place.
+    #[test]
+    fn a_faded_element_asks_the_theme() {
+        // Split, so that this file does not hold it.
+        let needle = ["d.opa", "city("].concat();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all = Vec::new();
+        sources(&src, "", &mut all);
+        let mut seen = 0;
+        for (path, text) in all {
+            for (at, _) in text.match_indices(&needle) {
+                let given = text.get(at + needle.len()..).unwrap_or_default();
+                assert!(
+                    given.starts_with("t.fade(")
+                        || given.starts_with("SOURCE_OPACITY")
+                        || given.starts_with("drag::SOURCE_OPACITY"),
+                    "{path} fades an element in every theme"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen >= 4, "the faded elements were read: {seen}");
     }
 
     /// Every click handler of `kyubi-ui` goes through `Pressable`, which

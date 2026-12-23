@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use gpui::{App, Context, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
 
+use super::status_bar::Lead;
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
 use crate::a11y::shortcut;
@@ -39,6 +40,9 @@ pub(super) struct FrameKeys {
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
+    /// Whether the element where the open palette's entries will run is
+    /// drawn: the palette reads the keys it names there itself.
+    palette_target: bool,
     /// A source panel's copy button: `timeline::CopySource`'s.
     copy_source: HashMap<u64, SharedString>,
     /// A start panel's buttons, by name: the keys of each one's action
@@ -58,8 +62,8 @@ pub(super) struct FrameKeys {
     /// The buttons of a timeline's selected message, by name: the keys of
     /// each one's action (`timeline_view::RowButton`).
     row_buttons: HashMap<(u64, &'static str), SharedString>,
-    /// The keys the status line names, each with what it leads to.
-    hints: Vec<(SharedString, &'static str)>,
+    /// The keys the status bar names, each with what it leads to.
+    hints: Vec<(SharedString, Lead)>,
 }
 
 impl FrameKeys {
@@ -109,8 +113,8 @@ impl FrameKeys {
         self.switcher.clone()
     }
 
-    /// The keys the status line names, each with what it leads to.
-    pub(super) fn hints(&self) -> &[(SharedString, &'static str)] {
+    /// The keys the status bar names, each with what it leads to.
+    pub(super) fn hints(&self) -> &[(SharedString, Lead)] {
         &self.hints
     }
 }
@@ -119,7 +123,14 @@ impl Workspace {
     /// The bindings in force for the bound elements a frame draws, each
     /// read from its panel's element in the last frame drawn.
     pub(super) fn frame_keys_now(&self, window: &Window, cx: &App) -> FrameKeys {
-        let mut keys = FrameKeys::default();
+        let palette_target = self.palette.as_ref().is_some_and(|palette| {
+            let at = palette.read(cx).runs_at();
+            at.is_some_and(|at| at.is_rendered(window))
+        });
+        let mut keys = FrameKeys {
+            palette_target,
+            ..FrameKeys::default()
+        };
         for panel in self.layout.panels() {
             let p = panel.raw();
             let Some(handle) = self.focus_handles.get(&p) else {
@@ -177,16 +188,27 @@ impl Workspace {
         if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
             keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
             keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
-            let leads: [(&dyn gpui::Action, &'static str); 2] = [
-                (&super::hints::actions::Start, "hints"),
-                (&nav_actions::RevealFocused, "show room"),
-            ];
-            keys.hints = leads
-                .into_iter()
-                .filter_map(|(action, what)| Some((shortcut(action, handle, window, cx)?, what)))
-                .collect();
         }
+        keys.hints = self.leads_now(window, cx);
         keys
+    }
+
+    /// Keeps the keys an open palette names those of the focused panel,
+    /// where the chosen action runs. The element the palette was opened
+    /// from may be gone, or in a panel that has lost the focus since
+    /// (B239).
+    fn palette_follows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(palette) = self.palette.clone() else {
+            return;
+        };
+        let panel = self.layout.focused_panel();
+        let own = self.handle_for(panel, cx);
+        let runs_at = palette.read(cx).runs_at();
+        if runs_at.is_some_and(|at| *at == own || own.contains(at, window)) {
+            return;
+        }
+        let target = self.focus_target(panel, cx);
+        palette.update(cx, |palette, _| palette.run_at(target));
     }
 
     /// Reads the frame's bindings, and once the frame is drawn, reads them
@@ -194,6 +216,7 @@ impl Workspace {
     /// their element or drew it elsewhere, and the next frame shows the
     /// right ones (B66). Drawn again, the keys agree, so this asks once.
     pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        self.palette_follows(window, cx);
         self.frame_keys = self.frame_keys_now(window, cx);
         cx.defer_in(window, |this, window, cx| {
             if this.frame_keys_now(window, cx) != this.frame_keys {

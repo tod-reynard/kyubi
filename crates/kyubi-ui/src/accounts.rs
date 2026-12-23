@@ -26,6 +26,8 @@ use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
 use kyubi_matrix::account::avatars::Profile;
+use kyubi_matrix::account::edits::RedactRights;
+use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
@@ -95,6 +97,20 @@ actions!(
         SelectOldestRow,
         /// Select the newest row of the timeline and follow its tail again.
         SelectNewestRow,
+        /// Move the selection half a page down the timeline.
+        HalfPageDown,
+        /// Move the selection half a page up the timeline; older rows are
+        /// asked for while it stands near the start.
+        HalfPageUp,
+        /// Move the selection a page down the timeline.
+        PageDown,
+        /// Move the selection a page up the timeline; older rows are asked
+        /// for while it stands near the start.
+        PageUp,
+        /// Select the first message the account had not read when the room
+        /// last came into focus. Where the timeline has not loaded it, open
+        /// an event panel at the last message read.
+        GoToUnread,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -194,6 +210,20 @@ pub mod send_as {
             /// Send as the panel's account, which the dialog names.
             Confirm,
             /// Do not send; the draft stays in the composer.
+            Cancel,
+        ]
+    );
+}
+
+/// The question before text copied as one account is pasted as another
+/// (accounts-and-crypto.md, Never sending from the wrong account; D351).
+pub mod paste {
+    gpui::actions!(
+        paste,
+        [
+            /// Paste as the panel's account, which the question names.
+            Confirm,
+            /// Do not paste.
             Cancel,
         ]
     );
@@ -496,6 +526,12 @@ pub struct AccountModel {
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// What the account may redact in each room whose timeline is open
+    /// (D250), as the actor last said it.
+    pub redact_rights: HashMap<RoomKey, RedactRights>,
+    /// What holds back a room's sends (D251), for each room where something
+    /// does.
+    pub held: HashMap<RoomKey, Held>,
     /// Its top-level joined spaces, as the actor's batches leave them:
     /// what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
@@ -611,6 +647,13 @@ impl AccountModel {
                     self.typing.insert(room, people);
                 }
             }
+            AccountEvent::RedactRights { room, rights } => {
+                self.redact_rights.insert(room, rights);
+            }
+            AccountEvent::Held { room, held } => {
+                self.held.remove(&room);
+                self.held.extend(held.map(|held| (room, held)));
+            }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before
             // the model sees them (`workspace/verification.rs`), and a
@@ -619,6 +662,8 @@ impl AccountModel {
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::Device(_)
+            | AccountEvent::IdentityReset(_)
+            | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
             // The feature-module gate takes these before the model applies
             // the event (`crate::features`); a service's status is not drawn
@@ -635,6 +680,9 @@ impl AccountModel {
             | AccountEvent::Pins(_)
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
+            // And a search's results and what a room is to their views.
+            | AccountEvent::Search(_)
+            | AccountEvent::RoomInfo(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 
@@ -643,8 +691,14 @@ impl AccountModel {
             | AccountEvent::Preview { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
-            // And a notification's facts to the window's notifier.
+            // And a notification's facts to the window's notifier, and what
+            // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)
+            | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::Deleted(_)
+            | AccountEvent::Activity(_)
+            // And the account's timed mutes too (`workspace/quiet.rs`).
+            | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

@@ -55,6 +55,8 @@ pub(super) fn message(key: u64) -> TimelineRow {
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         })),
         fallback: None,
         poll: None,
@@ -86,6 +88,8 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         })),
         ..message(key)
     }
@@ -349,6 +353,8 @@ fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         })),
         ..message(6)
     };

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! kyubi's two built-in themes, `kyubi-light` and `kyubi-dark`, as colour
-//! tokens with the values of the Suzuri design language
-//! ([design-language.md](../../docs/design-language.md)). Which one
-//! applies is the core's answer (AP-1); theme files come later
+//! kyubi's four built-in themes, `kyubi-light`, `kyubi-dark` and the
+//! high-contrast one of each (D400), as colour tokens with the values of
+//! the Suzuri design language
+//! ([design-language.md](../../docs/design-language.md)). Whether a light
+//! or a dark one applies is the core's answer (AP-1), and
+//! `appearance.contrast` says which of its two; theme files come later
 //! ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
 
 use std::sync::{Arc, OnceLock};
@@ -49,9 +51,33 @@ pub fn text_size(zoom: Zoom) -> Pixels {
     px(TEXT_SIZE * percent / 100.)
 }
 
+/// Which built-in theme is drawn: light or dark, and whether it is the
+/// high-contrast one of the two (D400).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// Light or dark.
+    pub mode: ThemeMode,
+    /// Whether text has 7:1 and nothing is drawn fainter than its token.
+    pub high_contrast: bool,
+}
+
+/// The theme of ordinary contrast.
+impl From<ThemeMode> for Look {
+    fn from(mode: ThemeMode) -> Self {
+        Self {
+            mode,
+            high_contrast: false,
+        }
+    }
+}
+
 /// The colours the workspace draws with, named as theme files name them.
 #[derive(Clone)]
 pub struct Tokens {
+    /// Whether the theme is a high-contrast one (D400): what is faint by
+    /// choice is then drawn in full ([`Tokens::faint`]), a message's own
+    /// colours are left out and a masked spoiler says that it is one.
+    pub high_contrast: bool,
     /// The window behind everything: the window bar, the space rail, tab
     /// bars and the status line.
     pub background: Hsla,
@@ -229,19 +255,104 @@ const DARK: Values = Values {
     ],
 };
 
+/// `kyubi-high-contrast-light`.
+const HIGH_CONTRAST_LIGHT: Values = Values {
+    surfaces: [0x00eb_f0f0, 0x00ff_ffff, 0x00ff_ffff, 0x00ff_ffff],
+    lines: [0x004c_585d, 0x00b0_bdc2],
+    text: [
+        0x0008_0b0c,
+        0x002f_3b40,
+        0x0057_656b,
+        0x0005_474a,
+        0x00e9_efef,
+    ],
+    state: [
+        0x008f_2f03,
+        0x00ff_ffff,
+        0x008f_2f03,
+        0x00d3_ecec,
+        0x00e2_eaea,
+        0x0087_0b18,
+        0x0057_3700,
+        0x0009_4a29,
+    ],
+    matrix: [
+        0x00fd_e6d2,
+        0x00dc_e5e6,
+        0x008f_2f03,
+        0x00f2_f6f6,
+        0x00b7_c4c7,
+    ],
+    hints: [0x0008_0b0c, 0x00ff_f0ce],
+    anchors: [
+        0x0075_1e1e,
+        0x0054_3f00,
+        0x0028_4f00,
+        0x0000_5214,
+        0x0000_4c4c,
+        0x0024_3c82,
+        0x0051_2d75,
+        0x0069_2157,
+    ],
+};
+
+/// `kyubi-high-contrast-dark`.
+const HIGH_CONTRAST_DARK: Values = Values {
+    surfaces: [0x0007_090a, 0x000d_1011, 0x0015_1a1c, 0x001a_2023],
+    lines: [0x009c_aab0, 0x0036_4045],
+    text: [
+        0x00ff_ffff,
+        0x00c9_d6db,
+        0x0089_989f,
+        0x007c_e8e6,
+        0x000a_0d0e,
+    ],
+    state: [
+        0x00ff_934a,
+        0x0007_090a,
+        0x00ff_b378,
+        0x0012_3438,
+        0x001a_2225,
+        0x00ff_a5ab,
+        0x00ff_d56b,
+        0x007c_e8ae,
+    ],
+    matrix: [
+        0x0036_1d0b,
+        0x0022_2c30,
+        0x00ff_934a,
+        0x0012_1719,
+        0x002b_363b,
+    ],
+    hints: [0x00ff_e8b8, 0x0007_090a],
+    anchors: [
+        0x00ff_b2b2,
+        0x00e6_c86e,
+        0x00b2_db88,
+        0x0090_e0a4,
+        0x005f_e3e3,
+        0x00b8_c9ff,
+        0x00db_b8ff,
+        0x00fc_ace8,
+    ],
+};
+
 impl Tokens {
-    /// The tokens of the theme for `mode`, with its identity palette grown
+    /// The tokens of the theme `look` names, with its identity palette grown
     /// (`appearance.expand_palette`'s default).
-    pub fn for_mode(mode: ThemeMode) -> Self {
-        Self::with_expansion(mode, true)
+    pub fn for_look(look: impl Into<Look>) -> Self {
+        Self::with_expansion(look, true)
     }
 
-    /// The tokens of the theme for `mode`, with its identity palette grown
+    /// The tokens of the theme `look` names, with its identity palette grown
     /// from its anchors when `expand` is on and the theme allows it.
-    pub fn with_expansion(mode: ThemeMode, expand: bool) -> Self {
-        let v = match mode {
-            ThemeMode::Light => &LIGHT,
-            ThemeMode::Dark => &DARK,
+    pub fn with_expansion(look: impl Into<Look>, expand: bool) -> Self {
+        let look = look.into();
+        let v = match (look.mode, look.high_contrast) {
+            (ThemeMode::Light, false) => &LIGHT,
+            (ThemeMode::Dark, false) => &DARK,
+            (ThemeMode::Light, true) => &HIGH_CONTRAST_LIGHT,
+            (ThemeMode::Dark, true) => &HIGH_CONTRAST_DARK,
         };
         let hsla = |hex: u32| Hsla::from(rgb(hex));
         let [background, surface, surface_raised, overlay] = v.surfaces.map(hsla);
@@ -266,6 +377,7 @@ impl Tokens {
         ] = v.matrix.map(hsla);
         let [hint_label_background, hint_label_text] = v.hints.map(hsla);
         let mut tokens = Self {
+            high_contrast: look.high_contrast,
             background,
             surface,
             surface_raised,
@@ -294,10 +406,26 @@ impl Tokens {
             hint_label_text,
             identity: Arc::new(IdentityPalette::of(Vec::new())),
         };
-        tokens.identity = grown(mode, expand, || {
+        tokens.identity = grown(look, expand, || {
             IdentityPalette::grown(&v.anchors.map(hex_rgb), &tokens.contrast_colours(), expand)
         });
         tokens
+    }
+
+    /// `colour` at `share` of its strength, for what is drawn faint beside
+    /// the rest; in full in a high-contrast theme.
+    pub fn faint(&self, colour: Hsla, share: f32) -> Hsla {
+        if self.high_contrast {
+            colour
+        } else {
+            colour.opacity(share)
+        }
+    }
+
+    /// How opaque an element drawn faint at `share` is: whole in a
+    /// high-contrast theme. A test holds every faded element to it.
+    pub const fn fade(&self, share: f32) -> f32 {
+        if self.high_contrast { 1. } else { share }
     }
 
     /// The colours the contrast validator and the palette's growth read.
@@ -362,19 +490,17 @@ impl IdentityPalette {
 /// A built-in theme's identity palette, grown once per process for each
 /// theme and switch: the growth walks the sRGB grid, which a theme change or
 /// a new view should not pay again.
-fn grown(
-    mode: ThemeMode,
-    expand: bool,
-    make: impl FnOnce() -> IdentityPalette,
-) -> Arc<IdentityPalette> {
-    static PALETTES: [OnceLock<Arc<IdentityPalette>>; 4] = [const { OnceLock::new() }; 4];
-    let [light, light_grown, dark, dark_grown] = &PALETTES;
-    let cell = match (mode, expand) {
-        (ThemeMode::Light, false) => light,
-        (ThemeMode::Light, true) => light_grown,
-        (ThemeMode::Dark, false) => dark,
-        (ThemeMode::Dark, true) => dark_grown,
+fn grown(look: Look, expand: bool, make: impl FnOnce() -> IdentityPalette) -> Arc<IdentityPalette> {
+    type Cell = OnceLock<Arc<IdentityPalette>>;
+    // By light and dark, then contrast, then the switch.
+    static LIGHT: [[Cell; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
+    static DARK: [[Cell; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
+    let [normal, high] = match look.mode {
+        ThemeMode::Light => &LIGHT,
+        ThemeMode::Dark => &DARK,
     };
+    let [anchors, grown] = if look.high_contrast { high } else { normal };
+    let cell = if expand { grown } else { anchors };
     Arc::clone(cell.get_or_init(|| Arc::new(make())))
 }
 
@@ -410,18 +536,18 @@ pub fn to_rgb(colour: Hsla) -> Rgb {
 }
 
 /// Draws gpui-component's own widgets (inputs, the palette's list, the
-/// title bar) in `mode`'s tokens and kyubi's typefaces, at `zoom` percent.
+/// title bar) in the tokens of `look` and kyubi's typefaces, at `zoom` percent.
 ///
 /// The theme's text size is what gpui-component's `Root` gives each window
 /// as its `rem` at every frame, so setting it here is what zooms the whole
 /// interface (D170).
-pub fn apply_to_components(mode: ThemeMode, zoom: Zoom, window: &mut Window, cx: &mut App) {
-    let component_mode = match mode {
+pub fn apply_to_components(look: Look, zoom: Zoom, window: &mut Window, cx: &mut App) {
+    let component_mode = match look.mode {
         ThemeMode::Light => gpui_component::ThemeMode::Light,
         ThemeMode::Dark => gpui_component::ThemeMode::Dark,
     };
     gpui_component::Theme::change(component_mode, Some(window), cx);
-    let t = Tokens::for_mode(mode);
+    let t = Tokens::for_look(look);
     gpui_component::Theme::update(cx, |theme| {
         theme.font_family = SANS.into();
         theme.mono_font_family = MONO.into();
@@ -470,8 +596,8 @@ pub fn apply_to_components(mode: ThemeMode, zoom: Zoom, window: &mut Window, cx:
         c.list_active_border = t.link;
         c.title_bar = t.background;
         c.title_bar_border = t.divider;
-        c.scrollbar_thumb = t.border.opacity(0.45);
-        c.scrollbar_thumb_hover = t.border.opacity(0.8);
+        c.scrollbar_thumb = t.faint(t.border, 0.45);
+        c.scrollbar_thumb_hover = t.faint(t.border, 0.8);
         c.window_border = t.divider;
     });
 }
@@ -486,17 +612,49 @@ mod tests {
     use kyubi_core::appearance::ThemeMode;
     use kyubi_core::theme::{Need, Token, contrast_findings, meets};
 
-    use super::{Tokens, to_rgb};
+    use kyubi_core::rich_text::Rgb;
 
-    const MODES: [ThemeMode; 2] = [ThemeMode::Light, ThemeMode::Dark];
+    use super::{Look, Tokens, to_rgb};
+
+    /// The four built-in themes.
+    const LOOKS: [Look; 4] = [
+        look(ThemeMode::Light, false),
+        look(ThemeMode::Dark, false),
+        look(ThemeMode::Light, true),
+        look(ThemeMode::Dark, true),
+    ];
+
+    const fn look(mode: ThemeMode, high_contrast: bool) -> Look {
+        Look {
+            mode,
+            high_contrast,
+        }
+    }
+
+    /// WCAG 2.2's contrast ratio of two colours.
+    fn ratio(a: Rgb, b: Rgb) -> f64 {
+        let luminance = |c: Rgb| {
+            let [r, g, b] = [c.red, c.green, c.blue].map(|channel| {
+                let c = f64::from(channel) / 255.;
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
 
     /// The contrast validator (verification.md §37) finds nothing in
-    /// either built-in theme but the text of what is unavailable, which WCAG
+    /// any built-in theme but the text of what is unavailable, which WCAG
     /// asks nothing of (SC 1.4.3) and which the language keeps faint.
     #[test]
     fn the_built_in_themes_have_their_contrast() {
-        for mode in MODES {
-            let found = contrast_findings(&Tokens::for_mode(mode).contrast_colours());
+        for look in LOOKS {
+            let found = contrast_findings(&Tokens::for_look(look).contrast_colours());
             assert!(
                 found.iter().all(|f| f.fore == Token::TextDisabled),
                 "{} pairs lack their contrast",
@@ -513,9 +671,9 @@ mod tests {
     /// D120); this checks 4.5:1 on all eight backgrounds.
     #[test]
     fn names_and_filled_controls_can_be_read() {
-        for mode in MODES {
+        for look in LOOKS {
             for expand in [false, true] {
-                let t = Tokens::with_expansion(mode, expand);
+                let t = Tokens::with_expansion(look, expand);
                 for (at, user) in t.identity.colours.iter().enumerate() {
                     for (on, back) in [
                         ("background", t.background),
@@ -534,7 +692,7 @@ mod tests {
                     }
                 }
             }
-            let t = Tokens::for_mode(mode);
+            let t = Tokens::for_look(look);
             for (name, fore, back) in [
                 ("accent", t.on_accent, t.accent),
                 ("mentions", t.on_accent, t.highlight_badge),
@@ -550,13 +708,119 @@ mod tests {
         }
     }
 
+    /// The high-contrast themes hold what is read to 7:1 (WCAG 2.2 SC
+    /// 1.4.6): every identity colour, grown or not, on every background a
+    /// message has, so a sender's name keeps its colour under them
+    /// (ui-and-keyboard.md, Hashed colours), and the text tokens where they
+    /// are drawn. A control's outline has 4.5:1 on the same backgrounds.
+    #[test]
+    fn the_high_contrast_themes_hold_text_to_seven() {
+        for look in LOOKS.into_iter().filter(|look| look.high_contrast) {
+            let t = Tokens::for_look(look);
+            let backs = [
+                ("background", t.background),
+                ("surface", t.surface),
+                ("raised", t.surface_raised),
+                ("overlay", t.overlay),
+                ("selection", t.selection),
+                ("mention", t.mention_highlight),
+                ("own", t.own_message),
+                ("hover", t.hover),
+            ];
+            let anchors = Tokens::with_expansion(look, false);
+            let names = t.identity.colours.iter().chain(&anchors.identity.colours);
+            let text = [t.text, t.text_muted, t.link, t.danger, t.warning, t.success];
+            for (at, fore) in text.iter().chain(names).enumerate() {
+                for (on, back) in backs {
+                    let got = ratio(to_rgb(*fore), to_rgb(back));
+                    assert!(got >= 7., "{look:?}: colour {at} on {on} has {got:.2}");
+                }
+            }
+            for (on, back) in backs {
+                let got = ratio(to_rgb(t.border), to_rgb(back));
+                assert!(got >= 4.5, "{look:?}: the border on {on} has {got:.2}");
+            }
+            for (name, fore, back) in [
+                ("accent", t.on_accent, t.accent),
+                ("accent as text", t.accent, t.surface),
+                ("mentions", t.on_accent, t.highlight_badge),
+                ("unread", t.text, t.unread_badge),
+                ("code", t.text, t.code_background),
+                ("a masked spoiler", t.text, t.spoiler),
+                ("hint", t.hint_label_text, t.hint_label_background),
+            ] {
+                let got = ratio(to_rgb(fore), to_rgb(back));
+                assert!(got >= 7., "{look:?}: {name} has {got:.2}");
+            }
+        }
+    }
+
+    /// The built-in themes are the design's: each value of the tokens is
+    /// the one its canonical file gives.
+    #[test]
+    fn the_themes_are_those_of_the_design() {
+        for (look, file) in LOOKS.into_iter().zip([
+            include_str!("../../../docs/design/themes/kyubi-light.toml"),
+            include_str!("../../../docs/design/themes/kyubi-dark.toml"),
+            include_str!("../../../docs/design/themes/kyubi-high-contrast-light.toml"),
+            include_str!("../../../docs/design/themes/kyubi-high-contrast-dark.toml"),
+        ]) {
+            let t = Tokens::with_expansion(look, false);
+            let value = |name: &str| {
+                let line = file
+                    .lines()
+                    .find(|l| l.split('=').next().is_some_and(|key| key.trim() == name));
+                line.and_then(|l| l.split('"').nth(1))
+                    .map(str::to_ascii_lowercase)
+            };
+            for (name, drawn) in [
+                ("background", t.background),
+                ("surface", t.surface),
+                ("surface_raised", t.surface_raised),
+                ("overlay", t.overlay),
+                ("border", t.border),
+                ("divider", t.divider),
+                ("text", t.text),
+                ("text_muted", t.text_muted),
+                ("text_disabled", t.text_disabled),
+                ("link", t.link),
+                ("code_background", t.code_background),
+                ("accent", t.accent),
+                ("on_accent", t.on_accent),
+                ("focus_ring", t.focus_ring),
+                ("selection", t.selection),
+                ("hover", t.hover),
+                ("danger", t.danger),
+                ("warning", t.warning),
+                ("success", t.success),
+                ("mention_highlight", t.mention_highlight),
+                ("unread_badge", t.unread_badge),
+                ("highlight_badge", t.highlight_badge),
+                ("own_message", t.own_message),
+                ("spoiler", t.spoiler),
+                ("hint_label_background", t.hint_label_background),
+                ("hint_label_text", t.hint_label_text),
+            ] {
+                let drawn = format!("#{:06x}", super::rgb_hex(to_rgb(drawn)));
+                assert_eq!(value(name), Some(drawn), "{look:?}: {name}");
+            }
+            for colour in &t.identity.colours {
+                let drawn = format!("\"#{:06x}\"", super::rgb_hex(to_rgb(*colour)));
+                assert!(
+                    file.to_ascii_lowercase().contains(&drawn),
+                    "{look:?}: the anchor {drawn}"
+                );
+            }
+        }
+    }
+
     /// Unexpanded, the anchors are the palette and a seed takes the nearest
-    /// hue (UC-10), and the two themes give every hue the same anchor, so a
+    /// hue (UC-10), and the four themes give every hue the same anchor, so a
     /// person keeps their colour's place across a theme change.
     #[test]
-    fn the_anchors_give_a_hue_one_place_in_both_themes() {
-        let [light, dark] = MODES.map(|mode| Tokens::with_expansion(mode, false));
-        for t in [&light, &dark] {
+    fn the_anchors_give_a_hue_one_place_in_every_theme() {
+        let themes = LOOKS.map(|look| Tokens::with_expansion(look, false));
+        for t in &themes {
             assert_eq!((t.identity.colours.len(), t.identity.anchors), (8, 8));
         }
         let place = |t: &Tokens, seed: u64| {
@@ -564,9 +828,9 @@ mod tests {
             t.identity.colours.iter().position(|c| *c == colour)
         };
         for seed in 0..360 {
-            let a = place(&light, seed);
+            let [a, others @ ..] = themes.each_ref().map(|t| place(t, seed));
             assert!(a.is_some(), "seed {seed} has no colour");
-            assert_eq!(a, place(&dark, seed), "seed {seed}");
+            assert_eq!(others, [a; 3], "seed {seed}");
         }
     }
 
@@ -575,28 +839,32 @@ mod tests {
     /// these, 2026-12-20), and every seed's colour lies within 25 degrees of
     /// the hue it asks for: at most 22.7 in `kyubi-light` and 20.6 in
     /// `kyubi-dark` in the auditor's model, so an orange room stays orange in
-    /// both themes (D116).
+    /// both themes (D116). The high-contrast themes' own floor of contrast
+    /// leaves room for 57 and 64, within 26 degrees.
     #[test]
     fn a_grown_palette_keeps_each_seed_near_its_hue() {
-        for (mode, size) in [(ThemeMode::Light, 76), (ThemeMode::Dark, 80)] {
-            let grown = Tokens::for_mode(mode);
-            let anchors = Tokens::with_expansion(mode, false);
-            assert_eq!(grown.identity.colours.len(), size, "{mode:?}");
+        let expected = [(76, 25.), (80, 25.), (57, 26.), (64, 25.)];
+        for (look, (size, within)) in LOOKS.into_iter().zip(expected) {
+            let grown = Tokens::for_look(look);
+            let anchors = Tokens::with_expansion(look, false);
+            assert_eq!(grown.identity.colours.len(), size, "{look:?}");
             assert_eq!(grown.identity.anchors, 8);
             assert_eq!(
                 grown.identity.colours.get(..8),
                 Some(anchors.identity.colours.as_slice())
             );
+            let mut furthest = 0_f32;
             for seed in 0..92_160_u32 {
                 let hue = grown.hashed(seed.into()).h * 360.;
                 #[expect(clippy::cast_precision_loss, reason = "below 360, exact")]
                 let asked = (seed % 360) as f32;
                 let apart = (hue - asked).abs();
-                assert!(
-                    apart.min(360. - apart) <= 25.,
-                    "{mode:?} seed {seed}: hue {hue} for {asked}"
-                );
+                furthest = furthest.max(apart.min(360. - apart));
             }
+            assert!(
+                furthest <= within,
+                "{look:?}: a seed's colour is {furthest} degrees from its hue"
+            );
         }
     }
 }

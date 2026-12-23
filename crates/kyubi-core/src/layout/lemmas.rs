@@ -506,6 +506,147 @@ pub proof fn lemma_lt18_repair_target_is_the_heirs_nearest_group(
     }
 }
 
+/// The tab group [`edge_leaf`] finds in the subtree of `n` lies in a corner
+/// of `n`'s rectangle: the bottom right one for the last edge, the top left
+/// one for the first.
+proof fn lemma_edge_leaf_is_in_the_corner(m: LayoutModel, n: NodeId, last: bool)
+    requires
+        m.core(),
+        m.nodes.contains_key(n),
+    ensures
+        m.is_group(edge_leaf(m.nodes, n, last)),
+        ({
+            let a = rect_of(m, n);
+            let b = rect_of(m, edge_leaf(m.nodes, n, last));
+            if last {
+                b.x1 == a.x1 && b.y1 == a.y1
+            } else {
+                b.x0 == a.x0 && b.y0 == a.y0
+            }
+        }),
+    decreases MAX_DEPTH - m.nodes[n].depth,
+{
+    m.lemma_node(n);
+    if m.nodes[n].kind is Split {
+        let ch = m.children(n);
+        let i: int = if last {
+            ch.len() - 1
+        } else {
+            0
+        };
+        m.lemma_child(n, i);
+        assert(ch.index_of(ch[i]) == i);
+        assert(m.weights(n).take(0) =~= Seq::<u32>::empty());
+        lemma_edge_leaf_is_in_the_corner(m, ch[i], last);
+    }
+}
+
+/// LT-18, by the rectangles: the group a link moves to when tab group `g`
+/// goes touches `g`. The two share a stretch of the edge between `g` and
+/// the sibling that took its space, and end level: at the bottom, or on the
+/// right, when the sibling came before `g`, and at the top, or on the left,
+/// when it came after. The sibling's last group in reading order need not
+/// touch `g` ([`lemma_lt18_the_link_goes_to_the_group_beside_in_values`]).
+pub proof fn lemma_lt18_the_link_goes_to_a_group_that_touches_the_removed_one(
+    m: LayoutModel,
+    g: NodeId,
+)
+    requires
+        m.core(),
+        m.is_group(g),
+        m.nodes[g].parent is Some,
+    ensures
+        heir_target(m, g) is Some,
+        m.is_group(heir_target(m, g).unwrap()),
+        ({
+            let s = m.nodes[g].parent.unwrap();
+            let a = rect_of(m, heir_target(m, g).unwrap());
+            let b = rect_of(m, g);
+            let before = m.children(s)[0] != g;
+            match m.nodes[s].kind->axis {
+                Axis::Horizontal => if before {
+                    a.x1 == b.x0 && a.y1 == b.y1
+                } else {
+                    a.x0 == b.x1 && a.y0 == b.y0
+                },
+                Axis::Vertical => if before {
+                    a.y1 == b.y0 && a.x1 == b.x1
+                } else {
+                    a.y0 == b.y1 && a.x0 == b.x0
+                },
+            }
+        }),
+{
+    let s = m.nodes[g].parent.unwrap();
+    let ch = m.children(s);
+    m.lemma_node(g);
+    m.lemma_node(s);
+    let i = ch.index_of(g);
+    assert(0 <= i < ch.len() && ch[i] == g);
+    let j = heir_index(i);
+    m.lemma_child(s, j);
+    assert(ch.index_of(ch[j]) == j);
+    lemma_edge_leaf_is_in_the_corner(m, ch[j], i > 0);
+}
+
+/// LT-18 in values, the example of L1-13 as D330 has it: the split `root`
+/// lies left to right and holds `s` and then `g`; `s` lies left to right
+/// and holds `v` and then `c`; `v` holds `a` above `b`. Reading order is
+/// `a`, `c`, `b`, so `s`'s last group in reading order is `b`; but `c`
+/// stands between `b` and `g`. A link that named `g` goes to `c`.
+pub proof fn lemma_lt18_the_link_goes_to_the_group_beside_in_values(
+    m: LayoutModel,
+    root: NodeId,
+    s: NodeId,
+    v: NodeId,
+    a: NodeId,
+    b: NodeId,
+    c: NodeId,
+    g: NodeId,
+)
+    requires
+        m.core(),
+        m.is_split(root),
+        m.nodes[root].kind->axis is Horizontal,
+        m.children(root) == seq![s, g],
+        m.is_split(s),
+        m.nodes[s].kind->axis is Horizontal,
+        m.children(s) == seq![v, c],
+        m.is_split(v),
+        m.nodes[v].kind->axis is Vertical,
+        m.children(v) == seq![a, b],
+        m.is_group(a),
+        m.is_group(b),
+        m.is_group(c),
+        m.is_group(g),
+    ensures
+        heir_target(m, g) == Some(c),
+        rect_of(m, c).x1 == rect_of(m, g).x0,
+        rect_of(m, b).x1 == rect_of(m, c).x0,
+{
+    m.lemma_node(root);
+    m.lemma_node(s);
+    m.lemma_node(v);
+    m.lemma_child(root, 0);
+    m.lemma_child(root, 1);
+    m.lemma_child(s, 0);
+    m.lemma_child(s, 1);
+    m.lemma_child(v, 1);
+    assert(m.children(root)[0] == s && m.children(root)[1] == g);
+    assert(m.children(s)[0] == v && m.children(s)[1] == c);
+    assert(m.children(v)[1] == b);
+    assert(m.children(root).index_of(g) == 1);
+    assert(m.children(root).index_of(s) == 0);
+    assert(m.children(s).index_of(c) == 1);
+    assert(m.children(s).index_of(v) == 0);
+    assert(edge_leaf(m.nodes, c, true) == c);
+    assert(edge_leaf(m.nodes, s, true) == c);
+    lemma_edge_leaf_is_in_the_corner(m, s, true);
+    lemma_lt18_the_link_goes_to_a_group_that_touches_the_removed_one(m, g);
+    assert(m.nodes[v].parent == Some(s) && m.nodes[c].parent == Some(s));
+    assert(rect_of(m, b).x1 == rect_of(m, v).x1);
+}
+
 /// LT-4: the closed-list entries of a group's panels follow tab order:
 /// when none of them is a start panel, there is one entry per panel, with
 /// that panel's facts, the group and the tab index it closed at.
@@ -564,8 +705,8 @@ pub proof fn lemma_lt4_last_closed_is_at_the_front(
 /// group. Focus that was elsewhere stays. Focus that was on `g` goes to
 /// the most recent live group of `g`'s region in the focus history, else
 /// to the first tab group of the sibling that took `g`'s space; from a
-/// dock that `g` left empty, to the most recent live group of any region,
-/// else the centre's first tab group. The centre's only group stays, with
+/// dock that `g` left empty, to the most recent live group that is not in a
+/// hidden dock, else the centre's first tab group. The centre's only group stays, with
 /// a start panel, and focus does not move.
 pub proof fn lemma_lt4_close_group_moves_focus_as_close(
     m: LayoutModel,
@@ -1349,7 +1490,8 @@ pub proof fn lemma_lt56_a_join_in_values(
 }
 
 /// LT-56, LT-26: in one region, joining a group after its active tab is
-/// what `merge` does, in the tabs and in every panel's record. Neither group
+/// what `merge` does, in the tabs, the tab in front (D331) and every
+/// panel's record. Neither group
 /// holds a start panel here: `merge` closes one that `g` holds, and
 /// `join_group` refuses.
 pub proof fn lemma_lt56_a_merge_is_a_join_after_the_active_tab(
@@ -1384,6 +1526,8 @@ pub proof fn lemma_lt56_a_merge_is_a_join_after_the_active_tab(
     ensures
         start is None,
         joined.tabs(into) == merged.tabs(into),
+        joined.nodes[into].kind->active == merged.nodes[into].kind->active,
+        joined.focused_panel() == merged.focused_panel(),
         joined.info == merged.info,
         joined.focus == merged.focus,
 {

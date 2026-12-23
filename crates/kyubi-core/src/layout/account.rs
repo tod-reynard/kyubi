@@ -5,8 +5,11 @@
 //! `replace_context`, which swaps a panel for one of another context when
 //! the user sends as another account (LT-31).
 use super::arena::Arena;
+use super::drops::insert_ascending;
 #[cfg(verus_only)]
 use super::edit::*;
+#[cfg(verus_only)]
+use super::frame::*;
 #[cfg(verus_only)]
 use super::links::*;
 #[cfg(verus_only)]
@@ -20,7 +23,17 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::props::lemma_lt4_closes_in_order_leave_the_rest;
+#[cfg(verus_only)]
 use super::repair::*;
+#[cfg(verus_only)]
+use super::shape::{
+    lemma_centre_root_holds, lemma_made_start, lemma_no_second_start, lemma_start_stays,
+};
+#[cfg(verus_only)]
+use super::trace::{
+    CloseTrace, ascending, closes_in_order, lemma_ascending_distinct, lemma_trace_push, trace_upto,
+};
 #[cfg(verus_only)]
 use super::util::*;
 use super::util::{get, vec_copy};
@@ -40,6 +53,15 @@ pub open spec fn bound_to(facts: PanelFacts, a: AcctRef) -> bool {
     facts.accounts == PanelAccounts::One(a)
 }
 
+/// LT-32 (L1-1): every panel of the centre names account `a` alone, so
+/// that `close_account(a)` empties the centre and a start panel must take
+/// its panels' place. A start panel names no account (WF-10), so a centre
+/// that holds one is never emptied.
+pub open spec fn centre_bound_to(m: LayoutModel, a: AcctRef) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.panel_region(q) is Centre ==> bound_to(m.info[q].facts, a)
+}
+
 /// The jump-list entries that do not name account `a`.
 pub open spec fn facts_not_of(a: AcctRef) -> spec_fn(PanelFacts) -> bool {
     |f: PanelFacts| !bound_to(f, a)
@@ -54,8 +76,9 @@ pub open spec fn entry_not_of(a: AcctRef) -> spec_fn(ClosedPanel) -> bool {
 /// panels bound to `a` are removed, by `close`'s rules. Every panel that
 /// stays keeps its facts, its group, its region and, unless the panel that
 /// opened it is gone, its mark (LT-20, LT-30); any panel that joins is a
-/// fresh start panel, made when the centre lost its last panel; and no
-/// dock's size changes.
+/// fresh start panel, made when the centre lost its last panel; no dock's
+/// size changes; and focus, zoom, the focus history and the docks are as
+/// the closes leave them ([`closes_leave`]).
 pub open spec fn close_account_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -71,8 +94,30 @@ pub open spec fn close_account_post(
             && m2.info[q].facts == start_facts(start_key)
     &&& survivors_stay(m, m2)
     &&& marks_stay(m, m2)
+    &&& closes_leave(m, m2)
     &&& next <= next2
     &&& m2.dock_size == m.dock_size
+}
+
+/// LT-32: `close_account(a)` takes the arrangement `m` to `m2` one panel
+/// after another, each closed by `close`'s rules ([`closes_in_order`]).
+/// The panels closed are those bound to `a`, each once, lowest `PanelId`
+/// first ([`ascending`]), as a load drops panels. So the trees, their
+/// weights and every tab that stays are what those closes leave, and one
+/// arrangement gives one result.
+pub open spec fn account_closed_in_steps(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+) -> bool {
+    exists|t: CloseTrace, victims: Seq<PanelId>| #[trigger]
+        closes_in_order(t, m, m2, victims, next, next2, start_key) && ascending(victims) && forall|
+            q: PanelId,
+        |
+            victims.contains(q) <==> m.info.contains_key(q) && bound_to(m.info[q].facts, a)
 }
 
 /// The workspace after `close_account(a)` installed the arrangement `now`
@@ -144,9 +189,20 @@ impl Arena {
                         next2 as nat,
                         start_key,
                     )
+                    &&& account_closed_in_steps(
+                        old(self)@,
+                        final(self)@,
+                        a,
+                        next_panel as nat,
+                        next2 as nat,
+                        start_key,
+                    )
                     &&& final(self)@.panels_below(next2 as nat)
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && next_panel == u64::MAX && centre_bound_to(
+                    old(self)@,
+                    a,
+                ),
             },
     {
         let ghost m = self@;
@@ -160,7 +216,7 @@ impl Arena {
                 self@ == m,
                 ids@.no_duplicates(),
                 forall|q: PanelId| ids@.contains(q) <==> m.info.contains_key(q),
-                victims@.no_duplicates(),
+                ascending(victims@),
                 forall|q: PanelId|
                     victims@.contains(q) <==> ids@.take(i as int).contains(q) && bound_to(
                         m.info[q].facts,
@@ -169,7 +225,6 @@ impl Arena {
             decreases ids@.len() - i,
         {
             let q0 = get(&ids, i);
-            let ghost prev = victims@;
             proof {
                 assert(ids@.contains(ids@[i as int]));
                 lemma_push_contains(ids@.take(i as int), q0);
@@ -181,35 +236,34 @@ impl Arena {
                 }
             }
             if is_bound(self.panel_facts(q0).accounts, a) {
-                victims.push(q0);
-                proof {
-                    lemma_push_contains(prev, q0);
-                    assert forall|x: int, y: int|
-                        0 <= x < victims@.len() && 0 <= y < victims@.len() && x
-                            != y implies victims@[x] != victims@[y] by {
-                        if x < prev.len() && y < prev.len() {
-                        } else if x < prev.len() {
-                            assert(prev.contains(prev[x]));
-                        } else {
-                            assert(prev.contains(prev[y]));
-                        }
-                    }
-                }
+                victims = insert_ascending(victims.as_slice(), q0);
             }
             i += 1;
         }
         proof {
             assert(ids@.take(ids@.len() as int) =~= ids@);
+            lemma_ascending_distinct(victims@);
         }
         let mut np = next_panel;
         let mut k: usize = 0;
-        proof {
-            assert(marks_stay(m, self@)) by {
-                reveal(LayoutModel::marks_wf);
-            }
-        }
+        let ghost mut first: Option<PanelId> = None;
+        let ghost mut t = CloseTrace {
+            mids: seq![m],
+            starts: Seq::empty(),
+            nexts: seq![next_panel as nat],
+        };
         while k < victims.len()
             invariant
+                trace_upto(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ),
                 self.aged(*old(self)),
                 k <= victims@.len(),
                 self.repr_ok(),
@@ -232,8 +286,11 @@ impl Arena {
                     self@.info.contains_key(q) && !m.info.contains_key(q) ==> next_panel
                         <= q.spec_raw() < np && self@.info[q].facts == start_facts(start_key),
                 survivors_stay(m, self@),
-                marks_stay(m, self@),
                 self@.dock_size == m.dock_size,
+                m == old(self)@,
+                first is None ==> np == next_panel,
+                first matches Some(s) ==> self@.info.contains_key(s) && !m.info.contains_key(s)
+                    && self@.panel_region(s) is Centre,
             decreases victims@.len() - k,
         {
             let p = get(&victims, k);
@@ -254,9 +311,48 @@ impl Arena {
             let out = match self.close_op(p, np, start_key) {
                 Ok(out) => out,
                 Err(e) => {
+                    proof {
+                        assert(c.info[p].facts == m.info[p].facts);
+                        assert(last_centre_panel(c, p));
+                        if let Some(s) = first {
+                            lemma_no_second_start(c, m, p, s);
+                        }
+                        // The centre has no panel left but `p`.
+
+                        assert forall|q: PanelId| #[trigger]
+                            m.info.contains_key(q) && m.panel_region(q) is Centre implies bound_to(
+                            m.info[q].facts,
+                            a,
+                        ) by {
+                            if c.info.contains_key(q) {
+                                lemma_centre_root_holds(c, c.info[p].group, q);
+                                assert(q == p);
+                            } else {
+                                let x = choose|x: int|
+                                    0 <= x < victims@.take(k as int).len() && victims@.take(
+                                        k as int,
+                                    )[x] == q;
+                                assert(victims@[x] == q);
+                            }
+                            assert(victims@.contains(q));
+                        }
+                    }
                     return Err(e);
                 },
             };
+            proof {
+                match first {
+                    Some(s) => {
+                        lemma_start_stays(m, c, self@, p, s, np as nat, start_key, out.start);
+                    },
+                    None => {
+                        if out.start is Some {
+                            lemma_made_start(c, self@, p, np as nat, start_key, out.start);
+                            first = out.start;
+                        }
+                    },
+                }
+            }
             proof {
                 let c2 = self@;
                 let g = c.info[p].group;
@@ -273,7 +369,19 @@ impl Arena {
                         assert(c.is_group(gq));
                     }
                 }
-                lemma_marks_stay_trans(m, c, c2);
+                t =
+                lemma_trace_push(
+                    t,
+                    m,
+                    c,
+                    c2,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                    out.start,
+                );
             }
             if out.start.is_some() {
                 np += 1;
@@ -282,6 +390,16 @@ impl Arena {
         }
         proof {
             assert(victims@.take(victims@.len() as int) =~= victims@);
+            assert(closes_in_order(t, m, self@, victims@, next_panel as nat, np as nat, start_key));
+            lemma_lt4_closes_in_order_leave_the_rest(
+                t,
+                m,
+                self@,
+                victims@,
+                next_panel as nat,
+                np as nat,
+                start_key,
+            );
         }
         Ok(np)
     }
@@ -844,15 +962,24 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// `Exhausted` when the centre is left empty and the panel counter is
-    /// spent, so no start panel can be made. The workspace is unchanged
-    /// (LT-2).
+    /// `Exhausted` exactly when every panel of the centre names `a` alone,
+    /// so that the centre is left empty, and the panel counter is spent, so
+    /// that no start panel can be made (`centre_bound_to`). Nothing else
+    /// refuses it. The workspace is unchanged (LT-2).
     pub fn close_account(&mut self, a: AcctRef) -> (r: Result<(), EditError>)
         ensures
             match r {
                 Ok(()) => {
                     let w = old(self)@;
                     &&& close_account_post(
+                        w.now,
+                        final(self)@.now,
+                        a,
+                        w.next_panel,
+                        final(self)@.next_panel,
+                        w.start,
+                    )
+                    &&& account_closed_in_steps(
                         w.now,
                         final(self)@.now,
                         a,
@@ -867,8 +994,18 @@ impl Layout {
                         final(self)@.next_panel,
                     )
                 },
-                Err(e) => final(self)@ == old(self)@ && e is Exhausted,
+                Err(e) => final(self)@ == old(self)@ && e is Exhausted && old(self)@.next_panel
+                    == u64::MAX && centre_bound_to(old(self)@.now, a),
             },
+            // L1-1, in literal terms: while the counter can give a start
+            // panel, and while the centre holds a panel that does not name
+            // one account alone (a start panel, a view of no account or of
+            // every account), the account is closed.
+            old(self)@.next_panel < u64::MAX ==> r is Ok,
+            forall|q: PanelId|
+                #![trigger old(self)@.now.info.contains_key(q)]
+                old(self)@.now.info.contains_key(q) && old(self)@.now.panel_region(q) is Centre
+                    && !(old(self)@.now.info[q].facts.accounts is One) ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);

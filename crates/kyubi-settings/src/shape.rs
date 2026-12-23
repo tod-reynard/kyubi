@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::SettingMeta;
 use crate::schema::{enum_descriptions, plain_text};
 
-/// One value of a [`Shape::Choice`].
+/// One value of a [`Shape::Choice`] or a [`Shape::Set`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     /// The value as a file holds it, such as `ctrl-enter`.
@@ -42,6 +42,8 @@ pub enum Shape {
     },
     /// Text.
     Text,
+    /// Any number of the values listed, in their order.
+    Set(Vec<Choice>),
     /// A list of words.
     Words,
     /// Anything else, written as JSON.
@@ -89,7 +91,17 @@ impl Shape {
                 max: bound("maximum"),
             },
             Some("string") => Self::Text,
-            Some("array") if item_type(schema) == Some("string") => Self::Words,
+            Some("array") => match schema.get("items").cloned() {
+                Some(mut items) => {
+                    enum_descriptions(&mut items);
+                    match items.as_object().map(Self::read) {
+                        Some(Self::Choice(choices)) => Self::Set(choices),
+                        Some(Self::Text) => Self::Words,
+                        _ => Self::Json,
+                    }
+                }
+                None => Self::Json,
+            },
             _ => Self::Json,
         }
     }
@@ -102,6 +114,7 @@ impl Shape {
             Self::Choice(_) => "choice",
             Self::Number { .. } => "number",
             Self::Text => "text",
+            Self::Set(_) => "set",
             Self::Words => "words",
             Self::Json => "json",
         }
@@ -113,7 +126,7 @@ impl Shape {
     #[must_use]
     pub fn edit_text(&self, value: &Value) -> String {
         match (self, value) {
-            (Self::Words, Value::Array(words)) => {
+            (Self::Words | Self::Set(_), Value::Array(words)) => {
                 let plain: Option<Vec<&str>> = words
                     .iter()
                     .map(|w| w.as_str().filter(|w| is_plain_word(w)))
@@ -130,7 +143,7 @@ impl Shape {
     /// it is.
     #[must_use]
     pub fn typed(&self, text: &str) -> String {
-        if *self != Self::Words || text.trim_start().starts_with('[') {
+        if !matches!(self, Self::Words | Self::Set(_)) || text.trim_start().starts_with('[') {
             return text.to_owned();
         }
         let words = text.split(',').map(str::trim).filter(|w| !w.is_empty());
@@ -141,11 +154,6 @@ impl Shape {
 /// Whether a list's word can stand between commas and be read back.
 fn is_plain_word(word: &str) -> bool {
     !word.is_empty() && word.trim() == word && !word.contains(',') && !word.starts_with('[')
-}
-
-/// The `type` of a list schema's items.
-fn item_type(schema: &Map<String, Value>) -> Option<&str> {
-    schema.get("items")?.get("type")?.as_str()
 }
 
 /// A value's name for a reader: `first-in-session` is `First in session`.

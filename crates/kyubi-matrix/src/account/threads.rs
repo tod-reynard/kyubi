@@ -28,11 +28,14 @@ use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
 use futures_util::{FutureExt as _, StreamExt as _};
+use kyubi_core::key_pool::{RowAction, needs_confirmation};
+use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
 use matrix_sdk_ui::timeline::thread_list_service::{
@@ -48,10 +51,11 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
+use super::edits::RightsWatch;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
-use super::room_settings::RoomSettingsLookups;
+use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
@@ -303,8 +307,13 @@ impl ThreadCommand {
 
     /// Answers a sending command the send-as check gave no permit.
     pub fn refuse(self, refusal: SendError) {
+        self.refuse_with(ThreadError::SendAs(refusal));
+    }
+
+    /// Answers a sending command with why nothing was sent.
+    pub(crate) fn refuse_with(self, error: ThreadError) {
         if let Self::Send { done, .. } = self {
-            let _answered = done.send(logged("thread_send", Err(ThreadError::SendAs(refusal))));
+            let _answered = done.send(logged("thread_send", Err(error)));
         }
     }
 }
@@ -368,8 +377,10 @@ pub enum ThreadCommand {
         done: oneshot::Sender<ThreadOutcome>,
     },
     /// Send a threaded read receipt on an open thread's latest event
-    /// (MSC3771): the receipt's thread follows the timeline's focus. It is
-    /// public or private as `privacy.receipts.public` resolves for the room.
+    /// (MSC3771): the receipt's thread follows the timeline's focus. The
+    /// actor reads `privacy.receipts.public` for the thread's room, its
+    /// `[thread]` blocks included, and the core says from that whether the
+    /// receipt is public (SA-9).
     MarkRead {
         /// The room.
         room: RoomKey,
@@ -413,6 +424,17 @@ pub enum ThreadCommand {
         row: rows::RowKey,
         /// Answered with the thread, or `None` for a row that is not a sent
         /// event in the open timeline.
+        done: oneshot::Sender<Option<ThreadKey>>,
+    },
+    /// Find the thread of a root the profile's interner numbered, as a
+    /// message of the inbox names it (D430).
+    Find {
+        /// The room.
+        room: RoomKey,
+        /// The root.
+        root: SharedEvent,
+        /// Answered with the thread, or `None` where the account does not
+        /// know the root as an event of that room.
         done: oneshot::Sender<Option<ThreadKey>>,
     },
 }
@@ -598,9 +620,11 @@ pub struct Threads {
     /// The account's seat in the key pool (D46), which a thread timeline's
     /// rows are marked from, as a room timeline's are.
     seat: Option<Seat>,
-    /// The account's `acct-id` and its room-scope settings route, through
-    /// which `privacy.receipts.public` is read.
+    /// The account's `acct-id` and its room-scope settings route (D54);
+    /// `None` reads nothing, so a receipt is private.
     settings: Option<(String, RoomSettingsLookups)>,
+    /// The profile's interner, by which the UI names a thread's root.
+    numbers: Option<super::notify::ProfileIds>,
 }
 
 impl Threads {
@@ -626,7 +650,16 @@ impl Threads {
             polls: None,
             seat: None,
             settings: None,
+            numbers: None,
         }
+    }
+
+    /// Reads the settings a thread's receipt follows through `lookups`, for
+    /// the account `acct`.
+    #[must_use]
+    pub fn with_settings(mut self, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
+        self.settings = lookups.map(|l| (acct.to_string(), l));
+        self
     }
 
     /// Marks the thread timelines' rows from the account's seat in the key
@@ -643,11 +676,10 @@ impl Threads {
         &self.ids
     }
 
-    /// Reads `privacy.receipts.public` for a room through `lookups` before a
-    /// thread's receipt. Without a route every receipt is private.
+    /// Finds threads by the roots `numbers` numbered.
     #[must_use]
-    pub fn with_settings(mut self, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
-        self.settings = lookups.map(|lookups| (acct.to_string(), lookups));
+    pub fn with_numbers(mut self, numbers: Option<super::notify::ProfileIds>) -> Self {
+        self.numbers = numbers;
         self
     }
 
@@ -750,7 +782,16 @@ impl Threads {
                 let thread = self.resolve(room, row, main(room)).await;
                 let _answered = done.send(thread);
             }
+            ThreadCommand::Find { room, root, done } => {
+                let _answered = done.send(self.find(room, root));
+            }
         }
+    }
+
+    /// The thread of the root `root` names.
+    fn find(&self, room: RoomKey, root: SharedEvent) -> Option<ThreadKey> {
+        let (id, root) = self.numbers.as_ref()?.event_id(root)?;
+        (self.keys.room_id(room)? == id).then(|| self.ids.key(&id, &root))
     }
 
     /// The thread a row of a room's open timeline belongs to: the thread
@@ -870,16 +911,46 @@ impl Threads {
         );
     }
 
+    /// Whether `command` is a reply whose root the pool decrypted and that
+    /// carries no confirmation: the core's `needs_confirmation` (KS-24),
+    /// which the actor asks before the send-as check, so that nobody is
+    /// asked to confirm the account of a send that is then refused
+    /// (accounts-and-crypto.md, Acting on a pooled message). `main` gives a
+    /// room's open live timeline.
+    pub(crate) async fn asks_first(
+        &self,
+        command: &ThreadCommand,
+        main: impl Fn(RoomKey) -> Option<Arc<Timeline>>,
+    ) -> bool {
+        let ThreadCommand::Send {
+            room,
+            thread,
+            confirmed: false,
+            ..
+        } = command
+        else {
+            return false;
+        };
+        let Some(open) = self.timelines.get(&(*room, *thread)) else {
+            return false;
+        };
+        let Some((_, root)) = self.ids.root(*thread) else {
+            return false;
+        };
+        let provenance = self
+            .root_provenance(&open.timeline, main(*room), &root)
+            .await;
+        needs_confirmation(RowAction::Reply, provenance)
+    }
+
     /// Sends a reply in `thread` of the room `permit` names, under the
     /// send-as check's permit, taken by value (SA-7): the only caller of
-    /// a thread timeline's send.
-    /// Sends a reply in `thread` under the send-as check's permit, taken by
-    /// value (SA-7). Whether replying to the thread's root needs the user's
-    /// confirmation is the core's `needs_confirmation` (KS-24), with the
-    /// root's provenance from the account's seat in the key pool (KS-33);
-    /// an unconfirmed reply that needs it is refused. `main` is the room's
-    /// open live timeline, where the root is looked for when the thread's
-    /// own timeline does not hold it yet.
+    /// a thread timeline's send. Whether replying to the thread's root
+    /// needs the user's confirmation is the core's `needs_confirmation`
+    /// (KS-24), with the root's provenance from the account's seat in the
+    /// key pool (KS-33); an unconfirmed reply that needs it is refused.
+    /// `main` is the room's open live timeline, where the root is looked
+    /// for when the thread's own timeline does not hold it yet.
     async fn send(
         &self,
         permit: SendPermit,
@@ -888,6 +959,21 @@ impl Threads {
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
+        self.queue_reply(permit, thread, message, confirmed, main)
+            .await
+            .map(|_handle| ())
+    }
+
+    /// As [`Self::send`], with the handle of the queued reply, for a caller
+    /// that waits for its outcome (`super::broadcast`).
+    pub(crate) async fn queue_reply(
+        &self,
+        permit: SendPermit,
+        thread: ThreadKey,
+        message: RoomMessageEventContentWithoutRelation,
+        confirmed: bool,
+        main: Option<(Arc<Timeline>, u64)>,
+    ) -> Result<SendHandle, ThreadError> {
         let room = RoomKey(permit.room());
         let open = self
             .timelines
@@ -897,17 +983,13 @@ impl Threads {
         let provenance = self
             .root_provenance(&open.timeline, main.map(|(t, _)| t), &root)
             .await;
-        if kyubi_core::key_pool::needs_confirmation(
-            kyubi_core::key_pool::RowAction::Reply,
-            provenance,
-        ) && !confirmed
-        {
+        if needs_confirmation(RowAction::Reply, provenance) && !confirmed {
             return Err(ThreadError::NeedsConfirmation);
         }
-        open.timeline
+        let handle = open
+            .timeline
             .send(message.with_relation(None).into())
             .await
-            .map(|_handle| ())
             .map_err(|e| ThreadError::Queue(Box::new(e)))?;
         // The user replied in the thread: they took part in it (TH-2).
         if let Some((room_id, root)) = self.ids.root(thread) {
@@ -923,7 +1005,7 @@ impl Threads {
                 )
                 .await;
         }
-        Ok(())
+        Ok(handle)
     }
 
     /// Whose keys decrypted the thread's root: the core's `row_provenance`
@@ -955,8 +1037,13 @@ impl Threads {
             .timelines
             .get(&(room, thread))
             .ok_or(ThreadError::NotOpen)?;
-        let public =
-            receipts::public_in(&self.client, self.settings.as_ref(), open.timeline.room()).await;
+        let public = receipts::public_in(
+            &self.client,
+            self.settings.as_ref(),
+            open.timeline.room(),
+            LookupFor::Thread,
+        )
+        .await;
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -1710,6 +1797,9 @@ impl ForwardThread {
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // What the account may redact, which the room's own timeline may
+        // not be open to say.
+        let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         // Where the account uses subscriptions, the thread's answer is
         // fetched once when it opens (MSC4306): the local store may not
         // hold it.
@@ -1739,7 +1829,7 @@ impl ForwardThread {
             return;
         }
         let first = self.info(&mirror).await;
-        if !self.send(first) {
+        if !self.send(first) || !rights.say().await {
             return;
         }
         let mut stream = std::pin::pin!(stream);
@@ -1776,6 +1866,12 @@ impl ForwardThread {
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
                         && !self.resend(&mirror, &mut shown)
                     {
+                        break;
+                    }
+                    continue;
+                }
+                () = rights.changed() => {
+                    if !rights.say().await {
                         break;
                     }
                     continue;

@@ -11,8 +11,12 @@ pub mod a11y;
 pub mod accounts;
 pub mod actions;
 #[cfg(test)]
+mod announce_runs_tests;
+#[cfg(test)]
 mod announce_tests;
 pub mod assets;
+#[cfg(test)]
+mod broadcast_rules_tests;
 pub mod capture;
 pub mod clipboard;
 #[cfg(test)]
@@ -20,16 +24,20 @@ mod composer_tests;
 #[cfg(test)]
 mod conflict_tests;
 #[cfg(test)]
+mod contrast_setting_tests;
+#[cfg(test)]
 mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
 mod device_px;
+mod edit_source;
 mod emoji;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod live_region;
 #[cfg(test)]
 mod log_filter_tests;
 #[cfg(test)]
@@ -37,11 +45,17 @@ mod log_order_tests;
 pub mod logs;
 #[cfg(test)]
 mod member_order_tests;
+#[cfg(test)]
+mod message_edit_tests;
 mod module_rows;
 pub mod notify;
+pub mod os_contrast;
 pub mod paint;
 pub mod palette;
+pub mod paste_check;
 mod picture;
+#[cfg(test)]
+mod profiles_tests;
 #[cfg(test)]
 mod rich_text_tests;
 mod scroll;
@@ -49,6 +63,7 @@ pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;
 pub mod snapshot;
+pub mod stage;
 #[cfg(test)]
 mod switcher_order_tests;
 pub mod syntax;
@@ -61,10 +76,10 @@ pub mod workspace;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{App, AppContext, Window, WindowAppearance, WindowHandle, WindowOptions};
+use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
-use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
+pub use stage::Stage;
 pub use workspace::{ActionAnswer, Workspace};
 
 use thiserror as _;
@@ -87,16 +102,6 @@ pub fn init(
     notify::init(cx, delivery);
 }
 
-/// The theme mode the core resolves for this window: the setting is
-/// `system` until settings exist, so it follows the OS (AP-1).
-pub fn current_mode(window: &Window, _cx: &App) -> ThemeMode {
-    let os = match window.appearance() {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
-    };
-    kyubi_core::appearance::resolve(AppearanceMode::System, os)
-}
-
 /// How the main window first appears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowPresence {
@@ -113,13 +118,15 @@ pub enum WindowPresence {
     Minimized,
 }
 
-/// The main window and its workspace, once open.
-pub type MainWindow = (WindowHandle<Root>, gpui::Entity<Workspace>);
+/// The main window and its stage, once open.
+pub type MainWindow = (WindowHandle<Root>, gpui::Entity<Stage>);
 
-/// Opens the main window with a workspace in the classic default layout.
-/// The returned task resolves to the window and its workspace: GPUI opens
-/// a window on a later turn of the foreground executor, not inside the
-/// call (`App::open_window`, gpui 0.3.0).
+/// Opens the main window on the profile the launch activates (D241): the
+/// one `profile` names, as `kyubi --profile` gives it, or what
+/// `application.start_profile` says; none when it asks, and the window then
+/// shows the list of profiles. The returned task resolves to the window and
+/// its stage: GPUI opens a window on a later turn of the foreground
+/// executor, not inside the call (`App::open_window`, gpui 0.3.0).
 ///
 /// The windows' saved layouts are read first, on this thread, so that a
 /// `Shown` window opens in its profile's saved state and bounds with no
@@ -134,16 +141,24 @@ pub type MainWindow = (WindowHandle<Root>, gpui::Entity<Workspace>);
 pub fn open_main_window(
     cx: &mut App,
     presence: WindowPresence,
+    profile: Option<&str>,
 ) -> gpui::Task<anyhow::Result<MainWindow>> {
     let read = cx
         .try_global::<accounts::AccountsGlobal>()
         .map(|g| g.0.read_window_layouts());
-    let saved = read.as_ref().and_then(workspace::window_geometry::saved);
+    let launch = stage::launch(profile, read.as_ref(), cx);
+    let entry = launch
+        .as_deref()
+        .map(|name| Some(name).filter(|name| *name != kyubi_core::settings::DEFAULT_PROFILE));
+    let saved = read
+        .as_ref()
+        .zip(entry)
+        .and_then(|(read, entry)| workspace::window_geometry::saved(read, entry));
     let tracks = presence == WindowPresence::Shown;
     let (window_bounds, display_id) =
         workspace::window_geometry::opening(saved.as_ref().filter(|_| tracks), cx);
-    // The build closure must be `'static`, so the workspace it makes comes
-    // back through a shared slot rather than a borrowed local.
+    // The build closure must be `'static`, so the stage it makes comes back
+    // through a shared slot rather than a borrowed local.
     let built = Rc::new(Cell::new(None));
     let built_in_window = Rc::clone(&built);
     let opening = cx.open_window(
@@ -158,28 +173,28 @@ pub fn open_main_window(
             ..WindowOptions::default()
         },
         move |window, cx| {
-            let ws = cx.new(|cx| Workspace::new(window, cx));
-            built_in_window.set(Some(ws.clone()));
-            cx.new(|cx| Root::new(ws, window, cx))
+            // The profile's accounts are listed and its saved layout is
+            // restored once they are, each account started at once or after
+            // its own delay.
+            let stage = cx.new(|cx| {
+                let mut stage = Stage::new(read, tracks, window, cx);
+                if let Some(name) = launch {
+                    stage.show(&name, window, cx);
+                }
+                stage
+            });
+            built_in_window.set(Some(stage.clone()));
+            cx.new(|cx| Root::new(stage, window, cx))
         },
     );
     cx.spawn(async move |cx| {
         let window = opening.await?;
-        let workspace = built
+        let stage = built
             .take()
-            .ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
-        cx.update(|cx| {
-            // The registry's accounts, each started after its own delay, and
-            // the layout read above restored once they are listed.
-            workspace.update(cx, |ws, cx| {
-                ws.window_opened(saved, tracks);
-                ws.restore_accounts(read, cx);
-            });
-            if presence == WindowPresence::Minimized {
-                window.update(cx, |_, window, _| window.minimize_window())?;
-            }
-            anyhow::Ok(())
-        })?;
-        Ok((window, workspace))
+            .ok_or_else(|| anyhow::anyhow!("the window opened without a stage"))?;
+        if presence == WindowPresence::Minimized {
+            window.update(cx, |_, window, _| window.minimize_window())?;
+        }
+        Ok((window, stage))
     })
 }

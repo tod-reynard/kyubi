@@ -359,27 +359,12 @@ byte-identical to Zed main at ec7624f1
   `dispatch_action`, `run_until_parked`, mouse simulation,
   `debug_bounds(selector)`, and the executor's `advance_clock` for the 1
   s multi-stroke timeout.
-- **Query helpers.** gpui-base 0.11.0 (already in the graph through
-  gpui-component 0.11.0) has `test_support`, compiled only with
-  gpui-base's `test-support` feature (`src/lib.rs`, checked 2026-11-29),
-  so view tests add `gpui-base` with `features = ["test-support"]` as a
-  dev-dependency. Elements opt in with `.test_support()`, and the
-  wrapper records each element's role, label, value, states and bounds
-  from the public `a11y_role` and `write_a11y_info` hooks, so it works
-  without AccessKit activation. gpui-kit 0.11.0's `gpui_kit::test` adds
-  `find(id)`, `within(id)`, `find_by_label`, `find_all_by_role`,
-  `press`, `input` and `wait_for` on top, and its CI runs these tests on
-  windows-latest
-  ([research](research/testing-gpui-internals.md#4-gpui-kit-crateskitsrctest-gpui-kit-0110-verified)).
-  Adopting gpui-kit as a dev-dependency is proposed, pending
-  [Q75](open-questions.md#settled-by-a-test-or-prototype), which asks
-  whether gpui-base's `test_support` and gpui-kit's helpers suit kyubi's
-  accessibility assertions under `gpui-pre`. Its GPUI dependencies are
-  the `=0.3.14` pins of `gpui-pre`, `gpui-pre-macros` and
-  `gpui-pre-platform` that kyubi already uses, and its `gpui-pre-web`
-  dependency is declared only under `cfg(target_family = "wasm")`, so it
-  is not built for kyubi's Windows, macOS and Linux targets (crates.io
-  dependency list of gpui-kit 0.11.0, checked 2026-11-29).
+- **The accessibility tree.** Since gpui 0.3.0 the test window
+  implements `a11y_init`, so `simulate_accessibility_activation` makes
+  GPUI build the tree a screen reader is given, and
+  `Window::debug_a11y_tree_json` dumps it. gpui-base's `test_support`
+  and gpui-kit's query helpers, proposed here before, are not needed
+  ([Q75](open-questions.md#settled-by-a-test-or-prototype)).
 - **The `AccountHandle` fake.** Views talk to accounts only through
   `AccountHandle`
   ([architecture.md](architecture.md#runtimes-and-threads)).
@@ -475,12 +460,33 @@ wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
 one). Since 2026-12-22 the dev profile optimizes GPUI and its component
 crates, which halves the time these tests take
-([D222](architecture.md#decision-records)). The accessibility contract
-test is not built: gpui-base's query helpers need its `test-support`
-feature, which `cargo deny` refuses, and they see only elements that
-call `.test_support()`, which no kyubi view does ([TODO.md](../TODO.md),
-the in-process contract layer;
+([D222](architecture.md#decision-records)).
+
+**The accessibility contract** (built 2026-12-22, answering
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
+`workspace/contract_tests.rs` connects a screen reader to a view test's
+window (gpui 0.3.0's `simulate_accessibility_activation`) and judges
+every frame the test draws from there on, by the tree GPUI made for the
+reader (`Window::debug_a11y_tree_json`). Every fixture of the workspace
+does so, and the workspace walk judges the same after each step (its
+rule 9), so a view needs no accessibility test of its own: any test that
+puts it on screen is one. A frame breaks the contract when
+
+1. an element with a role a reader names has no name (a `Label` is named
+   by its value, as AccessKit's adapters read it);
+2. an element with a selected state, or a button, has no Click;
+3. a keyboard shortcut is empty or an action's name;
+4. a masked field publishes its value;
+5. a label, description, tooltip or placeholder holds a Matrix
+   identifier, but for the two made-up ones the forms explain themselves
+   with;
+6. the keys move a selection that a reader is told nothing of: the focus
+   is on an element with a selected entry inside it and none claims to
+   be the active descendant, or it is in a text field beside a list with
+   a selected entry, and no live region names that entry.
+
+What the dump does not carry stays with the `a11y` tier: the
+`accessibility_id`s, and what the platform's own tree makes of ours.
 
 ### 5. Property and model-based tests
 
@@ -1040,7 +1046,7 @@ D6 are claims about failure, so they are tested by causing failures.
 
 | Fault | How it is injected | Asserted |
 |---|---|---|
-| Tor helper killed mid-request | The test kills the `kyubi-tor` child (or the fake SOCKS server) while a sync and a send are in flight | Requests fail; nothing goes direct (the leak harness sees no connection); the account shows "waiting for Tor"; the send queue keeps the message; after the supervisor restarts the helper, sync resumes and the message is sent once |
+| Tor helper killed mid-request | The test kills the `kyubi-tor` child (or the fake SOCKS server) while a sync and a send are in flight | Requests fail; nothing goes direct (the leak harness sees no connection); the account shows "waiting for Tor"; the send queue keeps the message; after the supervisor restarts the helper, sync resumes and the message is sent once. Built for a cut network without Tor (2026-12-22, `kyubi-e2e`'s `outage` module, D320); not yet with a killed helper |
 | Helper exits with an obsolete-consensus `exit(1)` | A fake helper binary that exits with code 1 after printing `ready` | Same as above; the window stays up (D5) |
 | Helper stalls (no `ready`) | A fake helper that never reports `ready` | The connect gate stays closed; no request is attempted |
 | SOCKS server drops the connection after N bytes, or stalls | A fault plan in the fake SOCKS server | Timeouts fire as configured ([Q41](open-questions.md#settled-by-a-test-or-prototype)); no retry outside the proxy |
@@ -1934,12 +1940,17 @@ stack alone, for live automation sessions.
   neither tree, before `verification::CancelRecoveryKey` closes it
   unsubmitted
   ([ui-and-keyboard.md, Accessibility](ui-and-keyboard.md#accessibility)).
-  It ends with a screenshot in `target/e2e/artifacts/`. Without the
-  runtime the tier is `SKIPPED reason=no-homeserver-runtime`, and on
-  Linux without a display `SKIPPED reason=no-display`. The real tier
-  excludes the GUI tier's tests (`not test(/^gui::/)`, the `gui` module
-  of the crate's one test binary), so it never runs the GUI test and
-  still runs the ignored T1a tests of every other module.
+  Since 2026-12-22 it also sends one message to rooms of both accounts
+  through the picker and its question
+  ([D132](architecture.md#decision-records)), and `peer-a` must read it
+  in each room from the right account; the threads module's test sends
+  one to a thread and its room at once with `/broadcast --group`. It
+  ends with a screenshot in `target/e2e/artifacts/`. Without the runtime
+  the tier is `SKIPPED reason=no-homeserver-runtime`, and on Linux
+  without a display `SKIPPED reason=no-display`. The real tier excludes
+  the GUI tier's tests (`not test(/^gui::/)`, the `gui` module of the
+  crate's one test binary), so it never runs the GUI test and still runs
+  the ignored T1a tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.
@@ -3010,6 +3021,16 @@ AccessKit tree.
   room. Objects the scenario does not name, such as a room created
   during the session, get aliases numbered in discovery order that hold
   only for that automation session.
+
+- **Profiles** (built 2026-12-22, protocol 49). `profiles` lists every
+  profile there is by its number in this process, with what it is
+  called, redacted like any name, its state (`shown`, `background`,
+  `stopping`, `inactive`), how many accounts it has, its unread mentions
+  while it is active, and whether connecting it would show an address
+  that an active profile already uses. `switcher` says what the open
+  profile switcher asks for and which profile is selected in it. The
+  rest of the snapshot is the workspace shown
+  ([D240](architecture.md#decision-records)).
 
 - **Text truncation** at about 100 characters with an explicit marker,
   as egui_mcp does.
@@ -4309,7 +4330,8 @@ raised here.
   homeservers; answered 2026-11-30 by the harness allowlist, which D26
   keeps dev-only),
   [Q75](open-questions.md#settled-by-a-test-or-prototype) (gpui-base
-  test support), [Q86](open-questions.md#settled-by-a-test-or-prototype)
+  test support; answered 2026-12-22, not needed),
+  [Q86](open-questions.md#settled-by-a-test-or-prototype)
   (`render_to_image` on live windows),
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
   AccessKit; answered 2026-12-03 by an external client),

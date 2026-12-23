@@ -46,7 +46,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::network::{
-    Command, HelperEvent, Phase, SupervisorState, lease_admission, restart_step,
+    Command, GateOpening, HelperEvent, Phase, SupervisorState, lease_admission, opening_port,
+    restart_step, schedule_opening,
 };
 use kyubi_core::timing::gate_open_delay;
 use secrecy::ExposeSecret;
@@ -246,6 +247,23 @@ impl Supervisor {
     ///
     /// [`RandomError`] when the operating system's random source fails.
     pub fn lease(&self) -> Result<TorLease, RandomError> {
+        self.lease_with(false)
+    }
+
+    /// Registers one account's slots as [`Supervisor::lease`] does, for a
+    /// login the user has just asked for: its gate opens without the random
+    /// delay the first time, since the user's own press set its time. Each
+    /// later opening, after the helper started again, is delayed like any
+    /// other account's (TM-10).
+    ///
+    /// # Errors
+    ///
+    /// [`RandomError`] when the operating system's random source fails.
+    pub fn lease_for_login(&self) -> Result<TorLease, RandomError> {
+        self.lease_with(true)
+    }
+
+    fn lease_with(&self, prompt: bool) -> Result<TorLease, RandomError> {
         let slots = Arc::new(SocksSlots::random()?);
         let id = random_u64()?;
         let account_slot = random_u64()?;
@@ -257,15 +275,23 @@ impl Supervisor {
             account_slot,
             throwaway_slot,
             gate: gate_tx,
+            prompt,
         });
         Ok(TorLease {
             id,
             slots,
             throwaway_slot: Mutex::new(Some(throwaway_slot)),
             gate: gate_rx,
+            handed: Mutex::new(None),
             status: self.status.clone(),
             tx: self.tx.clone(),
         })
+    }
+
+    /// The status as it changes, for the window.
+    #[must_use]
+    pub fn watch_status(&self) -> watch::Receiver<TorStatus> {
+        self.status.clone()
     }
 
     /// The user's "Restart Tor" action.
@@ -282,6 +308,8 @@ pub struct TorLease {
     throwaway_slot: Mutex<Option<u64>>,
     /// The account's gate: the port it is open on, or `None` while closed.
     gate: watch::Receiver<Option<u16>>,
+    /// The port of the last access handed out by [`TorLease::ready`].
+    handed: Mutex<Option<u16>>,
     status: watch::Receiver<TorStatus>,
     tx: mpsc::UnboundedSender<Msg>,
 }
@@ -326,12 +354,53 @@ impl TorLease {
                 return Err(TorUnavailable::GaveUp);
             }
             if let Some(access) = self.access() {
+                *self.handed.lock().unwrap() = Some(access.endpoint.port());
                 return Ok(access);
             }
             tokio::select! {
                 changed = status.changed() => changed.map_err(|_gone| TorUnavailable::Stopped)?,
                 changed = gate.changed() => changed.map_err(|_gone| TorUnavailable::Stopped)?,
             }
+        }
+    }
+
+    /// Waits as [`TorLease::ready`] does, also while the supervisor has
+    /// given up: the user can start Tor again, and an account that waits
+    /// for it then goes on. Answers whether the gate is open; not so once
+    /// the supervisor has stopped.
+    pub async fn opened(&self) -> bool {
+        self.gate.clone().wait_for(Option::is_some).await.is_ok()
+    }
+
+    /// Waits until the supervisor has not given up: the start of a login,
+    /// which has just asked it to try again ([`Supervisor::user_restart`]).
+    /// A supervisor that stopped is left for [`TorLease::ready`] to report.
+    pub async fn trying(&self) {
+        let mut status = self.status.clone();
+        let _gone = status
+            .wait_for(|status| !matches!(status, TorStatus::GaveUp { .. }))
+            .await;
+    }
+
+    /// Whether the client built last from [`TorLease::ready`] may connect:
+    /// the account's gate is open on the port that client was built for.
+    #[must_use]
+    pub fn serves_client(&self) -> bool {
+        let handed = *self.handed.lock().unwrap();
+        handed.is_some() && *self.gate.borrow() == handed
+    }
+
+    /// Waits until the answer of [`TorLease::serves_client`] is no longer
+    /// `served`, and gives the new one; `None` once the supervisor stopped.
+    pub async fn served_changed(&self, served: bool) -> Option<bool> {
+        let mut gate = self.gate.clone();
+        loop {
+            gate.borrow_and_update();
+            let now = self.serves_client();
+            if now != served {
+                return Some(now);
+            }
+            gate.changed().await.ok()?;
         }
     }
 
@@ -367,6 +436,7 @@ enum Msg {
         account_slot: u64,
         throwaway_slot: u64,
         gate: watch::Sender<Option<u16>>,
+        prompt: bool,
     },
     RemoveSlot {
         lease: u64,
@@ -384,6 +454,9 @@ struct Held {
     account_slot: u64,
     throwaway_slot: Option<u64>,
     gate: watch::Sender<Option<u16>>,
+    /// Whether the next opening of the gate waits no random delay: the
+    /// first one of a login the user asked for.
+    prompt: bool,
 }
 
 /// What the helper's reader tasks report.
@@ -421,8 +494,10 @@ struct Actor {
     spawn_at: Option<Instant>,
     port_hint: u16,
     leases: BTreeMap<u64, Held>,
-    /// Gates to open, each at its time; cleared when the gates close.
-    pending_opens: Vec<(Instant, u64)>,
+    /// Gates to open, each at its time, with the opening the core scheduled
+    /// it as (RS-10). Closing the gates voids every one, so they are dropped
+    /// then.
+    pending_opens: Vec<(Instant, u64, GateOpening)>,
     percent: Option<u8>,
     blocked: bool,
     status: watch::Sender<TorStatus>,
@@ -434,7 +509,7 @@ impl Actor {
         // with port hint 0.
         self.spawn();
         loop {
-            let next_open = self.pending_opens.iter().map(|(at, _)| *at).min();
+            let next_open = self.pending_opens.iter().map(|(at, ..)| *at).min();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => self.message(msg).await,
@@ -521,37 +596,46 @@ impl Actor {
     }
 
     /// Schedules one account's gate to open after its own delay, drawn from
-    /// a fresh seed (TM-10, D11). Without a seed the gate stays closed: the
-    /// fail-closed answer, which the next opening retries.
+    /// a fresh seed (TM-10, D11), as an opening of the round the gates are
+    /// open in (RS-10). Without a seed the gate stays closed: the fail-closed
+    /// answer, which the next opening retries.
     fn schedule_open(&mut self, id: u64) {
+        let Some(opening) = schedule_opening(&self.core) else {
+            return;
+        };
         let Ok(seed) = random_u64() else {
             tracing::warn!(name: log_events::TOR_GATE_KEPT_CLOSED, reason = "seed");
             return;
         };
-        let secs = gate_open_delay(seed, self.gate_delay_max_secs);
-        self.pending_opens
-            .push((Instant::now() + Duration::from_secs(secs.into()), id));
+        let prompt = self.leases.get(&id).is_some_and(|held| held.prompt);
+        let max_secs = if prompt { 0 } else { self.gate_delay_max_secs };
+        let secs = gate_open_delay(seed, max_secs);
+        self.pending_opens.push((
+            Instant::now() + Duration::from_secs(secs.into()),
+            id,
+            opening,
+        ));
     }
 
     fn open_due(&mut self) {
         let now = Instant::now();
         let mut opened = false;
-        // Gates open only while the core says they are open, and on the
-        // port the core holds.
-        let Some(port) = self.core.port().filter(|_| self.core.gates_open()) else {
-            self.pending_opens.clear();
-            return;
-        };
-        self.pending_opens.retain(|(at, id)| {
-            if *at > now {
-                return true;
-            }
-            if let Some(held) = self.leases.get(id) {
+        let (due, waiting) = std::mem::take(&mut self.pending_opens)
+            .into_iter()
+            .partition(|(at, ..)| *at <= now);
+        self.pending_opens = waiting;
+        for (_, id, opening) in due {
+            // Whether an opening still opens its gate, and on which port, is
+            // the core's, asked of the state now (RS-10).
+            let Some(port) = opening_port(&self.core, opening) else {
+                continue;
+            };
+            if let Some(held) = self.leases.get_mut(&id) {
+                held.prompt = false;
                 held.gate.send_replace(Some(port));
                 opened = true;
             }
-            false
-        });
+        }
         if opened {
             tracing::info!(name: log_events::TOR_GATES, open = true);
         }
@@ -565,12 +649,14 @@ impl Actor {
                 account_slot,
                 throwaway_slot,
                 gate,
+                prompt,
             } => {
                 let held = Held {
                     slots,
                     account_slot,
                     throwaway_slot: Some(throwaway_slot),
                     gate,
+                    prompt,
                 };
                 // RS-8: a helper that has listened was configured already
                 // and gets the lease now; one that has not gets it in its
@@ -594,7 +680,7 @@ impl Actor {
                 }
             }
             Msg::Unlease { id } => {
-                self.pending_opens.retain(|(_, open)| *open != id);
+                self.pending_opens.retain(|(_, open, _)| *open != id);
                 if let Some(held) = self.leases.remove(&id) {
                     let mut lines = vec![remove_line(held.account_slot)];
                     lines.extend(held.throwaway_slot.map(remove_line));

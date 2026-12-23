@@ -11,8 +11,12 @@
 mod client;
 #[path = "../family.rs"]
 mod family;
+#[path = "../gates.rs"]
+mod gates;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../loopback.rs"]
+mod loopback;
 #[path = "../route.rs"]
 mod route;
 #[path = "../slots.rs"]

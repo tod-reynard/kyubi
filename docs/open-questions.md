@@ -73,7 +73,9 @@ document in brackets at the end of an entry is the one that raised it.
   belongs to an unrelated product, so `dev.kyubi.*` should not be used.
   [configuration.md] *Answered by the user, 2026-12-01:* defer. Kyubi
   writes no account data and settings sync stays unbuilt until the
-  project controls a domain. Recorded as D39.
+  project controls a domain. Recorded as D39. *Of the `client_uri` of an
+  OAuth login the user decided on 2026-12-22:* a page on GitHub Pages,
+  recorded as D311. The namespace stays deferred.
 
 - **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
   a user's HTTP proxy and reveals the real IP to the media server. The
@@ -687,7 +689,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-12:* as built: LT-16 stays, and a
   thread opened from a docked timeline lands where `split` mode puts it.
   To be revisited when the workspace redesign is built
-  ([docs/plans/](plans/README.md)).
+  ([docs/plans/](plans/README.md)). *2026-12-22:* the shell's `insert`
+  with `tab_replaces` off, named above, did not follow this. It is
+  replaced by `open_thread_tab(.., false)`, which does
+  ([D330](architecture.md#decision-records)).
 
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
@@ -2086,9 +2091,11 @@ document in brackets at the end of an entry is the one that raised it.
   on among the rows on screen, and half a page is half of that, rounded
   down and at least one row; no key wraps; a list whose rows on screen
   are not known moves one row; and from no selection a paging key does
-  what `j` or `k` does. Confirm, or say which differ. No action is bound
-  to these keys until this is answered. [verification.md,
-  ui-and-keyboard.md]
+  what `j` or `k` does. Confirm, or say which differ.
+  *Built on these readings, 2026-12-22,* in timelines and event panels,
+  since the owner asked that day for reversible choices to be made
+  without waiting. The question stays open until the owner has used the
+  keys. [verification.md, ui-and-keyboard.md]
 
 - **Q273. Which chords does kyubi treat as reserved by the operating
   system?** The design's conflict table names five examples (`alt-f4`
@@ -2337,6 +2344,10 @@ document in brackets at the end of an entry is the one that raised it.
   pipeline, between steps 5 and 6. Nothing is cleared until this is
   answered. [verification.md, privacy-and-security.md]
 
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* (1) and (2) as specified. (3) Yes: a pixel of
+  alpha 0 is written as transparent black.
+
 - **Q306. The JPEG quality when its setting cannot be read: refuse the
   image, or write at 85?** `privacy.attachments.jpeg_quality` (D85) is
   passed to the encoder by the shell and no core function decides it
@@ -2351,6 +2362,11 @@ document in brackets at the end of an entry is the one that raised it.
   refusal of `image_encoding`, a change to the frozen contract. Until
   this is answered the shell writes no JPEG without a quality that was
   read. [verification.md, configuration.md]
+
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* the attachment is not prepared, as for any other
+  attachment setting that cannot be read. The shell stops before the
+  core is asked, so `image_encoding` keeps its contract.
 
 - **Q307. What does a save do with a preview, and with what it leaves
   empty?** [Persistence](ui-and-keyboard.md#persistence) says that
@@ -2489,8 +2505,8 @@ document in brackets at the end of an entry is the one that raised it.
   account the actor publishes every state in order, so a rule over the
   policy and the states before and after can decide it without a new
   event; a `tor-external` account never enters `WaitingForTor`, so it
-  may need a new source, and nothing reports a bridge down at run time
-  today. Choose:
+  may need a new source. (A running `tor` account hears of its bridge
+  from its connect gate since 2026-12-22, D312.) Choose:
   1. For a `tor` account: is it the change into `WaitingForTor` from
      `Syncing` alone, or also from `Offline` or `Error`; only for an
      account that has synced since it started; and once per outage?
@@ -2498,6 +2514,23 @@ document in brackets at the end of an entry is the one that raised it.
   3. Is a restored or resumed account that starts into `WaitingForTor`
      silent?
   4. Is anything said when the connection returns?
+
+  *Built meanwhile, 2026-12-22, for the owner to change* (AN-11,
+  specified and proved): (1) for a `tor` account, the change into
+  `WaitingForTor` once it has synced, also through `Offline` or `Error`,
+  and once per outage; a pause, a stop, a lock, a sign-out or a new
+  start in between makes it silent. (2) No. (3) Yes. (4) No.
+
+  The audit of that spec (2026-12-22) found it says this and nothing
+  else, and three consequences to weigh with it:
+  - "Has synced" is the state `Syncing`, which the actor enters when the
+    sync starts and not when a first answer arrives. A helper that comes
+    up and dies again before anything was fetched is heard, each time it
+    does so, at most five times in ten minutes (RS-3).
+  - A loss while another account's panel is focused is not said when the
+    focus comes to the account later, as a message's is not.
+  - A helper that keeps running while Tor itself loses its network is no
+    loss: the account shows `Offline`, and nothing is said.
 
   [TODO.md, the announcer item; verification.md §34]
 
@@ -2522,6 +2555,9 @@ document in brackets at the end of an entry is the one that raised it.
   failed that one batch carries as sending and then failed. Both are the
   specifier's readings of the announcement policy. Keep both, or say
   what the announcer should do instead.
+  *Built on both readings, 2026-12-22:* the window calls AN-10 as it is
+  frozen, since either corner can be changed after the fact and an
+  unheard failure helps nobody. Still open for the owner's word.
 
   [TODO.md, the failed-sends item; verification.md §34]
 
@@ -3132,12 +3168,24 @@ document in brackets at the end of an entry is the one that raised it.
   - Does a profile that no window shows keep its accounts running
     (syncing, notifying), stop them, or follow a per-profile setting?
     Running ones keep D11's timing concerns; stopped ones miss
-    notifications.
+    notifications. *The owner's proposal, 2026-12-21:* profiles become
+    the boundary between accounts that must not be linked. A profile's
+    accounts connect only once it is activated, launch activates the
+    most recently activated profile only, an activated profile keeps
+    running in the background until the user unloads it, and random
+    delays within a profile become an option. Drafted as D134 in
+    [plans/profile-switcher.md](plans/profile-switcher.md), accepted by
+    the owner on 2026-12-22 ([D134](architecture.md#decision-records));
+    Q412 to Q416 follow from it.
   - Is the colour a background on the switcher only, or also on the
     window's edge, so that two windows of two profiles are told apart?
-  [architecture.md, D37 and D79; configuration.md, profiles]
-  *Researched 2026-12-18:* prior art, options and a recommendation are
-  in [plans/profile-switcher.md](plans/profile-switcher.md).
+    [architecture.md, D37 and D79; configuration.md, profiles]
+    *Researched 2026-12-18:* prior art, options and a recommendation are
+    in [plans/profile-switcher.md](plans/profile-switcher.md).
+    *Proposed 2026-12-22:* a switch replaces what the window shows
+    ([D240](architecture.md#decision-records)); a second window on
+    another profile and the window's edge in the profile's colour come
+    later.
 
 - **Q348. What a split opens.** A split today puts a second view of the
   focused panel's room in the new group
@@ -3255,6 +3303,9 @@ document in brackets at the end of an entry is the one that raised it.
   renaming and deleting profiles belong in the switcher, with deletion
   refused while accounts belong to the profile?
   [plans/profile-switcher.md]
+  *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):* a
+  free label, `profile.label`, from which the core derives the name;
+  creating and renaming belong in the switcher.
 
 - **Q357. A hidden profile's notifications.** When no window shows a
   profile and its accounts keep running, are their notifications posted
@@ -3263,6 +3314,12 @@ document in brackets at the end of an entry is the one that raised it.
   switch the current window to that profile or open the profile's own
   window? Does the switcher show the hidden profiles' unread counts?
   [plans/profile-switcher.md; Q347]
+  *Narrowed 2026-12-21 by the owner's proposal under Q347:* an inactive
+  profile has nothing running, so the question is about active profiles
+  that no window shows. `stop` becomes the unload action, leaving `run`
+  and `quiet`; the plan recommends notifications that name their
+  profile, a click switching the focused window to it, and no unread
+  count for an inactive profile.
 
 - **Q358. Values in the log viewer.** Should the log viewer show only
   D22's outline (event names, field names and types), or let the user
@@ -4544,8 +4601,90 @@ document in brackets at the end of an entry is the one that raised it.
   sees, and one more request to its own homeserver), and draw the line?
   Or should it draw a line of its own from where its receipt stood when
   the room was opened, and send nothing? Recommended: the second, which
-  adds nothing to the wire. `g u` (jump to the first unread) waits on
-  the same answer. [ui-and-keyboard.md, The timeline]
+  adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
+  the first message after where the receipt stood when the room last
+  came into focus, and sends nothing. The line itself is still for the
+  owner. [ui-and-keyboard.md, The timeline]
+
+- **Q620. What does kyubi do about poll events it cannot read?** A
+  poll's back-fill may meet events that do not decrypt, and one of them
+  may be a vote or the poll's end. Today the back-fill counts as
+  complete, so a tally can miss votes, and a second vote of the user can
+  miss an answer they gave from another device, without a word. Should
+  the poll say that some of its events could not be read, and should a
+  vote then ask first? Leaning: say it beside the tally, and ask only
+  where the unread event is the user's own. Beside it: a poll that only
+  another own account's keys decrypt shows its text and takes no vote.
+  Should it take one, asking first as a reply does (D80)? Raised
+  2026-12-22 from the audit's P-7. [features-and-mscs.md, Polls]
+
+- **Q621. Should a send wait as long as the server asks?** After a
+  recoverable send error the actor waits D320's own delay, 1–2 s at
+  first and 30–60 s at most, whatever the server said. A rate-limited
+  server names a wait (`retry_after`), which the SDK's error carries.
+  Honouring it is kinder to the server, but it is the server's value:
+  without a cap it could hold a message back as long as it likes. The
+  count of failures is also one for the whole account, so a room whose
+  server limits it is tried again after 1–2 s for as long as another
+  room's sends go through. Leaning: the longer of the two waits, capped
+  at 60 s. Raised 2026-12-22 by the specification of component 99.
+  [architecture.md, D320]
+
+- **Q730. Should the inbox remember messages over a restart?** (Raised
+  2026-12-22 with [D430](architecture.md#decision-records).) The inbox
+  keeps what notified in memory only, so after a restart a room that was
+  unread shows its count and its latest message, not each mention.
+  Keeping them would mean one more sealed value in each account's store,
+  holding message text or the event's place. Recommended: leave it in
+  memory, and look for the mentions of an unread room in the event cache
+  instead, which already holds them. [ui-and-keyboard.md]
+
+- **Q412. Which profile does launch start?** (Raised 2026-12-21,
+  [plans/profile-switcher.md](plans/profile-switcher.md).) Under D134
+  launch activates one profile. Always the one last shown, or also a
+  setting naming a fixed profile or asking before anything connects?
+  *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):*
+  `kyubi --profile`, then `application.start_profile`, `last` by
+  default.
+
+- **Q413. Are delays within a profile on by default?** (Raised
+  2026-12-21, plans/profile-switcher.md.)
+  *Answered by the owner, 2026-12-22:* off, and an opt-in for a profile
+  or for one account ([D134](architecture.md#decision-records)).
+
+- **Q414. How does quitting stop several active profiles?** (Raised
+  2026-12-21, plans/profile-switcher.md.) Stopping every active profile
+  in one instant lines them up at every quit.
+  *Proposed 2026-12-22 (D134):* the window closes at once and the
+  process stops the profiles one at a time, with random gaps within a
+  bounded total, before it exits. An OS shutdown or a killed process
+  stops all at once either way. Is a total of ten seconds right? *Noted
+  2026-12-22 ([verification.md](verification.md#92-profiles), PF-10):*
+  each profile's place is drawn by itself, so two profiles stop in the
+  same millisecond once in about 10,000 quits of ten seconds.
+
+- **Q415. Two active profiles that share an address.** (Raised
+  2026-12-21, plans/profile-switcher.md.) Accounts of two profiles that
+  reach their homeservers from the same address (both `direct`, or one
+  proxy) are linked by it whatever the timing.
+  *Proposed 2026-12-22 (D134):* kyubi says so when a profile is
+  activated beside an active one it shares a route with, and refuses
+  nothing.
+
+- **Q416. What is "most recently activated"?** (Raised 2026-12-21,
+  plans/profile-switcher.md.) *Proposed 2026-12-22 (D241):* the profile
+  last shown, since it is the one the user left the app in, not the one
+  last activated from inactive.
+
+- **Q640. Does a mention get through a timed mute or quiet hours?**
+  (Raised 2026-12-22 with
+  [D340 and D341](architecture.md#decision-records), which an agent
+  proposed.) As built, nothing does: a room muted for an hour is silent
+  for an hour, and a mention only shows in the room's own unread marks.
+  Other clients differ: a muted Discord channel still marks a mention.
+  The other reading is a setting, `notifications.mentions_break_quiet`,
+  off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
   with [D280](architecture.md#decision-records).) The core's NT-14
@@ -4574,6 +4713,69 @@ document in brackets at the end of an entry is the one that raised it.
   counts as absent. The recommendation is (a): the user may have turned
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
+
+- **Q631. Where does a thread go when its split does not fit?** (Raised
+  2026-12-22 with [D330](architecture.md#decision-records).) The first
+  thread from a timeline opens in a new group to its right. `split`
+  refuses that group where the timeline's own is one of a row and holds
+  less than a tenth of it, and where it lies eight splits deep; in a row
+  of twenty it is wrapped in a split of its own instead. The design does
+  not say what `t` does then. Built so, and changed if answered
+  otherwise: (a) the thread becomes a tab of the timeline's own group,
+  in place of that timeline's earlier thread tab there, and no thread
+  place is set, so the next `t` tries the split again. It is what tab
+  mode does with `threads.tab_replaces` at its default. Or: (b) as (a),
+  but each thread is another tab; (c) `t` is refused and the status line
+  says that the group is too small; (d) the thread follows
+  `threads.tab_replaces`, so (a) or (b) by the user's setting, which the
+  core's `open` would have to be handed; (e) the thread opens in the
+  most recently focused other group of the centre, as until now, over
+  what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
+  beside their timeline]
+
+- **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
+  `merge(group, into)` moves all of `group`'s tabs after `into`'s active
+  tab and focuses `into`. The design did not say which tab is then in
+  front. **Built as (b) since 2026-12-23,
+  [D331](architecture.md#decision-records)** (proposed), and changed if
+  answered otherwise. (a) The tab that was active in `into` stays in
+  front, and the tabs that arrive stand behind it, as built until then.
+  Or: (b) the tab that was active in `group` is in front, so that a user
+  who merges the focused group keeps looking at the same conversation.
+  That is what `join_group`, the drop of a whole group on another, does
+  (D102). Recommended: (b), for one rule in both, and because `ctrl-w m`
+  is pressed in the group that goes. [ui-and-keyboard.md, Edit
+  operations]
+
+- **Q633. Does a preview expand the collapsed group it lands in?**
+  (Raised 2026-12-23 by the audit of the layout's frozen specification,
+  D89.) An open puts its tab in front of the group it lands in and
+  leaves the group's collapsed flag alone. An open that takes focus is
+  seen all the same, since a collapsed group with focus is drawn in
+  full. A preview opened with `p` takes no focus, so when its group is
+  collapsed the user sees a strip with another tab name and not the
+  room. Built so, and changed if answered otherwise: (a) the group stays
+  a strip. Or: (b) a preview expands the group it lands in, or in which
+  it reveals an open room. Recommended: (b): the user asked to look at
+  the room, and collapsing the group again is one key.
+  [ui-and-keyboard.md, Preview panels]
+
+- **Q634. May a preview take the front of the group the user is in?**
+  (Raised 2026-12-23 by the same audit.) A preview leaves focus where it
+  is, and focus is on a tab group. When the navigator is a tab of the
+  same group as the room (the room is open there already, or the
+  navigator's earlier preview is), `p` puts the room in front of that
+  group. Focus has not moved to another group, yet the navigator is
+  covered and the room has the keys, so it is read as focused and sends
+  receipts, where the design says that `p` leaves focus in the navigator
+  and that a preview without focus sends none. Built so, and changed if
+  answered otherwise: (a) as described. Or: (b) `p` leaves the navigator
+  in front, the room's tab stands behind it, and the status line says
+  that the room is in this group; `enter` and a click go to it as now.
+  Recommended: (b), since only a key that asks for the room should send
+  its receipts. The default target avoids the navigator's own group for
+  the same reason. [ui-and-keyboard.md, Preview panels]
 
 ## Settled by a test or prototype
 
@@ -5422,7 +5624,13 @@ document in brackets at the end of an entry is the one that raised it.
   public GPUI APIs": elements registered with `.test_support()` expose
   their role, label, value, states, bounds and visibility to a test. It
   needs no test-only state in the app, so it suits kyubi's assertions.
-  Not yet used by a kyubi test.
+  Not yet used by a kyubi test. *Answered 2026-12-22:* it is not needed.
+  gpui 0.3.0's test window implements `a11y_init`, so a view test
+  connects a reader with `simulate_accessibility_activation` and reads
+  GPUI's own tree with `debug_a11y_tree_json`, for every element and
+  without a feature that `cargo deny` refuses. Built as `kyubi-ui`'s
+  `workspace/contract_tests.rs`
+  ([testing-and-automation.md §4](testing-and-automation.md#4-gpui-view-tests)).
 
 - **Q76. Revocation checks outside the proxy.** On Windows, and possibly
   macOS, the platform certificate verifier can fetch CRLs or OCSP
@@ -5953,9 +6161,11 @@ document in brackets at the end of an entry is the one that raised it.
     move real focus.
   - **What is left.** Flat review needs extents on the root: GPUI
     calling `a11y_update_window_bounds` (or bounding its root node), or
-    an Orca that does not clip by an unhelpful rectangle. That is an
-    upstream report in [TODO.md](../TODO.md#accessibility). No code
-    depends on this answer, so it has no D-record.
+    an Orca that does not clip by an unhelpful rectangle. GPUI's main
+    branch bounds its root node since (read 2026-12-22), and the pin,
+    0.3.0, does not, so this waits for the next release
+    ([TODO.md](../TODO.md#accessibility)). No code depends on this
+    answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -6041,7 +6251,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a
-  user-chosen theme only? [ui-and-keyboard.md]
+  user-chosen theme only? Since 2026-12-22 the user can choose it
+  (`appearance.contrast`, D400); a third value, `system`, would read the
+  OS setting. *Answered 2026-12-22:* kyubi reads it itself on each
+  platform and follows it by default
+  ([D401](architecture.md#decision-records)). GPUI 0.3.0 and
+  gpui-component 1.0.0 do not read it either. [ui-and-keyboard.md]
 
 - **Q63. Stable poll aggregation.** matrix-sdk-ui 0.20 aggregates only
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes

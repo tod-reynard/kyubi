@@ -54,6 +54,7 @@ research record, the citation links the upstream source at that release.
 - [Spaces](#spaces)
 - [Pinned events](#pinned-events)
 - [Reporting](#reporting)
+- [Sending to several rooms](#sending-to-several-rooms)
 - [Roadmap](#roadmap)
   - [Modules that reach third parties](#modules-that-reach-third-parties)
   - [Room version 12 consequences](#room-version-12-consequences)
@@ -694,9 +695,12 @@ another module is a startup error. Since 2026-12-05 the startup check
 finds a name two modules register (RG-11, reported like an action name:
 a debug build refuses, a release build keeps the first), and since
 2026-12-07 one a module takes from the core, whose commands go to the
-check first; the composer has no command of its own yet. Commands of
-inactive modules complete with a "not available in this room" hint
-instead of disappearing, so the user learns why. Status: **proposed**.
+check first; the composer has no command of its own yet. A command whose
+action only opens something and may still be cancelled sets
+`keeps_draft` (2026-12-22), and the composer then keeps its text until
+the action takes it. Commands of inactive modules complete with a "not
+available in this room" hint instead of disappearing, so the user learns
+why. Status: **proposed**.
 
 ### Account lifecycle hooks
 
@@ -1790,7 +1794,9 @@ has the rules). `threads.open_in` (max scope `profile`, merge kind
 
 - `split`, the default: with no thread place yet, the thread opens in a
   new tab group beside the timeline's tab group, and that group becomes
-  the thread place, which later threads from the timeline reuse.
+  the thread place, which later threads from the timeline reuse. Where
+  no split fits it opens as with `tab`
+  ([D330](architecture.md#decision-records), proposed).
 - `tab`: the thread opens as a tab in the timeline's own tab group, and
   no thread place is set, because a target link never names its source's
   own tab group.
@@ -2382,6 +2388,47 @@ the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views)):
 reports the selected member, whom the actor resolves from its interned
 key (`Subject::Member`) to `POST /users/{userId}/report` on the
 account's own homeserver ([TODO.md](../TODO.md), Reporting).
+
+## Sending to several rooms
+
+Module `broadcast` (crate `kyubi-feature-broadcast`), built 2026-12-22
+([D132, D230, D231](architecture.md#decision-records)). It sends one
+message to several rooms and open threads, through one account or
+several. It defines no event type: every message is an ordinary
+`m.room.message`, and nothing marks it as one of several
+([D23](architecture.md#decision-records)).
+
+- **The gate** is client-only, with no server flag and no room
+  predicate: which rooms the account may write in is asked of each room
+  when the picker opens, not of the room the user writes in. The flag
+  `features.broadcast` is on by default. Egress is the account's own
+  homeserver, as for any message.
+- **What the module holds:** the command `/broadcast`, the action
+  `broadcast::Open` with its key, and the flag. The picker, the question
+  and the run reach several accounts and stand over the window, so
+  `kyubi-ui` hosts them (`workspace/broadcast.rs`), as it hosts the
+  space browser, through the view host's `broadcast`.
+- **`/broadcast <text>`** opens the picker; `--group`, `--shown` and
+  `--open` before the text send to what is open without it, and `--`
+  ends the flags. The core reads them (`read_flags`, BR-13).
+- **The decisions** are `kyubi_core::broadcast`
+  ([verification.md §49](verification.md#49-sending-to-several-rooms)):
+  which rooms a relation names, who may receive, what a tick does,
+  whether to ask, and which send comes next.
+- **The sends** are `kyubi_matrix::account::broadcast`: one message to
+  one room or thread through the account's send-as check and
+  matrix-sdk's send queue, answered once the server has it or it has
+  failed. Each room's own `composer.markdown` applies.
+- **Logs** are `broadcast.planned`, `broadcast.step` and
+  `broadcast.done`, with counts only. Not even an `acct-id` is in them,
+  since two of them in one record would link the accounts.
+
+How it looks and which keys it has is in
+[ui-and-keyboard.md](ui-and-keyboard.md#sending-to-several-rooms).
+Attachments are not sent to several rooms yet ([TODO.md](../TODO.md)).
+Tests: the module's gate and command, the actor's sends against
+`MatrixMockServer` (`account::broadcast`), and the picker and the run
+with two fake accounts (`workspace::view_tests::broadcast`).
 
 ## Roadmap
 

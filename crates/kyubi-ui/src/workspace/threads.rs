@@ -31,8 +31,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
-    SidebarAnswer, SidebarEdit,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::thread_rules::{
@@ -42,9 +41,10 @@ use kyubi_core::thread_rules::{
 use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
-    HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
+    Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
 use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
 };
@@ -58,6 +58,7 @@ use super::composer_marks::new_composer;
 use super::focused_row::Shows;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, move_in, row_readers};
@@ -157,6 +158,9 @@ enum ThreadWaiting {
     /// `PendingSend::Text` without a reply target, or a module's send held
     /// in it, such as a poll vote (`PendingSend::Module`).
     Send(PendingSend),
+    /// What `composer.confirm_send` asks about once the user has confirmed
+    /// this reply to a pooled root, which it carries again.
+    PooledSend(String),
     /// A reply the actor refused because the thread's root is one the key
     /// pool shows from another account's keys and the user has not
     /// confirmed replying to it (the core's `needs_confirmation`, KS-24;
@@ -169,6 +173,16 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
+}
+
+/// A thread reply as it was sent to the actor, for its answer.
+struct SentReply {
+    body: String,
+    /// Whether it carried the user's confirmation that
+    /// `composer.confirm_send` asked for.
+    send_confirmed: bool,
+    /// Whether the user confirmed this reply to a pooled root.
+    root_confirmed: bool,
 }
 
 /// Puts `arriving`, a thread panel's send that has to wait for the user,
@@ -456,6 +470,34 @@ impl ThreadsUi {
         self.data.get(&account)?.timelines.get(&(room, thread))
     }
 
+    /// Whether thread panel `panel`'s draft waits for the actor's answer.
+    pub(super) fn sending(&self, panel: u64) -> bool {
+        self.panels.get(&panel).is_some_and(|u| u.sending)
+    }
+
+    /// Whether a send waits for the user in thread panel `panel`.
+    pub(super) fn waits(&self, panel: u64) -> bool {
+        self.panels
+            .get(&panel)
+            .is_some_and(|u| u.send_confirm.is_some())
+    }
+
+    /// Drops an edit that waits for the user in thread panel `panel`.
+    pub(super) fn drop_waiting_edit(&mut self, panel: u64) {
+        if let Some(ui) = self.panels.get_mut(&panel)
+            && matches!(&ui.send_confirm, Some(ThreadWaiting::Send(send)) if send.is_edit())
+        {
+            ui.send_confirm = None;
+        }
+    }
+
+    /// Puts `pending` behind thread panel `panel`'s confirmation, as
+    /// [`hold_thread`] does. Whether another send waits there, which stays.
+    pub(super) fn hold(&mut self, panel: u64, pending: PendingSend) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
+    }
+
     fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
     }
@@ -523,16 +565,34 @@ pub(super) fn badge_text(badge: ThreadBadge) -> String {
         ThreadMark::None => "nothing unread".to_owned(),
         ThreadMark::Quiet => "unread, not counted".to_owned(),
         ThreadMark::Unread => format!("{} unread", badge.count),
-        ThreadMark::Mention => format!("{} unread, {} mentions", badge.count, badge.mentions),
+        ThreadMark::Mention => {
+            format!("{} unread, {}", badge.count, mentions_text(badge.mentions))
+        }
     }
 }
 
 /// A room badge as labels read it: the thread list's and the navigator's.
 pub(super) fn room_badge_text(badge: RoomBadge) -> String {
-    if badge.unread {
-        format!("{} unread, {} mentions", badge.count, badge.mentions)
-    } else {
-        "nothing unread".to_owned()
+    if !badge.unread {
+        return "nothing unread".to_owned();
+    }
+    let mut text = match badge.count {
+        // What is unread there counts for nothing, as in a muted room.
+        0 => "unread".to_owned(),
+        count => format!("{count} unread"),
+    };
+    if badge.mentions > 0 {
+        text.push_str(", ");
+        text.push_str(&mentions_text(badge.mentions));
+    }
+    text
+}
+
+/// How many mentions, in words.
+fn mentions_text(count: u64) -> String {
+    match count {
+        1 => "1 mention".to_owned(),
+        _ => format!("{count} mentions"),
     }
 }
 
@@ -607,6 +667,20 @@ impl ViewHost for Host {
             .ok_or(HostError::NoHost)?;
         let panel = cx.panel;
         workspace.update(app, |ws, wcx| ws.host_request(request, panel, window, wcx))
+    }
+
+    fn broadcast(
+        &self,
+        broadcast: Broadcast,
+        cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError> {
+        let workspace = workspace_of(window, app)?;
+        let panel = cx.panel;
+        workspace.update(app, |ws, wcx| {
+            ws.open_broadcast(panel, broadcast, window, wcx)
+        })
     }
 
     fn hold_send(
@@ -883,13 +957,13 @@ impl Workspace {
                 }
                 UnreadLook::Dropped(UnreadDrop::Left | UnreadDrop::NoList) => None,
                 UnreadLook::Dropped(UnreadDrop::Failed) => {
-                    Some("The room's threads could not be loaded")
+                    Some(StatusLine::failed("The room's threads could not be loaded"))
                 }
-                UnreadLook::Dropped(UnreadDrop::Draft) => Some(KEPT_FOR_DRAFT),
-                UnreadLook::Dropped(UnreadDrop::NoneUnread) => Some(NO_UNREAD_THREAD),
+                UnreadLook::Dropped(UnreadDrop::Draft) => Some(KEPT_FOR_DRAFT.into()),
+                UnreadLook::Dropped(UnreadDrop::NoneUnread) => Some(NO_UNREAD_THREAD.into()),
             };
-            if let Some(notice) = notice {
-                self.notice = Some(notice.into());
+            if notice.is_some() {
+                self.notice = notice;
             }
             self.data_revision += 1;
             cx.notify();
@@ -988,6 +1062,22 @@ impl Workspace {
             list.pause_following_tail();
             list.scroll_to_reveal_item(at.place);
         }
+    }
+
+    /// Selects row `key` of `thread` in the thread panel of `at` and shows
+    /// it.
+    pub(super) fn select_in_thread(
+        &mut self,
+        at: super::messages_at::MessagesAt,
+        thread: ThreadKey,
+        key: RowKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = at.panel.raw();
+        self.threads.panels.entry(panel).or_default().row = Some(key);
+        self.reveal_thread_row(panel, at.account, at.room, thread, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// `thread::SelectRow`: selects row `row` of the focused thread panel,
@@ -1338,9 +1428,13 @@ impl Workspace {
         super::row_actions::Dispatched::Chosen {
             modules,
             resolutions: self.features.resolutions(account, Some(room)),
-            setting: self
-                .features
-                .unsupported_events(account, room, &model.acct.to_string(), cx),
+            setting: self.features.unsupported_events(
+                account,
+                room,
+                LookupFor::Thread,
+                &model.acct.to_string(),
+                cx,
+            ),
         }
     }
 
@@ -1478,7 +1572,7 @@ impl Workspace {
                 });
                 return;
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 if confirmed {
                     this.threads.confirmed_roots.insert((account, room, thread));
                 }
@@ -1510,49 +1604,18 @@ impl Workspace {
             return;
         };
         let in_tab = open_in_tab(&profile, cx);
-        let had_place = self
-            .layout
-            .links()
-            .iter()
-            .any(|l| matches!(l, Link::Target { from: f, .. } if *f == from));
         match (from_timeline, in_tab) {
-            // `tab` with `threads.tab_replaces` (D60): the core's thread-tab
-            // open, which puts the thread in the timeline's own group in
-            // place of its earlier thread tab (LT-43).
-            (true, true) if tab_replaces(&profile, cx) => {
-                self.edit(window, cx, |l| l.open_thread_tab(from, facts));
+            // `tab` (D60): a tab of the timeline's own group, in place of
+            // its earlier thread tab when `threads.tab_replaces` is on
+            // (LT-43).
+            (true, true) => {
+                let replaces = tab_replaces(&profile, cx);
+                self.edit(window, cx, |l| l.open_thread_tab(from, facts, replaces));
             }
-            // `tab` without it: another tab in the timeline's own group, and
-            // no thread place.
-            (true, true) => match self.layout.group_of(from) {
-                Some(group) => {
-                    let index = match self.layout.node(group) {
-                        Some(kyubi_core::layout::NodeView::TabGroup { panels, .. }) => panels.len(),
-                        _ => 0,
-                    };
-                    self.edit(window, cx, |l| l.insert(facts, group, index));
-                }
-                None => return,
-            },
-            (true, false) => {
-                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
-                // `split`: the group the first thread opened in becomes
-                // the timeline's thread place.
-                if !had_place
-                    && let Some(group) = self.layout.group_of(self.layout.focused_panel())
-                    && Some(group) != self.layout.group_of(from)
-                {
-                    // No link names the navigator's sidebar (D94): where the
-                    // open was refused, focus may still be there.
-                    let ask = SidebarEdit::Target(group);
-                    if self.layout.sidebar_answer(ViewKind::Navigator.key(), ask)
-                        == SidebarAnswer::Run
-                    {
-                        let link = Link::Target { from, to: group };
-                        let _linked = self.layout.link(link, FilterPair::Supported);
-                    }
-                }
-            }
+            // `split`: the timeline's thread place, which the core makes
+            // with the first thread (LT-30). It never makes the navigator's
+            // sidebar one (D94), so nothing is asked of it here.
+            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
         }
         if let Some(model) = self.accounts.get(account) {
@@ -1700,7 +1763,9 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("The thread subscription could not be changed".into());
+                    this.status = Some(StatusLine::failed(
+                        "The thread subscription could not be changed",
+                    ));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1710,8 +1775,9 @@ impl Workspace {
         Ok(())
     }
 
-    /// Sends a threaded read receipt for the thread, public or private as
-    /// the account's actor reads `privacy.receipts.public` for the room (MSC3771). The
+    /// Sends a threaded read receipt for the thread (MSC3771), public or
+    /// private as `privacy.receipts.public` resolves for the thread's room:
+    /// the actor reads it, as it does for an automatic receipt (D54). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).
     fn mark_read(
@@ -1736,7 +1802,7 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("The thread could not be marked read".into());
+                    this.status = Some(StatusLine::failed("The thread could not be marked read"));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1777,8 +1843,8 @@ impl Workspace {
         }
         let body = match self.compose(account, room, &body, window, cx) {
             super::slash::Composed::Send(text) => text,
-            super::slash::Composed::Command(ran) => {
-                if ran {
+            super::slash::Composed::Command(clear) => {
+                if clear {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                 }
                 return true;
@@ -1824,6 +1890,7 @@ impl Workspace {
             return;
         };
         let acct = model.acct;
+        let asked_root = root_confirmed;
         let root_confirmed = root_confirmed
             || self
                 .threads
@@ -1853,8 +1920,13 @@ impl Workspace {
         self.threads.panels.entry(panel.raw()).or_default().sending = true;
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
-            let _updated = this.update_in(cx, |this, window, cx| {
-                this.thread_sent(panel, body, confirmed, outcome, window, cx);
+            let _updated = this.in_place(cx, |this, window, cx| {
+                let sent = SentReply {
+                    body,
+                    send_confirmed: confirmed,
+                    root_confirmed: asked_root,
+                };
+                this.thread_sent(panel, sent, outcome, window, cx);
             });
         })
         .detach();
@@ -1868,12 +1940,16 @@ impl Workspace {
     fn thread_sent(
         &mut self,
         panel: PanelId,
-        body: String,
-        send_confirmed: bool,
+        sent: SentReply,
         outcome: Result<(), ThreadError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let SentReply {
+            body,
+            send_confirmed,
+            root_confirmed,
+        } = sent;
         self.threads.panels.entry(panel.raw()).or_default().sending = false;
         match outcome {
             Ok(()) => {
@@ -1890,7 +1966,11 @@ impl Workspace {
                     .entry(panel.raw())
                     .or_default()
                     .send_confirm;
-                let arriving = ThreadWaiting::Send(PendingSend::Text { body, reply: None });
+                let arriving = if root_confirmed {
+                    ThreadWaiting::PooledSend(body)
+                } else {
+                    ThreadWaiting::Send(PendingSend::Text { body, reply: None })
+                };
                 if hold_thread(slot, arriving).is_some() {
                     self.status = Some(SEND_WAITS.into());
                 }
@@ -1960,11 +2040,17 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Module { kind, .. }) => {
                 Some((*kind, super::send_as::confirm_text(label)))
             }
+            ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
+                Some((change.name(), super::send_as::confirm_text(label)))
+            }
             ThreadWaiting::Send(
                 PendingSend::Text { .. }
                 | PendingSend::React { .. }
                 | PendingSend::Attachment { .. },
-            ) => Some(("thread_reply", super::send_as::confirm_text(label))),
+            )
+            | ThreadWaiting::PooledSend(_) => {
+                Some(("thread_reply", super::send_as::confirm_text(label)))
+            }
             ThreadWaiting::PooledRoot { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
@@ -2058,11 +2144,17 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Text { body, .. }) => {
                 self.send_thread_reply(panel, body, true, false, window, cx);
             }
+            ThreadWaiting::PooledSend(body) => {
+                self.send_thread_reply(panel, body, true, true, window, cx);
+            }
             ThreadWaiting::Send(PendingSend::Module { held, .. }) => {
                 let taken = held.borrow_mut().take();
                 if let Some(held) = taken {
                     (held.resend)(window, cx);
                 }
+            }
+            ThreadWaiting::Send(PendingSend::Change { at, row, change }) => {
+                self.send_change(at, row, change, true, window, cx);
             }
             // A thread panel holds no reaction and no attachment.
             ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
@@ -2089,6 +2181,20 @@ impl Workspace {
             || "Thread".to_owned(),
             |a| format!("Thread in {} - {}", a.room_name(room), a.name(reader)),
         )
+    }
+
+    /// The first line of the message a thread started with, once known.
+    pub(super) fn thread_start(
+        &self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> Option<String> {
+        let (root, _) = self.threads.info(account, room, thread)?;
+        let (_, text) = root.as_ref()?;
+        text.lines()
+            .find(|line| !line.trim().is_empty())
+            .map(str::to_owned)
     }
 
     /// A thread list's title.
@@ -2210,7 +2316,7 @@ impl Workspace {
                 .id(SharedString::from(format!("thread-composer-{p}")))
                 .role(Role::Group)
                 .aria_label(format!("Composer, replying in thread as {}", model.label))
-                .key_context("Composer")
+                .key_context(self.composer_context(p, state, cx))
                 .border_t_1()
                 .border_color(t.divider)
                 .pt_1()
@@ -2231,6 +2337,7 @@ impl Workspace {
                             model.drawn_id().as_slice(),
                         )),
                 )
+                .children(self.render_edit_bar(p))
                 .child(self.hinted_input(
                     model,
                     (room, format!("kyubi.panel.{THREAD_VIEW}.{p}.composer")),
@@ -2297,8 +2404,15 @@ impl Workspace {
                     .contain_text_selection("text"),
             )
             .children(send_confirm)
+            .children(self.render_held(p))
+            .children(self.render_deletion(p))
             .children(self.render_link_ask(p))
-            .children(composer)
+            .children(self.render_paste_ask(THREAD_VIEW, panel))
+            .children(if self.reads_only(panel) {
+                Some(self.render_read_only(THREAD_VIEW, p, account))
+            } else {
+                composer.map(gpui::IntoElement::into_any_element)
+            })
             .into_any_element()
     }
 
@@ -2404,6 +2518,10 @@ impl Workspace {
             }
             _ => {}
         }
+        if let Some((text, _)) = super::unsent::change_note(r) {
+            label.push_str(", ");
+            label.push_str(&text);
+        }
         let frame = RowFrame {
             view: THREAD_VIEW,
             id: format!("thread-row-{p}"),
@@ -2477,7 +2595,7 @@ impl Workspace {
                     )))
                     .role(Role::ListItem)
                     .aria_label(label)
-                    .aria_selected(is_selected)
+                    .keys_on(is_selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
                     .selectable(
@@ -2663,10 +2781,15 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
+                    editing: self.edits.editing(panel.raw()).map(|k| k.0),
+                    deletion: self.deletion_snap(panel.raw(), cx),
+                    unsent: self.held_snap(panel.raw()),
                     link: self.link_snap(panel.raw()),
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
+                    read_only: self.reads_only(panel),
+                    paste: self.paste_question(Reader::Tree, panel),
                 })
             }
             PanelKind::ThreadList(account, room) => {

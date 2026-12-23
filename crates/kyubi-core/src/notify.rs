@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-25. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-29. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -39,8 +39,10 @@
 //! two accounts name one event, or one user, by the same numbers. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
 //!
-//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-25: which flagged
-//! events are reported at all ([`NotifySession`]), what an unknown
+//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-23 to NT-29:
+//! which flagged events are reported at all, and when a room whose sync was
+//! cut short is asked for the rest ([`NotifySession`]), what of the answers
+//! was missed ([`missed_events`]), what an unknown
 //! encryption state ([`counts_as_encrypted`]), the settings as they were
 //! read ([`settings_as_read`], [`muted_as_read`], [`muted_for_badge`]) and
 //! the threads module's activity ([`thread_rules_apply`]) count as, and the
@@ -54,9 +56,10 @@ use vstd::prelude::*;
 mod report;
 
 pub use report::{
-    AccountNames, AsRead, FlaggedAs, ListState, NamesModel, NotifyReads, NotifySession, Passed,
-    Posted, Read, RoomEncryption, START_ALLOWANCE_MS, SessionStep, TitleReader,
-    counts_as_encrypted, muted_as_read, muted_for_badge, posted_text, settings_as_read,
+    AccountNames, AsRead, FetchedEvent, FlaggedAs, GAP_EVENTS, GAP_REQUESTS, GapFacts, ListState,
+    NamesModel, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
+    START_ALLOWANCE_MS, SessionStep, TitleReader, body_as_markup, counts_as_encrypted,
+    missed_events, muted_as_read, muted_for_badge, posted_text, settings_as_read,
     thread_rules_apply,
 };
 
@@ -1437,6 +1440,55 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
             && !s.from_own_accounts),
         spec_silence(ev, s, own) matches Some(reason) ==> spec_notify(ev, s, own, already)
             == AnswerModel::Silent(reason),
+{
+}
+
+/// NT-1, NT-3, NT-9, the other way round: what a first event shows. With
+/// nothing shown before, an event is shown as a new notification exactly
+/// when nothing silences it: the push rules say notify, notifications are
+/// enabled for the context, the account is neither muted nor in
+/// do-not-disturb, the sender is no local account's user or those notify,
+/// and a thread reply is a mention or in a thread that is followed.
+pub proof fn lemma_nt1_what_a_first_event_shows(ev: EventModel, s: NotifySettings, own: Seq<u64>)
+    ensures
+        spec_notify(ev, s, own, Seq::empty()) is Show <==> {
+            &&& ev.push_notify && s.enabled && !s.muted && !s.do_not_disturb
+            &&& s.from_own_accounts || !own.contains(ev.sender)
+            &&& ev.thread matches Some(reply) ==> ev.push_highlight || reply.mode is All || (
+            reply.mode is Subscribed && reply.subscription is Subscribed)
+        },
+{
+    if let Some(reply) = ev.thread {
+        lemma_th8_notify_rule(reply.mode, reply.subscription, ev.push_notify, ev.push_highlight);
+    }
+}
+
+/// NT-1, NT-4. An event the push rules let through, which is no thread
+/// reply, not one of an own account that is held back, and named by no
+/// notification shown, is silent for the first of the settings that silences
+/// it, and is shown as a new notification when none does. Component 101
+/// rests on it (QT-9).
+pub proof fn lemma_nt1_an_event_that_is_no_exception(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    requires
+        ev.push_notify,
+        ev.thread is None,
+        !own.contains(ev.sender) || s.from_own_accounts,
+        forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
+    ensures
+        spec_notify(ev, s, own, already) == if !s.enabled {
+            AnswerModel::Silent(Silence::Disabled)
+        } else if s.muted {
+            AnswerModel::Silent(Silence::Muted)
+        } else if s.do_not_disturb {
+            AnswerModel::Silent(Silence::DoNotDisturb)
+        } else {
+            AnswerModel::Show(spec_notification(ev, s, already))
+        },
 {
 }
 

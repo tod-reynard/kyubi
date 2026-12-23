@@ -30,8 +30,14 @@ use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
+use super::forward::actions::Forward;
+use super::inbox::Line;
 use super::membership::actions as membership;
+use super::message_edit::actions as edits;
 use super::navigator::tab_key;
+use super::quiet::actions as quiet_actions;
+use super::status_bar::actions::Part;
+use super::unsent::actions as unsent;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
@@ -102,11 +108,34 @@ pub mod actions {
             /// The member's interned key, as in their `.member.<k>` ID.
             member: u64,
         },
+        /// A row of the inbox: a room's, or a message's under it.
+        Inbox {
+            /// The room's interned (account, room) key, as in its
+            /// `.room.<k>` ID.
+            #[serde(default)]
+            room: Option<u64>,
+            /// The message's number, as in its `.message.<n>` ID.
+            #[serde(default)]
+            message: Option<u64>,
+        },
+        /// The composer of a timeline or a thread panel.
+        Composer {
+            /// The panel's number.
+            panel: u64,
+        },
         /// A dock.
         Dock {
             /// Which.
             side: Side,
         },
+        /// A profile (D240).
+        Profile {
+            /// Its name; none for the one shown.
+            #[serde(default)]
+            name: Option<String>,
+        },
+        /// The status bar.
+        StatusBar,
     }
 
     /// A place in the window, in pixels from its top left corner.
@@ -163,6 +192,7 @@ const UNPIN: &str = "pins::Unpin";
 const REPORT_EVENT: &str = "reporting::ReportEvent";
 const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
+const BROADCAST: &str = "broadcast::Open";
 
 /// One entry of a menu.
 struct Item {
@@ -291,17 +321,16 @@ impl Workspace {
         if self.viewer_covers(cx) {
             return;
         }
-        // Opened over another menu, it takes that one's place: the focus is
-        // to come back to where it was before either.
-        if let Some(back) = self.menu.take().and_then(|m| m.read(cx).back.clone()) {
-            window.focus(&back, cx);
-        }
+        self.leave_overlay(window, cx);
         let subject = open.on.clone().unwrap_or_else(|| self.selected_subject());
         // A panel's tab, an account, a space's tab and a dock are shown by a
         // click, which the menu is not.
         let selects = matches!(
             subject,
-            Subject::Row { .. } | Subject::Room { .. } | Subject::Member { .. }
+            Subject::Row { .. }
+                | Subject::Room { .. }
+                | Subject::Member { .. }
+                | Subject::Inbox { .. }
         );
         if selects && !self.choose(&subject, window, cx) {
             return;
@@ -349,6 +378,17 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes an open menu or quiet dialog for the one that takes its place:
+    /// the focus is to come back to where it was before either.
+    pub(super) fn leave_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let menu = self.menu.take().and_then(|m| m.read(cx).back.clone());
+        let dialog = self.quiet.dialog.take();
+        let dialog = dialog.and_then(|d| d.read(cx).back());
+        if let Some(back) = menu.or(dialog) {
+            window.focus(&back, cx);
+        }
+    }
+
     /// What the focused panel has selected, or the panel.
     fn selected_subject(&self) -> Subject {
         let focused = self.layout.focused_panel();
@@ -362,6 +402,7 @@ impl Workspace {
         };
         match self.panel_kind(focused) {
             PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
+            PanelKind::View(ViewKind::Notifications) => self.selected_in_inbox().unwrap_or(panel),
             PanelKind::Timeline(..) if self.active_sidebar(p).is_some() => {
                 member().unwrap_or(panel)
             }
@@ -375,8 +416,30 @@ impl Workspace {
                     })
             }
             PanelKind::Members(..) => member().unwrap_or(panel),
+            PanelKind::Thread(..) => {
+                self.threads
+                    .selected_row(p)
+                    .map_or(panel, |row| Subject::Row {
+                        panel: p,
+                        row: row.0,
+                    })
+            }
             _ => panel,
         }
+    }
+
+    /// The inbox's selected row.
+    fn selected_in_inbox(&self) -> Option<Subject> {
+        Some(match self.inbox_line()? {
+            Line::Room { at, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+            },
+            Line::Note { event, .. } => Subject::Inbox {
+                room: None,
+                message: Some(event),
+            },
+        })
     }
 
     /// The navigator's selected entry, or the space it shows where that has
@@ -411,7 +474,10 @@ impl Workspace {
                 self.activate_sidebar(*panel, false);
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
-                    self.select_row(*row, cx);
+                    match self.panel_kind(self.layout.focused_panel()) {
+                        PanelKind::Thread(..) => self.select_thread_row(*row, cx),
+                        _ => self.select_row(*row, cx),
+                    }
                 }
             }
             Subject::Room { entry, under } => {
@@ -438,8 +504,23 @@ impl Workspace {
                     self.select_member(*member, cx);
                 }
             }
+            Subject::Inbox { room, message } => {
+                self.focus_view(ViewKind::Notifications, window, cx);
+                if self.status.is_none() {
+                    self.select_inbox_row(*room, *message, cx);
+                }
+            }
+            Subject::Composer { panel } => {
+                self.activate_panel(*panel, window, cx);
+                if self.status.is_none() {
+                    self.focus_composer_of(*panel, window, cx);
+                }
+            }
             // Their actions name them.
-            Subject::Account { .. } | Subject::Dock { .. } => {}
+            Subject::Account { .. }
+            | Subject::Dock { .. }
+            | Subject::Profile { .. }
+            | Subject::StatusBar => {}
         }
         cx.notify();
         self.status.is_none()
@@ -447,15 +528,21 @@ impl Workspace {
 
     /// Focuses the navigator, whose actions act from there.
     fn focus_navigator(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let navigator = PanelKind::View(ViewKind::Navigator);
+        self.focus_view(ViewKind::Navigator, window, cx);
+    }
+
+    /// Focuses the panel of `view`, whose actions act from there.
+    fn focus_view(&mut self, view: ViewKind, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self
             .layout
             .panels()
             .into_iter()
-            .find(|p| self.panel_kind(*p) == navigator);
-        match panel {
-            Some(panel) => self.activate_panel(panel.raw(), window, cx),
-            None => self.status = Some("Refused: the navigator is not open".into()),
+            .find(|p| self.panel_kind(*p) == PanelKind::View(view));
+        if let Some(panel) = panel {
+            self.activate_panel(panel.raw(), window, cx);
+        } else {
+            let name = view.title().to_lowercase();
+            self.status = Some(format!("Refused: the {name} is not open").into());
         }
     }
 
@@ -486,6 +573,7 @@ impl Workspace {
                 // The pinned tabs are no space, and a space's is its key.
                 if tab.parse::<u64>().is_ok() {
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                    Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
@@ -506,9 +594,58 @@ impl Workspace {
                 items.on_chosen("verify", "Verify", verification::RequestVerification);
                 "Member"
             }
+            Subject::Inbox { room, message } => {
+                self.inbox_items(&mut items, *room, *message);
+                if message.is_some() { "Message" } else { "Room" }
+            }
+            Subject::Composer { panel } => {
+                // A thread's composer takes no file yet.
+                let timeline = self
+                    .panel_numbered(*panel)
+                    .is_some_and(|p| matches!(self.panel_kind(p), PanelKind::Timeline(..)));
+                if timeline {
+                    let attach = accounts::composer::Attach::default();
+                    items.on_chosen("attach", "Attach a file", attach);
+                }
+                items.module(
+                    "broadcast",
+                    "Send to several rooms\u{2026}",
+                    BROADCAST,
+                    window,
+                    cx,
+                );
+                "Composer"
+            }
             Subject::Dock { side } => {
                 self.dock_items(&mut items, *side);
                 "Dock"
+            }
+            Subject::Profile { name } => {
+                use crate::actions::profile;
+                let (rename, unload) = (name.clone(), name.clone());
+                items.named("switch", "Switch profile", profile::OpenSwitcher);
+                items.named(
+                    "rename",
+                    "Rename profile",
+                    profile::Rename {
+                        name: rename,
+                        label: None,
+                    },
+                );
+                items.named("new", "New profile", profile::Create { label: None });
+                items.line();
+                items.named("disconnect", "Disconnect", profile::Unload { name: unload });
+                "Profile"
+            }
+            Subject::StatusBar => {
+                for part in Part::ALL {
+                    if part == Part::Shown {
+                        items.line();
+                    }
+                    let (id, label, _) = part.words(part.is_on(&self.status_bar));
+                    items.named(id, label, super::status_bar::actions::Toggle { part });
+                }
+                "Status bar"
             }
         };
         (label, items.all)
@@ -529,17 +666,21 @@ impl Workspace {
     /// The entries of a message: those of its row buttons, and the rest of
     /// what the timeline's keys do with the selected message.
     fn row_items(&self, items: &mut Items, panel: u64, key: RowKey, window: &Window, cx: &App) {
-        let row = self
+        let found = self
             .panel_numbered(panel)
-            .and_then(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
-                _ => None,
-            })
-            .and_then(|(account, room)| self.accounts.get(account)?.timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == key));
-        let Some(row) = row else {
+            .and_then(|panel| self.messages_at(panel))
+            .and_then(|at| Some((at, self.row_of(at, key)?)));
+        let Some((at, row)) = found else {
             return;
         };
+        let edit = super::message_edit::editable(row);
+        let delete = self.offers_deletion(at, row);
+        let forward = super::forward::forwardable(row);
+        if let Some(failed) = Self::failed_of(row) {
+            items.on_chosen("send_again", "Send again", unsent::SendAgain);
+            items.on_chosen("give_up", failed, unsent::GiveUp);
+            items.line();
+        }
         if let Some(file) = super::media::file_of(row) {
             use super::media::actions as media;
             if file.kind == FileKind::Image {
@@ -547,6 +688,22 @@ impl Workspace {
             }
             items.on_chosen("save", "Save file", media::Save::default());
             items.line();
+        }
+        // A thread panel's rows take only these of the rest.
+        if at.thread.is_some() {
+            if edit {
+                items.on_chosen("edit", "Edit", edits::EditMessage);
+            }
+            if matches!(row.content, RowContent::Message { .. }) {
+                items.on_chosen("copy", "Copy text", accounts::CopyText);
+            }
+            if forward {
+                items.on_chosen("forward", "Forward", Forward);
+            }
+            if delete {
+                items.on_chosen("delete", "Delete", edits::DeleteMessage);
+            }
+            return;
         }
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
@@ -557,6 +714,12 @@ impl Workspace {
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);
+        }
+        if edit {
+            items.on_chosen("edit", "Edit", edits::EditMessage);
+        }
+        if forward {
+            items.on_chosen("forward", "Forward", Forward);
         }
         items.line();
         if readable {
@@ -575,6 +738,7 @@ impl Workspace {
             super::link_opener::actions::CopyPermalink,
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
+        items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
         items.line();
         if row.pinned {
             items.module("unpin", "Unpin", UNPIN, window, cx);
@@ -585,14 +749,14 @@ impl Workspace {
             items.module("report", "Report message", REPORT_EVENT, window, cx);
             items.module("report_sender", "Report sender", REPORT_USER, window, cx);
         }
+        if delete {
+            items.line();
+            items.on_chosen("delete", "Delete", edits::DeleteMessage);
+        }
     }
 
     /// The entries of a room of the navigator, or of a subspace. Whether it
-    /// is a subspace.
-    ///
-    /// The settings of one room are to be opened from here (D161): an entry
-    /// after a line, once settings have a scope for a room that a panel can
-    /// show (TODO.md, "Settings for one room from its menu").
+    /// is a subspace. An invitation has no settings of its own yet.
     fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>) -> bool {
         let account = self.nav.account;
         let key = |room| self.interned_context(account, room);
@@ -606,6 +770,7 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
@@ -615,8 +780,74 @@ impl Workspace {
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
         items.line();
+        self.about_room(items, account, row.room);
+        items.line();
+        // A room the account is not in yet sends it no messages.
+        let offered = self.offers_for(account, row.room);
+        if !offered.accept && !offered.withdraw {
+            if self.room_is_muted(account, row.room) {
+                items.on_chosen(
+                    "unmute",
+                    "Take the mute off",
+                    quiet_actions::Unmute::default(),
+                );
+            } else {
+                items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+            }
+            items.on_chosen(
+                "why",
+                "Does this room notify?",
+                quiet_actions::Why { room: true },
+            );
+        }
+        if !self.not_joined_yet(account, row.room) {
+            Self::settings_items(items, false);
+        }
+        items.line();
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries of a row of the inbox.
+    fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
+        use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
+        let Some(line) = self
+            .inbox_place(room, message)
+            .and_then(|at| self.inbox.lines.get(at).copied())
+        else {
+            return;
+        };
+        items.on_chosen("open", "Open", WriteSelected);
+        let split = |direction| SplitSelected { direction };
+        items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
+        items.on_chosen("open_below", "Open below", split(SplitArg::Down));
+        if self.inbox_marks(line) {
+            items.line();
+            items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
+        }
+    }
+
+    /// The entries for the own settings of the chosen room or subspace, or
+    /// of the space whose `tab` was chosen (D146).
+    fn settings_items(items: &mut Items, tab: bool) {
+        use super::room_settings::actions as room;
+        let (open, reset) = if tab {
+            ("Space settings", "Reset space settings")
+        } else {
+            ("Settings", "Reset settings")
+        };
+        items.line();
+        items.on_chosen("settings", open, room::OpenSettings { space: tab });
+        items.on_chosen("reset_settings", reset, room::ResetSettings { space: tab });
+    }
+
+    /// The entries that say more of `room`. Without a membership there are
+    /// no messages to search.
+    fn about_room(&self, items: &mut Items, account: usize, room: RoomKey) {
+        if !self.not_joined_yet(account, room) {
+            items.on_chosen("search", "Search messages", super::search::actions::InRoom);
+        }
+        items.on_chosen("info", "Room info", super::room_info::actions::Open);
     }
 
     /// What the account can do about its membership of `room`, as the core
@@ -663,12 +894,33 @@ impl Workspace {
             navigator::BrowseAccount { account },
         );
         items.named("verify", "Verification and recovery", verify);
+        let of = Some(account);
+        if self.account_mute_holds(account - 1) {
+            let unmute = quiet_actions::Unmute { account: of };
+            items.named("unmute", "Take the mute off", unmute);
+        } else {
+            let mute = quiet_actions::Mute {
+                account: of,
+                length: None,
+            };
+            items.named("mute", "Mute…", mute);
+        }
         items.line();
         items.named(
             "manage",
             "Manage accounts",
             workspace_actions::OpenAccountManager,
         );
+        if self.stage().is_some() {
+            items.named(
+                "move",
+                "Move to another profile",
+                crate::actions::profile::MoveAccount {
+                    account: Some(account),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// The entries of panel `raw`, by where it is: a dock's panel is not
@@ -700,6 +952,14 @@ impl Workspace {
         if self.layout.is_preview(panel) {
             let keep = panel::KeepOpen { panel: Some(raw) };
             items.named("keep", "Keep open", keep);
+        }
+        if let PanelKind::Timeline(account, room) = kind {
+            if !self.not_joined_yet(account, room) {
+                let unread = accounts::GoToUnread;
+                items.on_chosen("unread", "Go to the first unread message", unread);
+            }
+            self.about_room(items, account, room);
+            items.line();
         }
         items.named("close", "Close", panel::Close { panel: raw });
         if dock.is_none() {
@@ -780,7 +1040,7 @@ impl Workspace {
         let (start, end) = match subject {
             Subject::Row { panel, row } => {
                 of(*panel);
-                ("kyubi.panel.timeline.", format!(".{panel}.row.{row}"))
+                ("kyubi.panel.", format!(".{panel}.row.{row}"))
             }
             Subject::Room { entry, under } => {
                 let under = under.map_or_else(String::new, |s| format!(".under.{s}"));
@@ -796,10 +1056,24 @@ impl Workspace {
                 of(*panel);
                 ("kyubi.panel.", format!(".member.{member}"))
             }
+            Subject::Inbox { room, message } => {
+                let end = match (room, message) {
+                    (_, Some(message)) => format!(".message.{message}"),
+                    (Some(room), None) => format!(".room.{room}"),
+                    (None, None) => String::new(),
+                };
+                ("kyubi.panel.notifications.", end)
+            }
+            Subject::Composer { panel } => {
+                of(*panel);
+                ("kyubi.panel.", format!(".{panel}.composer"))
+            }
             Subject::Dock { side } => {
                 let name = region_name(Self::dock(*side));
                 ("kyubi.bar.dock", format!(".{name}"))
             }
+            Subject::Profile { .. } => ("kyubi.bar.profile", ".profile".to_owned()),
+            Subject::StatusBar => ("kyubi.status", ".view".to_owned()),
         };
         let inside = |b: Bounds<Pixels>| {
             let inset = px(INSET);
@@ -916,7 +1190,7 @@ impl ContextMenu {
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
             .aria_label(item.label)
-            .aria_selected(selected)
+            .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
             .when_some(

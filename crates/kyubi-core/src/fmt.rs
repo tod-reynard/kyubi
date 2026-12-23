@@ -472,6 +472,16 @@ debug_variants!(crate::appearance::AppearanceMode {
 });
 debug_variants!(crate::appearance::OsAppearance { Light, Dark });
 debug_variants!(crate::appearance::ThemeMode { Light, Dark });
+debug_variants!(crate::appearance::ContrastSetting {
+    System,
+    Normal,
+    High
+});
+debug_variants!(crate::appearance::OsContrast {
+    High,
+    Normal,
+    Unknown
+});
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
@@ -1569,6 +1579,12 @@ impl fmt::Debug for crate::network::SupervisorState {
     }
 }
 
+impl fmt::Debug for crate::network::GateOpening {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GateOpening").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::network::SupervisorModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SupervisorModel").finish_non_exhaustive()
@@ -1889,6 +1905,8 @@ debug_variants!(crate::settings::StackError {
     PolicyBlock,
     ChainMismatch,
     PinMismatch,
+    StrayDepth,
+    StrayPolicy,
 });
 debug_variants!(crate::settings::EditError { NoSuchLayer });
 debug_variants!(crate::settings::ProfileCut {
@@ -1933,6 +1951,8 @@ impl fmt::Display for crate::settings::StackError {
             Self::PolicyBlock => "a policy layer holds a condition block",
             Self::ChainMismatch => "a space or room layer does not belong to the space chain",
             Self::PinMismatch => "the space chain names a pin the layers do not hold",
+            Self::StrayDepth => "a layer has a depth its scope does not use",
+            Self::StrayPolicy => "a policy layer comes from a source that is no policy",
         })
     }
 }
@@ -2356,6 +2376,7 @@ debug_variants!(crate::key_pool::RowAction {
     Pin,
     Unpin,
     Report,
+    Delete,
 });
 debug_variants!(crate::key_pool::Provenance { Own, Pooled });
 debug_variants!(crate::key_pool::BackupDownload {
@@ -2636,20 +2657,31 @@ impl fmt::Debug for crate::key_verification::CrossSignPermit {
     }
 }
 
-// No flow between own accounts (KV-13 to KV-16). The permit's user ID
+// No flow between own accounts (KV-13 to KV-17). The permit's user ID
 // prints its length.
-debug_variants!(crate::key_verification::Party {
+debug_variants!(crate::key_verification::PartyKind {
     SameUser,
     OwnAccount,
     Unread,
     Other
 });
+debug_variants!(crate::key_verification::RequestStep {
+    KeyQuery,
+    DirectRoom,
+    Request
+});
+
+impl fmt::Debug for crate::key_verification::Party {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Party").field(&self.kind()).finish()
+    }
+}
 
 impl fmt::Debug for crate::key_verification::RequestPermit<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RequestPermit")
             .field("other_len", &self.other().len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -3427,6 +3459,39 @@ impl fmt::Debug for crate::sync_restart::RestartPlan {
     }
 }
 
+// Kept sends (SQ-1 to SQ-9): a count, a delay and the kind of a report, which
+// name no room, message or error.
+impl fmt::Debug for crate::send_queue::SendReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent => f.write_str("Sent"),
+            Self::Failed { recoverable } => f
+                .debug_struct("Failed")
+                .field("recoverable", recoverable)
+                .finish(),
+            Self::Missed => f.write_str("Missed"),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::send_queue::Resends {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resends")
+            .field("failures", &self.failures())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send_queue::ResendPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keep => f.write_str("Keep"),
+            Self::After { ms } => f.debug_struct("After").field("ms", ms).finish(),
+        }
+    }
+}
+
 // The wider machine's inputs and answers (AS-9 to AS-15).
 debug_variants!(crate::account_state::BridgeReport { Down, Ready });
 debug_variants!(crate::account_state::SignInAgain {
@@ -3446,20 +3511,58 @@ impl fmt::Debug for crate::device_name::Verdict {
     }
 }
 
-// A typed name (DN-9 to DN-13): a refusal names a position of the avoid
-// list, and a permit prints the length of its name, never the name.
+// A typed name (DN-9 to DN-16): a flag names a position of the avoid list,
+// an ask and a permit print the length of their name, never the name, and
+// none prints the account.
 impl fmt::Debug for crate::device_name::NameRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::OtherAccount => f.write_str("OtherAccount"),
             Self::Empty => f.write_str("Empty"),
             Self::TooLong => f.write_str("TooLong"),
             Self::Blank => f.write_str("Blank"),
-            Self::Flagged(position) => f.debug_tuple("Flagged").field(position).finish(),
+            Self::Flagged(flag) => f.debug_tuple("Flagged").field(&flag.entry()).finish(),
         }
     }
 }
 
-impl fmt::Debug for crate::device_name::NamePermit<'_> {
+impl fmt::Debug for crate::device_name::NameAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameAsk")
+            .field("name_len", &self.name().len())
+            .field("confirmed", &self.confirmed())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::NameFlag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameFlag")
+            .field("entry", &self.entry())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::DialogStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Warning => f.write_str("Warning"),
+            Self::Naming => f.write_str("Naming"),
+            Self::Flagged(entry) => f.debug_tuple("Flagged").field(entry).finish(),
+            Self::Sending => f.write_str("Sending"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::device_name::NameDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameDialog")
+            .field("stage", &self.stage())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::NamePermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NamePermit")
             .field("name_len", &self.name().len())
@@ -3818,6 +3921,7 @@ impl fmt::Debug for crate::send::PanelContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PanelContext")
             .field("account", &self.account)
+            .field("acct", &self.acct)
             .field("room", &self.room)
             .field("thread", &self.thread)
             .finish()
@@ -3847,6 +3951,30 @@ impl fmt::Debug for crate::send::ReceiptPermit {
     }
 }
 
+impl fmt::Debug for crate::send::OwnReceipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnReceipt")
+            .field("room", &self.room())
+            .field("thread", &self.thread())
+            .field("kind", &self.kind())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::TypingStop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypingStop")
+            .field("account", &self.account())
+            .finish()
+    }
+}
+
+debug_variants!(crate::send::TypingEnd {
+    End,
+    NoneOn,
+    NotOwnAccount,
+});
+
 impl fmt::Debug for crate::send::ReadMark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReadMark")
@@ -3860,6 +3988,7 @@ impl fmt::Debug for crate::send::TypingOn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TypingOn")
             .field("account", &self.account)
+            .field("acct", &self.acct)
             .field("room", &self.room)
             .finish()
     }
@@ -4149,6 +4278,30 @@ impl fmt::Debug for crate::notify::SessionStep {
         f.debug_struct("SessionStep")
             .field("session", &self.session)
             .field("reports", &self.reports)
+            .finish()
+    }
+}
+
+// What is known of a gap in a room's sync and what its requests brought
+// (NT-27 to NT-29): flags and a time.
+impl fmt::Debug for crate::notify::FetchedEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchedEvent")
+            .field("known", &self.known)
+            .field("sent", &self.sent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::GapFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GapFacts")
+            .field("cut", &self.cut)
+            .field("newest_sent", &self.newest_sent)
+            .field("newest_known", &self.newest_known)
+            .field("room_known", &self.room_known)
+            .field("muted", &self.muted)
+            .field("failed_since", &self.failed_since)
             .finish()
     }
 }
@@ -5031,6 +5184,22 @@ impl fmt::Debug for crate::announce::SendRow {
     }
 }
 
+// When an account lost its Tor connection (AN-11).
+impl fmt::Debug for crate::announce::TorWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TorWatch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::announce::TorStepped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TorStepped")
+            .field("watch", &self.watch)
+            .field("lost", &self.lost)
+            .finish()
+    }
+}
+
 debug_variants!(crate::pins::PinEdit { Pin, Unpin });
 
 impl fmt::Debug for crate::room_tree::TreeRoom {
@@ -5653,6 +5822,209 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
+// Profiles (PF-1 to PF-16): interned values, times and answers, which name
+// nothing.
+debug_variants!(crate::profiles::Phase {
+    Inactive,
+    Active,
+    Stopping
+});
+
+debug_variants!(crate::profiles::ShowStep {
+    Already,
+    Switched,
+    Started,
+    Refused
+});
+
+impl fmt::Debug for crate::profiles::Wanted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("Unset"),
+            Self::Unknown => f.write_str("Unknown"),
+            Self::Known(p) => f.debug_tuple("Known").field(p).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Start {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Last => f.write_str("Last"),
+            Self::Ask => f.write_str("Ask"),
+            Self::Named(wanted) => f.debug_tuple("Named").field(wanted).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Launch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Activate(p) => f.debug_tuple("Activate").field(p).finish(),
+            Self::Ask => f.write_str("Ask"),
+            Self::Refuse => f.write_str("Refuse"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::UnloadStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::Stop {
+                next,
+                shown_changes,
+            } => f
+                .debug_struct("Stop")
+                .field("next", next)
+                .field("shown_changes", shown_changes)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::MoveStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::Go { stop, start } => f
+                .debug_struct("Go")
+                .field("stop", stop)
+                .field("start", start)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::ProfileDraw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileDraw")
+            .field("profile", &self.profile)
+            .field("seed", &self.seed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::ProfileStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileStep")
+            .field("profile", &self.profile)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::Exit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Direct => f.write_str("Direct"),
+            Self::Proxy(n) => f.debug_tuple("Proxy").field(n).finish(),
+            Self::Isolated => f.write_str("Isolated"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Profiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Profiles")
+            .field("active", &self.active())
+            .finish()
+    }
+}
+
+debug_variants!(crate::wrong_account::Act {
+    Message,
+    Reaction,
+    Poll,
+    Pin,
+    Invite,
+    SpaceEdit,
+    NewRoom,
+    Join,
+    Leave,
+    Report,
+    Verify,
+    ReadReceipt,
+    Typing,
+});
+debug_variants!(crate::wrong_account::ActRefusal { ReadOnly, Unread });
+debug_variants!(crate::wrong_account::PasteCheck {
+    OtherAccount,
+    OtherProfile,
+    Never
+});
+debug_variants!(crate::wrong_account::PasteAnswer { Paste, Ask });
+
+impl fmt::Debug for crate::wrong_account::ActAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Allowed => f.write_str("Allowed"),
+            Self::Private => f.write_str("Private"),
+            Self::Withheld => f.write_str("Withheld"),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::wrong_account::PasteRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(check) => f.debug_tuple("Value").field(check).finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+// A copy or a composer (WA-5): the shell's key of a profile, never its name,
+// and an `acct-id`.
+impl fmt::Debug for crate::wrong_account::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("profile", &self.profile)
+            .field("account", &self.account)
+            .finish()
+    }
+}
+
+// A copy's note (WA-7). Which accounts were allowed to paste it links them:
+// how many is printed, never which.
+impl fmt::Debug for crate::wrong_account::CopyNote {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CopyNote")
+            .field("from", &self.from)
+            .field("allowed", &self.allowed.len())
+            .finish()
+    }
+}
+
+// A message a search found (MS-5). Its time says when somebody sent a
+// message, so it is left out; the number is the shell's own.
+impl fmt::Debug for crate::message_search::Hit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Hit")
+            .field("message", &self.message)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Span")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+// An edit of a message (MS-9), without its time, as a hit is.
+impl fmt::Debug for crate::message_search::EditSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditSeen")
+            .field("valid", &self.valid)
+            .finish_non_exhaustive()
+    }
+}
+
 // A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
 impl fmt::Debug for crate::copied::Piece {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -5661,6 +6033,844 @@ impl fmt::Debug for crate::copied::Piece {
             .field("to", &self.to)
             .field("masked", &self.masked)
             .finish()
+    }
+}
+
+debug_variants!(crate::inbox::Filter {
+    All,
+    Mentions,
+    Direct,
+    Threads,
+    Invites
+});
+
+// The inbox's messages, rooms, groups and rows (IB-1 to IB-14): interned
+// keys, counts, flags and times.
+impl fmt::Debug for crate::inbox::Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Note")
+            .field("event", &self.event)
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("mention", &self.mention)
+            .field("thread", &self.thread)
+            .field("at", &self.at)
+            .field("done", &self.done)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::InboxRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InboxRoom")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("direct", &self.direct)
+            .field("invited", &self.invited)
+            .field("muted", &self.muted)
+            .field("silenced", &self.silenced)
+            .field("unread", &self.unread)
+            .field("notifying", &self.notifying)
+            .field("mentions", &self.mentions)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Receipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Whole => f.write_str("Whole"),
+            Self::Main => f.write_str("Main"),
+            Self::Thread(root) => f.debug_tuple("Thread").field(root).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::inbox::Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Group")
+            .field("room", &self.room)
+            .field("unread", &self.unread)
+            .field("mention", &self.mention)
+            .field("notes", &self.notes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Room { account, room } => f
+                .debug_struct("Room")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
+            Self::Note { event } => f.debug_struct("Note").field("event", event).finish(),
+        }
+    }
+}
+
+// An identity reset (IR-1 to IR-19): stages, commands and answers, which name
+// nothing and hold no password and no key.
+debug_variants!(crate::identity_reset::ResetStep {
+    Sign,
+    DeleteBackup,
+    SetUpRecovery
+});
+debug_variants!(crate::identity_reset::ServerAnswer {
+    Taken,
+    WantsPassword,
+    WantsApproval,
+    WantsOther,
+    Failed
+});
+debug_variants!(crate::identity_reset::CheckAnswer {
+    Taken,
+    WrongPassword,
+    NotApproved,
+    Stopped,
+    Failed
+});
+debug_variants!(crate::identity_reset::StepAnswer {
+    Done,
+    Failed,
+    BackupInTheWay
+});
+debug_variants!(crate::identity_reset::UserMove {
+    Confirm,
+    Password,
+    Approved,
+    Cancel,
+    Retry
+});
+debug_variants!(crate::identity_reset::Authentication {
+    Password,
+    Approval,
+    Other
+});
+debug_variants!(crate::identity_reset::Given { Password, Approval });
+debug_variants!(crate::identity_reset::CheckEnd {
+    Done,
+    Refused,
+    TimedOut,
+    Failed
+});
+debug_variants!(crate::identity_reset::Recovery {
+    Unknown,
+    Disabled,
+    Enabled,
+    Incomplete
+});
+debug_variants!(crate::identity_reset::RecoveryAct {
+    SetUp,
+    UseKey,
+    NewKey,
+    VerifyDevice
+});
+debug_variants!(crate::identity_reset::ActRefusal {
+    Resetting,
+    NoRecovery
+});
+debug_variants!(crate::identity_reset::Why {
+    Busy,
+    Verifying,
+    Recovering
+});
+debug_variants!(crate::identity_reset::Cause {
+    Cancelled,
+    WantsOther,
+    Failed
+});
+
+impl fmt::Debug for crate::identity_reset::Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Idle => f.write_str("Idle"),
+            Self::Asking { cancelled } => f
+                .debug_struct("Asking")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::Password => f.write_str("Password"),
+            Self::Approval => f.write_str("Approval"),
+            Self::CheckingPassword { cancelled } => f
+                .debug_struct("CheckingPassword")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::CheckingApproval { cancelled } => f
+                .debug_struct("CheckingApproval")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::Signing => f.write_str("Signing"),
+            Self::DeletingBackup => f.write_str("DeletingBackup"),
+            Self::SettingUpRecovery => f.write_str("SettingUpRecovery"),
+            Self::Stopped { at } => f.debug_struct("Stopped").field("at", at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::ResetInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Confirm {
+                verifying,
+                recovering,
+            } => f
+                .debug_struct("Confirm")
+                .field("verifying", verifying)
+                .field("recovering", recovering)
+                .finish(),
+            Self::Asked(answer) => f.debug_tuple("Asked").field(answer).finish(),
+            Self::PasswordGiven => f.write_str("PasswordGiven"),
+            Self::Approved => f.write_str("Approved"),
+            Self::Checked(answer) => f.debug_tuple("Checked").field(answer).finish(),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::StepDone { step, answer } => f
+                .debug_struct("StepDone")
+                .field("step", step)
+                .field("answer", answer)
+                .finish(),
+            Self::Retry => f.write_str("Retry"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Finished => f.write_str("Finished"),
+            Self::Unchanged(cause) => f.debug_tuple("Unchanged").field(cause).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::ResetAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ask => f.write_str("Ask"),
+            Self::SendPassword => f.write_str("SendPassword"),
+            Self::AwaitApproval => f.write_str("AwaitApproval"),
+            Self::StopWaiting => f.write_str("StopWaiting"),
+            Self::Sign => f.write_str("Sign"),
+            Self::DeleteBackup => f.write_str("DeleteBackup"),
+            Self::SetUpRecovery => f.write_str("SetUpRecovery"),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+            Self::End(outcome) => f.debug_tuple("End").field(outcome).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::AskEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::Wants(wanted) => f.debug_tuple("Wants").field(wanted).finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+// Whether a key was read, never the key.
+impl fmt::Debug for crate::identity_reset::StoredKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unread => "Unread",
+            Self::Missing => "Missing",
+            Self::Key(_) => "Key(..)",
+        })
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::StoreReads {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoreReads")
+            .field("before", &self.before)
+            .field("now", &self.now)
+            .field("private", &self.private)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::AuthStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthStage")
+            .field("password", &self.password)
+            .field("completed", &self.completed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::SaferWays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SaferWays")
+            .field("device", &self.device)
+            .field("key", &self.key)
+            .finish()
+    }
+}
+
+// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// nothing, but a list of targets ties accounts together: a selection, a plan, a
+// question and a run print how many they hold, never which.
+impl fmt::Debug for crate::broadcast::Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Target")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::PanelAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelAt")
+            .field("group", &self.group)
+            .field("active", &self.active)
+            .field("shown", &self.shown)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Relations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Relations")
+            .field("group", &self.group)
+            .field("shown", &self.shown)
+            .field("open", &self.open)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::TargetFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TargetFacts")
+            .field("joined", &self.joined)
+            .field("space", &self.space)
+            .field("upgraded", &self.upgraded)
+            .field("encrypted", &self.encrypted)
+            .field("may_send_message", &self.may_send_message)
+            .field("may_send_encrypted", &self.may_send_encrypted)
+            .field("threads_active", &self.threads_active)
+            .field("online", &self.online)
+            .finish()
+    }
+}
+
+debug_variants!(crate::broadcast::Barred {
+    NotJoined,
+    Space,
+    Upgraded,
+    CannotSend,
+    NoThreads,
+    Offline
+});
+debug_variants!(crate::broadcast::Checks { None, Some, All });
+debug_variants!(crate::broadcast::ConfirmAccounts { Ask, Allow });
+debug_variants!(crate::broadcast::Refusal {
+    Running,
+    Empty,
+    OutsideProfile,
+    Changed
+});
+debug_variants!(crate::broadcast::Progress {
+    Waiting,
+    Sending,
+    Sent,
+    Failed
+});
+
+impl fmt::Debug for crate::broadcast::Listed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Listed")
+            .field("target", &self.target())
+            .field("barred", &self.barred())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Share {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Share")
+            .field("account", &self.account)
+            .field("targets", &self.targets)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Selection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Selection")
+            .field("targets", &self.targets().len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Plan")
+            .field("targets", &self.targets().len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Question {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Question")
+            .field("accounts", &self.shares().len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Planned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ready(plan) => f.debug_tuple("Ready").field(plan).finish(),
+            Self::Ask(question) => f.debug_tuple("Ask").field(question).finish(),
+            Self::Refused(refusal) => f.debug_tuple("Refused").field(refusal).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent(target) => f.debug_tuple("Sent").field(target).finish(),
+            Self::Failed(target) => f.debug_tuple("Failed").field(target).finish(),
+            Self::Stop => f.write_str("Stop"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Next {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send(target) => f.debug_tuple("Send").field(target).finish(),
+            Self::Wait => f.write_str("Wait"),
+            Self::Done => f.write_str("Done"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("sent", &self.sent)
+            .field("failed", &self.failed)
+            .field("sending", &self.sending)
+            .field("waiting", &self.waiting)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("tally", &self.tally())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Flags {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pick { text } => f.debug_struct("Pick").field("text", text).finish(),
+            Self::Relations { wanted, text } => f
+                .debug_struct("Relations")
+                .field("wanted", wanted)
+                .field("text", text)
+                .finish(),
+            Self::Bad { from, to } => f
+                .debug_struct("Bad")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+        }
+    }
+}
+
+debug_model!(
+    crate::broadcast::PlanModel => "PlanModel",
+    crate::broadcast::PlanIssue => "PlanIssue",
+    crate::broadcast::RunModel => "RunModel",
+    crate::broadcast::FlagsModel => "FlagsModel",
+);
+
+// How far an add got and what it undoes (AA-1 to AA-3): names and flags, which
+// hold nothing of the account.
+impl fmt::Debug for crate::add_account::Reached {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Stores => "Stores",
+            Self::Sent => "Sent",
+            Self::Accepted => "Accepted",
+            Self::Recorded => "Recorded",
+            Self::Published => "Published",
+        })
+    }
+}
+
+impl fmt::Debug for crate::add_account::Undo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Undo")
+            .field("sign_out", &self.sign_out)
+            .field("remove_entry", &self.remove_entry)
+            .field("delete_stores", &self.delete_stores)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::add_account::Left {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Unknown => "Unknown",
+            Self::Device => "Device",
+            Self::Kept => "Kept",
+        })
+    }
+}
+
+// A place in a list, and no user ID (AA-6).
+impl fmt::Debug for crate::add_account::HeldAs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::At(place) => f.debug_tuple("At").field(place).finish(),
+            Self::NotHeld => f.write_str("NotHeld"),
+            Self::CannotTell => f.write_str("CannotTell"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::add_account::PageStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::AskFirst => f.write_str("AskFirst"),
+            Self::ShowOnly { new_identity } => f
+                .debug_struct("ShowOnly")
+                .field("new_identity", new_identity)
+                .finish(),
+            Self::Refuse => f.write_str("Refuse"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::add_account::HopWarnings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HopWarnings")
+            .field("resolves_name", &self.resolves_name)
+            .field("clear_hop", &self.clear_hop)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::add_account::BrowserMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Sso => "Sso",
+            Self::OAuth => "OAuth",
+            Self::AskOAuth => "AskOAuth",
+            Self::Nothing => "Nothing",
+        })
+    }
+}
+
+impl fmt::Debug for crate::status_bar::Tone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Fine => "Fine",
+            Self::Waiting => "Waiting",
+            Self::Trouble => "Trouble",
+        })
+    }
+}
+
+// The accounts the status bar draws (BA-6 to BA-8): places and a count.
+impl fmt::Debug for crate::status_bar::DrawnAccounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DrawnAccounts")
+            .field("places", &self.places)
+            .field("more", &self.more)
+            .finish()
+    }
+}
+
+// Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
+// time the user chose: it names nothing.
+impl fmt::Debug for crate::quiet::Mute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Until(end) => f.debug_tuple("Until").field(end).finish(),
+            Self::Always => f.write_str("Always"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::Length {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Minutes(minutes) => f.debug_tuple("Minutes").field(minutes).finish(),
+            Self::At(end) => f.debug_tuple("At").field(end).finish(),
+            Self::Always => f.write_str("Always"),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+});
+
+impl fmt::Debug for crate::quiet::QuietHours {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QuietHours")
+            .field("on", &self.on)
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("days", &self.days)
+            .field("whole_days", &self.whole_days)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::LocalTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocalTime")
+            .field("day", &self.day)
+            .field("minute", &self.minute)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::QuietFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QuietFacts")
+            .field("room", &self.room)
+            .field("account", &self.account)
+            .field("hours", &self.hours)
+            .field("now", &self.now)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Quiet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RoomMuted(mute) => f.debug_tuple("RoomMuted").field(mute).finish(),
+            Self::AccountMuted(mute) => f.debug_tuple("AccountMuted").field(mute).finish(),
+            Self::QuietHours => f.write_str("QuietHours"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rule(silence) => f.debug_tuple("Rule").field(silence).finish(),
+            Self::Quiet(quiet) => f.debug_tuple("Quiet").field(quiet).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::QuietAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Show(notification) => f.debug_tuple("Show").field(notification).finish(),
+            Self::Merge(notification) => f.debug_tuple("Merge").field(notification).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::RoomCount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomCount")
+            .field("highlights", &self.highlights)
+            .field("mute", &self.mute)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shown => f.write_str("Shown"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::PushRule {
+    Unknown,
+    Notifies,
+    NoRule,
+    AllOff,
+    RoomMuted,
+    RoomMentionsOnly,
+    SenderMuted,
+    Notice,
+    Edit,
+    Reaction,
+    Membership,
+    Other,
+});
+
+debug_variants!(crate::quiet::RuleKind {
+    Override,
+    Content,
+    PostContent,
+    Room,
+    Sender,
+    Underride,
+});
+
+debug_variants!(crate::quiet::KnownRule {
+    Master,
+    Notice,
+    Edit,
+    Reaction,
+    Membership,
+    Other,
+});
+
+impl fmt::Debug for crate::quiet::RuleFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuleFacts")
+            .field("kind", &self.kind)
+            .field("known", &self.known)
+            .field("names_the_room", &self.names_the_room)
+            .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+debug_variants!(crate::quiet::RoomMode {
+    Every,
+    Mentions,
+    Nothing,
+});
+
+impl fmt::Debug for crate::quiet::MessageFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageFacts")
+            .field("own", &self.own)
+            .field("decided", &self.decided)
+            .field("rule", &self.rule)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Why {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Notified => f.write_str("Notified"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Own => f.write_str("Own"),
+            Self::Rule(rule) => f.debug_tuple("Rule").field(rule).finish(),
+            Self::NeverDecided => f.write_str("NeverDecided"),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::RoomPush {
+    Unknown,
+    Every,
+    Mentions,
+    Nothing,
+    AllOff,
+});
+
+impl fmt::Debug for crate::quiet::Outlook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Every => f.write_str("Every"),
+            Self::Mentions => f.write_str("Mentions"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+// Editing and deleting messages (ME-1 to ME-12). The draft an edit puts aside
+// is the user's text: that there is one is printed, never the draft.
+debug_variants!(crate::message_edit::MessageKind {
+    Text,
+    Emote,
+    Media,
+    Other,
+});
+debug_variants!(crate::message_edit::Standing {
+    Held,
+    Sending,
+    Failed,
+});
+debug_variants!(crate::message_edit::EditDraft {
+    Body,
+    Rebuilt,
+    Refused,
+});
+debug_variants!(crate::message_edit::Submit {
+    Leave,
+    AskDelete,
+    Send,
+});
+debug_variants!(crate::message_edit::Deletion {
+    No,
+    Discard,
+    Redact,
+});
+
+// The place is one in the shell's list of requests and names nothing.
+impl fmt::Debug for crate::message_edit::Holding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Request(place) => f.debug_tuple("Request").field(place).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::message_edit::Forwarded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File { caption } => f.debug_struct("File").field("caption", caption).finish(),
+            Self::Text => f.write_str("Text"),
+            Self::Elsewhere => f.write_str("Elsewhere"),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+debug_variants!(crate::message_edit::Placed {
+    Draft,
+    Review,
+    Editing,
+    Waits,
+    Reviewing,
+    Nothing,
+});
+
+impl<D> fmt::Debug for crate::message_edit::Mode<D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message => f.write_str("Message"),
+            Self::Edit { row, held: _ } => f
+                .debug_struct("Edit")
+                .field("row", row)
+                .finish_non_exhaustive(),
+        }
     }
 }
 

@@ -34,6 +34,13 @@ pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
 /// The account's sync was started again; `state` is the account's state
 /// when it was (D107).
 pub const ACCOUNT_SYNC_RESTARTED: &str = "account.sync_restarted";
+/// The core armed a try of the account's kept sends after `ms`
+/// milliseconds; `failures` counts the timers armed since a request was
+/// last sent (D320).
+pub const ACCOUNT_RESEND_ARMED: &str = "account.resend_armed";
+/// Every room's send queue was switched on, which sends what a failure
+/// kept; `state` is the account's state when it was (D320).
+pub const ACCOUNT_SEND_QUEUE_ENABLED: &str = "account.send_queue_enabled";
 /// A refreshed session was written.
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
@@ -70,32 +77,48 @@ pub const ACCOUNT_BACKUP_CHANGED: &str = "account.backup_changed";
 pub const ACCOUNT_DEVICE_CHANGED: &str = "account.device_changed";
 /// Recovery was set up, or setting it up failed.
 pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
+/// A reset of the account's identity moved on; `stage` is the core's name
+/// for where it stands.
+pub const ACCOUNT_IDENTITY_RESET: &str = "account.identity_reset";
 /// The device was signed out for "Remove account" (`Client::logout`); `ok`
 /// says whether the server accepted it.
 pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
 /// A removal began (ST-13 to ST-17); `kind` is `remove` or
 /// `forget_locally`, `keep_settings` the user's choice.
 pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
+/// An account was put in another profile (D242), or its move failed and it
+/// stays where it was.
+pub const ACCOUNT_MOVED: &str = "account.moved";
 /// A step of a removal was reported done; `step` names it, `ok` says
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
 pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
-/// An account's actor did not start after its registry entry was written;
-/// `entry_removed` says whether the entry was taken out again.
-pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// An account was not added; `step` names where it stopped (`seed`, `key`,
-/// `client`, `require_tor`, `login`, `account_client`, `session`,
-/// `registry`, `actor` or `task`) and `failure` what the form says of it.
+/// `client`, `require_tor`, `offers`, `browser`, `login`, `user`, `session`,
+/// `registry`, `stopped` or `task`), `failure` what the form says of it and
+/// `left` what the homeserver may still hold (`nothing`, `unknown` or
+/// `device`).
 pub const ACCOUNT_ADD_FAILED: &str = "account.add_failed";
-/// A password login was kept, and the cross-signing identity its account
+/// What an add that stopped or failed had made was taken back: `signed_out`
+/// says whether the server took the logout of the new device, and `undone`
+/// whether everything kept here is gone.
+pub const ACCOUNT_ADD_UNDONE: &str = "account.add_undone";
+/// The tokens a new account's client had refreshed while its identity was
+/// made could not be stored.
+pub const ACCOUNT_SESSION_UNSAVED: &str = "account.session_unsaved";
+/// A login was kept, and the cross-signing identity its account
 /// may have needed was not made.
 pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// The registry's accounts were listed at application start; `accounts`
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`.
+/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`; `active`
+/// is a profile that was already active.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
+/// A profile was disconnected and its last account has ended (D134);
+/// `accounts` counts them.
+pub const PROFILE_STOPPED: &str = "profile.stopped";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
@@ -126,6 +149,12 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// A timed mute was set or taken off (D340); `written` says whether the
+/// store took it.
+pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
+/// The account's sealed mutes could not be read, and count as none;
+/// `reason` says whether the store or the seal failed.
+pub const ACCOUNT_MUTES_UNREADABLE: &str = "account.mutes_unreadable";
 /// A pin or unpin finished (`m.room.pinned_events`); `pin` says which and
 /// `changed` whether the pinned list changed.
 pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
@@ -146,6 +175,17 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// A search ended a run; `scope` is `room` or `account`, `looked` counts the
+/// messages looked through, `found` those found and `unreadable` those the
+/// account could not decrypt. The query is never logged.
+pub const ACCOUNT_SEARCH_RUN: &str = "account.search_run";
+/// A search loaded older messages of its room; `pages` counts the pages
+/// asked of the homeserver, `brought` says whether one held a message to
+/// search, and `ok` whether none failed.
+pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
+/// A search could not go on; `stage` is `room` (the account knows no such
+/// room), `read` (the event cache's store) or `older`.
+pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -192,6 +232,10 @@ pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded
 /// An event the push rules flagged was not reported for a desktop
 /// notification; `reason` is `settings_gone` or `setting_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
+/// A room whose sync answer was cut short was asked for what it missed
+/// (D432): `flagged` is how many of the missed events the push rules flag,
+/// `failed` whether a request failed or took too long.
+pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
@@ -200,9 +244,20 @@ pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// `thread` whether a read receipt was for a thread's timeline, `public`
 /// whether it was public, and `sent` whether a request went out.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
+/// A command was refused because its room or account is read-only
+/// (`composer.read_only`, D350); `act` names what it would have done and
+/// `reason` is `read_only` or `setting_unread`.
+pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// An automatic read receipt or typing notice failed; `kind` as for
-/// `account.receipt_sent`, `reason` a written-out word.
+/// `account.receipt_sent`, or `not_own` for a permit that names another
+/// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
+/// A room was marked read from a list, its threads too (D431); `public` as
+/// for `account.receipt_sent`.
+pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
+/// Marking a room read failed; `reason` is `request`, or `no_event` where
+/// the account holds no event of the room to name.
+pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
@@ -235,6 +290,9 @@ pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 /// A Matrix link names a room the account has not joined, or a user it has
 /// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
 pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// A joined room claims a link's alias, so the homeserver was asked which
+/// room the alias names; `ok` whether it answered.
+pub const ACCOUNT_LINK_ALIAS_RESOLVED: &str = "account.link_alias_resolved";
 /// The user confirmed a link's join; `ok` whether the homeserver let the
 /// account join.
 pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
@@ -336,6 +394,17 @@ pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
 /// error code, or -1. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH_FAILED: &str = "accounts.wake_watch_failed";
 
+/// A message starts to go to several rooms (D132): `rooms` counts the rooms
+/// and threads, `accounts` the accounts it goes through. `kyubi-ui` emits
+/// the three events of a broadcast, outside every account's span: a line
+/// that named two accounts would link them.
+pub const BROADCAST_PLANNED: &str = "broadcast.planned";
+/// One of them ended: `outcome` is `sent` or `failed`. `kyubi-ui` emits it.
+pub const BROADCAST_STEP: &str = "broadcast.step";
+/// All of them ended, or the user stopped them: how many were `sent`,
+/// `failed` and `not_reached`. `kyubi-ui` emits it.
+pub const BROADCAST_DONE: &str = "broadcast.done";
+
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
     EventDecl {
@@ -355,6 +424,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTARTED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESEND_ARMED,
+        level: "info",
+        fields: &[("ms", "number"), ("failures", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEND_QUEUE_ENABLED,
         level: "info",
         fields: &[("state", "string")],
     },
@@ -429,12 +508,22 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("state", "string")],
     },
     EventDecl {
+        name: ACCOUNT_IDENTITY_RESET,
+        level: "info",
+        fields: &[("stage", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_RECOVERY_ENABLED,
         level: "info",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_SIGNED_OUT,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MOVED,
         level: "info",
         fields: &[("ok", "boolean")],
     },
@@ -449,14 +538,23 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("step", "string"), ("ok", "boolean"), ("next", "string")],
     },
     EventDecl {
-        name: ACCOUNT_START_FAILED,
-        level: "warn",
-        fields: &[("entry_removed", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_ADD_FAILED,
         level: "warn",
-        fields: &[("step", "string"), ("failure", "string")],
+        fields: &[
+            ("step", "string"),
+            ("failure", "string"),
+            ("left", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ADD_UNDONE,
+        level: "info",
+        fields: &[("signed_out", "boolean"), ("undone", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SESSION_UNSAVED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_FAILED,
@@ -467,6 +565,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RESTORE_LISTED,
         level: "info",
         fields: &[("accounts", "number"), ("starting", "number")],
+    },
+    EventDecl {
+        name: PROFILE_STOPPED,
+        level: "info",
+        fields: &[("accounts", "number")],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,
@@ -538,6 +641,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("written", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_MUTES_KEPT,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MUTES_UNREADABLE,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_PIN_CHANGED,
         level: "info",
         fields: &[("pin", "boolean"), ("changed", "boolean")],
@@ -576,6 +689,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_RUN,
+        level: "info",
+        fields: &[
+            ("scope", "string"),
+            ("looked", "number"),
+            ("found", "number"),
+            ("unreadable", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_OLDER,
+        level: "info",
+        fields: &[
+            ("pages", "number"),
+            ("brought", "boolean"),
+            ("ok", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,
@@ -652,9 +789,19 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("reason", "string")],
     },
     EventDecl {
+        name: ACCOUNT_MISSED_ASKED,
+        level: "debug",
+        fields: &[("flagged", "number"), ("failed", "boolean")],
+    },
+    EventDecl {
         name: NOTIFICATIONS_HISTORY_CLEARED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ACT_HELD_BACK,
+        level: "info",
+        fields: &[("act", "string"), ("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_SENT,
@@ -665,6 +812,16 @@ pub const EVENTS: &[EventDecl] = &[
             ("public", "boolean"),
             ("sent", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_MARKED_READ,
+        level: "info",
+        fields: &[("public", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_MARK_FAILED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,
@@ -720,6 +877,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_ASKED,
         level: "info",
         fields: &[("ask", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_ALIAS_RESOLVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_JOINED,
@@ -871,5 +1033,24 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WAKE_WATCH_FAILED,
         level: "warn",
         fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: BROADCAST_PLANNED,
+        level: "info",
+        fields: &[("rooms", "number"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: BROADCAST_STEP,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: BROADCAST_DONE,
+        level: "info",
+        fields: &[
+            ("sent", "number"),
+            ("failed", "number"),
+            ("not_reached", "number"),
+        ],
     },
 ];

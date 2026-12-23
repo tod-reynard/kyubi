@@ -98,6 +98,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["settings_editor::NextTarget", "settings_editor::PrevTarget"],
     ),
     (
+        "broadcast::Press",
+        "what a click on a row does; the keyboard acts on the selected row",
+        &["broadcast::Toggle", "broadcast::Fold", "broadcast::Unfold"],
+    ),
+    (
         "verification::Select",
         "absolute select",
         &["verification::SelectNext", "verification::SelectPrev"],
@@ -113,6 +118,16 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "notifications::Select",
+        "absolute select",
+        &["notifications::SelectNext", "notifications::SelectPrev"],
+    ),
+    (
+        "search::Select",
+        "absolute select",
+        &["search::SelectNext", "search::SelectPrev"],
+    ),
+    (
         "log::Select",
         "absolute select",
         &["log::SelectNext", "log::SelectPrev"],
@@ -121,6 +136,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "log::SelectTo",
         "a shift-click on a row",
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
+    ),
+    (
+        "log::SelectField",
+        "absolute select",
+        &["log::NextField", "log::PrevField"],
     ),
     (
         "timeline::SelectPinned",
@@ -183,6 +203,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "create_join::ShowPage",
         "a click on one of the dialog's pages",
         &["create_join::NextPage", "create_join::PrevPage"],
+    ),
+    (
+        "add_account::UseConnection",
+        "a click on one of the form's connections",
+        &["add_account::NextConnection"],
     ),
     (
         "account_manager::AddPassword",

@@ -6,7 +6,7 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16, NT-20, NT-23 and NT-24. The account's actor
+//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-29. The account's actor
 //! and the window's notifier pass what they read, as it is, and the core
 //! picks what an
 //! unknown, unread or missing fact counts as (D15):
@@ -17,6 +17,11 @@
 //!   it is a timeline event (an invite's stripped state is not), and only
 //!   when it is not more than five minutes older than the session's start
 //!   (D65, D69).
+//! - [`NotifySession::asks_for_missed`] says whether a room whose part of a
+//!   sync answer was cut short is asked for what was missed (NT-27), and
+//!   [`NotifySession::asks_again`] whether to ask once more after an answer
+//!   (NT-29). [`missed_events`] says which of the events that the requests
+//!   for one gap brought were missed (NT-28, D432).
 //! - [`counts_as_encrypted`] reads a room whose encryption state is not
 //!   known as encrypted.
 //! - [`settings_as_read`] gives the settings of an event's (account, room)
@@ -32,6 +37,8 @@
 //!   picks which of an account's two names the title takes (NT-25); the
 //!   title holds the room's name where the notification names its room
 //!   (NT-24).
+//! - [`body_as_markup`] writes a finished body so that a desktop which reads
+//!   it as markup shows the text it was (NT-26, D321).
 use super::{ContentLevel, Notification, NotifySettings};
 #[cfg(verus_only)]
 use super::{
@@ -84,6 +91,65 @@ pub closed spec fn spec_session_run(run: Seq<Passed>, n: nat) -> bool
     } else {
         spec_synced_after(spec_session_run(run, (n - 1) as nat), run[n - 1])
     }
+}
+
+/// NT-27. Whether a room is asked for what was missed: a sync of the session
+/// has completed, the room's part of the answer was cut short, its newest
+/// event is new to the session and not too old for it, the room itself is not
+/// new to the session, it is not known to be muted, and no request of the
+/// account failed since the part was heard.
+pub closed spec fn spec_asks_for_missed(
+    synced: bool,
+    started: Option<u64>,
+    facts: GapFacts,
+) -> bool {
+    &&& synced
+    &&& facts.cut
+    &&& !facts.newest_known
+    &&& facts.room_known
+    &&& spec_not_too_old(started, facts.newest_sent)
+    &&& facts.muted != Some(true)
+    &&& !facts.failed_since
+}
+
+/// NT-28. The places of the events that are not known among the first `n` of
+/// those fetched, which are newest first: the last place first, so that the
+/// oldest event is.
+pub closed spec fn spec_missed_before(fetched: Seq<FetchedEvent>, n: nat) -> Seq<int>
+    decreases n,
+{
+    if n == 0 || n > fetched.len() {
+        Seq::empty()
+    } else {
+        let newer = spec_missed_before(fetched, (n - 1) as nat);
+        if fetched[n - 1].known {
+            newer
+        } else {
+            seq![n - 1] + newer
+        }
+    }
+}
+
+/// NT-28. The places of the events missed among all that was fetched for one
+/// gap, oldest first: those of every event that is not known.
+pub closed spec fn spec_missed(fetched: Seq<FetchedEvent>) -> Seq<int> {
+    spec_missed_before(fetched, fetched.len())
+}
+
+/// NT-29. Whether to ask again after the `requests`th request for a gap: the
+/// room's start was not reached, fewer than [`GAP_REQUESTS`] requests were
+/// made, and the batch is empty, or its last event, the oldest, is not known
+/// and one of its events at least is not too old for the session.
+pub closed spec fn spec_asks_again(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    requests: int,
+    start_reached: bool,
+) -> bool {
+    &&& !start_reached
+    &&& requests < GAP_REQUESTS as int
+    &&& batch.len() == 0 || (!batch.last().known && exists|i: int|
+        0 <= i < batch.len() && spec_not_too_old(started, (#[trigger] batch[i]).sent))
 }
 
 /// NT-11. Whether a room counts as encrypted: always, unless it is known
@@ -260,6 +326,69 @@ pub closed spec fn spec_body(sender: Option<Seq<char>>, text: Seq<char>) -> Seq<
     }
 }
 
+/// NT-26. One character of a body as markup that reads as it: `&`, `<` and
+/// `>` as `&amp;`, `&lt;` and `&gt;`, and every other character as it is.
+pub closed spec fn spec_escaped(c: char) -> Seq<char> {
+    if c == '&' {
+        seq!['&', 'a', 'm', 'p', ';']
+    } else if c == '<' {
+        seq!['&', 'l', 't', ';']
+    } else if c == '>' {
+        seq!['&', 'g', 't', ';']
+    } else {
+        seq![c]
+    }
+}
+
+/// NT-26. A body as markup that reads as it: each character of the body in
+/// turn, so an entity written for one is not escaped again.
+pub closed spec fn spec_as_markup(body: Seq<char>) -> Seq<char>
+    decreases body.len(),
+{
+    if body.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_as_markup(body.drop_last()) + spec_escaped(body.last())
+    }
+}
+
+/// NT-26. Whether `part` stands in `text` at place `at`.
+pub open spec fn spec_stands_at(text: Seq<char>, at: int, part: Seq<char>) -> bool {
+    &&& 0 <= at
+    &&& at + part.len() <= text.len()
+    &&& text.subrange(at, at + part.len()) == part
+}
+
+/// NT-26. What a reader of markup shows of a text without tags, from the
+/// left: `&amp;`, `&lt;` and `&gt;` as the character each names, and
+/// anything else as it is. It is written as the reader and not as the
+/// inverse of the writer, `spec_as_markup`.
+pub open spec fn spec_read_as_markup(markup: Seq<char>) -> Seq<char>
+    decreases markup.len(),
+{
+    if markup.len() == 0 {
+        Seq::empty()
+    } else if spec_stands_at(markup, 0, seq!['&', 'a', 'm', 'p', ';']) {
+        seq!['&'] + spec_read_as_markup(markup.skip(5))
+    } else if spec_stands_at(markup, 0, seq!['&', 'l', 't', ';']) {
+        seq!['<'] + spec_read_as_markup(markup.skip(4))
+    } else if spec_stands_at(markup, 0, seq!['&', 'g', 't', ';']) {
+        seq!['>'] + spec_read_as_markup(markup.skip(4))
+    } else {
+        seq![markup[0]] + spec_read_as_markup(markup.skip(1))
+    }
+}
+
+/// NT-26. Whether a text is markup without a tag and without another entity
+/// than the three: no `<` or `>` stands in it, and at every `&` stands
+/// `&amp;`, `&lt;` or `&gt;`.
+pub open spec fn spec_plain_markup(markup: Seq<char>) -> bool {
+    &&& forall|i: int| 0 <= i < markup.len() ==> #[trigger] markup[i] != '<' && markup[i] != '>'
+    &&& forall|i: int|
+        0 <= i < markup.len() && #[trigger] markup[i] == '&' ==> spec_stands_at(markup, i, "&amp;"@)
+            || spec_stands_at(markup, i, "&lt;"@) || spec_stands_at(markup, i, "&gt;"@)
+}
+
 /// The state of an account's room list, by the names of the variants of
 /// matrix-sdk-ui's `room_list_service::State` (0.20.0). The state an
 /// `Error` or a `Terminated` came from stays in the shell.
@@ -324,11 +453,58 @@ fn not_too_old(started: Option<u64>, sent: Option<u64>) -> (r: bool)
     }
 }
 
+/// How many requests are made for one gap at most (NT-29, D432).
+pub const GAP_REQUESTS: u32 = 3;
+
+/// How many events one request for a gap asks for at most (D432). The shell
+/// passes it on; no decision reads it.
+pub const GAP_EVENTS: u16 = 30;
+
+/// What is known of a room's part of a sync answer when it was heard, and
+/// again, for `failed_since`, when it is its turn to be asked about (NT-27).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GapFacts {
+    /// Whether the part was cut short (`limited`): there were more events
+    /// than it holds.
+    pub cut: bool,
+    /// The `origin_server_ts` of the newest event in the part, in
+    /// milliseconds since the Unix epoch, or `None` where there is no event
+    /// or no time that can be read.
+    pub newest_sent: Option<u64>,
+    /// Whether the session had heard of that newest event before this part.
+    pub newest_known: bool,
+    /// Whether the session had heard of any event of the room before this
+    /// part. What came before the first is not something missed: a room just
+    /// joined has a history, too.
+    pub room_known: bool,
+    /// Whether the user has muted the room, by the room's own rule, or `None`
+    /// where the client does not know yet. The account's mute (D66) is not
+    /// meant and not looked at.
+    pub muted: Option<bool>,
+    /// Whether a request of the account for a gap failed since the part was
+    /// heard.
+    pub failed_since: bool,
+}
+
+/// One event that a request for a gap brought (NT-28, NT-29).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FetchedEvent {
+    /// Whether the session heard of the event before: a sync answer held it,
+    /// or it was missed and then heard by way of an earlier gap. What the
+    /// account's own read receipts cover counts as heard of, too, and so does
+    /// all that lies before the first event of the room it heard of.
+    pub known: bool,
+    /// Its `origin_server_ts`, in milliseconds since the Unix epoch, or
+    /// `None` where it has none that can be read.
+    pub sent: Option<u64>,
+}
+
 /// What the notification path keeps of an account's session: whether a
 /// sync has completed (NT-10), and when the session started (NT-16). Its
 /// fields are private: a session starts from [`NotifySession::start`], only
 /// a step that hears a state which follows a completed sync changes the
 /// first, and nothing changes the second.
+#[derive(Clone, Copy)]
 pub struct NotifySession {
     /// Whether a sync of the session has completed.
     synced: bool,
@@ -431,6 +607,135 @@ impl NotifySession {
             },
         }
     }
+
+    /// Decides whether a room is asked for what was missed.
+    ///
+    /// NT-27 (D432): exactly when a sync of the session has completed, the
+    /// room's part of the answer was cut short, its newest event was not heard
+    /// of before and is not too old for the session (NT-16), another event of
+    /// the room was, the room is not known to be muted, and no request of the
+    /// account failed since the part was heard. So the first part of a room in
+    /// a session, one just joined for example, asks nothing, and neither does
+    /// an event whose time cannot be read or a session whose start is not
+    /// known. A room whose mute is not known is asked, and the account's own
+    /// mute (D66) is not looked at, since the inbox lists what a muted account
+    /// hears. The session does not change. The function has no precondition
+    /// and never panics.
+    pub fn asks_for_missed(&self, facts: GapFacts) -> (asks: bool)
+        ensures
+            asks == spec_asks_for_missed(self.synced(), self.started(), facts),
+            // NT-27, in literal terms.
+            asks <==> facts.cut && self.synced() && (self.started() matches Some(start)
+                && facts.newest_sent matches Some(at) && start - at <= 300_000)
+                && !facts.newest_known && facts.room_known && !facts.failed_since && (
+            facts.muted is None || facts.muted == Some(false)),
+    {
+        let muted = matches!(facts.muted, Some(true));
+        facts.cut && self.synced && !facts.newest_known && facts.room_known && !facts.failed_since
+            && !muted && not_too_old(self.started, facts.newest_sent)
+    }
+
+    /// Decides whether to ask for the events before a batch. `batch` holds
+    /// the events the last request for a gap brought, newest first;
+    /// `requests` is how many requests were made for this gap, that one
+    /// included; `start_reached` says whether the room has no events before
+    /// the batch.
+    ///
+    /// NT-29 (D432): exactly when the room's start was not reached, fewer than
+    /// three requests were made, and either the batch is empty, which does not
+    /// say that nothing is left, or its last event, the oldest, is not known
+    /// and at least one of its events is not too old for the session (NT-16).
+    /// A known event before the last ends nothing. The session does not
+    /// change. The function has no precondition and never panics.
+    pub fn asks_again(&self, batch: &[FetchedEvent], requests: u32, start_reached: bool) -> (again:
+        bool)
+        ensures
+            again == spec_asks_again(self.started(), batch@, requests as int, start_reached),
+            // NT-29, in literal terms.
+            start_reached || requests >= 3 ==> !again,
+            !start_reached && requests < 3 && batch@.len() == 0 ==> again,
+            !start_reached && requests < 3 && batch@.len() > 0 ==> (again <==> !batch@[batch@.len()
+                - 1].known && exists|i: int|
+                0 <= i < batch@.len() && (self.started() matches Some(start) && (
+                #[trigger] batch@[i]).sent matches Some(at) && start - at <= 300_000)),
+    {
+        if start_reached || requests >= GAP_REQUESTS {
+            return false;
+        }
+        let count = batch.len();
+        if count == 0 {
+            return true;
+        }
+        if batch[count - 1].known {
+            return false;
+        }
+        let mut i = 0;
+        while i < count
+            invariant
+                i <= count == batch@.len(),
+                !batch@[count - 1].known,
+                !start_reached,
+                requests < GAP_REQUESTS,
+                forall|j: int|
+                    0 <= j < i ==> !spec_not_too_old(self.started, (#[trigger] batch@[j]).sent),
+            decreases count - i,
+        {
+            if not_too_old(self.started, batch[i].sent) {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+}
+
+/// Picks what was missed from everything that was fetched for one gap: the
+/// batches of its requests, one behind the other, newest event first. The
+/// answer holds places in `fetched`, in the order in which the events are to
+/// be heard, the oldest first.
+///
+/// NT-28 (D432): exactly the events that are not known, each once, the places
+/// strictly falling. A known event says nothing of those behind it: a room can
+/// be cut short again while its request waits, and the order of a room's
+/// history is not the one in which a sync brought it. No event's time changes
+/// the answer; whether an event is reported is for [`NotifySession::step`] to
+/// say (NT-14, NT-16). The function has no precondition and never panics.
+pub fn missed_events(fetched: &[FetchedEvent]) -> (missed: Vec<usize>)
+    ensures
+        missed@.map_values(|place: usize| place as int) == spec_missed(fetched@),
+        // NT-28, in literal terms: only events that are not known, all of
+        // them, the oldest first.
+        forall|i: int|
+            0 <= i < missed@.len() ==> (#[trigger] missed@[i]) < fetched@.len()
+                && !fetched@[missed@[i] as int].known,
+        forall|p: int|
+            0 <= p < fetched@.len() && !(#[trigger] fetched@[p]).known ==> exists|i: int|
+                0 <= i < missed@.len() && #[trigger] missed@[i] == p,
+        forall|i: int, j: int|
+            0 <= i < j < missed@.len() ==> #[trigger] missed@[i] > #[trigger] missed@[j],
+{
+    let mut missed: Vec<usize> = Vec::new();
+    let mut place = fetched.len();
+    while place > 0
+        invariant
+            place <= fetched@.len(),
+            missed@.map_values(|place: usize| place as int) + spec_missed_before(
+                fetched@,
+                place as nat,
+            ) == spec_missed(fetched@),
+        decreases place,
+    {
+        place -= 1;
+        if !fetched[place].known {
+            missed.push(place);
+        }
+    }
+    proof {
+        let places = missed@.map_values(|place: usize| place as int);
+        lemma_missed_before(fetched@, fetched@.len());
+        assert(forall|i: int| 0 <= i < missed@.len() ==> #[trigger] missed@[i] == places[i]);
+    }
+    missed
 }
 
 /// What is known of a room's encryption, by the names of the variants of
@@ -848,6 +1153,204 @@ pub fn posted_text(
     Posted { title, body }
 }
 
+/// Writes a notification's finished body as markup that reads as the body,
+/// for a desktop whose notification server reads bodies as markup (D321;
+/// the freedesktop.org Desktop Notifications specification). `body` is
+/// [`posted_text`]'s, sender's name included, and is not markup itself.
+///
+/// NT-26: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, and every
+/// other character stays as and where it is. So the answer holds no tag,
+/// and with it no link and no image; every `&` in it starts one of the
+/// three entities; and a reader that turns those back has the body again,
+/// also where the body itself holds an entity's text. The title is no
+/// markup by that specification, and a desktop that takes plain text gets
+/// the body as it is: which one a desktop is, the shell knows. The function
+/// has no precondition and never panics.
+pub fn body_as_markup(body: &str) -> (markup: String)
+    ensures
+        markup@ == spec_as_markup(body@),
+        // NT-26. No tag, and no entity but the three.
+        forall|i: int| 0 <= i < markup@.len() ==> #[trigger] markup@[i] != '<' && markup@[i] != '>',
+        forall|i: int|
+            0 <= i < markup@.len() && #[trigger] markup@[i] == '&' ==> spec_stands_at(
+                markup@,
+                i,
+                "&amp;"@,
+            ) || spec_stands_at(markup@, i, "&lt;"@) || spec_stands_at(markup@, i, "&gt;"@),
+        // NT-26. It reads as the body.
+        spec_read_as_markup(markup@) == body@,
+        // NT-26. A body with none of the three is as it was.
+        (forall|i: int|
+            0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
+                != '>') ==> markup@ == body@,
+{
+    let mut markup = String::new();
+    for c in it: body.chars()
+        invariant
+            it.seq() == body@,
+            markup@ == spec_as_markup(body@.take(it.index())),
+    {
+        proof {
+            let done = body@.take(it.index());
+            assert(body@.take(it.index() + 1) =~= done.push(c));
+            assert(done.push(c).drop_last() =~= done);
+            lemma_entities();
+        }
+        match c {
+            '&' => markup.push_str("&amp;"),
+            '<' => markup.push_str("&lt;"),
+            '>' => markup.push_str("&gt;"),
+            _ => markup.push(c),
+        }
+    }
+    proof {
+        assert(body@.take(body@.len() as int) =~= body@);
+        lemma_the_escape_is_plain_and_reads_back(body@);
+        if forall|i: int|
+            0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
+                != '>' {
+            lemma_nothing_to_escape(body@);
+        }
+    }
+    markup
+}
+
+/// NT-26. The three entities, character by character.
+proof fn lemma_entities()
+    ensures
+        "&amp;"@ == seq!['&', 'a', 'm', 'p', ';'],
+        "&lt;"@ == seq!['&', 'l', 't', ';'],
+        "&gt;"@ == seq!['&', 'g', 't', ';'],
+{
+    reveal_strlit("&amp;");
+    reveal_strlit("&lt;");
+    reveal_strlit("&gt;");
+}
+
+/// NT-26. The escape of two texts together is their escapes together.
+proof fn lemma_as_markup_of_two(a: Seq<char>, b: Seq<char>)
+    ensures
+        spec_as_markup(a + b) == spec_as_markup(a) + spec_as_markup(b),
+    decreases b.len(),
+{
+    if b.len() > 0 {
+        lemma_as_markup_of_two(a, b.drop_last());
+        assert((a + b).drop_last() =~= a + b.drop_last());
+    }
+}
+
+/// NT-26. The escape of one character.
+proof fn lemma_as_markup_of_one(c: char)
+    ensures
+        spec_as_markup(seq![c]) == spec_escaped(c),
+{
+    assert(seq![c].drop_last() =~= Seq::<char>::empty());
+    assert(spec_as_markup(Seq::empty()) =~= Seq::<char>::empty());
+}
+
+/// NT-26. A text with none of the three characters is its own escape.
+proof fn lemma_nothing_to_escape(body: Seq<char>)
+    requires
+        forall|i: int|
+            0 <= i < body.len() ==> #[trigger] body[i] != '&' && body[i] != '<' && body[i] != '>',
+    ensures
+        spec_as_markup(body) == body,
+    decreases body.len(),
+{
+    if body.len() > 0 {
+        lemma_nothing_to_escape(body.drop_last());
+    }
+}
+
+/// NT-26. An escaped character ahead of a text reads as that character ahead
+/// of what the text reads as.
+proof fn lemma_an_escaped_character_reads(c: char, rest: Seq<char>)
+    ensures
+        spec_read_as_markup(spec_escaped(c) + rest) == seq![c] + spec_read_as_markup(rest),
+{
+    let first = spec_escaped(c);
+    let all = first + rest;
+    let n = first.len() as int;
+    assert(all.skip(n) =~= rest);
+    assert(all.subrange(0, n) =~= first);
+    assert(all.len() >= 5 ==> all.subrange(0, 5)[1] == all[1]);
+    assert(all.len() >= 4 ==> all.subrange(0, 4)[1] == all[1]);
+}
+
+/// NT-26. An escaped character ahead of a text without tags is a text
+/// without tags.
+proof fn lemma_an_escaped_character_is_plain(c: char, rest: Seq<char>)
+    requires
+        spec_plain_markup(rest),
+    ensures
+        spec_plain_markup(spec_escaped(c) + rest),
+{
+    lemma_entities();
+    let first = spec_escaped(c);
+    let all = first + rest;
+    let n = first.len() as int;
+    assert(all.subrange(0, n) =~= first);
+    assert forall|i: int| 0 <= i < all.len() && #[trigger] all[i] == '&' implies spec_stands_at(
+        all,
+        i,
+        "&amp;"@,
+    ) || spec_stands_at(all, i, "&lt;"@) || spec_stands_at(all, i, "&gt;"@) by {
+        if i >= n {
+            assert(all[i] == rest[i - n]);
+            if i + 5 <= all.len() {
+                assert(all.subrange(i, i + 5) =~= rest.subrange(i - n, i - n + 5));
+            }
+            if i + 4 <= all.len() {
+                assert(all.subrange(i, i + 4) =~= rest.subrange(i - n, i - n + 4));
+            }
+        }
+    }
+}
+
+/// NT-26. The escape of a text holds no tag and no entity but the three,
+/// and reads as the text.
+proof fn lemma_the_escape_is_plain_and_reads_back(body: Seq<char>)
+    ensures
+        spec_plain_markup(spec_as_markup(body)),
+        spec_read_as_markup(spec_as_markup(body)) == body,
+    decreases body.len(),
+{
+    if body.len() > 0 {
+        let rest = body.skip(1);
+        assert(body =~= seq![body[0]] + rest);
+        lemma_as_markup_of_two(seq![body[0]], rest);
+        lemma_as_markup_of_one(body[0]);
+        lemma_the_escape_is_plain_and_reads_back(rest);
+        lemma_an_escaped_character_reads(body[0], spec_as_markup(rest));
+        lemma_an_escaped_character_is_plain(body[0], spec_as_markup(rest));
+    }
+}
+
+/// NT-26. What follows the first `n` characters of a text without tags is
+/// one too.
+proof fn lemma_plain_after(markup: Seq<char>, n: int)
+    requires
+        spec_plain_markup(markup),
+        0 <= n <= markup.len(),
+    ensures
+        spec_plain_markup(markup.skip(n)),
+{
+    lemma_entities();
+    let rest = markup.skip(n);
+    assert forall|i: int| 0 <= i < rest.len() && #[trigger] rest[i] == '&' implies spec_stands_at(
+        rest,
+        i,
+        "&amp;"@,
+    ) || spec_stands_at(rest, i, "&lt;"@) || spec_stands_at(rest, i, "&gt;"@) by {
+        if i + 5 <= rest.len() {
+            assert(rest.subrange(i, i + 5) =~= markup.subrange(i + n, i + n + 5));
+        }
+        if i + 4 <= rest.len() {
+            assert(rest.subrange(i, i + 4) =~= markup.subrange(i + n, i + n + 4));
+        }
+    }
+}
+
 /// A sync has completed after the first `n` things heard exactly when one
 /// of them is a state that follows a completed sync (NT-10).
 proof fn lemma_synced_after_a_state(run: Seq<Passed>, n: nat)
@@ -947,6 +1450,368 @@ pub proof fn lemma_nt16_a_session_reports(
             && sent matches Some(at) && start - at <= 300_000),
 {
     lemma_nt10_nothing_before_the_first_completed_sync(run, i);
+}
+
+/// NT-27. When a session asks for what was missed: after the first `n` of
+/// any run of things heard from its start, exactly where the room's part of
+/// the answer was cut short, a state that follows a completed sync was among
+/// them, the newest event was not heard of before and is not more than five
+/// minutes older than the session's start, another event of the room was
+/// heard of, the room is not known to be muted,
+/// and no request failed since. That is where the newest event would itself
+/// be reported if it were flagged then (NT-10, NT-14, NT-16), in a part cut
+/// short, with a new event, in a room heard of and not known to be muted and with no
+/// request failed.
+pub proof fn lemma_nt27_a_session_asks(
+    run: Seq<Passed>,
+    n: nat,
+    started: Option<u64>,
+    facts: GapFacts,
+)
+    requires
+        n <= run.len(),
+    ensures
+        spec_asks_for_missed(spec_session_run(run, n), started, facts) <==> facts.cut
+            && !facts.newest_known && facts.room_known && !facts.failed_since && !(
+        facts.muted matches Some(on) && on) && (exists|j: int|
+            0 <= j < n && (#[trigger] run[j] matches Passed::State(state) && (state is SettingUp
+                || state is Recovering || state is Running))) && (started matches Some(start)
+            && facts.newest_sent matches Some(at) && start - at <= 300_000),
+        spec_asks_for_missed(spec_session_run(run, n), started, facts) <==> facts.cut
+            && !facts.newest_known && facts.room_known && !facts.failed_since && facts.muted
+            != Some(true) && spec_reports(
+            spec_session_run(run, n),
+            Passed::Flagged(FlaggedAs::Sync),
+        ) && spec_not_too_old(started, facts.newest_sent),
+{
+    lemma_synced_after_a_state(run, n);
+}
+
+/// NT-27. What each fact alone does, whatever the others are: a mute that is
+/// not known answers as a room that is not muted, and a room known to be
+/// muted, a room not heard of before, a newest event heard of before, a request that failed since and a
+/// part that was not cut short each ask nothing.
+pub proof fn lemma_nt27_each_fact_alone(synced: bool, started: Option<u64>, facts: GapFacts)
+    ensures
+        spec_asks_for_missed(synced, started, GapFacts { muted: None, ..facts })
+            == spec_asks_for_missed(synced, started, GapFacts { muted: Some(false), ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { muted: Some(true), ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { newest_known: true, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { room_known: false, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { failed_since: true, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { cut: false, ..facts }),
+{
+}
+
+/// What the first `n` events give (NT-28): the places of those not known, each
+/// of them, strictly falling.
+proof fn lemma_missed_before(fetched: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= fetched.len(),
+    ensures
+        forall|i: int|
+            0 <= i < spec_missed_before(fetched, n).len() ==> 0 <= #[trigger] spec_missed_before(
+                fetched,
+                n,
+            )[i] < n && !fetched[spec_missed_before(fetched, n)[i]].known,
+        forall|p: int|
+            0 <= p < n && !(#[trigger] fetched[p]).known ==> exists|i: int|
+                0 <= i < spec_missed_before(fetched, n).len() && #[trigger] spec_missed_before(
+                    fetched,
+                    n,
+                )[i] == p,
+        forall|i: int, j: int|
+            0 <= i < j < spec_missed_before(fetched, n).len() ==> #[trigger] spec_missed_before(
+                fetched,
+                n,
+            )[i] > #[trigger] spec_missed_before(fetched, n)[j],
+    decreases n,
+{
+    if n > 0 {
+        let newer = spec_missed_before(fetched, (n - 1) as nat);
+        let places = spec_missed_before(fetched, n);
+        lemma_missed_before(fetched, (n - 1) as nat);
+        if !fetched[n - 1].known {
+            assert(places[0] == n - 1);
+            assert(forall|i: int| 0 <= i < newer.len() ==> #[trigger] newer[i] == places[i + 1]);
+        }
+    }
+}
+
+/// What the first `n` events give (NT-28) reads whether each is known, and
+/// nothing else of them.
+proof fn lemma_missed_reads_known(a: Seq<FetchedEvent>, b: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= a.len(),
+        n <= b.len(),
+        forall|i: int| 0 <= i < n ==> (#[trigger] a[i]).known == b[i].known,
+    ensures
+        spec_missed_before(a, n) == spec_missed_before(b, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_missed_reads_known(a, b, (n - 1) as nat);
+    }
+}
+
+/// What a batch and the first `n` events of the one behind it give (NT-28).
+proof fn lemma_missed_behind(newer: Seq<FetchedEvent>, older: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= older.len(),
+    ensures
+        spec_missed_before(newer + older, newer.len() + n) == spec_missed_before(
+            older,
+            n,
+        ).map_values(|p: int| newer.len() + p) + spec_missed(newer),
+    decreases n,
+{
+    if n == 0 {
+        lemma_missed_reads_known(newer + older, newer, newer.len());
+    } else {
+        lemma_missed_behind(newer, older, (n - 1) as nat);
+    }
+}
+
+/// NT-28. What was missed, place by place: the place `p` is in the answer
+/// exactly when the event there is not known, whatever the others are, and
+/// the places fall from one to the next, so that none is there twice and an
+/// older event comes before a newer one.
+pub proof fn lemma_nt28_exactly_what_is_not_known(fetched: Seq<FetchedEvent>, p: int)
+    ensures
+        spec_missed(fetched).contains(p) <==> 0 <= p < fetched.len() && !fetched[p].known,
+        forall|i: int, j: int|
+            0 <= i < j < spec_missed(fetched).len() ==> #[trigger] spec_missed(fetched)[i]
+                > #[trigger] spec_missed(fetched)[j],
+{
+    lemma_missed_before(fetched, fetched.len());
+}
+
+/// NT-28. A known event hides no other: whether the event at `i` is known
+/// decides over the place `i` alone, before it and behind it alike.
+pub proof fn lemma_nt28_a_known_event_hides_no_other(
+    fetched: Seq<FetchedEvent>,
+    i: int,
+    known: bool,
+    p: int,
+)
+    requires
+        0 <= i < fetched.len(),
+        p != i,
+    ensures
+        spec_missed(fetched.update(i, FetchedEvent { known, ..fetched[i] })).contains(p)
+            <==> spec_missed(fetched).contains(p),
+{
+    lemma_nt28_exactly_what_is_not_known(fetched, p);
+    lemma_nt28_exactly_what_is_not_known(
+        fetched.update(i, FetchedEvent { known, ..fetched[i] }),
+        p,
+    );
+}
+
+/// NT-28. Where a gap is cut into batches changes nothing: what was missed in
+/// two batches put together is what was missed in the older one, its places
+/// behind the newer one's, and then what was missed in the newer one.
+pub proof fn lemma_nt28_batches_put_together(newer: Seq<FetchedEvent>, older: Seq<FetchedEvent>)
+    ensures
+        spec_missed(newer + older) == spec_missed(older).map_values(|p: int| newer.len() + p)
+            + spec_missed(newer),
+{
+    lemma_missed_behind(newer, older, older.len());
+}
+
+/// NT-28. A date changes nothing: of two runs of events that differ only in
+/// when their events say they were sent, the same places were missed.
+pub proof fn lemma_nt28_a_date_changes_nothing(fetched: Seq<FetchedEvent>, other: Seq<FetchedEvent>)
+    requires
+        fetched.len() == other.len(),
+        forall|i: int| 0 <= i < fetched.len() ==> (#[trigger] fetched[i]).known == other[i].known,
+    ensures
+        spec_missed(fetched) == spec_missed(other),
+{
+    lemma_missed_reads_known(fetched, other, fetched.len());
+}
+
+/// NT-29. One event's date does not end the search: in a batch whose event
+/// at `j` is not too old, the event at `i` may carry any date, or none, and
+/// the answer is the same. It is then to ask again exactly where the room's
+/// start was not reached, fewer than three requests were made and the last
+/// event is not known.
+pub proof fn lemma_nt29_an_old_date_does_not_end_the_search(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    i: int,
+    sent: Option<u64>,
+    j: int,
+    requests: int,
+    start_reached: bool,
+)
+    requires
+        0 <= i < batch.len(),
+        0 <= j < batch.len(),
+        i != j,
+        spec_not_too_old(started, batch[j].sent),
+    ensures
+        spec_asks_again(
+            started,
+            batch.update(i, FetchedEvent { sent, ..batch[i] }),
+            requests,
+            start_reached,
+        ) == spec_asks_again(started, batch, requests, start_reached),
+        spec_asks_again(started, batch, requests, start_reached) <==> !start_reached && requests < 3
+            && !batch[batch.len() - 1].known,
+{
+    let dated = batch.update(i, FetchedEvent { sent, ..batch[i] });
+    assert(dated[j] == batch[j]);
+}
+
+/// NT-29. A known event ends the search only as the last of its batch, the
+/// oldest: whether any other event is known changes nothing, and a batch
+/// whose last event is known is the last one asked for.
+pub proof fn lemma_nt29_only_the_oldest_event_ends_the_search(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    i: int,
+    known: bool,
+    requests: int,
+    start_reached: bool,
+)
+    requires
+        0 <= i < batch.len(),
+    ensures
+        i < batch.len() - 1 ==> spec_asks_again(
+            started,
+            batch.update(i, FetchedEvent { known, ..batch[i] }),
+            requests,
+            start_reached,
+        ) == spec_asks_again(started, batch, requests, start_reached),
+        i == batch.len() - 1 && batch[i].known ==> !spec_asks_again(
+            started,
+            batch,
+            requests,
+            start_reached,
+        ),
+{
+    let marked = batch.update(i, FetchedEvent { known, ..batch[i] });
+    assert(forall|k: int| 0 <= k < batch.len() ==> (#[trigger] batch[k]).sent == marked[k].sent);
+}
+
+/// NT-29. A gap takes three requests at most. `batches` holds what the
+/// requests for one gap brought, in the order made, and `starts` whether
+/// each reached the room's start. Each but the last said to ask again. Then
+/// there are at most three, and none but the last reached the start or ended
+/// with a known event.
+pub proof fn lemma_nt29_three_requests_at_most(
+    started: Option<u64>,
+    batches: Seq<Seq<FetchedEvent>>,
+    starts: Seq<bool>,
+)
+    requires
+        starts.len() == batches.len(),
+        forall|j: int|
+            0 <= j < batches.len() - 1 ==> spec_asks_again(
+                started,
+                #[trigger] batches[j],
+                j + 1,
+                starts[j],
+            ),
+    ensures
+        batches.len() <= 3,
+        forall|j: int|
+            0 <= j < batches.len() - 1 ==> !starts[j] && ((#[trigger] batches[j]).len() > 0
+                ==> !batches[j][batches[j].len() - 1].known),
+{
+    if batches.len() > 3 {
+        assert(spec_asks_again(started, batches[2], 3, starts[2]));
+    }
+}
+
+/// NT-27 in values, for a session that started at 1,000,000. An event sent at
+/// 700,000 is the oldest that is not too old.
+pub proof fn lemma_nt27_in_values()
+    ensures
+        ({
+            let start = Some(1_000_000u64);
+            let gap = GapFacts {
+                cut: true,
+                newest_sent: Some(1_000_500),
+                newest_known: false,
+                room_known: true,
+                muted: Some(false),
+                failed_since: false,
+            };
+            &&& spec_asks_for_missed(true, start, gap)
+            &&& spec_asks_for_missed(true, start, GapFacts { muted: None, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { muted: Some(true), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_known: true, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { room_known: false, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { failed_since: true, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { cut: false, ..gap })
+            &&& spec_asks_for_missed(true, start, GapFacts { newest_sent: Some(700_000), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_sent: Some(699_999), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_sent: None, ..gap })
+            &&& !spec_asks_for_missed(true, None, gap)
+            &&& !spec_asks_for_missed(false, start, gap)
+        }),
+{
+}
+
+/// NT-28 in values. Of two events not known, a known one, three not known and
+/// a known one, newest first, the five not known were missed, the oldest
+/// first: a known event does not end the taking. A date changes nothing, and
+/// where nothing is known everything was missed.
+pub proof fn lemma_nt28_in_values()
+    ensures
+        ({
+            let new = FetchedEvent { known: false, sent: Some(1_000_500) };
+            let old = FetchedEvent { known: false, sent: Some(5) };
+            let undated = FetchedEvent { known: false, sent: None };
+            let known = FetchedEvent { known: true, sent: Some(1_000_400) };
+            &&& spec_missed(seq![new, new, known, new, new, new, known]) == seq![5int, 4, 3, 1, 0]
+            &&& spec_missed(seq![new, old, known, undated]) == seq![3int, 1, 0]
+            &&& spec_missed(seq![known, new]) == seq![1int]
+            &&& spec_missed(seq![old, undated, new]) == seq![2int, 1, 0]
+            &&& spec_missed(seq![known, known]) == Seq::<int>::empty()
+            &&& spec_missed(Seq::empty()) == Seq::<int>::empty()
+        }),
+{
+    reveal_with_fuel(spec_missed_before, 8);
+}
+
+/// NT-29 in values, for a session that started at 1,000,000. An empty batch
+/// asks again after the first request and the second, and not after the third
+/// or at the room's start. A known event ends the search as the last of its
+/// batch and not before it. A batch of old dates ends it, and one event that
+/// is not too old, a known one too, keeps it going.
+pub proof fn lemma_nt29_in_values()
+    ensures
+        GAP_REQUESTS == 3,
+        GAP_EVENTS == 30,
+        ({
+            let start = Some(1_000_000u64);
+            let new = FetchedEvent { known: false, sent: Some(1_000_500) };
+            let edge = FetchedEvent { known: false, sent: Some(700_000) };
+            let past = FetchedEvent { known: false, sent: Some(699_999) };
+            let old = FetchedEvent { known: false, sent: Some(5) };
+            let undated = FetchedEvent { known: false, sent: None };
+            let known = FetchedEvent { known: true, sent: Some(1_000_400) };
+            let missed = seq![new, undated, old];
+            &&& spec_asks_again(start, missed, 1, false)
+            &&& spec_asks_again(start, missed, 2, false)
+            &&& !spec_asks_again(start, missed, 3, false)
+            &&& !spec_asks_again(start, missed, 1, true)
+            &&& !spec_asks_again(None, missed, 1, false)
+            &&& spec_asks_again(start, Seq::empty(), 1, false)
+            &&& spec_asks_again(start, Seq::empty(), 2, false)
+            &&& !spec_asks_again(start, Seq::empty(), 3, false)
+            &&& !spec_asks_again(start, Seq::empty(), 1, true)
+            &&& spec_asks_again(start, seq![new, known, new], 1, false)
+            &&& spec_asks_again(start, seq![known, old], 1, false)
+            &&& !spec_asks_again(start, seq![new, known], 1, false)
+            &&& spec_asks_again(start, seq![edge], 1, false)
+            &&& !spec_asks_again(start, seq![past], 1, false)
+            &&& !spec_asks_again(start, seq![old, undated], 1, false)
+        }),
+{
 }
 
 /// NT-20. The mute as read: a value read is the mute, for the
@@ -1124,6 +1989,100 @@ pub proof fn lemma_nt24_the_title_with_a_room(labels: Seq<Seq<char>>, name: Seq<
     reveal_strlit("work, home: Den");
     assert(spec_joined(two) == "work"@ + ", "@ + "home"@);
     assert("work"@ + ", "@ + "home"@ + ": "@ + "Den"@ =~= "work, home: Den"@);
+}
+
+/// NT-26. The escape is the only one: a text without a tag and without
+/// another entity than the three, that reads as the body, is the escape of
+/// the body. So nothing the escape adds or leaves is a matter of taste.
+pub proof fn lemma_nt26_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<char>)
+    requires
+        spec_plain_markup(markup),
+        spec_read_as_markup(markup) == body,
+    ensures
+        markup == spec_as_markup(body),
+    decreases markup.len(),
+{
+    if markup.len() > 0 {
+        lemma_entities();
+        let (c, n) = if spec_stands_at(markup, 0, "&amp;"@) {
+            ('&', 5int)
+        } else if spec_stands_at(markup, 0, "&lt;"@) {
+            ('<', 4int)
+        } else if spec_stands_at(markup, 0, "&gt;"@) {
+            ('>', 4int)
+        } else {
+            (markup[0], 1int)
+        };
+        let rest = markup.skip(n);
+        lemma_plain_after(markup, n);
+        lemma_nt26_the_escape_is_the_only_one(spec_read_as_markup(rest), rest);
+        lemma_as_markup_of_two(seq![c], spec_read_as_markup(rest));
+        lemma_as_markup_of_one(c);
+    }
+}
+
+/// NT-26. The escape of a link, in values. It and the three after it are
+/// lemmas of their own, since one that unfolds all four values exceeds the
+/// solver's limit.
+proof fn lemma_a_link_in_values()
+    ensures
+        spec_as_markup("<a href=\"x\">Hi</a>"@) == "&lt;a href=\"x\"&gt;Hi&lt;/a&gt;"@,
+{
+    reveal_strlit("<a href=\"x\">Hi</a>");
+    reveal_strlit("&lt;a href=\"x\"&gt;Hi&lt;/a&gt;");
+    reveal_with_fuel(spec_as_markup, 19);
+}
+
+/// NT-26. The escape of an image, in values.
+proof fn lemma_an_image_in_values()
+    ensures
+        spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
+{
+    reveal_strlit("<img src='x'/>");
+    reveal_strlit("&lt;img src='x'/&gt;");
+    reveal_with_fuel(spec_as_markup, 15);
+}
+
+/// NT-26. The escape of a text that holds an entity, in values.
+proof fn lemma_an_entity_in_values()
+    ensures
+        spec_as_markup("&lt;b&gt;"@) == "&amp;lt;b&amp;gt;"@,
+{
+    reveal_strlit("&lt;b&gt;");
+    reveal_strlit("&amp;lt;b&amp;gt;");
+    reveal_with_fuel(spec_as_markup, 10);
+}
+
+/// NT-26. The escape of a name and a text, in values.
+proof fn lemma_a_name_and_a_text_in_values()
+    ensures
+        spec_as_markup("A&B: 1 < 2"@) == "A&amp;B: 1 &lt; 2"@,
+{
+    reveal_strlit("A&B: 1 < 2");
+    reveal_strlit("A&amp;B: 1 &lt; 2");
+    reveal_with_fuel(spec_as_markup, 11);
+}
+
+/// NT-26. Bodies in values: a link and an image as another person could
+/// write them, a text that holds an entity already, a name and a text with
+/// `&` and `<`, and a text with none of the three, quotes and a line break
+/// among it.
+pub proof fn lemma_nt26_bodies_in_values()
+    ensures
+        spec_as_markup("<a href=\"x\">Hi</a>"@) == "&lt;a href=\"x\"&gt;Hi&lt;/a&gt;"@,
+        spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
+        spec_as_markup("&lt;b&gt;"@) == "&amp;lt;b&amp;gt;"@,
+        spec_as_markup("A&B: 1 < 2"@) == "A&amp;B: 1 &lt; 2"@,
+        spec_as_markup("\"It's\n fine\""@) == "\"It's\n fine\""@,
+        spec_as_markup(""@) == ""@,
+{
+    lemma_a_link_in_values();
+    lemma_an_image_in_values();
+    lemma_an_entity_in_values();
+    lemma_a_name_and_a_text_in_values();
+    reveal_strlit("\"It's\n fine\"");
+    lemma_nothing_to_escape("\"It's\n fine\""@);
+    reveal_strlit("");
 }
 
 /// NT-13. The thread rules apply to replies in threads only, the room's

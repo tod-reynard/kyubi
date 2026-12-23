@@ -69,10 +69,14 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `copied`, `membership`, `switcher`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it.
+`room_order`, `readers`, `broadcast`, `readers`, `copied`,
+`identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
+`switcher`, `profiles`, `wrong_account`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -215,16 +219,23 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `JL-`
-  (joining and leaving a room), `QS-` (the quick switcher's order),
-  `RF-` (received files). The ranges are in the
-  [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `IR-`
+  (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
+  an account), `BA-` (the status bar), `MS-` (message search), `QT-`
+  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
+  (the quick switcher's order), `IB-` (the inbox, in `inbox`), `PF-`
+  (profiles), `RF-` (received files), `WR-` (what a re-encoded picture
+  is written with, in `attachment`), `WA-` (wrong-account guards). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`SQ-`** is the prefix of kept sends (component 99).
+- **`ME-`** is the prefix of message edits, deletions, failed sends and
+  forwarding (component 93).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -269,9 +280,13 @@ The rules in
   as a property.
 
 **Capability tokens** are `KeyPoolPermit` (a pooled decryption),
-`SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
-`EgressPermit` (a route off the machine), `AttachmentPermit` (an
-upload), `HierarchyPermit` (a page of a space's hierarchy),
+`SendPermit` (message), `ReceiptPermit` (receipt or typing notice; the
+account's actor turns it into the `OwnReceipt` its calls take),
+`TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
+verification request), `GateOpening` (the opening of a Tor account's
+connect gate), `EgressPermit` (a route off the machine),
+`AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
+`broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
 `SpaceEditPermit` (an edit of a space's children), `LeavePermit`
 (leaving one room, one way), `RevealPermit` (something the automation
 endpoint shows in clear) and `Authorized` (a SOCKS connection). Each has
@@ -1272,6 +1287,42 @@ the ledger entry is "Copied text, verified".
   another lemma had grown kept some 15 that a third, which asked only
   the hint's own function, took out.
 
+Found by the verus-prover's run on the identity reset, at the pinned
+release; both are in its ledger entry.
+
+- **A recursive run over prefixes loops under a quantifier over its
+  inputs.** With
+  `forall|i| waits(run(start, inputs.take(i)), #[trigger] inputs[i])` in
+  hand, unfolding `run` of a prefix names `inputs[i - 1]`, the prefix's
+  last input, which triggers the quantifier for `i - 1`, which names the
+  run before it, and so on until the rlimit is spent. Give the unfolding
+  one lemma (`lemma_run_one_more`) and the quantifier another that hides
+  the run (`lemma_waited_one_more`), and `hide` it where the two meet
+  (`lemma_goes_on_to_the_end`).
+- **One history lemma carries many properties of a run.** A lemma that
+  returns, for the stage before input `j`, the places of the inputs that
+  led there (`lemma_history`: the begin, the taken keys, the signing,
+  the deletion) gives every `exists` over runs of IR-1, IR-4, IR-5 and
+  IR-6 its witness, by one induction whose step is one `spec_step`. The
+  lemmas that follow from it are a call or two each.
+
+Found by the verus-prover's run on AA-1 to AA-10, at the pinned release;
+the ledger entry is "Adding an account, verified".
+
+- **The Linux release runs in a cloud container.** Its zip, checked
+  against [the digest](../verification.md#release-archives) and unpacked
+  under `/tmp`, verified one module of `kyubi-core` without cargo:
+  `verus <copy>/lib.rs --crate-type=lib --edition 2024 --cfg verus_only --verify-only-module add_account`.
+  It took about 95 s on the whole crate and 60 s on a crate root that
+  declares only the 13 modules this one reaches; nearly all of it is
+  reading the crate, and 9 s the solver. So several runs side by side
+  cost little more than one, and a trim pass can test one hint of each
+  function in every run. The gate stays CI's.
+- **A dotted quad's bytes are read through one lemma.** The clauses of
+  `ids::ipv4_split` are about subranges. `lemma_quad_bytes` turns them
+  into facts about the host's own bytes once, and every other proof
+  about a host starts from those.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1478,15 +1529,21 @@ that every other statement named. What that means in kyubi:
   top-level `ensures` clauses in its report and the owner reads them;
   *Spec review* in the ledger records whether the owner has. The list: 2
   (settings resolver), 3 (key-pool policy), 5 (device names: DN-9 to
-  DN-13, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
+  DN-16, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
   (sending-account checks), 10 (notification decision), 13 (network
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
-  between own accounts), 82 (image previews), 86 (copied text: a masked
-  spoiler is never copied as text) and 95 (joining and leaving a room).
-  A new component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  between own accounts), 49 (sending to several rooms), 82 (image
+  previews), 86 (copied text: a masked spoiler is never copied as text),
+  92 (profiles: PF-1, what launch connects, and PF-15, capture during a
+  switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
+  what an add undoes and leaves on the server, AA-7 to AA-9, the login
+  page and a proxy's address, and AA-11, when OAuth may be used), 95
+  (joining and leaving a room) and 96 (what a re-encoded picture is
+  written with) and 102 (wrong-account guards). A new component that
+  decides what leaves the machine, what is shown in clear, or what is
+  kept secret joins the list.
 
 ### Checking a spec by mutating it
 

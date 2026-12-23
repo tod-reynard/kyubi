@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 41,
+  "protocol_version": 49,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -904,6 +904,38 @@ expression: schema
                   "null"
                 ]
               },
+              "editing": {
+                "description": "`msg:<k>`: the row the composer edits (protocol 48).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "deletion": {
+                "description": "The question before a deletion, while it waits (protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unsent": {
+                "description": "What of the messages failed to be sent, while something did\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "pinned": {
                 "description": "The pinned-events list above the rows, while it is shown.",
                 "anyOf": [
@@ -948,6 +980,19 @@ expression: schema
                   {
                     "type": "null"
                   }
+                ],
+                "default": null
+              },
+              "read_only": {
+                "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
+                "type": "boolean",
+                "default": false
+              },
+              "paste": {
+                "description": "The question before text copied as another account is pasted, or\na length marker, while it waits (D351, protocol 45).",
+                "type": [
+                  "string",
+                  "null"
                 ],
                 "default": null
               },
@@ -1068,8 +1113,21 @@ expression: schema
                   "null"
                 ]
               },
+              "room": {
+                "description": "`room:<k>` for the editor of a room or a space, where a list or a\npanel names it too (protocol 44).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "resetting": {
+                "description": "Whether it asks before it resets everything the room sets of its\nown (protocol 44).",
+                "type": "boolean",
+                "default": false
+              },
               "targets": {
-                "description": "The scopes it can edit: `application`, `profile:<name>`,\n`account`.",
+                "description": "The scopes it can edit: `application`, `profile:<name>` and\n`account`, or `room` or `space` alone (protocol 44).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SettingsTargetSnapshot"
@@ -1318,6 +1376,38 @@ expression: schema
                 "format": "uint64",
                 "minimum": 0
               },
+              "editing": {
+                "description": "`msg:<k>`: the row the composer edits (protocol 48).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "deletion": {
+                "description": "The question before a deletion, while it waits (protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unsent": {
+                "description": "What of the messages failed to be sent, while something did\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "send_as": {
                 "description": "The confirmation `composer.confirm_send` asks for, while a reply\nwaits for it.",
                 "anyOf": [
@@ -1327,6 +1417,19 @@ expression: schema
                   {
                     "type": "null"
                   }
+                ],
+                "default": null
+              },
+              "read_only": {
+                "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
+                "type": "boolean",
+                "default": false
+              },
+              "paste": {
+                "description": "The question before text copied as another account is pasted, or\na length marker, while it waits (D351, protocol 45).",
+                "type": [
+                  "string",
+                  "null"
                 ],
                 "default": null
               },
@@ -1452,6 +1555,193 @@ expression: schema
               "membership",
               "filter",
               "members"
+            ]
+          },
+          {
+            "description": "A search view (D360, protocol 43): the messages of one room, or of\nevery room of the account, that hold what is typed, newest first.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "search"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`: the room searched; none for every room.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "room_name": {
+                "description": "That room's name, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "query": {
+                "description": "What is typed, or a length marker; empty for nothing.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`searching`, `shown` or `failed`.",
+                "type": "string"
+              },
+              "found": {
+                "description": "How many messages were found, shown or not.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "looked": {
+                "description": "How many messages were looked through.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "unreadable": {
+                "description": "How many could not be decrypted.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "older": {
+                "description": "Whether older messages can be loaded: `never`, `can`,\n`loading`, `failed` or `start`, when the whole room is loaded.",
+                "type": "string"
+              },
+              "results": {
+                "description": "The messages shown.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FoundSnapshot"
+                }
+              },
+              "selected": {
+                "description": "`found:<n>`: the selected message.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "query",
+              "state",
+              "found",
+              "looked",
+              "unreadable",
+              "older",
+              "results"
+            ]
+          },
+          {
+            "description": "A room info view (D362, protocol 43). The room's address and ID are\nnot here.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "room_info"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `unknown`.",
+                "type": "string"
+              },
+              "topic": {
+                "description": "The room's topic, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "has_address": {
+                "description": "Whether it has an address to copy.",
+                "type": "boolean"
+              },
+              "joined": {
+                "description": "How many members have joined it.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "invited": {
+                "description": "How many are invited.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "encrypted": {
+                "description": "Whether it is encrypted, once the account knows.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "join_rule": {
+                "description": "Who can join it: `public`, `invite`, `knock`, `restricted`,\n`knock_restricted`, `private` or `other`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "history": {
+                "description": "Who can read it: `world_readable`, `shared`, `invited`,\n`joined` or `other`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "description": "The account's own role, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "The room version.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "state",
+              "has_address",
+              "joined",
+              "invited"
             ]
           },
           {
@@ -1727,6 +2017,18 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "reset": {
+                "description": "The reset of the account's identity, and what the panel asks\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ResetSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -1797,6 +2099,62 @@ expression: schema
             "required": [
               "kind",
               "entries"
+            ]
+          },
+          {
+            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "inbox"
+              },
+              "filter": {
+                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
+                "type": "string"
+              },
+              "show_read": {
+                "description": "Whether the messages already read are listed.",
+                "type": "boolean"
+              },
+              "waiting": {
+                "description": "How many rooms and invitations wait, whatever the filter.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The rows, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/InboxRowSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position in `rows`.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "asking": {
+                "description": "How many rooms the open question would mark read.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "filter",
+              "show_read",
+              "waiting",
+              "rows"
             ]
           },
           {
@@ -2165,6 +2523,11 @@ expression: schema
             "minimum": 0,
             "default": 0
           },
+          "muted": {
+            "description": "Whether the room is muted for a while (protocol 42, D340).",
+            "type": "boolean",
+            "default": false
+          },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
             "type": [
@@ -2461,6 +2824,62 @@ expression: schema
           "shortened"
         ]
       },
+      "DeletionSnapshot": {
+        "description": "The question before a message is deleted (protocol 48).",
+        "type": "object",
+        "properties": {
+          "row": {
+            "description": "`msg:<k>`: the message. Empty where the message that was not sent is\nasked about, which may be in no row.",
+            "type": "string"
+          },
+          "unsent": {
+            "description": "Whether it was not sent yet, and is only taken back.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The dialog's text, which names the account, or a length marker.",
+            "type": "string"
+          },
+          "reason_chars": {
+            "description": "How long the reason typed so far is, where one can be given\n(protocol 48).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0,
+            "default": null
+          }
+        },
+        "required": [
+          "row",
+          "unsent",
+          "text"
+        ]
+      },
+      "UnsentSnapshot": {
+        "description": "What holds back the sends of a panel's room, a request the homeserver\ndid not take (protocol 48). It may be of a message the panel does not\nshow.",
+        "type": "object",
+        "properties": {
+          "what": {
+            "description": "`message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.",
+            "type": "string"
+          },
+          "failure": {
+            "description": "Why it was not sent, as a row names it.",
+            "type": "string"
+          },
+          "retried": {
+            "description": "Whether the account sends it again by itself.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "what",
+          "failure",
+          "retried"
+        ]
+      },
       "PinnedSnapshot": {
         "description": "A timeline's shown pinned-events list.",
         "type": "object",
@@ -2628,7 +3047,7 @@ expression: schema
             "type": "string"
           },
           "done": {
-            "description": "What the processing step did: `stripped`, `as_is`, `ask` or\n`refused`.",
+            "description": "What the processing step did: `stripped`, `re_encoded`, `as_is`,\n`ask` or `refused`.",
             "type": [
               "string",
               "null"
@@ -2684,6 +3103,32 @@ expression: schema
             "format": "uint64",
             "minimum": 0
           },
+          "width": {
+            "description": "The width the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "height": {
+            "description": "The height the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "animated": {
+            "description": "Whether the picture to upload has more than one frame.",
+            "type": "boolean"
+          },
+          "pictured": {
+            "description": "Whether the dialog shows a picture of what would be uploaded.",
+            "type": "boolean"
+          },
           "caption_chars": {
             "description": "How many characters the caption holds.",
             "type": "integer",
@@ -2699,6 +3144,8 @@ expression: schema
           "keep_name",
           "original_quality",
           "sending",
+          "animated",
+          "pictured",
           "caption_chars"
         ]
       },
@@ -2814,7 +3261,7 @@ expression: schema
             "default": ""
           },
           "widget": {
-            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`\n(protocol 34).",
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 42).",
             "type": "string",
             "default": ""
           },
@@ -3228,6 +3675,50 @@ expression: schema
           "text"
         ]
       },
+      "FoundSnapshot": {
+        "description": "One message a search found (protocol 43): no user ID and no event ID.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`found:<n>`.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "sender": {
+            "description": "The sender's display name, or a length marker; none when they set\nnone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "description": "When it was sent, in milliseconds since the epoch.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "has": {
+            "description": "What it has besides text: `image`, `video`, `audio`, `file`, `poll`\nor `sticker`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "The part of its text shown, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "room",
+          "time",
+          "text"
+        ]
+      },
       "ThreadEntrySnapshot": {
         "description": "One thread of a thread list.",
         "type": "object",
@@ -3387,12 +3878,68 @@ expression: schema
             "description": "Whether the password field holds anything.",
             "type": "boolean"
           },
+          "connection": {
+            "description": "How the account will connect: `direct`, `tor`, `tor_external` or\n`proxy`.",
+            "type": "string"
+          },
+          "connections": {
+            "description": "The connections it may have.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endpoint_chars": {
+            "description": "How many characters the address it connects through holds; `null`\nwhile that field is hidden.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "warnings": {
+            "description": "What the form warns of about that address: `resolves_name` (the\nsystem resolver learns it) and `clear_hop` (the way there is not\nencrypted).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signed_in": {
+            "description": "`here` when an account here is the user typed, `unknown` when that\ncannot be told.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sending": {
             "description": "Whether the login is out.",
             "type": "boolean"
           },
+          "stopping": {
+            "description": "Whether the user has stopped it.",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "What may be done with the server's login page, while the login waits\nfor the browser: `open`, `ask_first` (the browser misses the proxy),\n`show_only` (copy the link) or `refuse`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_an_answer": {
+            "description": "Whether the address pasted last was no answer to this login.",
+            "type": "boolean"
+          },
           "problem": {
-            "description": "Why the last try added no account: `empty`, `username`, `address`,\n`not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,\n`credentials`, `too_many_tries`, `no_password_login`, `closed`,\n`login`, `unclear`, `other_user`, `signed_in` or `local`.",
+            "description": "Why the last try added no account: `empty`, `username`, `server`,\n`endpoint`, `address`, `proxy_address`, `not_allowed`, `tor_down`,\n`no_server`, `not_through` (nothing answered through the proxy or\nthe own Tor), `no_sliding_sync`, `tor_required`, `credentials`,\n`too_many_tries`, `no_password_login`, `no_browser_login`,\n`needs_oauth` (the question waits), `browser_refused`,\n`answer_refused`, `closed`, `login`, `no_answer`, `other_user`,\n`not_kept` or `local`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left": {
+            "description": "What the last try left on the server: `device`, or `unknown` when it\nmay have.",
             "type": [
               "string",
               "null"
@@ -3402,7 +3949,12 @@ expression: schema
         "required": [
           "user_chars",
           "password",
-          "sending"
+          "connection",
+          "connections",
+          "warnings",
+          "sending",
+          "stopping",
+          "not_an_answer"
         ]
       },
       "FlowSnapshot": {
@@ -3467,6 +4019,54 @@ expression: schema
         "required": [
           "symbol",
           "description"
+        ]
+      },
+      "ResetSnapshot": {
+        "description": "The reset of an account's identity in a verification panel, and the\nquestion the panel asks. It carries no password, no key and no address.",
+        "type": "object",
+        "properties": {
+          "question": {
+            "description": "What the panel asks: `reset` or `new_recovery_key`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "safer": {
+            "description": "The ways that keep the identity, which the reset's question names\nfirst: `device`, `recovery_key`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stage": {
+            "description": "The stage of the reset, `idle` when none runs.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What the account last said about it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approval": {
+            "description": "Whether the server gave a page to approve the reset on.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "The actions the stage offers.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "safer",
+          "stage",
+          "approval",
+          "offers"
         ]
       },
       "FeatureRowSnapshot": {
@@ -3555,6 +4155,72 @@ expression: schema
         "required": [
           "view",
           "name"
+        ]
+      },
+      "InboxRowSnapshot": {
+        "description": "One row of the inbox.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`room`, `invitation` or `message`.",
+            "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message's number, for a message: what `notifications::Select`\ntakes.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "name": {
+            "description": "The room's name, or the sender's for a message, or a length marker.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The message's text, or the room's latest message where its line\nshows it, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "description": "A room's unread messages.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "mention": {
+            "description": "Whether it mentions the account, or a room's unread messages do.",
+            "type": "boolean"
+          },
+          "thread": {
+            "description": "Whether the message is a reply in a thread.",
+            "type": "boolean"
+          },
+          "read": {
+            "description": "Whether it counts as read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "account",
+          "room",
+          "name",
+          "unread",
+          "mention",
+          "thread",
+          "read"
         ]
       },
       "LogRowSnapshot": {
@@ -3716,12 +4382,138 @@ expression: schema
               "null"
             ],
             "default": null
+          },
+          "muted_accounts": {
+            "description": "How many accounts are muted for a while (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "muted_rooms": {
+            "description": "How many rooms are, over all accounts (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "dialog": {
+            "description": "The dialog of mutes and of \"Does this notify?\", while it is open\n(protocol 42, D340, D342).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QuietDialogSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "delivery",
           "posted",
           "withheld"
+        ]
+      },
+      "QuietDialogSnapshot": {
+        "description": "The dialog of mutes and of \"Does this notify?\".",
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "Its title, or a length marker: it may name a room or an account.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it says, a line for each paragraph.",
+            "type": "string"
+          },
+          "choices": {
+            "description": "Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "Which button is selected, from 0.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "choices",
+          "selected"
+        ]
+      },
+      "ProfileSnapshot": {
+        "description": "One profile (D134).",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "Its number for as long as kyubi runs, which accessibility IDs use.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "label": {
+            "description": "What it is called, or a length marker.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`shown`, `background`, `stopping` or `inactive`.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "How many accounts it has, whether they run or not.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "mentions": {
+            "description": "How many mentions wait in it, while it runs.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "shares_address": {
+            "description": "Whether it is not active and connecting it would show a server an\naddress that an active profile's accounts already use.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "state",
+          "accounts",
+          "shares_address"
+        ]
+      },
+      "SwitcherSnapshot": {
+        "description": "The profile switcher.",
+        "type": "object",
+        "properties": {
+          "asking": {
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "type": "string"
+          },
+          "selected": {
+            "description": "The number of the profile selected in it.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "asking"
         ]
       },
       "ViewerSnapshot": {
@@ -3772,6 +4564,190 @@ expression: schema
           "row",
           "image",
           "count"
+        ]
+      },
+      "BroadcastSnapshot": {
+        "description": "The window's messages to several rooms. No room is named, and neither is\nthe message's text.",
+        "type": "object",
+        "properties": {
+          "flow": {
+            "description": "The one being prepared: its picker, or its question.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastFlowSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "description": "The one being sent.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastRunSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unsent": {
+            "description": "How many rooms the last one did not reach.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "unsent"
+        ]
+      },
+      "BroadcastFlowSnapshot": {
+        "description": "A message to several rooms before it is sent.",
+        "type": "object",
+        "properties": {
+          "stage": {
+            "description": "`reading`, `picking`, `checking`, `asking` or `confirming`.",
+            "type": "string"
+          },
+          "picker": {
+            "description": "Whether the picker is drawn.",
+            "type": "boolean"
+          },
+          "rows": {
+            "description": "The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names\neach.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BroadcastRowSnapshot"
+            }
+          },
+          "selected": {
+            "description": "The selected row's place.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "accounts": {
+            "description": "Each account the ticked rooms go through, with how many of them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BroadcastShareSnapshot"
+            }
+          },
+          "left_out": {
+            "description": "How many rooms a flag or a retry named that cannot receive.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "left_first": {
+            "description": "How many rooms the last tick left with the account they had.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "stage",
+          "picker",
+          "rows",
+          "selected",
+          "accounts",
+          "left_out",
+          "left_first"
+        ]
+      },
+      "BroadcastRowSnapshot": {
+        "description": "A row of the picker.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`window`, `relation`, `group`, `account`, `space`, `room` or\n`thread`.",
+            "type": "string"
+          },
+          "depth": {
+            "description": "How deep it stands, from 0.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "checked": {
+            "description": "`none`, `some` or `all`.",
+            "type": "string"
+          },
+          "barred": {
+            "description": "`not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads` or\n`offline`; none for a row that can be ticked.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folded": {
+            "description": "Whether it is folded.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "depth",
+          "checked"
+        ]
+      },
+      "BroadcastShareSnapshot": {
+        "description": "One account of a message to several rooms.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "How many rooms and threads it sends to.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account",
+          "rooms"
+        ]
+      },
+      "BroadcastRunSnapshot": {
+        "description": "How far a message to several rooms is.",
+        "type": "object",
+        "properties": {
+          "sent": {
+            "description": "Rooms and threads that have it.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failed": {
+            "description": "Those whose send failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "sending": {
+            "description": "Those being sent to.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "waiting": {
+            "description": "Those not begun.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "sent",
+          "failed",
+          "sending",
+          "waiting"
         ]
       },
       "Snapshot": {
@@ -3861,8 +4837,29 @@ expression: schema
               "do_not_disturb": false,
               "badge": 0,
               "latest_title": null,
-              "latest_body": null
+              "latest_body": null,
+              "muted_accounts": 0,
+              "muted_rooms": 0
             }
+          },
+          "profiles": {
+            "description": "Every profile there is, `default` first; the regions, panels and\naccounts above are those of the one that is `shown` (protocol 49).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ProfileSnapshot"
+            },
+            "default": []
+          },
+          "switcher": {
+            "description": "The profile switcher, while it is open (protocol 49).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SwitcherSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "viewer": {
             "description": "The media viewer, while it is open: `kyubi.media_viewer` (D301,\nprotocol 40).",
@@ -3875,6 +4872,17 @@ expression: schema
               }
             ],
             "default": null
+          },
+          "broadcast": {
+            "description": "The message being sent to several rooms (D132) or being prepared,\nand how many rooms the last one did not reach.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

@@ -20,9 +20,13 @@
 //!   a number the event panel's focused timeline is asked for (D68), so
 //!   no event ID leaves the actor;
 //! - without one, the answer is a question, `AskJoin` or `AskChat`, which
-//!   the UI puts to the user. Nothing is fetched: a room alias is looked up
-//!   among the aliases of the rooms the client holds, never resolved on
-//!   the server;
+//!   the UI puts to the user, and nothing is fetched;
+//! - an alias is the one identifier a room can claim for itself: anyone who
+//!   may set a room's `m.room.canonical_alias` can write another room's
+//!   alias there. So where a joined room claims the link's alias, the
+//!   account's homeserver is asked which room the alias names, and only
+//!   that room is held for the link (`named`; bug B263, inventory row 29).
+//!   Where it cannot say, no room is, and the user is asked;
 //! - when the user confirms, the UI sends the link again, confirmed, and
 //!   the core's answer is asked again over what the client holds then: a
 //!   room joined meanwhile opens, and otherwise the core answers `Join` or
@@ -47,10 +51,15 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
+use kyubi_core::notify::SharedEvent;
+use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::ruma::api::client::alias::get_alias;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
@@ -59,6 +68,8 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
+use super::notify::ProfileIds;
+use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
 use crate::log_events;
 
@@ -74,6 +85,17 @@ pub enum LinkCommand {
         confirmed: bool,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
+    },
+    /// Find an event the profile's interner has named, as the inbox names
+    /// a message (D430), for the UI to go to it in its room.
+    Locate {
+        /// The room, as this account's key.
+        room: RoomKey,
+        /// The event.
+        event: SharedEvent,
+        /// Answered with where it is, or nothing where the account does not
+        /// know the event as one of that room.
+        done: oneshot::Sender<Option<LinkedEvent>>,
     },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
@@ -176,6 +198,10 @@ pub enum LinkError {
     /// The homeserver did not create the direct chat.
     #[error("the chat could not be started")]
     ChatFailed,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 impl LinkError {
@@ -186,6 +212,7 @@ impl LinkError {
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
             Self::ChatFailed => "chat_failed",
+            Self::HeldBack(why) => why.name(),
         }
     }
 }
@@ -208,7 +235,7 @@ pub(super) struct Links {
 
 impl Links {
     /// The number of `event` in `room`, made on first sight.
-    fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
+    pub(super) fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
         if let Some((key, _)) = self
             .events
             .iter()
@@ -235,7 +262,9 @@ impl Links {
 pub(super) async fn command(
     client: &Client,
     keys: &Keys,
+    ids: Option<&ProfileIds>,
     links: &mut Links,
+    read_only: &ReadOnly,
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
@@ -245,6 +274,17 @@ pub(super) async fn command(
             confirmed,
             done,
         } => (href, confirmed, done),
+        LinkCommand::Locate { room, event, done } => {
+            let named = ids
+                .and_then(|ids| ids.event_id(event))
+                .filter(|(id, _)| keys.room_id(room).as_ref() == Some(id));
+            let answer = match named {
+                Some((_, event)) => Some(locate(keys, links, &live, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
         LinkCommand::Permalink { room, row, done } => {
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
@@ -261,7 +301,7 @@ pub(super) async fn command(
             return;
         }
     };
-    let answer = carry_out(client, keys, links, &live, &href, confirmed).await;
+    let answer = carry_out(client, keys, links, read_only, &live, &href, confirmed).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
@@ -280,15 +320,16 @@ pub(super) async fn command(
 }
 
 /// The core's answer for `href`, over what the client holds now (LA-8 to
-/// LA-10), with the link as the parser read it. Asks no server.
-fn decide(
+/// LA-10), with the link as the parser read it. Asks a server only what
+/// [`named`] does.
+async fn decide(
     client: &Client,
     keys: &Keys,
     href: &str,
     confirmed: bool,
 ) -> Result<(MatrixUri, LinkOpens), LinkError> {
     let uri = MatrixUri::parse_link(href).ok_or(LinkError::NotMatrix)?;
-    let rooms = held(client, &uri)?;
+    let rooms = named(client, &uri).await?;
     let answer = opens(&uri, &rooms, keys, confirmed);
     Ok((uri, answer))
 }
@@ -298,11 +339,12 @@ async fn carry_out(
     client: &Client,
     keys: &Keys,
     links: &mut Links,
+    read_only: &ReadOnly,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     href: &str,
     confirmed: bool,
 ) -> LinkOutcome {
-    let (uri, answer) = decide(client, keys, href, confirmed)?;
+    let (uri, answer) = decide(client, keys, href, confirmed).await?;
     match answer {
         LinkOpens::Room { room, event } => {
             let room = RoomKey(room);
@@ -317,6 +359,7 @@ async fn carry_out(
         LinkOpens::AskJoin => Ok(LinkTarget::AskJoin),
         LinkOpens::AskChat => Ok(LinkTarget::AskChat),
         LinkOpens::Join => {
+            read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri).await;
             tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
             let room = keys.room(joined?.room_id());
@@ -326,6 +369,8 @@ async fn carry_out(
             Ok(LinkTarget::Room { room, event })
         }
         LinkOpens::Chat => {
+            // A chat about to be made has no room to read the setting for.
+            read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
             tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
             Ok(LinkTarget::Room {
@@ -353,9 +398,14 @@ fn event_id(uri: &MatrixUri) -> Result<Option<OwnedEventId>, LinkError> {
         .transpose()
 }
 
+/// How long the homeserver has to say which room an alias names, before the
+/// user is asked instead. The actor carries out no other command meanwhile.
+const ALIAS_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The rooms the client holds that the link's identifier names, in the
-/// client's order.
-fn held(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
+/// client's order. For an alias that a joined room claims, the one room the
+/// account's homeserver says it names, if the client holds it.
+pub async fn named(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
     let id = id_text(uri)?;
     Ok(match uri.kind() {
         UriKind::RoomId => {
@@ -364,20 +414,34 @@ fn held(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
         }
         UriKind::RoomAlias => {
             let alias = OwnedRoomAliasId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
-            client
-                .rooms()
-                .into_iter()
-                .filter(|room| {
-                    room.canonical_alias().as_ref() == Some(&alias)
-                        || room.alt_aliases().contains(&alias)
-                })
-                .collect()
+            let claimed = client.joined_rooms().into_iter().any(|room| {
+                room.canonical_alias().as_ref() == Some(&alias)
+                    || room.alt_aliases().contains(&alias)
+            });
+            if claimed {
+                resolve(client, alias).await.into_iter().collect()
+            } else {
+                // No room that could open: the core asks about the join.
+                Vec::new()
+            }
         }
         UriKind::User => {
             let user = OwnedUserId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
             client.get_dm_rooms(&user).collect()
         }
     })
+}
+
+/// The room `alias` names, by the account's homeserver, when the client
+/// holds it. `None` too when the homeserver does not answer in time.
+async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
+    let config = RequestConfig::new().disable_retry().timeout(ALIAS_TIMEOUT);
+    let answer = client
+        .send(get_alias::v3::Request::new(alias))
+        .with_request_config(config)
+        .await;
+    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    client.get_room(&answer.ok()?.room_id)
 }
 
 /// What a link opens among `rooms`, the rooms the client holds that the
@@ -398,7 +462,7 @@ pub(super) fn opens(uri: &MatrixUri, rooms: &[Room], keys: &Keys, confirmed: boo
 
 /// Where `event` of `room` is: its row in the room's live timeline, or a
 /// number for the event panel.
-async fn locate(
+pub(super) async fn locate(
     keys: &Keys,
     links: &mut Links,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,

@@ -9,11 +9,15 @@
 //! nothing (LT-2).
 use super::arena::Arena;
 #[cfg(verus_only)]
-use super::edit::entry_seq;
+use super::edit::{close_group_err, close_group_refused, entry_seq};
+#[cfg(verus_only)]
+use super::frame::*;
 #[cfg(verus_only)]
 use super::geometry::is_reading_order;
 #[cfg(verus_only)]
 use super::load::not_node;
+#[cfg(verus_only)]
+use super::local::{lemma_expanded_below, lemma_other_group};
 #[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
@@ -91,8 +95,9 @@ pub open spec fn repair_target(m: LayoutModel, m2: LayoutModel, g: NodeId) -> Op
 /// when it was elsewhere. Otherwise it goes to the most recent live group
 /// of `g`'s region in the focus history, else to the first tab group of the
 /// sibling that took `g`'s space; and from a dock that `g` left empty, to
-/// the most recent live group of any region, else the centre's first tab
-/// group.
+/// the most recent live group that is not in a hidden dock, else to the
+/// centre's first tab group. So it never shows a dock the user has hidden
+/// (WF-15, B274): `g`'s own region is not hidden, since focus was in it.
 pub open spec fn focus_after_removal(m: LayoutModel, m2: LayoutModel, g: NodeId) -> NodeId {
     if m.focus != g {
         m.focus
@@ -105,7 +110,7 @@ pub open spec fn focus_after_removal(m: LayoutModel, m2: LayoutModel, g: NodeId)
                 Some(x) => x,
                 None => edge_leaf(m2.nodes, h, false),
             },
-            None => match first_such(m.mru, pick_pred(m2.nodes, None, None, false)) {
+            None => match first_such(m.mru, shown_group(m2.nodes, m.dock_visibility)) {
                 Some(x) => x,
                 None => edge_leaf(m2.nodes, m2.roots[Region::Centre], false),
             },
@@ -138,7 +143,7 @@ pub open spec fn close_post(
         None => m2.info.dom() == m.info.dom().remove(p),
         Some(s) => s.spec_raw() == next && !m.info.contains_key(s) && m2.info.dom()
             == m.info.dom().remove(p).insert(s) && m2.info[s].facts == start_facts(start_key)
-            && m2.info[s].group == g,
+            && m2.info[s].group == g && m2.info[s].opened_by is None,
     }
     &&& forall|q: PanelId| #[trigger]
         m2.info.contains_key(q) && m.info.contains_key(q) ==> m2.info[q].facts == m.info[q].facts
@@ -169,7 +174,8 @@ pub open spec fn close_post(
     }
 }
 
-/// LT-4: the trees after `close(p)`.
+/// LT-4: the trees after `close(p)`, and what it leaves of focus history,
+/// zoom, docks and marks.
 ///
 /// When `p` was its group's only panel and not the centre's last, the
 /// group is removed and the nodes are those of [`nodes_after_removal`]: a
@@ -180,10 +186,15 @@ pub open spec fn close_post(
 /// zoom are as they were. Focus that was on a removed group with a sibling
 /// stays in the group's region. Every other panel keeps its mark, unless
 /// `p` opened it: a preview that focus falls on is a preview still (LT-20,
-/// D99).
+/// D99). Either way the rest is what [`rest_after`] says (L1-11): so the
+/// close of a zoomed group ends the zoom and the close of any other does
+/// not, the focus history loses the removed group and keeps its order, and
+/// no dock changes but one left empty, which is hidden. No dock is shown
+/// (B274).
 pub open spec fn close_frame(m: LayoutModel, m2: LayoutModel, p: PanelId) -> bool {
     let g = m.info[p].group;
     &&& marks_stay(m, m2)
+    &&& rest_after(m, m2)
     &&& if empties_group(m, p) {
         &&& m2.nodes == nodes_after_removal(m, g)
         &&& (m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region
@@ -326,6 +337,10 @@ impl Arena {
                     &&& close_post(old(self)@, final(self)@, p, next_panel as nat, start, out.start)
                     &&& close_frame(old(self)@, final(self)@, p)
                     &&& out.entry == close_entry(old(self)@, p)
+                    &&& !(old(self)@.info[p].facts.role is Start && last_centre_panel(
+                        old(self)@,
+                        p,
+                    ))
                     &&& (out.start is Some ==> next_panel < u64::MAX)
                     &&& final(self)@.panels_below(
                         next_panel as nat + if out.start is Some {
@@ -368,6 +383,8 @@ impl Arena {
             self.finish(old_focus, None, None, true);
             proof {
                 lemma_marks_left(m, m1, self@);
+                assert(m1.dock_visibility =~= docks_left(m, m1));
+                lemma_finish_rest(m, m1, self@);
                 assert(m.tabs(g).index_of(p) == i as int);
                 assert(self@.info.dom() =~= m.info.dom().remove(p));
                 assert(same_outside(m, self@, m.nodes[g].region)) by {
@@ -403,6 +420,8 @@ impl Arena {
                 proof {
                     lemma_marks_left(m, m1, self@);
                     assert(_r.1 == 0);
+                    assert(m1.dock_visibility =~= docks_left(m, m1));
+                    lemma_finish_rest(m, m1, self@);
                     assert(self@.info.dom() =~= m.info.dom().remove(p).insert(s));
                     assert(self@.info.contains_key(s));
                     assert(same_outside(m, self@, m.nodes[g].region)) by {
@@ -425,7 +444,7 @@ impl Arena {
                             Some(x) => x,
                             None => self.edge_leaf(h, false),
                         },
-                        None => if let Some(x) = self.mru_pick(None, None, false) {
+                        None => if let Some(x) = self.mru_pick_shown() {
                             x
                         } else {
                             proof {
@@ -450,7 +469,21 @@ impl Arena {
                         if m.nodes[q].region == m.nodes[g].region {
                             m.lemma_root_group_alone(g, q);
                         }
+                        // The dock `g` left is the only one whose
+                        // visibility changed, and no group is left in it.
+
+                        let was = shown_group(m1.nodes, m.dock_visibility);
+                        let now = shown_group(m1.nodes, m1.dock_visibility);
+                        assert forall|i: int| 0 <= i < m.mru.len() implies was(#[trigger] m.mru[i])
+                            == now(m.mru[i]) by {
+                            let x = m.mru[i];
+                            if m1.nodes.contains_key(x) && m.nodes[x].region == m.nodes[g].region {
+                                m.lemma_root_group_alone(g, x);
+                            }
+                        }
+                        lemma_first_such_agree(m.mru, was, now);
                     }
+                    assert(not_hidden(m1.dock_visibility, m1.nodes[q].region));
                 }
                 self.finish(q, Some(g), replacement, true);
                 proof {
@@ -469,6 +502,8 @@ impl Arena {
                     }
                     assert(same_outside(m, self@, m.nodes[g].region));
                     assert(groups_kept(m, self@, Some(g)));
+                    assert(m1.dock_visibility =~= docks_left(m, m1));
+                    lemma_finish_rest(m, m1, self@);
                 }
                 Ok(
                     CloseOut {
@@ -533,8 +568,18 @@ impl Arena {
                             out.next_panel as nat,
                             start_key,
                         ) && out.entries@ == trace_entries(t, victims@, victims@.len() as int)
+                    &&& (victims@.len() == 0 ==> final(self)@ == old(self)@)
+                    &&& (victims@.len() > 0 ==> !(old(self)@.info[victims@[0]].facts.role is Start
+                        && last_centre_panel(old(self)@, victims@[0])))
                 },
-                Err(e) => close_all_err(old(self)@, victims@, next_panel as nat, e),
+                Err(e) => {
+                    &&& close_all_err(old(self)@, victims@, next_panel as nat, e)
+                    &&& centre_within(old(self)@, victims@)
+                    &&& (e is Exhausted ==> exists|i: int|
+                        0 <= i < victims@.len() && old(
+                            self,
+                        )@.info[#[trigger] victims@[i]].facts.role !is Start)
+                },
             },
     {
         let ghost m = self@;
@@ -560,6 +605,11 @@ impl Arena {
         while k < victims.len()
             invariant
                 self.aged(aged_from_448),
+                k == 0 ==> self@ == m,
+                k > 0 ==> !(m.info[victims@[0]].facts.role is Start && last_centre_panel(
+                    m,
+                    victims@[0],
+                )),
                 self.aged(*old(self)),
                 m == old(self)@,
                 links_survive(m, self@),
@@ -736,6 +786,7 @@ impl Arena {
                     &&& forall|i: int|
                         0 <= i < out.entries@.len() ==> (
                         #[trigger] out.entries@[i]).facts.role !is Start
+                    &&& !close_group_refused(old(self)@, g, next_panel as nat)
                     &&& out.entries@ == entries_at(old(self)@, g, old(self)@.tabs(g), 0)
                     &&& group_closed(
                         old(self)@,
@@ -755,11 +806,7 @@ impl Arena {
                             start_key,
                         )
                 },
-                Err(e) => if old(self)@.is_group(g) {
-                    e is Stale || e is LastPanel || e is Exhausted
-                } else {
-                    group_err(old(self)@, g, e)
-                },
+                Err(e) => close_group_err(old(self)@, g, next_panel as nat, e),
             },
     {
         let ghost m = self@;
@@ -779,9 +826,16 @@ impl Arena {
             }
         }
         match self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key) {
-            Err(e) => Err(e),
+            Err(e) => {
+                proof {
+                    lemma_close_group_err(m, g, next_panel as nat, e);
+                }
+                Err(e)
+            },
             Ok(out) => {
                 proof {
+                    m.lemma_roots();
+                    m.lemma_tab(g, 0);
                     let t = choose|t: CloseTrace| #[trigger]
                         closes_in_order(
                             t,
@@ -860,12 +914,9 @@ impl Arena {
                             out.next_panel as nat,
                             start_key,
                         )
+                    &&& (m.tabs(g).len() == 1 ==> final(self)@ == m)
                 },
-                Err(e) => if old(self)@.is_group(g) {
-                    e is Stale || e is LastPanel || e is Exhausted
-                } else {
-                    group_err(old(self)@, g, e)
-                },
+                Err(e) => !old(self)@.is_group(g) && group_err(old(self)@, g, e),
             },
     {
         let ghost m = self@;
@@ -896,7 +947,23 @@ impl Arena {
             }
         }
         match self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key) {
-            Err(e) => Err(e),
+            Err(e) => {
+                proof {
+                    // The active tab stays, so the centre keeps a panel.
+                    lemma_centre_within_group(m, g, victims@);
+                    assert(victims@.contains(m.tabs(g)[a as int]));
+                    let i = choose|i: int|
+                        0 <= i < victims@.len() && victims@[i] == m.tabs(g)[a as int];
+                    let j = if i < a {
+                        i
+                    } else {
+                        i + 1
+                    };
+                    assert(m.tabs(g)[j] == m.tabs(g)[a as int]);
+                    assert(false);
+                }
+                Err(e)
+            },
             Ok(out) => {
                 proof {
                     let t = choose|t: CloseTrace| #[trigger]
@@ -977,12 +1044,9 @@ impl Arena {
                             next_panel as nat,
                             start_key,
                         )
+                    &&& (m.nodes[g].parent is None ==> final(self)@ == m)
                 },
-                Err(e) => if old(self)@.is_group(g) {
-                    e is Stale || e is LastPanel || e is Exhausted
-                } else {
-                    group_err(old(self)@, g, e)
-                },
+                Err(e) => !old(self)@.is_group(g) && group_err(old(self)@, g, e),
             },
     {
         let ghost m = self@;
@@ -1008,6 +1072,7 @@ impl Arena {
                 m == old(self)@,
                 m.wf(),
                 m.is_group(g),
+                m.nodes[g].parent is None ==> self@ == m,
                 region == m.nodes[g].region,
                 is_reading_order(m, region, order@),
                 self.repr_ok(),
@@ -1040,6 +1105,10 @@ impl Arena {
             } else {
                 proof {
                     assert(pending(m, c, order@[j as int], region));
+                    assert(order@.contains(h));
+                    if m.nodes[g].parent is None {
+                        m.lemma_root_group_alone(g, h);
+                    }
                     assert forall|q: PanelId| #[trigger] c.info.contains_key(q) implies (
                     q.spec_raw() as nat) < next_panel as nat by {
                         assert(m.info.contains_key(q));
@@ -1048,6 +1117,13 @@ impl Arena {
                 let out = match self.close_group_op(h, next_panel, start_key) {
                     Ok(out) => out,
                     Err(e) => {
+                        proof {
+                            // `g` is still in the region, so `h` is not the
+                            // centre's only group.
+                            c.lemma_roots();
+                            c.lemma_root_group_alone(h, g);
+                            assert(false);
+                        }
                         return Err(e);
                     },
                 };
@@ -1154,10 +1230,14 @@ proof fn lemma_close_all_err(
         close_err(c, victims[k], np, e),
     ensures
         close_all_err(m, victims, next, e),
+        centre_within(m, victims),
+        e is Exhausted ==> exists|i: int|
+            0 <= i < victims.len() && m.info[#[trigger] victims[i]].facts.role !is Start,
 {
     let p = victims[k];
     let g = c.info[p].group;
     c.lemma_panel(p);
+    assert(last_centre_panel(c, p));
     if e is LastPanel {
         assert(m.info[victims[k]].facts.role is Start);
     }
@@ -1168,19 +1248,89 @@ proof fn lemma_close_all_err(
             assert(c.tabs(g).contains(s));
             assert(c.tabs(g)[0] == p);
         }
-        assert forall|q: PanelId| #[trigger]
-            m.info.contains_key(q) && m.panel_region(q) is Centre implies victims.contains(q) by {
-            if c.info.contains_key(q) {
-                c.lemma_panel(q);
-                c.lemma_root_group_alone(g, c.info[q].group);
-                assert(c.tabs(g).contains(q));
-                assert(c.tabs(g)[0] == p);
-                assert(victims[k] == q);
-            } else {
-                let x = choose|x: int| 0 <= x < victims.take(k).len() && victims.take(k)[x] == q;
-                assert(victims[x] == q);
-            }
+        assert(m.info[victims[k]].facts.role !is Start);
+    }
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.panel_region(q) is Centre implies victims.contains(q) by {
+        if c.info.contains_key(q) {
+            c.lemma_panel(q);
+            c.lemma_root_group_alone(g, c.info[q].group);
+            assert(c.tabs(g).contains(q));
+            assert(c.tabs(g)[0] == p);
+            assert(victims[k] == q);
+        } else {
+            let x = choose|x: int| 0 <= x < victims.take(k).len() && victims.take(k)[x] == q;
+            assert(victims[x] == q);
         }
+    }
+}
+
+/// When panels of tab group `g` are every panel of the centre, `g` is the
+/// centre's root, and they are every panel of `g`.
+proof fn lemma_centre_within_group(m: LayoutModel, g: NodeId, victims: Seq<PanelId>)
+    requires
+        m.wf(),
+        m.is_group(g),
+        centre_within(m, victims),
+        forall|i: int|
+            0 <= i < victims.len() ==> m.info.contains_key(#[trigger] victims[i])
+                && m.info[victims[i]].group == g,
+    ensures
+        m.roots[Region::Centre] == g,
+        forall|i: int| 0 <= i < m.tabs(g).len() ==> victims.contains(#[trigger] m.tabs(g)[i]),
+{
+    m.lemma_roots();
+    let root = m.roots[Region::Centre];
+    m.lemma_node(root);
+    // Any tab group of the centre holds a panel, which is one of `g`'s.
+    let e = lemma_expanded_below(m, root);
+    m.lemma_node(e);
+    m.lemma_tab(e, 0);
+    assert(m.info.contains_key(m.tabs(e)[0]));
+    assert(victims.contains(m.tabs(e)[0]));
+    assert(e == g);
+    m.lemma_node(g);
+    if m.nodes[g].parent is Some {
+        let h = lemma_other_group(m, g);
+        m.lemma_node(h);
+        m.lemma_tab(h, 0);
+        assert(m.info.contains_key(m.tabs(h)[0]));
+        assert(victims.contains(m.tabs(h)[0]));
+    }
+    assert forall|i: int| 0 <= i < m.tabs(g).len() implies victims.contains(
+        #[trigger] m.tabs(g)[i],
+    ) by {
+        m.lemma_tab(g, i);
+        assert(m.info.contains_key(m.tabs(g)[i]));
+    }
+}
+
+/// Why closing every panel of `g` was refused, in terms of `g`
+/// ([`close_group_err`]).
+proof fn lemma_close_group_err(m: LayoutModel, g: NodeId, next: nat, e: EditError)
+    requires
+        m.wf(),
+        m.is_group(g),
+        close_all_err(m, m.tabs(g), next, e),
+        centre_within(m, m.tabs(g)),
+        e is Exhausted ==> exists|i: int|
+            0 <= i < m.tabs(g).len() && m.info[#[trigger] m.tabs(g)[i]].facts.role !is Start,
+    ensures
+        close_group_err(m, g, next, e),
+{
+    let tabs = m.tabs(g);
+    assert forall|i: int| 0 <= i < tabs.len() implies m.info.contains_key(#[trigger] tabs[i])
+        && m.info[tabs[i]].group == g by {
+        m.lemma_tab(g, i);
+    }
+    lemma_centre_within_group(m, g, tabs);
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    if e is LastPanel {
+        let i = choose|i: int|
+            0 <= i < tabs.len() && m.info[#[trigger] tabs[i]].facts.role is Start;
+        m.lemma_tab(g, i);
+        assert(i == 0);
     }
 }
 

@@ -51,6 +51,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
+    super::contract_tests::hold(&workspace, cx);
     workspace.update(cx, |ws, _| {
         let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
             acct: AcctId::new_random(),
@@ -70,6 +71,8 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             rooms: eyeball_im::Vector::new(),
             timelines: std::collections::HashMap::new(),
             typing: std::collections::HashMap::new(),
+            redact_rights: std::collections::HashMap::new(),
+            held: std::collections::HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),

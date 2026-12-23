@@ -28,10 +28,13 @@ use crate::actions::{self, RegionArg, Towards, appearance};
 use crate::logs::FilterReloadGlobal;
 use crate::palette::{Listing, Offer};
 use crate::settings::SettingsGlobal;
+use crate::stage::{ProfileRow, ProfileState};
 use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
 const MODE_KEY: &str = "appearance.mode";
+/// The setting [`Workspace::set_contrast`] writes.
+const CONTRAST_KEY: &str = "appearance.contrast";
 
 /// The directions a tab or a group is moved in, in the catalogue's order.
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
@@ -46,6 +49,12 @@ impl Workspace {
             .enumerate()
             .filter(|(_, a)| !a.removed)
             .map(|(i, a)| (i + 1, Text::new(|reader| a.name(reader).to_owned())))
+            .collect();
+        let profiles = self.listed_profiles(cx);
+        let profiles = profiles
+            .into_iter()
+            .filter(|row| row.state != ProfileState::Shown)
+            .map(|row| (row.name, row.title))
             .collect();
         let panel = self.layout.focused_panel();
         // The account `verification::Open` finds without being told.
@@ -83,14 +92,16 @@ impl Workspace {
         };
         let row = self.selected_row();
         let browsing = self.browses_an_account();
+        let (mutable, muted) = self.quiet_offer();
         Offer {
-            mode: self.mode,
+            tokens: self.tokens.clone(),
             query: query.map(str::to_owned),
             listing,
-            places: if listing == Listing::Places {
-                self.places()
-            } else {
-                Places::default()
+            profiles,
+            places: match listing {
+                Listing::Places => self.places(),
+                Listing::Forward => self.rooms_to_forward_to(),
+                Listing::Actions | Listing::Reactions => Places::default(),
             },
             accounts,
             browsed: self.nav.account + 1,
@@ -100,6 +111,7 @@ impl Workspace {
             direct: browsing && self.nav.tab != Tab::Direct,
             listed: browsing.then(|| self.nav_style()),
             docks,
+            status_bar: self.status_bar.clone(),
             groups: self.layout.reading_order(Region::Centre).len(),
             tabs,
             moves: DIRECTIONS.map(|to| self.can_move(to)),
@@ -109,12 +121,19 @@ impl Workspace {
             idle: self.idle(cx),
             room: self.room_in_view().is_some(),
             message: row.is_some(),
+            mutable,
+            muted,
+            muted_accounts: (0..self.accounts.len())
+                .filter(|account| self.account_mute_holds(*account))
+                .map(|account| account + 1)
+                .collect(),
             reactions: row.map_or_else(Vec::new, |row| {
                 row.reactions.iter().map(|r| r.key.clone()).collect()
             }),
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
+            own_settings: [false, true].map(|space| self.settings_room(space).is_some()),
         }
     }
 
@@ -162,6 +181,14 @@ impl Workspace {
         root.is_some_and(|root| holds(&self.layout, root, self.layout.focus(), axis, false))
     }
 
+    /// The profiles there are, as the window's stage lists them; none in a
+    /// workspace without one.
+    fn listed_profiles(&self, cx: &App) -> Vec<ProfileRow> {
+        self.stage()
+            .and_then(|stage| stage.upgrade())
+            .map_or_default(|stage| stage.read(cx).list(cx))
+    }
+
     /// The actions that would be refused, or would do nothing, if they ran
     /// now, for want of what is named with each. The palette leaves them
     /// out; their keys still say why.
@@ -183,9 +210,35 @@ impl Workspace {
             }
         };
 
-        needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        let connected = self
+            .listed_profiles(cx)
+            .iter()
+            .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
+            .count();
         needs(
-            !super::room_settings::lost(cx).is_empty(),
+            self.stage().is_some(),
+            &[
+                "profile::OpenSwitcher",
+                "profile::Create",
+                "profile::Rename",
+                "profile::Unload",
+            ],
+        );
+        needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        needs(
+            self.stage().is_some() && self.account_to_move(None).is_some(),
+            &["profile::MoveAccount"],
+        );
+        needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.broadcast_run().is_some(), &["broadcast::Stop"]);
+        needs(
+            self.broadcast_unsent(),
+            &["broadcast::RetryFailed", "broadcast::DismissFailed"],
+        );
+        needs(self.tor_gave_up(cx), &["tor::Restart"]);
+        needs(self.has_message(), &["status_bar::Dismiss"]);
+        needs(
+            !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
@@ -196,6 +249,20 @@ impl Workspace {
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],
         );
+        let line = self.inbox_line();
+        needs(
+            line.is_some(),
+            &[
+                "notifications::WriteSelected",
+                "notifications::PreviewSelected",
+                "notifications::SplitSelected",
+            ],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_marks(line)),
+            &["notifications::MarkRead"],
+        );
+        needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
@@ -222,6 +289,16 @@ impl Workspace {
             self.selected_member(panel.raw()).is_some(),
             &["members::OpenChat", "members::RequestVerification"],
         );
+        needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
+        needs(
+            self.room_in_focus().is_some(),
+            &["search::InRoom", "room_info::Open"],
+        );
+        needs(!self.accounts.is_empty(), &["search::InAccount"]);
+        needs(self.search_selected(panel.raw()), &["search::Open"]);
+        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
+        needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(offered.decline, &["room::DeclineInvitation"]);
@@ -252,6 +329,12 @@ impl Workspace {
                 .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
+        let (edit, delete) = self.message_changes_offered();
+        needs(self.focused_message().is_some(), &["timeline::CopyText"]);
+        needs(edit, &["timeline::EditMessage"]);
+        needs(delete, &["timeline::DeleteMessage"]);
+        needs(self.has_editable(), &["composer::EditLast"]);
+        needs(self.is_held(), &["timeline::SendAgain", "timeline::GiveUp"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
 
         needs(self.log_account().is_some(), &["log::FilterFocusedAccount"]);
@@ -264,6 +347,7 @@ impl Workspace {
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
         // Refused in a dock (D160), which its own entry hides.
@@ -352,13 +436,43 @@ impl Workspace {
             appearance::Mode::Light => ("light", "Using the light theme"),
             appearance::Mode::Dark => ("dark", "Using the dark theme"),
         };
+        self.save_theme(MODE_KEY, value, said, window, cx);
+    }
+
+    /// `appearance::SetContrast`: saves the themes' contrast in the settings
+    /// file of the window's profile, and draws in it (D400).
+    pub(super) fn set_contrast(
+        &mut self,
+        contrast: appearance::Contrast,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (value, said) = match contrast {
+            appearance::Contrast::Normal => ("normal", "Using the theme of normal contrast"),
+            appearance::Contrast::High => ("high", "Using the high-contrast theme"),
+            appearance::Contrast::System => ("system", "Using the system's contrast"),
+        };
+        self.save_theme(CONTRAST_KEY, value, said, window, cx);
+    }
+
+    /// Saves `value` as the theme's setting `key` in the settings file of the
+    /// window's profile, unless something above the files holds it, and draws
+    /// in it; the status line says `said`, or why it was not saved.
+    fn save_theme(
+        &mut self,
+        key: &str,
+        value: &str,
+        said: &'static str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !cx.has_global::<SettingsGlobal>() {
             self.status = Some("Refused: no settings are loaded".into());
             cx.notify();
             return;
         }
         let settings = &cx.global::<SettingsGlobal>().0;
-        if let Some(holder) = held_by(settings, self.window_profile(), MODE_KEY) {
+        if let Some(holder) = held_by(settings, self.window_profile(), key) {
             self.status = Some(format!("Refused: {holder} holds the theme").into());
             cx.notify();
             return;
@@ -366,7 +480,7 @@ impl Workspace {
         let edit = SettingsEdit {
             target: Target::Profile(self.window_profile().to_owned()),
             condition: None,
-            key: MODE_KEY.to_owned(),
+            key: key.to_owned(),
             op: EditOp::Set(value.into()),
         };
         let wrote = cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&edit));

@@ -48,6 +48,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountsGlobal, Text};
@@ -297,7 +298,7 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let facts = answer.await.unwrap_or_default();
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.removal.pending = this.removal.pending.saturating_sub(1);
                 this.begin_removal(panel, facts, key_loss_confirmed, window, cx);
             });
@@ -405,7 +406,11 @@ impl Workspace {
             return false;
         }
         let acct = ticket_acct(ticket);
-        let Some(index) = self.accounts.iter().position(|a| a.acct == acct) else {
+        let Some(index) = self
+            .accounts
+            .iter()
+            .position(|a| !a.removed && a.acct == acct)
+        else {
             return false;
         };
         let Some(raw) = index.checked_add(1).and_then(|r| u32::try_from(r).ok()) else {
@@ -447,7 +452,12 @@ impl Workspace {
             RemovalNext::Finished => {
                 let focused = self.layout.focused_panel();
                 self.removal.dialogs.remove(&panel);
-                if let Some(index) = self.accounts.iter().position(|a| a.acct == acct) {
+                if let Some(index) = self
+                    .accounts
+                    .iter()
+                    .position(|a| !a.removed && a.acct == acct)
+                {
+                    self.close_quiet_of(index, window, cx);
                     self.account_removed(index, cx);
                     // A panel of the account opened after `ClosePanels`,
                     // while the run went on, closes now; the slot refuses
@@ -506,17 +516,28 @@ impl Workspace {
     /// service follows `on_removed`. The settings store forgets the account
     /// (`forget_account`, the inverse of what `account_started` recorded).
     pub(super) fn account_removed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let Some(model) = self.accounts.get_mut(index) else {
-            return;
-        };
-        if cx.has_global::<SettingsGlobal>() {
+        if let Some(model) = self.accounts.get(index)
+            && cx.has_global::<SettingsGlobal>()
+        {
             let name = model.acct.to_string();
             cx.update_global::<SettingsGlobal, _>(|g, _| g.0.forget_account(&name));
         }
+        self.empty_slot(index, cx);
+    }
+
+    /// Marks the slot at `index` removed and empties it, as
+    /// [`Self::account_removed`] says, for an account that is removed or that
+    /// moves to another profile. The settings store is left alone: an
+    /// account that moves keeps its own settings (B192).
+    pub(super) fn empty_slot(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(model) = self.accounts.get_mut(index) else {
+            return;
+        };
         model.removed = true;
         model.rooms.clear();
         model.timelines.clear();
         model.typing.clear();
+        model.held.clear();
         model.spaces.clear();
         model.strip.clear();
         model.tab_rooms.clear();
@@ -532,10 +553,18 @@ impl Workspace {
         self.previews.forget_account(index);
         self.joined.forget_account(index);
         self.media.forget_account(index);
+        self.forwards.forget_account(index);
         self.membership.forget_account(index);
+        self.inbox.forget_account(index);
+        self.forget_broadcast_account(index);
         self.source.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);
+        self.forget_quiet_account(index, cx);
+        self.forget_search_account(index);
+        self.forget_room_info_account(index);
+        self.unread.forget_account(index);
+        self.tor_told.remove(&acct);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
         {
@@ -679,7 +708,7 @@ async fn run(
             }
             RemovalStep::ClosePanels => {
                 let ok = this
-                    .update_in(cx, |this, window, cx| {
+                    .in_place(cx, |this, window, cx| {
                         this.close_panels_of(&ticket, window, cx)
                     })
                     .unwrap_or(false);
@@ -719,7 +748,7 @@ async fn run(
                 });
             }
             end => {
-                let _updated = this.update_in(cx, |this, window, cx| {
+                let _updated = this.in_place(cx, |this, window, cx| {
                     this.removal_ended(panel, acct, &end, window, cx);
                 });
                 return;

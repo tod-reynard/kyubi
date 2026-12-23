@@ -1231,6 +1231,83 @@ fn room_values_take_the_rooms_own_table() {
     );
 }
 
+/// `space_values` answers for a space as such (D350): its own `spaces`
+/// table decides, which `room_values` does not read for the space's room,
+/// and what it takes as a room, from its `rooms` table, is not read.
+#[test]
+fn space_values_take_the_spaces_own_table() {
+    let dir = config("space-values");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!(
+            "rooms:\n  \"{S}\":\n    composer.markdown: false\nspaces:\n  \"{S}\":\n    composer.read_only: true\n"
+        ),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = graph();
+    let keys = [
+        "composer.read_only".to_owned(),
+        "composer.markdown".to_owned(),
+    ];
+    let facts = || facts(false, JoinRule::Invite);
+    assert_eq!(
+        settings.space_values("acct-a", S, facts(), &g, &keys),
+        [None, None],
+        "the sealed settings were not given yet"
+    );
+    settings
+        .set_rooms("acct-a", RoomsText::Missing)
+        .expect("no sealed file");
+    assert_eq!(
+        settings.space_values("acct-a", S, facts(), &g, &keys),
+        [Some(json!(true)), Some(json!(true))]
+    );
+    assert_eq!(
+        settings.room_values("acct-a", S, facts(), &g, &keys),
+        [Some(json!(false)), Some(json!(false))]
+    );
+}
+
+/// A `[thread]` block decides for a lookup that is for a thread and for no
+/// other, in the account's file and in a room's own table
+/// (configuration.md, The initial set; audit finding S-2, bug B261).
+#[test]
+fn a_thread_block_decides_for_threads_alone() {
+    let dir = config("thread-block");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!(
+            "privacy.receipts.public: true\n\
+             \"[thread]\":\n  privacy.receipts.public: false\n\
+             rooms:\n  \"{Y}\":\n    \"[thread]\":\n      composer.markdown: false\n"
+        ),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    settings
+        .set_rooms("acct-a", RoomsText::Missing)
+        .expect("no sealed file");
+    let g = graph();
+    let keys = [
+        "privacy.receipts.public".to_owned(),
+        "composer.markdown".to_owned(),
+    ];
+    let at = |room, thread| {
+        let facts = Facts {
+            thread,
+            ..facts(false, JoinRule::Invite)
+        };
+        settings.room_values("acct-a", room, facts, &g, &keys)
+    };
+    assert_eq!(at(X, false), [Some(json!(true)), Some(json!(true))]);
+    assert_eq!(at(X, true), [Some(json!(false)), Some(json!(true))]);
+    assert_eq!(at(Y, false), [Some(json!(true)), Some(json!(true))]);
+    assert_eq!(at(Y, true), [Some(json!(false)), Some(json!(false))]);
+}
+
 /// `forget_account`, the inverse of `set_account` (accounts-and-crypto.md,
 /// Removing an account): a removed account's context resolves nothing and
 /// the store holds no file of its own, while another account's context and

@@ -703,6 +703,25 @@ proof fn lemma_ex_marked_first(
     assert(described(mk).info.contains_key(q0));
 }
 
+/// An arrangement that is another one renumbered has a mark of a kind only
+/// where that one has a mark of the kind.
+proof fn lemma_renumbered_mark(a: LayoutModel, b: LayoutModel, q: PanelId) -> (p: PanelId)
+    requires
+        same_up_to_renumbering(a, b),
+        b.info.contains_key(q),
+        b.info[q].opened_by is Some,
+    ensures
+        a.info.contains_key(p),
+        a.info[p].opened_by is Some,
+        a.info[p].opened_by.unwrap().1 == b.info[q].opened_by.unwrap().1,
+{
+    let k = choose|k: Renumbering| #[trigger] renumbers(a, k) && b == renumber(a, k);
+    let p = (k.panel_back)(q);
+    assert(a.info.contains_key(p));
+    assert(b.info[q].opened_by == renumber_mark(a.info[p].opened_by, k));
+    p
+}
+
 /// The example is not the example marked as a preview, up to a
 /// renumbering.
 proof fn lemma_ex_mark_is_kept(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFacts)
@@ -718,15 +737,8 @@ proof fn lemma_ex_mark_is_kept(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: P
     lemma_ex_entries(x, y, z, n);
     lemma_ex_marked_first(x, y, z, n, OpenedAs::Preview);
     if same_up_to_renumbering(described(a), described(mp)) {
-        let k = choose|k: Renumbering| #[trigger]
-            renumbers(described(a), k) && described(mp) == renumber(described(a), k);
-        let p = (k.panel_back)(q0);
-        assert(described(a).info.contains_key(p));
+        let p = lemma_renumbered_mark(described(a), described(mp), q0);
         lemma_ex_marks(a, p, false);
-        assert(described(mp).info[q0].opened_by == renumber_mark(
-            described(a).info[p].opened_by,
-            k,
-        ));
     }
 }
 
@@ -746,15 +758,8 @@ proof fn lemma_ex_mark_kind_is_kept(x: PanelFacts, y: PanelFacts, z: PanelFacts,
     lemma_ex_marked_first(x, y, z, n, OpenedAs::Preview);
     lemma_ex_marked_first(x, y, z, n, OpenedAs::Thread);
     if same_up_to_renumbering(described(mp), described(mt)) {
-        let k = choose|k: Renumbering| #[trigger]
-            renumbers(described(mp), k) && described(mt) == renumber(described(mp), k);
-        let p = (k.panel_back)(q0);
-        assert(described(mp).info.contains_key(p));
+        let p = lemma_renumbered_mark(described(mp), described(mt), q0);
         lemma_ex_marks(mp, p, true);
-        assert(described(mt).info[q0].opened_by == renumber_mark(
-            described(mp).info[p].opened_by,
-            k,
-        ));
     }
 }
 

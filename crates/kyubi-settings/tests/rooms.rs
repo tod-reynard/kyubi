@@ -12,9 +12,9 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use kyubi_settings::edit::EditOp;
-use kyubi_settings::rooms::RoomsText;
+use kyubi_settings::rooms::{RoomReport, RoomsText};
 use kyubi_settings::schema::FileFormat;
-use kyubi_settings::store::{AccountInfo, FileId, Options, Settings};
+use kyubi_settings::store::{AccountInfo, FileId, Options, Origin, Place, Role, Settings};
 use kyubi_settings::write::{Edit, Target, WriteError};
 use serde_json::{Value, json};
 
@@ -68,6 +68,15 @@ fn at(settings: &Settings, key: &str) -> Option<Value> {
 
 /// As [`at`], in a room that is encrypted and a favourite when `marked`.
 fn at_when(settings: &Settings, key: &str, marked: bool) -> Option<Value> {
+    let (facts, graph) = facts(marked);
+    settings
+        .room_values(ACCT, ROOM, facts, &graph, &[key.to_owned()])
+        .remove(0)
+}
+
+/// What the actor says of [`ROOM`], encrypted and a favourite when `marked`,
+/// and of [`SPACE`].
+fn facts(marked: bool) -> (Facts, SpaceGraph) {
     let room = |id: &str, joined_space, children, parents| RoomFacts {
         id: id.as_bytes().to_vec(),
         joined_space,
@@ -96,9 +105,7 @@ fn at_when(settings: &Settings, key: &str, marked: bool) -> Option<Value> {
         favourite: marked,
         thread: false,
     };
-    settings
-        .room_values(ACCT, ROOM, facts, &graph, &[key.to_owned()])
-        .remove(0)
+    (facts, graph)
 }
 
 fn edit(target: Target, key: &str, op: EditOp) -> Edit {
@@ -293,5 +300,103 @@ fn an_edit_is_for_a_room_of_its_account() {
     assert!(matches!(
         settings.edit_rooms(ACCT, &[tor]),
         Err(WriteError::NotPermitted(_))
+    ));
+}
+
+fn report(settings: &Settings, space: bool) -> RoomReport {
+    let (facts, graph) = facts(false);
+    let place = if space {
+        Place::Space {
+            id: SPACE,
+            facts,
+            graph: &graph,
+        }
+    } else {
+        Place::Room {
+            id: ROOM,
+            facts,
+            graph: &graph,
+        }
+    };
+    settings.report_room(ACCT, place).expect("a report")
+}
+
+/// A report lists what the room can hold, tells its own values from those of
+/// its space, and names neither.
+#[test]
+fn a_report_says_where_a_rooms_values_come_from() {
+    let mut settings = load("report", "{}");
+    let text = json!({
+        "spaces": { SPACE: { AUTOLOAD: "never", RECEIPTS: true } },
+        "rooms": { ROOM: { AUTOLOAD: "all" } },
+    });
+    give(&mut settings, RoomsText::Text(text.to_string()));
+
+    let room = report(&settings, false);
+    assert!(!room.space);
+    assert!(!room.settings.contains_key("network.require_tor"));
+    let autoload = &room.settings[AUTOLOAD];
+    assert_eq!(autoload.inspection.value, json!("all"));
+    assert_eq!(autoload.own, Some(json!("all")));
+    let own = &autoload.inspection.layers[autoload.layer.expect("its own layer")];
+    assert_eq!(own.role, Role::Winner);
+    let receipts = &room.settings[RECEIPTS];
+    assert_eq!((receipts.layer, &receipts.own), (None, &None));
+    let from: Vec<&Origin> = receipts
+        .inspection
+        .layers
+        .iter()
+        .map(|l| &l.origin)
+        .collect();
+    assert_eq!(from, [&Origin::Space(String::new())]);
+
+    let space = report(&settings, true);
+    assert!(space.space);
+    let autoload = &space.settings[AUTOLOAD];
+    assert_eq!(autoload.own, Some(json!("never")));
+    assert!(autoload.layer.is_some());
+    for report in [&room, &space] {
+        let said = format!("{report:?}");
+        assert!(!said.contains("example.org") && !said.contains(ACCT));
+    }
+}
+
+/// Clearing takes everything one room sets, what could not be read and its
+/// condition blocks included, and nothing of another room or space.
+#[test]
+fn clearing_a_room_leaves_the_others() {
+    const OTHER: &str = "!other:example.org";
+    let mut settings = load("clear", "{}");
+    let text = format!(
+        r#"{{
+  // Kept.
+  "spaces": {{ "{SPACE}": {{ "{AUTOLOAD}": "never" }} }},
+  "rooms": {{
+    "{ROOM}": {{ "{AUTOLOAD}": "all", "{RECEIPTS}": 3, "[encrypted]": {{ "{AUTOLOAD}": "all" }} }},
+    "{OTHER}": {{ "{RECEIPTS}": true }},
+  }},
+}}
+"#
+    );
+    give(&mut settings, RoomsText::Text(text));
+    let text = settings.clear_room(ACCT, &room()).expect("cleared");
+    assert!(!text.contains(ROOM));
+    assert!(text.contains(OTHER) && text.contains("// Kept."));
+    give(&mut settings, RoomsText::Text(text.clone()));
+    assert_eq!(at_when(&settings, AUTOLOAD, true), Some(json!("never")));
+    assert_eq!(settings.unread_files().count(), 0);
+
+    let again = settings.clear_room(ACCT, &room()).expect("nothing to do");
+    assert_eq!(again, text);
+    let text = settings.clear_room(ACCT, &space()).expect("cleared");
+    assert!(text.contains(OTHER) && !text.contains(SPACE));
+    assert!(matches!(
+        settings.clear_room(ACCT, &Target::Application),
+        Err(WriteError::InvalidTarget)
+    ));
+    give(&mut settings, RoomsText::Unread);
+    assert!(matches!(
+        settings.clear_room(ACCT, &room()),
+        Err(WriteError::RoomsUnread)
     ));
 }

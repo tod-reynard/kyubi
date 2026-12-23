@@ -26,6 +26,12 @@ fn a_setting_has_the_form_of_its_type() {
     assert_eq!(shape("accounts.marker_tag"), Shape::Text);
     assert_eq!(shape("composer.spellcheck.languages"), Shape::Words);
     assert_eq!(shape("timeline.event_visibility"), Shape::Json);
+    let Shape::Set(days) = shape("notifications.quiet_days") else {
+        panic!("a set");
+    };
+    let labels: Vec<_> = days.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels.len(), 7);
+    assert_eq!(labels[..2], ["Monday", "Tuesday"]);
 }
 
 #[test]

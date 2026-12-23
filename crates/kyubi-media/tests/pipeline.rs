@@ -14,7 +14,9 @@ use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::codecs::png::{PngDecoder, PngEncoder};
 use image::codecs::webp::WebPEncoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, ExtendedColorType, ImageDecoder, ImageEncoder};
+use image::{
+    AnimationDecoder, ExtendedColorType, ImageDecoder, ImageEncoder, Limits, Rgba, RgbaImage,
+};
 use img_parts::jpeg::{Jpeg, JpegSegment};
 use img_parts::png::{Png, PngChunk};
 use img_parts::{Bytes, ImageEXIF};
@@ -25,8 +27,8 @@ use kyubi_core::attachment::{
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
 use kyubi_media::{
-    EncodeTarget, ImageFormat, MediaError, Outcome, OutputFormat, Settings, examine, inventory,
-    prepare, process, sniff,
+    Done, EncodeTarget, ImageFormat, MediaError, Outcome, OutputFormat, Prepared, Settings,
+    examine, inventory, prepare, process, sniff,
 };
 
 /// `privacy.attachments.strip` on, with original quality asked for or not.
@@ -35,6 +37,8 @@ fn settings(strip: bool, original_quality: bool) -> Settings {
         strip,
         original_quality,
         unstrippable: Unstrippable::Ask,
+        max_dimension: 2048,
+        jpeg_quality: 85,
         ffmpeg: None,
         policy: NetworkPolicy::Direct,
     }
@@ -328,7 +332,8 @@ fn a_stripped_png_keeps_its_pixels_and_its_orientation() {
         exif.as_ref(),
         orientation_exif(Transform::Rotate180).as_slice()
     );
-    let mut decoder = PngDecoder::new(Cursor::new(&out)).expect("decodes");
+    let mut decoder =
+        PngDecoder::with_limits(Cursor::new(&out), Limits::default()).expect("decodes");
     assert_eq!(
         decoder.orientation().expect("reads"),
         Orientation::Rotate180
@@ -365,6 +370,18 @@ fn an_animated_gif_is_stripped_by_its_blocks() {
     assert_eq!(frames.len(), 2);
 }
 
+/// The item says whether what is uploaded moves, so that the review dialog
+/// can say that its picture is a still.
+#[test]
+fn an_item_says_whether_it_moves() {
+    let prepared = |bytes: Vec<u8>| Prepared::new(bytes, &settings(true, false)).expect("prepared");
+    let moving = prepared(gif_fixture());
+    assert!(moving.animated());
+    assert_eq!(moving.done(), Done::Processed);
+    let still = prepared(png_of(&RgbaImage::new(3, 2)));
+    assert!(!still.animated());
+}
+
 /// A plain lossless WebP file holds nothing to find, and a strip writes it
 /// back as a file `image` decodes.
 #[test]
@@ -390,28 +407,238 @@ fn a_plain_webp_is_clean_and_survives_a_strip() {
     assert_eq!(decoded.dimensions(), (1, 1));
 }
 
-/// The default action for a still image is a re-encode. Decoding, the
-/// orientation and the colour step run; the step then stops, since the
-/// size and the output format have no core decision yet.
+/// The default action for a still image is a re-encode: the phone's photo,
+/// with its place, its comment and what follows its end, becomes a JPEG of
+/// its pixels alone, turned as its orientation says.
 #[test]
-fn a_re_encode_stops_where_the_core_has_no_decision() {
+fn a_photo_is_re_encoded_by_default() {
     let bytes = jpeg_fixture();
-    assert!(matches!(
-        process(&bytes, &settings(true, false)),
-        Err(MediaError::Undecided)
-    ));
-    let prepared = prepare(ImageFormat::Jpeg, &bytes).expect("decodes");
+    let prepared = Prepared::new(bytes, &settings(true, false)).expect("re-encoded");
+    assert_eq!(prepared.done(), Done::ReEncoded);
+    assert_eq!(prepared.mime_type(), "image/jpeg");
     assert_eq!(
-        (prepared.width(), prepared.height()),
-        (1, 2),
+        prepared.dimensions(),
+        Some((1, 2)),
         "orientation 6 turns 2 by 1 into 1 by 2"
     );
+    assert!(clean(prepared.inventory()));
+    assert!(clean(&inventory(Some(MimeKey::Jpeg), prepared.bytes())));
+    assert!(
+        !markers(prepared.bytes())
+            .iter()
+            .any(|m| (0xe0..=0xef).contains(m) || *m == 0xfe),
+        "no APP segment and no comment, not even the encoder's own JFIF header"
+    );
+    assert_eq!(prepared.kept_name("IMG_1.HEIC"), "IMG_1.jpg");
+}
+
+/// The marker codes of a JPEG up to its first scan.
+fn markers(bytes: &[u8]) -> Vec<u8> {
+    Jpeg::from_bytes(Bytes::copy_from_slice(bytes))
+        .expect("a JPEG")
+        .segments()
+        .iter()
+        .map(JpegSegment::marker)
+        .collect()
+}
+
+/// A PNG of `pixels`.
+fn png_of(pixels: &RgbaImage) -> Vec<u8> {
+    let mut out = Vec::new();
+    PngEncoder::new(&mut out)
+        .write_image(
+            pixels.as_raw(),
+            pixels.width(),
+            pixels.height(),
+            ExtendedColorType::Rgba8,
+        )
+        .expect("a PNG encodes");
+    out
+}
+
+/// The pixels of an item that was re-encoded.
+fn pixels_of(prepared: &Prepared) -> RgbaImage {
+    let format = ImageFormat::of(prepared.sniffed().mime).expect("an image");
+    prepare(format, prepared.bytes())
+        .expect("decodes")
+        .into_rgba8()
+}
+
+/// A picture with an alpha channel of which every pixel is opaque, as most
+/// screenshots are, is sent as a JPEG; one transparent pixel makes it a
+/// lossless WebP (AT-32, D85). A kept name says which.
+#[test]
+fn transparency_decides_the_format() {
+    let opaque = RgbaImage::from_pixel(4, 3, Rgba([200, 30, 30, 255]));
+    let item = Prepared::new(png_of(&opaque), &settings(true, false)).expect("re-encoded");
+    assert_eq!(item.mime_type(), "image/jpeg");
+    assert_eq!(item.kept_name("screen.png"), "screen.jpg");
+    assert_eq!(item.dimensions(), Some((4, 3)));
+
+    let mut seen_through = opaque;
+    seen_through.put_pixel(2, 1, Rgba([1, 2, 3, 254]));
+    let item = Prepared::new(png_of(&seen_through), &settings(true, false)).expect("re-encoded");
+    assert_eq!(item.mime_type(), "image/webp");
+    assert_eq!(item.kept_name("screen.png"), "screen.webp");
+    assert_eq!(pixels_of(&item), seen_through, "WebP loses nothing");
+    assert!(clean(item.inventory()));
+}
+
+/// What was erased stays erased: the colour an editor left under a pixel of
+/// alpha 0 is not in the file that is sent (D290).
+#[test]
+fn a_colour_nobody_can_see_is_not_sent() {
+    let mut erased = RgbaImage::from_pixel(4, 4, Rgba([90, 90, 90, 255]));
+    for x in 0..4 {
+        erased.put_pixel(x, 2, Rgba([250, 10, 20, 0]));
+    }
+    let item = Prepared::new(png_of(&erased), &settings(true, false)).expect("re-encoded");
+    let sent = pixels_of(&item);
+    for pixel in sent.pixels() {
+        assert!(pixel.0[3] == 255 || pixel.0 == [0; 4], "{pixel:?}");
+    }
+    assert_eq!(sent.get_pixel(0, 0).0, [90, 90, 90, 255]);
+}
+
+/// The longer edge is brought down to the bound, and a picture within it
+/// keeps its size. With a bound of 0 there is no size, and nothing is sent.
+#[test]
+fn the_longest_edge_is_bounded() {
+    let wide = png_of(&RgbaImage::from_pixel(90, 30, Rgba([9, 99, 199, 255])));
+    let at = |max_dimension| {
+        let settings = Settings {
+            max_dimension,
+            ..settings(true, false)
+        };
+        Prepared::new(wide.clone(), &settings)
+    };
+    assert_eq!(at(45).expect("smaller").dimensions(), Some((45, 15)));
+    assert_eq!(at(90).expect("as it is").dimensions(), Some((90, 30)));
+    assert_eq!(at(0).err(), Some(MediaError::Size));
+}
+
+/// A shrunk picture has no dark fringe where it turns transparent: the
+/// colour of the pixels that are drawn does not mix with the black under
+/// the ones that are not.
+#[test]
+fn a_shrunk_transparent_edge_keeps_its_colour() {
+    let white = RgbaImage::from_fn(99, 99, |x, _| {
+        if x < 50 {
+            Rgba([255, 255, 255, 255])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    });
+    let settings = Settings {
+        max_dimension: 33,
+        ..settings(true, false)
+    };
+    let item = Prepared::new(png_of(&white), &settings).expect("re-encoded");
+    let sent = pixels_of(&item);
+    assert_eq!(sent.dimensions(), (33, 33));
+    for pixel in sent.pixels() {
+        let [red, green, blue, alpha] = pixel.0;
+        assert!(
+            alpha == 0 || red.min(green).min(blue) >= 254,
+            "{pixel:?} is darker than white"
+        );
+    }
+}
+
+/// `jpeg_quality` reaches the encoder.
+#[test]
+fn a_lower_quality_makes_a_smaller_photo() {
+    let noise = RgbaImage::from_fn(64, 64, |x, y| {
+        let v = |n: u32| (x * 37 + y * 101 + x * y * n).to_le_bytes()[0];
+        Rgba([v(3), v(5), v(7), 255])
+    });
+    let len = |jpeg_quality| {
+        let settings = Settings {
+            jpeg_quality,
+            ..settings(true, false)
+        };
+        Prepared::new(png_of(&noise), &settings)
+            .expect("re-encoded")
+            .len()
+    };
+    assert!(len(30) < len(95));
+}
+
+/// A greyscale picture with a profile of its own is converted and sent: its
+/// profile describes one channel, not three (D290).
+#[test]
+fn a_greyscale_profile_is_converted() {
+    let icc = moxcms::ColorProfile::new_gray_with_gamma(1.0)
+        .encode()
+        .expect("a profile encodes");
+    let mut bytes = Vec::new();
+    let mut encoder = PngEncoder::new(&mut bytes);
+    encoder.set_icc_profile(icc).expect("a PNG takes a profile");
+    encoder
+        .write_image(&[0, 64, 128, 255], 4, 1, ExtendedColorType::L8)
+        .expect("a PNG encodes");
+    let image = prepare(ImageFormat::Png, &bytes)
+        .expect("converted")
+        .into_rgba8();
+    let grey: Vec<u8> = image.pixels().map(|p| p.0[0]).collect();
+    assert_eq!((grey[0], grey[3]), (0, 255));
+    assert!(
+        grey[1] > 120 && grey[2] > 170,
+        "linear light is lighter in sRGB: {grey:?}"
+    );
+    let item = Prepared::new(bytes, &settings(true, false)).expect("re-encoded");
+    assert_eq!(item.mime_type(), "image/jpeg");
+}
+
+/// The size a file declares is the one it is drawn at, read from its header:
+/// turned for the four orientations that lie on their side, and for a file
+/// that is only stripped, whose orientation block stays.
+#[test]
+fn dimensions_are_the_ones_drawn() {
+    for (orientation, drawn) in [
+        (1, (2, 1)),
+        (2, (2, 1)),
+        (3, (2, 1)),
+        (4, (2, 1)),
+        (5, (1, 2)),
+        (6, (1, 2)),
+        (7, (1, 2)),
+        (8, (1, 2)),
+    ] {
+        let mut jpeg = Jpeg::from_bytes(jpeg_fixture().into()).expect("a JPEG");
+        jpeg.set_exif(Some(exif_block(orientation, false).into()));
+        let bytes = jpeg.encoder().bytes().to_vec();
+        assert_eq!(
+            kyubi_media::dimensions(ImageFormat::Jpeg, &bytes),
+            Some(drawn),
+            "orientation {orientation}"
+        );
+        for original_quality in [false, true] {
+            let item =
+                Prepared::new(bytes.clone(), &settings(true, original_quality)).expect("processed");
+            assert_eq!(item.dimensions(), Some(drawn), "orientation {orientation}");
+        }
+    }
+    assert_eq!(
+        kyubi_media::dimensions(ImageFormat::Png, b"no picture"),
+        None
+    );
+    let text = Prepared::new(b"plain text".to_vec(), &settings(true, false)).expect("as it is");
+    assert_eq!(text.dimensions(), None);
+    assert_eq!(text.kept_name("notes.png"), "notes.png");
+}
+
+/// The interface's own pictures are written as PNG, with nothing beside the
+/// pixels.
+#[test]
+fn a_png_written_for_the_interface_is_clean() {
+    let image = prepare(ImageFormat::Jpeg, &jpeg_fixture()).expect("decodes");
     let target = EncodeTarget {
         width: 1,
         height: 2,
         format: OutputFormat::Png,
     };
-    let out = kyubi_media::encode(&prepared, target).expect("encodes");
+    let out = kyubi_media::encode(&image, target).expect("encodes");
     assert!(clean(&inventory(Some(MimeKey::Png), &out)));
 }
 
@@ -505,4 +732,35 @@ fn documents_and_archives_are_inventoried() {
     assert!(matches!(found.sniffed.mime, Some(MimeKey::Zip)));
     assert!(found.inventory.parse_ok);
     assert!(kinds(&found.inventory).contains(&FindingKind::Time));
+}
+
+/// What kyubi reads only a part of is never called clean: a HEIC image with
+/// no EXIF may hold a place in XMP, a PDF without an Info dictionary an
+/// earlier revision with one, and an archive files that name their author.
+/// Each gets an `Unknown` finding for the user to confirm (AT-4 of the
+/// audit of 2026-12-16).
+#[test]
+fn a_partly_read_file_is_asked_about() {
+    use lopdf::{Document, Object, dictionary};
+    let mut document = Document::with_version("1.5");
+    let pages = document.add_object(dictionary! {
+        "Type" => "Pages", "Kids" => Vec::<Object>::new(), "Count" => 0,
+    });
+    let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    document.trailer.set("Root", catalog);
+    let mut pdf = Vec::new();
+    document.save_to(&mut pdf).expect("written");
+
+    let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
+    // A `meta` box without an EXIF item: its handler and an empty item list.
+    heic.extend(b"\0\0\0\x1ameta\0\0\0\0\0\0\0\x0eiinf\0\0\0\0\0\0");
+
+    for (bytes, what) in [(pdf, "a PDF"), (heic, "a HEIC image")] {
+        let found = examine(&bytes).inventory;
+        assert!(found.parse_ok, "{what} reads");
+        let kinds: Vec<FindingKind> = found.findings.iter().map(|f| f.kind).collect();
+        assert!(kinds == [FindingKind::Unknown], "{what}");
+        let (_, asked) = process(&bytes, &settings(true, false)).expect("an answer");
+        assert!(matches!(asked, Outcome::Ask { .. }), "{what}");
+    }
 }

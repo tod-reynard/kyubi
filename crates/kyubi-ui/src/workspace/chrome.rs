@@ -3,7 +3,7 @@
 
 //! What frames the panels
 //! ([design-language.md, Window](../../../../docs/design-language.md#window)):
-//! the window bar, a tab group's tabs, the status line, and the icon
+//! the window bar, a tab group's tabs, and the icon
 //! buttons and key caps they share with the panels. Each button dispatches
 //! a named action that a key also reaches (D25), and says which in its
 //! tooltip.
@@ -15,10 +15,8 @@ use gpui::{
     Styled as _, Window, div, transparent_black,
 };
 use gpui_component::TitleBar;
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
-use kyubi_matrix::account::actor::AccountState;
 
 use super::context_menu::actions::Subject;
 use super::context_menu::{HasMenu as _, side_of};
@@ -26,12 +24,12 @@ use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
 use super::window_buttons::{End, window_buttons};
-use super::{PanelKind, Workspace, node_name, region_name};
+use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
-use crate::accounts::{self, Reader, Text};
+use crate::accounts::{self, Reader};
 use crate::actions::panel::What;
 use crate::actions::{self, Side};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -44,15 +42,37 @@ const BAR_ENDS: f32 = 240.;
 const BAR_FIELD: f32 = 360.;
 /// The height of a tab bar.
 const TAB_BAR: f32 = 32.;
-/// The height of the status line.
-const STATUS_LINE: f32 = 25.;
 
-/// How an account reaches its homeserver, as the status line says it.
-fn network_text(policy: NetworkPolicy) -> &'static str {
-    match policy {
-        NetworkPolicy::Tor | NetworkPolicy::TorExternal => "Tor",
-        NetworkPolicy::Proxy => "proxy",
-        NetworkPolicy::Direct => "direct",
+/// A dot that says a profile in the background has unread mentions. An
+/// element of its own, because it reads the other workspaces, which it can
+/// only once this one's `render` is over.
+#[derive(gpui::IntoElement)]
+struct ElsewhereDot {
+    stage: gpui::WeakEntity<crate::stage::Stage>,
+    tokens: crate::theme::Tokens,
+}
+
+impl gpui::RenderOnce for ElsewhereDot {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl gpui::IntoElement {
+        let elsewhere = self
+            .stage
+            .upgrade()
+            .is_some_and(|stage| stage.read(cx).mentions_elsewhere(cx));
+        div().when(elsewhere, |d| {
+            d.child(
+                div()
+                    .id("bar-profile-elsewhere")
+                    .debug_selector(|| "bar-profile-elsewhere".to_owned())
+                    .role(Role::Status)
+                    .aria_label("Another profile has unread mentions")
+                    .absolute()
+                    .top(scaled(-2.))
+                    .right(scaled(-2.))
+                    .size(scaled(7.))
+                    .rounded_full()
+                    .bg(self.tokens.highlight_badge),
+            )
+        })
     }
 }
 
@@ -122,8 +142,13 @@ impl Workspace {
     /// buttons ([`window_buttons`]) in gpui-component's `TitleBar`, which
     /// moves the window. The field lies over the bar, centred on the window whatever stands at either end.
     pub(super) fn render_window_bar(&self, window: &Window, cx: &App) -> AnyElement {
+        let resting = self.resting;
         let t = &self.tokens;
+        // With no profile connected there is nothing for these to act on.
         let dock = |region: Region, side: Side, which: Icon, label: &'static str| {
+            if resting {
+                return None;
+            }
             let shown = self.layout.dock_visibility(region) != Visibility::Hidden;
             let has_panels = self.layout.root(region).is_some();
             has_panels.then(|| {
@@ -233,7 +258,8 @@ impl Workspace {
                             .text_size(scaled(13.5))
                             .font_weight(FontWeight::BOLD)
                             .child("Kyubi"),
-                    ),
+                    )
+                    .children(self.profile_chip(cx)),
             )
             .child(
                 div()
@@ -249,14 +275,16 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
-                            .child(self.icon_button(
-                                "kyubi.bar.settings".to_owned(),
-                                Icon::Settings,
-                                "Settings",
-                                false,
-                                None,
-                                Box::new(actions::OpenSettings),
-                            ))
+                            .children((!resting).then(|| {
+                                self.icon_button(
+                                    "kyubi.bar.settings".to_owned(),
+                                    Icon::Settings,
+                                    "Settings",
+                                    false,
+                                    None,
+                                    Box::new(actions::OpenSettings),
+                                )
+                            }))
                             .children(dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"))
                             .children(dock(
                                 Region::Bottom,
@@ -283,10 +311,67 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
-                    .child(search)
+                    .children((!resting).then_some(search))
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.)),
             )
             .into_any_element()
+    }
+
+    /// The profile the window shows, by its square and its label: a click
+    /// opens the switcher under it. A dot on the square says that a profile
+    /// in the background has unread mentions. None in a window without a
+    /// stage, or with no profile connected.
+    fn profile_chip(&self, cx: &App) -> Option<AnyElement> {
+        let stage = self.stage.clone().filter(|_| !self.resting)?;
+        let t = self.tokens.clone();
+        let name = self.window_profile().to_owned();
+        let title = crate::stage::title(&name, cx);
+        let action = || Box::new(actions::profile::OpenSwitcher);
+        let tip = self.key_tip(Words::say("Switch profile"), None, action());
+        let open = a11y::click_handler(None, action());
+        let behind = stage.clone();
+        Some(
+            div()
+                .id("bar-profile")
+                .role(Role::Button)
+                .aria_label(format!("Profile {title}"))
+                .debug_selector(|| "bar-profile".to_owned())
+                .pressable("kyubi.bar.profile", move |event, window, cx| {
+                    let shut = behind.upgrade();
+                    if !shut.is_some_and(|stage| stage.read(cx).pressed_shut()) {
+                        open(event, window, cx);
+                    }
+                })
+                .menu_of(Subject::Profile { name: None })
+                .tooltip(tip)
+                .occlude()
+                .cursor_pointer()
+                .h(scaled(25.))
+                .min_w_0()
+                .max_w(scaled(140.))
+                .px(scaled(5.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(6.))
+                .rounded(RADIUS_CONTROL)
+                .hover(|d| d.bg(t.hover))
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .child(crate::stage::mark(&t, &name, &title, 18.))
+                        .child(ElsewhereDot { stage, tokens: t }),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(scaled(12.5))
+                        .child(crate::emoji::text(title)),
+                )
+                .into_any_element(),
+        )
     }
 
     /// A panel's accessible title, which says when it is a preview: the
@@ -322,14 +407,18 @@ impl Workspace {
         match kind {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
+            PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
+            PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
+            PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
             PanelKind::View(_)
-            | PanelKind::Settings(_)
+            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
+            | PanelKind::Search(_, None)
             | PanelKind::Kept(_) => self.title_for(Reader::Eye, panel),
         }
     }
@@ -644,110 +733,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The status line: the focused view, what the last action said or else
-    /// what is focused, the keys that lead on from here, and at the right
-    /// the accounts with how each reaches its server.
-    pub(super) fn render_status_line(&self, status: &Text) -> AnyElement {
-        let t = &self.tokens;
-        let focused = self.layout.focused_panel();
-        let view = self.focused_view_title(focused);
-        let hints = self.frame_keys.hints().iter().map(|(keys, what)| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(5.))
-                .child(self.key_cap(keys))
-                .child(*what)
-        });
-        let networks = self.live_accounts().into_iter().filter_map(|i| {
-            let model = self.accounts.get(i)?;
-            let syncing = model.state == AccountState::Syncing;
-            let text = if syncing {
-                network_text(model.policy)
-            } else {
-                accounts::state_name(model.state)
-            };
-            Some(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(5.))
-                    .child(
-                        self.account_avatar(i, 14., Element::StatusBarAvatar)
-                            .debug_selector(|| format!("status-{i}-avatar")),
-                    )
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_size(scaled(11.))
-                            .text_color(if syncing { t.text_muted } else { t.warning })
-                            .child(text),
-                    ),
-            )
-        });
-        div()
-            .flex_none()
-            .h(scaled(STATUS_LINE))
-            .px(scaled(9.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(12.))
-            .bg(t.background)
-            .border_t_1()
-            .border_color(t.divider)
-            .text_size(scaled(11.5))
-            .text_color(t.text_muted)
-            .child(
-                div()
-                    .flex_none()
-                    .px(scaled(7.))
-                    .py(scaled(1.))
-                    .rounded(scaled(3.))
-                    .bg(t.accent)
-                    .text_color(t.on_accent)
-                    .font_family(MONO)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(scaled(10.5))
-                    .child(view),
-            )
-            .child(
-                div()
-                    .id("status-line")
-                    .role(Role::Status)
-                    .aria_label(status.label.clone())
-                    .accessibility_id("kyubi.status")
-                    .min_w_0()
-                    .truncate()
-                    .text_color(t.text)
-                    .child(crate::emoji::text(status.drawn.clone())),
-            )
-            .children(hints)
-            .child(self.render_announcer())
-            .child(div().flex_1())
-            .children(networks)
-            .into_any_element()
-    }
-
-    /// The focused view's name for the status line.
-    fn focused_view_title(&self, panel: PanelId) -> &'static str {
-        match self.panel_kind(panel) {
-            PanelKind::View(kind) => kind.title(),
-            PanelKind::Timeline(..) => "Timeline",
-            PanelKind::Settings(_) => "Settings",
-            PanelKind::SpaceBrowser(_) => "Space",
-            PanelKind::Thread(..) => "Thread",
-            PanelKind::ThreadList(..) => "Threads",
-            PanelKind::Event(..) => "Message",
-            PanelKind::Members(..) => "Members",
-            PanelKind::Verification(_) => "Verification",
-            PanelKind::Source(..) => "Source",
-            PanelKind::Kept(_) => "Unavailable",
-        }
-    }
-
     /// The colour of a group's frame, as the core decides it (UC-12, D117,
     /// D120): for the focused one of a split centre, the colour of the room
     /// its `active` panel shows, or the theme's accent where it shows none,
@@ -772,9 +757,9 @@ impl Workspace {
             room,
         ) {
             Frame::Clear => transparent_black(),
-            Frame::Accent => quiet_frame(t.border, t.accent),
-            Frame::Neutral => quiet_frame(t.border, t.text),
-            Frame::Identity(seed) => quiet_frame(t.border, t.hashed(seed)),
+            Frame::Accent => quiet_frame(t, t.accent),
+            Frame::Neutral => quiet_frame(t, t.text),
+            Frame::Identity(seed) => quiet_frame(t, t.hashed(seed)),
         }
     }
 }

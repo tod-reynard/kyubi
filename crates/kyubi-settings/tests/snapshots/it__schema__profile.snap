@@ -36,6 +36,31 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.contrast": {
+      "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "type": "string",
+      "enum": [
+        "system",
+        "normal",
+        "high"
+      ],
+      "enumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "markdownEnumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "title": "Contrast",
+      "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.emoji": {
       "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
       "type": "string",
@@ -447,6 +472,46 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.accounts": {
+      "type": "boolean",
+      "title": "Show accounts",
+      "description": "Each account, with its state when it is not connected.",
+      "markdownDescription": "Each account, with its state when it is not connected.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keep_messages": {
+      "type": "boolean",
+      "title": "Keep messages",
+      "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keys": {
+      "type": "boolean",
+      "title": "Show keys",
+      "description": "A few keys that lead on from where the keyboard is.",
+      "markdownDescription": "A few keys that lead on from where the keyboard is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.shown": {
+      "type": "boolean",
+      "title": "Show the status bar",
+      "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.zoom": {
       "type": "integer",
       "minimum": 50,
@@ -455,6 +520,65 @@ expression: s
       "description": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
       "markdownDescription": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
       "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "broadcast.confirm_accounts": {
+      "description": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+      "type": "string",
+      "enum": [
+        "ask",
+        "allow"
+      ],
+      "enumDescriptions": [
+        "Ask, naming each account.",
+        "Send without asking."
+      ],
+      "markdownEnumDescriptions": [
+        "Ask, naming each account.",
+        "Send without asking."
+      ],
+      "title": "Ask before sending through several accounts",
+      "markdownDescription": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+      "default": "ask",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "ask",
+          "allow"
+        ]
+      }
+    },
+    "broadcast.preselect": {
+      "description": "Which rooms are ticked when you choose the rooms to send to.",
+      "type": "string",
+      "enum": [
+        "room",
+        "group",
+        "shown",
+        "open"
+      ],
+      "enumDescriptions": [
+        "The room or thread you are writing in.",
+        "Every room and thread open in the same tab group.",
+        "The room or thread each tab group shows.",
+        "Every room and thread open in the window."
+      ],
+      "markdownEnumDescriptions": [
+        "The room or thread you are writing in.",
+        "Every room and thread open in the same tab group.",
+        "The room or thread each tab group shows.",
+        "Every room and thread open in the window."
+      ],
+      "title": "Rooms ticked at first",
+      "markdownDescription": "Which rooms are ticked when you choose the rooms to send to.",
+      "default": "room",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -493,6 +617,57 @@ expression: s
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "composer.paste_check": {
+      "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+      "type": "string",
+      "enum": [
+        "other-account",
+        "other-profile",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Text copied as any other account.",
+        "Text copied as an account of another profile.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Text copied as any other account.",
+        "Text copied as an account of another profile.",
+        "None."
+      ],
+      "title": "Ask before pasting from another account",
+      "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+      "default": "other-profile",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "other-account",
+          "other-profile",
+          "never"
+        ]
+      }
+    },
+    "composer.read_only": {
+      "type": "boolean",
+      "title": "Read-only",
+      "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+      "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "composer.send_key": {
       "description": "The key that sends the message you are writing.",
@@ -771,6 +946,38 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "network.default_policy": {
+      "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+      "type": "string",
+      "enum": [
+        "direct",
+        "tor",
+        "tor-external",
+        "proxy"
+      ],
+      "enumDescriptions": [
+        "Directly: the servers see this computer's IP address.",
+        "Through the Tor client that comes with kyubi.",
+        "Through a Tor client you run yourself.",
+        "Through a SOCKS5 or HTTP proxy."
+      ],
+      "markdownEnumDescriptions": [
+        "Directly: the servers see this computer's IP address.",
+        "Through the Tor client that comes with kyubi.",
+        "Through a Tor client you run yourself.",
+        "Through a SOCKS5 or HTTP proxy."
+      ],
+      "title": "Connection of new accounts",
+      "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+      "default": "direct",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "network.direct.ipv4_only": {
       "type": "boolean",
       "title": "Connect over IPv4 only",
@@ -885,6 +1092,148 @@ expression: s
       "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
       "default": false,
       "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_days": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "description": "A day of the week, for the quiet hours.",
+        "oneOf": [
+          {
+            "description": "Monday.",
+            "type": "string",
+            "const": "monday"
+          },
+          {
+            "description": "Tuesday.",
+            "type": "string",
+            "const": "tuesday"
+          },
+          {
+            "description": "Wednesday.",
+            "type": "string",
+            "const": "wednesday"
+          },
+          {
+            "description": "Thursday.",
+            "type": "string",
+            "const": "thursday"
+          },
+          {
+            "description": "Friday.",
+            "type": "string",
+            "const": "friday"
+          },
+          {
+            "description": "Saturday.",
+            "type": "string",
+            "const": "saturday"
+          },
+          {
+            "description": "Sunday.",
+            "type": "string",
+            "const": "sunday"
+          }
+        ]
+      },
+      "title": "Days quiet hours begin on",
+      "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+      "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+      "default": [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_from": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "title": "Quiet from",
+      "description": "When the quiet hours begin, as a time of day such as 22:00.",
+      "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+      "default": "22:00",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_hours": {
+      "type": "boolean",
+      "title": "Quiet hours",
+      "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+      "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_to": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "title": "Quiet until",
+      "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+      "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+      "default": "08:00",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_whole_days": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "description": "A day of the week, for the quiet hours.",
+        "oneOf": [
+          {
+            "description": "Monday.",
+            "type": "string",
+            "const": "monday"
+          },
+          {
+            "description": "Tuesday.",
+            "type": "string",
+            "const": "tuesday"
+          },
+          {
+            "description": "Wednesday.",
+            "type": "string",
+            "const": "wednesday"
+          },
+          {
+            "description": "Thursday.",
+            "type": "string",
+            "const": "thursday"
+          },
+          {
+            "description": "Friday.",
+            "type": "string",
+            "const": "friday"
+          },
+          {
+            "description": "Saturday.",
+            "type": "string",
+            "const": "saturday"
+          },
+          {
+            "description": "Sunday.",
+            "type": "string",
+            "const": "sunday"
+          }
+        ]
+      },
+      "title": "Days that are quiet throughout",
+      "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+      "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+      "default": [],
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -1167,6 +1516,22 @@ expression: s
         "safe": true
       }
     },
+    "privacy.timing.within_profile": {
+      "type": "boolean",
+      "title": "Delay each account in a profile",
+      "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send typing notices",
@@ -1201,6 +1566,17 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": false
       }
+    },
+    "profile.label": {
+      "type": "string",
+      "maxLength": 64,
+      "title": "Profile label",
+      "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "timeline.event_visibility": {
       "type": "object",
@@ -1311,6 +1687,31 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "contrast": {
+          "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "type": "string",
+          "enum": [
+            "system",
+            "normal",
+            "high"
+          ],
+          "enumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "markdownEnumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "title": "Contrast",
+          "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "emoji": {
           "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
           "type": "string",
@@ -1722,6 +2123,46 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.accounts": {
+          "type": "boolean",
+          "title": "Show accounts",
+          "description": "Each account, with its state when it is not connected.",
+          "markdownDescription": "Each account, with its state when it is not connected.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keep_messages": {
+          "type": "boolean",
+          "title": "Keep messages",
+          "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keys": {
+          "type": "boolean",
+          "title": "Show keys",
+          "description": "A few keys that lead on from where the keyboard is.",
+          "markdownDescription": "A few keys that lead on from where the keyboard is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.shown": {
+          "type": "boolean",
+          "title": "Show the status bar",
+          "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -2059,6 +2500,117 @@ expression: s
             }
           },
           "additionalProperties": false
+        },
+        "status_bar": {
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": "boolean",
+              "title": "Show accounts",
+              "description": "Each account, with its state when it is not connected.",
+              "markdownDescription": "Each account, with its state when it is not connected.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keep_messages": {
+              "type": "boolean",
+              "title": "Keep messages",
+              "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keys": {
+              "type": "boolean",
+              "title": "Show keys",
+              "description": "A few keys that lead on from where the keyboard is.",
+              "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shown": {
+              "type": "boolean",
+              "title": "Show the status bar",
+              "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "broadcast": {
+      "type": "object",
+      "properties": {
+        "confirm_accounts": {
+          "description": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Ask, naming each account.",
+            "Send without asking."
+          ],
+          "markdownEnumDescriptions": [
+            "Ask, naming each account.",
+            "Send without asking."
+          ],
+          "title": "Ask before sending through several accounts",
+          "markdownDescription": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+          "default": "ask",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "ask",
+              "allow"
+            ]
+          }
+        },
+        "preselect": {
+          "description": "Which rooms are ticked when you choose the rooms to send to.",
+          "type": "string",
+          "enum": [
+            "room",
+            "group",
+            "shown",
+            "open"
+          ],
+          "enumDescriptions": [
+            "The room or thread you are writing in.",
+            "Every room and thread open in the same tab group.",
+            "The room or thread each tab group shows.",
+            "Every room and thread open in the window."
+          ],
+          "markdownEnumDescriptions": [
+            "The room or thread you are writing in.",
+            "Every room and thread open in the same tab group.",
+            "The room or thread each tab group shows.",
+            "Every room and thread open in the window."
+          ],
+          "title": "Rooms ticked at first",
+          "markdownDescription": "Which rooms are ticked when you choose the rooms to send to.",
+          "default": "room",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -2100,6 +2652,57 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "paste_check": {
+          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "type": "string",
+          "enum": [
+            "other-account",
+            "other-profile",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "title": "Ask before pasting from another account",
+          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "default": "other-profile",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "other-account",
+              "other-profile",
+              "never"
+            ]
+          }
+        },
+        "read_only": {
+          "type": "boolean",
+          "title": "Read-only",
+          "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "send_key": {
           "description": "The key that sends the message you are writing.",
@@ -2481,6 +3084,38 @@ expression: s
     "network": {
       "type": "object",
       "properties": {
+        "default_policy": {
+          "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+          "type": "string",
+          "enum": [
+            "direct",
+            "tor",
+            "tor-external",
+            "proxy"
+          ],
+          "enumDescriptions": [
+            "Directly: the servers see this computer's IP address.",
+            "Through the Tor client that comes with kyubi.",
+            "Through a Tor client you run yourself.",
+            "Through a SOCKS5 or HTTP proxy."
+          ],
+          "markdownEnumDescriptions": [
+            "Directly: the servers see this computer's IP address.",
+            "Through the Tor client that comes with kyubi.",
+            "Through a Tor client you run yourself.",
+            "Through a SOCKS5 or HTTP proxy."
+          ],
+          "title": "Connection of new accounts",
+          "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+          "default": "direct",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
         "direct.ipv4_only": {
           "type": "boolean",
           "title": "Connect over IPv4 only",
@@ -2624,6 +3259,148 @@ expression: s
           "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
           "default": false,
           "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days quiet hours begin on",
+          "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "default": [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_from": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet from",
+          "description": "When the quiet hours begin, as a time of day such as 22:00.",
+          "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+          "default": "22:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_hours": {
+          "type": "boolean",
+          "title": "Quiet hours",
+          "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_to": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet until",
+          "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "default": "08:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_whole_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days that are quiet throughout",
+          "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "default": [],
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -2903,6 +3680,22 @@ expression: s
           "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
           "default": "(platform)",
           "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
+        "timing.within_profile": {
+          "type": "boolean",
+          "title": "Delay each account in a profile",
+          "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -3233,6 +4026,28 @@ expression: s
           },
           "additionalProperties": false
         },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "within_profile": {
+              "type": "boolean",
+              "title": "Delay each account in a profile",
+              "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "typing": {
           "type": "object",
           "properties": {
@@ -3279,6 +4094,23 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 64,
+          "title": "Profile label",
+          "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -3401,6 +4233,57 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "composer.paste_check": {
+          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "type": "string",
+          "enum": [
+            "other-account",
+            "other-profile",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "title": "Ask before pasting from another account",
+          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "default": "other-profile",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "other-account",
+              "other-profile",
+              "never"
+            ]
+          }
+        },
+        "composer.read_only": {
+          "type": "boolean",
+          "title": "Read-only",
+          "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "composer.send_key": {
           "description": "The key that sends the message you are writing.",
@@ -3560,6 +4443,148 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "notifications.quiet_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days quiet hours begin on",
+          "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "default": [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.quiet_from": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet from",
+          "description": "When the quiet hours begin, as a time of day such as 22:00.",
+          "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+          "default": "22:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.quiet_hours": {
+          "type": "boolean",
+          "title": "Quiet hours",
+          "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.quiet_to": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet until",
+          "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "default": "08:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.quiet_whole_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days that are quiet throughout",
+          "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "default": [],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
@@ -3905,6 +4930,57 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "paste_check": {
+              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "type": "string",
+              "enum": [
+                "other-account",
+                "other-profile",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Text copied as any other account.",
+                "Text copied as an account of another profile.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Text copied as any other account.",
+                "Text copied as an account of another profile.",
+                "None."
+              ],
+              "title": "Ask before pasting from another account",
+              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "default": "other-profile",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "other-account",
+                  "other-profile",
+                  "never"
+                ]
+              }
+            },
+            "read_only": {
+              "type": "boolean",
+              "title": "Read-only",
+              "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+              "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "send_key": {
               "description": "The key that sends the message you are writing.",
               "type": "string",
@@ -4126,6 +5202,148 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
+            },
+            "quiet_days": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "description": "A day of the week, for the quiet hours.",
+                "oneOf": [
+                  {
+                    "description": "Monday.",
+                    "type": "string",
+                    "const": "monday"
+                  },
+                  {
+                    "description": "Tuesday.",
+                    "type": "string",
+                    "const": "tuesday"
+                  },
+                  {
+                    "description": "Wednesday.",
+                    "type": "string",
+                    "const": "wednesday"
+                  },
+                  {
+                    "description": "Thursday.",
+                    "type": "string",
+                    "const": "thursday"
+                  },
+                  {
+                    "description": "Friday.",
+                    "type": "string",
+                    "const": "friday"
+                  },
+                  {
+                    "description": "Saturday.",
+                    "type": "string",
+                    "const": "saturday"
+                  },
+                  {
+                    "description": "Sunday.",
+                    "type": "string",
+                    "const": "sunday"
+                  }
+                ]
+              },
+              "title": "Days quiet hours begin on",
+              "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+              "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+              "default": [
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "quiet_from": {
+              "type": "string",
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "title": "Quiet from",
+              "description": "When the quiet hours begin, as a time of day such as 22:00.",
+              "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+              "default": "22:00",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "quiet_hours": {
+              "type": "boolean",
+              "title": "Quiet hours",
+              "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+              "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "quiet_to": {
+              "type": "string",
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "title": "Quiet until",
+              "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+              "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+              "default": "08:00",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "quiet_whole_days": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "description": "A day of the week, for the quiet hours.",
+                "oneOf": [
+                  {
+                    "description": "Monday.",
+                    "type": "string",
+                    "const": "monday"
+                  },
+                  {
+                    "description": "Tuesday.",
+                    "type": "string",
+                    "const": "tuesday"
+                  },
+                  {
+                    "description": "Wednesday.",
+                    "type": "string",
+                    "const": "wednesday"
+                  },
+                  {
+                    "description": "Thursday.",
+                    "type": "string",
+                    "const": "thursday"
+                  },
+                  {
+                    "description": "Friday.",
+                    "type": "string",
+                    "const": "friday"
+                  },
+                  {
+                    "description": "Saturday.",
+                    "type": "string",
+                    "const": "saturday"
+                  },
+                  {
+                    "description": "Sunday.",
+                    "type": "string",
+                    "const": "sunday"
+                  }
+                ]
+              },
+              "title": "Days that are quiet throughout",
+              "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+              "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+              "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "additionalProperties": false

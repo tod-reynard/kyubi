@@ -650,6 +650,8 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             image: None,
             file: None,
             utd: None,
+            replaces: kyubi_matrix::account::edits::Replaces::Nothing,
+            unsent: None,
         }))
     };
     let mut red = sent_by(1, Some("Carol"), "@carol:example.org");

@@ -331,8 +331,8 @@ The decisions are in
 - **Blocking work.** Argon2id passphrase stretching
   ([D14](../architecture.md#decision-records)) and keyring calls go
   through `spawn_blocking` on the account's actor. CPU batches with no
-  tokio dependency (image decoding, search indexing, validating a large
-  file) run on GPUI's background executor.
+  tokio dependency (image decoding, validating a large file) run on
+  GPUI's background executor.
 - **Timing between accounts**
   ([D11](../architecture.md#decision-records), proposed;
   [accounts-and-crypto.md](../accounts-and-crypto.md#timing-linkage-d11)).
@@ -697,7 +697,10 @@ Each sanctioned function carries
   socket only to an allowlisted loopback backend, and the
   fault-injecting relay's `connect` in `kyubi-e2e-peer/src/relay.rs`
   (M5, 2026-12-02), which opens one only to the loopback harness
-  homeserver.
+  homeserver, and the `visit` of `kyubi-matrix/tests/adding.rs`, the
+  `open` of `kyubi-net/tests/loopback.rs` (2026-12-22), a test's
+  browser, which opens one only to the loopback listener of the login
+  under test.
 - **Blocking waits with no executor**: `std::thread::sleep` in
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in

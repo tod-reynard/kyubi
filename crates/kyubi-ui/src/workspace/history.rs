@@ -90,21 +90,27 @@ impl Workspace {
     /// drop the dialog of a preview it replaces. The account manager's
     /// dialogs are not counted: what is typed in them does not keep that
     /// view in place (D205).
-    fn holds_the_keys(&self) -> bool {
+    pub(super) fn holds_the_keys(&self) -> bool {
         let panel = self.layout.focused_panel().raw();
         self.palette.is_some()
             || self.menu.is_some()
             || self.viewer.is_some()
             || self.room_picker.is_some()
+            || self.broadcasts.takes_keys()
             || self.hints.running()
             || self.navigator.create.is_some()
             || self.editors.get(&panel).is_some_and(EditorState::choosing)
+            || self.asks_room_reset(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.poll_dialogs.dialogs.contains_key(&panel)
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
+            || (self.inbox.asking.is_some()
+                && self.panel_kind(self.layout.focused_panel())
+                    == PanelKind::View(ViewKind::Notifications))
+            || self.edits.is_asking(panel)
     }
 
     /// An element without size that has the mouse's side buttons go back and

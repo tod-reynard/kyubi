@@ -23,7 +23,11 @@
 //!    the service again if `restart_due` says so for the state the account
 //!    holds then ([`super::Actor::restart_if_due`]).
 //!
-//! The timer lives in the command loop, which ends before the service is
+//! 5. While a reset of the identity offers new keys, sync rests, and a start
+//!    that comes due waits for the end of that call
+//!    ([`super::Actor::resume_sync`]).
+//!
+//! The timer and that end live in the command loop, which ends before the service is
 //! stopped at shutdown, so no start follows a stop. A start always starts
 //! the account's own `SyncService` on its own `Client`: it builds nothing
 //! and changes no route (D6).
@@ -31,7 +35,7 @@
 use std::pin::Pin;
 use std::time::Duration;
 
-use kyubi_core::account_state::SyncReport;
+use kyubi_core::account_state::{AccountState, SyncReport};
 use kyubi_core::notify::ListState;
 use kyubi_core::sync_restart::{
     RESTART_BOUNDS, RestartBounds, RestartPlan, Restarts, after_report, after_response, after_wake,
@@ -119,7 +123,29 @@ impl super::Actor {
     pub(super) async fn restart_if_due(&mut self) {
         let state = self.state.get();
         if kyubi_core::sync_restart::restart_due(state) {
+            // Sync rests: it starts when the call it rests for has ended.
+            if let Some(starts) = &mut self.sync_rests {
+                *starts = true;
+                return;
+            }
             tracing::info!(name: log_events::ACCOUNT_SYNC_RESTARTED, state = super::state_name(state));
+            self.sync.start().await;
+        }
+    }
+}
+
+impl super::Actor {
+    /// Starts sync again after it rested while a reset offered new keys to
+    /// the server (`super::super::identity_reset::carry_out`), if it ran
+    /// before or a start came due meanwhile, and the account may still be
+    /// started (SY-5) or waits for its first response. Resting changes no
+    /// state: the service's `Idle` leaves it as it was.
+    pub(super) async fn resume_sync(&mut self) {
+        let starts = self.sync_rests.take() == Some(true);
+        let state = self.state.get();
+        if starts
+            && (kyubi_core::sync_restart::restart_due(state) || state == AccountState::Starting)
+        {
             self.sync.start().await;
         }
     }
@@ -136,6 +162,6 @@ pub(super) async fn due(timer: &mut Option<Pin<Box<Sleep>>>) {
 /// A fresh seed from the OS for one delay (D11), or none when the OS gives
 /// no randomness: the core then takes the longest delay of the window, and
 /// no fixed seed stands in.
-fn seed() -> Option<u64> {
+pub(super) fn seed() -> Option<u64> {
     crate::storage::keys::random_seed().ok()
 }

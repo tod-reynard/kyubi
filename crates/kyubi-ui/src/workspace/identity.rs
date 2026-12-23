@@ -19,6 +19,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::{FocusBorder, IdentityColours};
 
 use super::Workspace;
+use crate::theme::Tokens;
 
 /// One element that names an account, a room or a space, and can take its
 /// identity colour (D116). Each is one switch of
@@ -190,12 +191,12 @@ pub(super) const FRAME_WEIGHT: f32 = 0.4;
 /// The focused panel's frame in `colour`, the room's, the accent or the
 /// text as the core's rule picks it (UC-12, D117), mixed `FRAME_WEIGHT`
 /// into the theme's ordinary `border` so that it reads as a quiet edge
-/// (D141). The mix is GPUI's own source-over blend of a fixed weight and
+/// (D141), and in full in a high-contrast theme (D400). The mix is GPUI's own source-over blend of a fixed weight and
 /// decides nothing, so it stays here with the drawing rather than in the
 /// core (D15's rendering class); which colour it mixes is the core's.
-pub(super) fn quiet_frame(border: Hsla, colour: Hsla) -> Hsla {
-    border.blend(Hsla {
-        a: FRAME_WEIGHT,
+pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
+    t.border.blend(Hsla {
+        a: if t.high_contrast { 1. } else { FRAME_WEIGHT },
         ..colour
     })
 }

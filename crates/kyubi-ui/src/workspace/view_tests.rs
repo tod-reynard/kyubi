@@ -154,6 +154,8 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         rooms: eyeball_im::Vector::new(),
         timelines: std::collections::HashMap::new(),
         typing: std::collections::HashMap::new(),
+        redact_rights: std::collections::HashMap::new(),
+        held: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
@@ -217,6 +219,7 @@ pub(super) fn workspace_in(
         }
     });
     cx.run_until_parked();
+    super::contract_tests::hold(&workspace, cx);
     (workspace, cx)
 }
 
@@ -1207,12 +1210,15 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
     let facts = |event: u64| NotifyFacts {
         room: RoomKey(1),
         event: SharedEvent { room: 1, id: event },
+        at: 0,
+        root: None,
         sender: 500,
         encrypted: false,
         push_notify: true,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
+        sender_named: true,
         body: "a message".to_owned(),
         html: None,
         settings: NotifySettings {
@@ -1227,6 +1233,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
             do_not_disturb: false,
         },
         own: vec![900],
+        hours: super::quiet::NO_HOURS,
     };
     let label = |_: usize| AccountNames {
         drawn: None,
@@ -1234,7 +1241,10 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
     };
     let post = |cx: &mut VisualTestContext, event: u64| {
         workspace.update(cx, |ws, cx| {
-            ws.notifier.post(1, 0, &facts(event), &label, cx).is_some()
+            let facts = facts(event);
+            let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
+            let posted = ws.notifier.post((1, 0), 0, &facts, &quiet, &label, cx);
+            posted.is_some_and(|posted| posted.is_ok())
         })
     };
 
@@ -1862,6 +1872,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// A read-only room's notice and the question before a paste as another
+/// account (`view_tests/wrong_account.rs`, D350, D351).
+mod wrong_account;
+
 /// Links, spoilers and `details` in thread and event panels
 /// (`view_tests/panel_links.rs`).
 mod panel_links;
@@ -1880,6 +1894,9 @@ mod previews;
 
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+
+/// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
+mod attaching;
 
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
@@ -1908,12 +1925,20 @@ mod focused;
 /// The Features view (`view_tests/features.rs`).
 mod features;
 
+/// The inbox (`view_tests/inbox.rs`, D430).
+mod inbox;
+
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).
 mod log_view;
 /// The new-tab panel and what the split keys open (`view_tests/new_tab.rs`).
 mod new_tab;
 mod settings;
+/// The status bar (`view_tests/status_bar.rs`, D420).
+mod status_bar;
+
+/// The search view and the room info view.
+mod search;
 
 /// The quick switcher (`view_tests/switcher.rs`, D370).
 mod switcher;
@@ -1938,15 +1963,34 @@ mod timeline_look;
 
 /// A timeline row's notes as icons before its time, the time last in
 /// every row kind (D138) (`view_tests/row_notes.rs`).
-mod row_notes;
+pub(super) mod row_notes;
+
+/// Forwarding a message to another room (D252) (`view_tests/forward.rs`).
+mod forward;
+
+/// Editing and deleting messages from a timeline and a thread panel (D250)
+/// (`view_tests/message_edit.rs`).
+mod message_edit;
 
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
+mod require_tor;
+
+/// What the announcer says of a failed send and of a lost Tor connection
+/// (`view_tests/announcements.rs`).
+mod announcements;
 
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
+
+/// Sending to several rooms: the picker, the question, the run and what a
+/// failed send leaves (`view_tests/broadcast.rs`).
+mod broadcast;
+
+/// The jump to the first unread message (`unread.rs`).
+mod unread;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
@@ -2007,6 +2051,7 @@ mod probe {
         name: "probe",
         usage: "/probe <n>",
         summary: "Record where the probe ran",
+        keeps_draft: false,
         parse,
     }];
 
@@ -3263,6 +3308,9 @@ struct Reviewing {
     parse_ok: bool,
     /// The room's attachment settings the actor reports.
     room: RoomAttachments,
+    /// Whether a send that the user has not confirmed is refused until they
+    /// do.
+    asks: bool,
     seen: Arc<Attachments>,
 }
 
@@ -3274,6 +3322,7 @@ impl AccountHandle for Reviewing {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
         use kyubi_matrix::account::attachments::{Done, Review};
+        use kyubi_matrix::account::previews::PreviewPixels;
         let room = self.room;
         match command {
             Command::PrepareAttachment {
@@ -3311,18 +3360,37 @@ impl AccountHandle for Reviewing {
                         Vec::new()
                     },
                     parse_ok: self.parse_ok,
+                    name: attachment.name,
                     len: attachment.bytes.len(),
+                    dimensions: self.parse_ok.then_some((1200, 800)),
+                    animated: false,
+                    picture: self.parse_ok.then(|| {
+                        Arc::new(PreviewPixels {
+                            width: 3,
+                            height: 2,
+                            rgba: vec![255; 24],
+                        })
+                    }),
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
                 };
                 let _answered = done.send(Ok(review));
             }
-            Command::SendAttachment { send, done, .. } => {
+            Command::SendAttachment {
+                send_as,
+                send,
+                done,
+                ..
+            } => {
                 if let Ok(mut sent) = self.seen.sent.lock() {
                     sent.push(send);
                 }
-                let _answered = done.send(Ok(()));
+                let _answered = done.send(if self.asks && send_as.confirmed_for.is_none() {
+                    Err(SendError::ConfirmSend)
+                } else {
+                    Ok(())
+                });
             }
             Command::DiscardAttachment { item } => {
                 if let Ok(mut discarded) = self.seen.discarded.lock() {
@@ -3339,16 +3407,15 @@ impl AccountHandle for Reviewing {
     }
 }
 
-/// The review dialog shows the name, `body` and `filename` the core's
-/// `outbound_name` and `body_and_filename` give for its inputs (AT-7), and
-/// sends what the user chose through its actions: the caption, the kept
+/// The review dialog shows the name the core's `outbound_name` gives for its
+/// inputs (AT-7), and sends what the user chose through its actions: the caption, the kept
 /// name and the confirmation of every finding. Asking for original quality
 /// runs the step again with the item discarded first. The snapshot gives
 /// the neutral name only, never the original one.
 #[gpui::test]
 fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
     use super::attachment_review::actions as review;
-    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, body_and_filename, outbound_name};
+    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, outbound_name};
     let original = "IMG_20010203_040506.jpg";
     let sniffed = Sniffed {
         stem: Stem::Image,
@@ -3359,6 +3426,7 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         acct: AcctId::new_random(),
         parse_ok: true,
         room: RoomAttachments::DEFAULTS,
+        asks: false,
         seen: Arc::clone(&seen),
     });
     let (workspace, cx) = workspace(cx, handle);
@@ -3378,15 +3446,14 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     });
     cx.run_until_parked();
     let shown =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_shown(panel, cx));
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_shown(panel));
     let snap =
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
 
-    let (body, filename) = body_and_filename(None, false, sniffed, original);
     assert_eq!(
         shown(cx),
-        Some((outbound_name(false, sniffed, original), body, filename)),
-        "the core's names, before any choice"
+        Some(outbound_name(false, sniffed, original)),
+        "the core's name, before any choice"
     );
     let first = snap(cx).expect("the dialog is open");
     assert_eq!(first.stage, "ready");
@@ -3414,11 +3481,10 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     cx.dispatch_action(review::ToggleKeepName);
     cx.dispatch_action(review::ConfirmFindings);
     cx.run_until_parked();
-    let (body, filename) = body_and_filename(Some("Holiday"), true, sniffed, original);
     assert_eq!(
         shown(cx),
-        Some((outbound_name(true, sniffed, original), body, filename)),
-        "the core's names, with the caption and the kept name"
+        Some(outbound_name(true, sniffed, original)),
+        "the core's name, with the name kept"
     );
     let chosen = snap(cx).expect("the dialog is open");
     assert_eq!(
@@ -3442,6 +3508,61 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     assert_eq!(snap(cx), None, "queued: the dialog closed");
 }
 
+/// Where the room asks before each send, the question about an attachment
+/// has the keys although the dialog is still open: `enter` sends, and
+/// `escape` drops the question and not the file.
+#[gpui::test]
+fn the_question_before_an_attachment_is_answered_by_key(cx: &mut TestAppContext) {
+    use super::attachment_review::actions as review;
+    let seen = Arc::new(Attachments::default());
+    let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
+        acct: AcctId::new_random(),
+        parse_ok: true,
+        room: RoomAttachments::DEFAULTS,
+        asks: true,
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_review(panel, vec![0xff, 0xd8], "a.jpg".to_owned(), window, cx);
+    });
+    cx.run_until_parked();
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let ui = ws.timeline_ui.get(&panel);
+            let asked = ui.is_some_and(|ui| ui.send_confirm.is_some());
+            (asked, ws.review_snap(panel, cx).is_some())
+        })
+    };
+    let sends = || seen.sent.lock().expect("sent").len();
+    cx.dispatch_action(review::ConfirmFindings);
+    cx.simulate_input("Holiday");
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    assert_eq!((state(cx), sends()), ((true, true), 1), "it asks");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!((state(cx), sends()), ((false, true), 1), "the file stays");
+
+    cx.dispatch_action(review::Send);
+    cx.run_until_parked();
+    assert_eq!((state(cx), sends()), ((true, true), 2));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!((state(cx), sends()), ((false, false), 3), "sent");
+    let sent = seen.sent.lock().expect("sent");
+    assert_eq!(
+        sent.last().and_then(|s| s.caption.as_deref()),
+        Some("Holiday")
+    );
+}
+
 /// The dialog's two toggles start from the room's
 /// `privacy.attachments.original_quality` and `.keep_filenames` as the
 /// actor read them, and the user's choice, once made, is sent as such.
@@ -3457,6 +3578,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
             keep_filenames: true,
             ..RoomAttachments::DEFAULTS
         },
+        asks: false,
         seen: Arc::clone(&seen),
     });
     let (workspace, cx) = workspace(cx, handle);
@@ -3509,6 +3631,7 @@ fn a_failed_parse_is_not_sent(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         parse_ok: false,
         room: RoomAttachments::DEFAULTS,
+        asks: false,
         seen: Arc::clone(&seen),
     });
     let (workspace, cx) = workspace(cx, handle);
