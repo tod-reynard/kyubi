@@ -26,7 +26,7 @@ use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
 #[cfg(verus_only)]
-use super::reshape::{lemma_removal_split, nodes_after_removal};
+use super::reshape::{lemma_removal_dom, lemma_removal_split, nodes_after_removal};
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
@@ -853,7 +853,30 @@ impl Arena {
             }
         }
         match self.close_listed(&victims, true, next_panel, start_key) {
-            Ok(next2) => Ok(next2),
+            Ok(next2) => {
+                proof {
+                    let t = choose|t: CloseTrace| #[trigger]
+                        shapes_in_order(
+                            t,
+                            m,
+                            self@,
+                            victims@,
+                            next_panel as nat,
+                            next2 as nat,
+                            start_key,
+                        );
+                    lemma_shape_frame(
+                        t,
+                        m,
+                        self@,
+                        victims@,
+                        next_panel as nat,
+                        next2 as nat,
+                        start_key,
+                    );
+                }
+                Ok(next2)
+            },
             Err(e) => {
                 proof {
                     let gs = choose|gs: Seq<NodeId>| #[trigger]
@@ -956,14 +979,7 @@ impl Arena {
         let unzoomed = !blank && self.zoomed().is_none();
         proof {
             reveal(LayoutModel::links_wf);
-            assert(marks_stay(m, m)) by {
-                reveal(LayoutModel::marks_wf);
-                assert forall|q: PanelId| #[trigger]
-                    m.info.contains_key(q) && m.info.contains_key(q) implies m.info[q].opened_by
-                    == mark_left(m.info[q].opened_by, m) by {
-                    assert(m.mark_ok(q));
-                }
-            }
+            lemma_closes_leave_self(m);
             assert(links_survive(m, m)) by {
                 assert forall|from: PanelId, to: NodeId| #[trigger]
                     m.links.contains(Link::Target { from, to }) implies m.is_group(to) by {
@@ -990,6 +1006,18 @@ impl Arena {
                     np as nat,
                     start_key,
                 ),
+                blank ==> shapes_upto(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ),
+                closes_leave(m, self@),
+                only_shrinks(m, self@),
                 self.aged(*old(self)),
                 m == old(self)@,
                 k <= victims@.len(),
@@ -1013,7 +1041,6 @@ impl Arena {
                 survivors_stay(m, self@),
                 self@.dock_size == m.dock_size,
                 blank ==> centre_kept(m, self@),
-                blank ==> marks_stay(m, self@),
                 blank ==> blanked_upto(m, victims@, k as int, blanked) && np == next_panel
                     + blanked.len(),
                 !blank ==> np <= next_panel + 1,
@@ -1072,6 +1099,10 @@ impl Arena {
             if in_place {
                 match self.blank_op(p, np, start_key) {
                     Ok(_s) => {
+                        proof {
+                            step_start = Some(_s);
+                            lemma_blank_leaves(c, self@, p, np as nat, start_key, _s);
+                        }
                         np += 1;
                     },
                     Err(e) => {
@@ -1132,6 +1163,9 @@ impl Arena {
                                     out.start,
                                 );
                             }
+                        }
+                        proof {
+                            lemma_a_close_leaves(c, self@, p, np as nat, start_key, out.start);
                         }
                         if out.start.is_some() {
                             np += 1;
@@ -1205,15 +1239,7 @@ impl Arena {
                 assert(survivors_stay(m, c2));
                 assert(groups_stable(m, c2));
                 assert(blank ==> centre_kept(m, c2));
-                if blank {
-                    assert forall|q: PanelId|
-                        m.info.contains_key(q) && c2.info.contains_key(
-                            q,
-                        ) implies #[trigger] c.info.contains_key(q) by {
-                        assert((q.spec_raw() as nat) < next_panel as nat);
-                    }
-                    lemma_marks_stay_trans(m, c, c2);
-                }
+                lemma_closes_leave_trans(m, c, c2);
             }
             let ghost c1 = self@;
             if let Some((s, ws)) = rest {
@@ -1265,6 +1291,20 @@ impl Arena {
                         start_key,
                         step_start,
                     );
+                } else {
+                    t =
+                    lemma_shape_push(
+                        t,
+                        m,
+                        c,
+                        self@,
+                        victims@,
+                        k as int,
+                        next_panel as nat,
+                        np0,
+                        start_key,
+                        step_start,
+                    );
                 }
             }
             k += 1;
@@ -1278,6 +1318,16 @@ impl Arena {
             }
             if !blank {
                 assert(prunes_in_order(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ));
+            } else {
+                assert(shapes_in_order(
                     t,
                     m,
                     self@,
@@ -1497,6 +1547,320 @@ pub(crate) proof fn lemma_made_start(
     assert(!empties_group(c, p));
 }
 
+/// LT-37: a blanked panel leaves the rest alone, as a close does.
+proof fn lemma_blank_leaves(
+    c: LayoutModel,
+    c2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    key: ContextKey,
+    s: PanelId,
+)
+    requires
+        c.wf(),
+        c.info.contains_key(p),
+        blank_post(c, c2, p, next, key, s),
+        marks_stay(c, c2),
+    ensures
+        closes_leave(c, c2),
+        only_shrinks(c, c2),
+{
+    c.lemma_panel(p);
+    lemma_refocus_identity(c, c2);
+    assert(c2.dock_visibility =~= docks_left(c, c2));
+}
+
+/// LT-37: a trace of `shape_only` with one more step.
+proof fn lemma_shape_push(
+    t: CloseTrace,
+    m: LayoutModel,
+    c: LayoutModel,
+    c2: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    next: nat,
+    np: nat,
+    key: ContextKey,
+    start: Option<PanelId>,
+) -> (t2: CloseTrace)
+    requires
+        shapes_upto(t, m, c, victims, k, next, np, key),
+        k < victims.len(),
+        c.wf(),
+        c.info.contains_key(victims[k]),
+        ({
+            let p = victims[k];
+            let g = c.info[p].group;
+            if c.nodes[g].region is Centre && c.tabs(g).len() == 1 {
+                start matches Some(s) && blank_post(c, c2, p, np, key, s) && marks_stay(c, c2)
+            } else {
+                start is None && close_post(c, c2, p, np, key, None) && close_frame(c, c2, p)
+            }
+        }),
+    ensures
+        shapes_upto(t2, m, c2, victims, k + 1, next, np + made(start), key),
+{
+    let t2 = CloseTrace {
+        mids: t.mids.push(c2),
+        starts: t.starts.push(start),
+        nexts: t.nexts.push(np + made(start)),
+    };
+    assert forall|i: int| 0 <= i < k + 1 implies #[trigger] shape_step(t2, victims, key, i) by {
+        if i < k {
+            assert(shape_step(t, victims, key, i));
+        }
+    }
+    t2
+}
+
+/// The panels that are not among the first `k` of `victims`.
+spec fn not_among(victims: Seq<PanelId>, k: int) -> spec_fn(PanelId) -> bool {
+    |q: PanelId| !victims.take(k).contains(q)
+}
+
+/// Tab group `g` of `m` once the first `k` of `victims` are gone: it holds
+/// the others in their order, with its active tab active if that stays.
+spec fn tabs_held(
+    m: LayoutModel,
+    c: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    g: NodeId,
+) -> bool {
+    let a = m.tabs(g)[m.nodes[g].kind->active as int];
+    &&& c.is_group(g)
+    &&& c.nodes[g].region == m.nodes[g].region
+    &&& c.tabs(g) == keep(m.tabs(g), not_among(victims, k))
+    &&& (not_among(victims, k)(a) ==> c.tabs(g)[c.nodes[g].kind->active as int] == a)
+}
+
+/// Tab group `g` has the place and the collapsed flag it had.
+spec fn place_held(m: LayoutModel, c: LayoutModel, g: NodeId) -> bool {
+    &&& c.is_group(g)
+    &&& c.nodes[g].parent == m.nodes[g].parent
+    &&& c.nodes[g].depth == m.nodes[g].depth
+    &&& c.nodes[g].region == m.nodes[g].region
+    &&& c.is_collapsed(g) == m.is_collapsed(g)
+}
+
+/// LT-37: what [`shape_frame`] says of the trees, after the first `k` of
+/// `victims` are dropped.
+spec fn shape_held(m: LayoutModel, c: LayoutModel, victims: Seq<PanelId>, k: int) -> bool {
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) ==> (c.info.contains_key(q) <==> not_among(victims, k)(q))
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && c.info.contains_key(q) ==> c.info[q].group == m.info[q].group
+    &&& forall|n: NodeId| #[trigger] c.nodes.contains_key(n) ==> m.nodes.contains_key(n)
+    &&& forall|g: NodeId| #[trigger]
+        m.is_group(g) && !tabs_gone(m, victims, k, g) ==> tabs_held(m, c, victims, k, g)
+    &&& forall|n: NodeId| #[trigger]
+        m.is_split(n) && region_whole(m, m.nodes[n].region) ==> c.nodes.contains_key(n)
+            && c.nodes[n] == m.nodes[n]
+    &&& forall|g: NodeId| #[trigger]
+        m.is_group(g) && region_whole(m, m.nodes[g].region) ==> place_held(m, c, g)
+}
+
+/// LT-37: one more panel dropped keeps [`shape_held`]. A group leaves only
+/// from a dock, and only when every panel it had is dropped, so its region
+/// is not whole.
+proof fn lemma_shape_held_step(
+    t: CloseTrace,
+    m: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    key: ContextKey,
+)
+    requires
+        m.wf(),
+        0 <= k < victims.len(),
+        m.panels_below(t.nexts[k]),
+        victims.no_duplicates(),
+        forall|q: PanelId| #[trigger]
+            victims.contains(q) ==> m.info.contains_key(q) && shaped_out(m.info[q].facts),
+        shape_step(t, victims, key, k),
+        shape_held(m, t.mids[k], victims, k),
+    ensures
+        shape_held(m, t.mids[k + 1], victims, k + 1),
+{
+    let c = t.mids[k];
+    let c2 = t.mids[k + 1];
+    let p = victims[k];
+    let g = c.info[p].group;
+    let was = not_among(victims, k);
+    let now = not_among(victims, k + 1);
+    assert(victims.contains(p));
+    c.lemma_panel(p);
+    c.lemma_node(g);
+    m.lemma_panel(p);
+    assert(victims.take(k + 1) =~= victims.take(k).push(p));
+    lemma_push_contains(victims.take(k), p);
+    assert forall|q: PanelId| #[trigger] now(q) <==> was(q) && q != p by {}
+    assert(!tabs_gone(m, victims, k, g)) by {
+        let i = choose|i: int| 0 <= i < m.tabs(g).len() && m.tabs(g)[i] == p;
+        assert(!victims.take(k).contains(m.tabs(g)[i]));
+    }
+    if c.tabs(g).len() == 1 {
+        assert forall|i: int| 0 <= i < m.tabs(g).len() implies victims.take(k + 1).contains(
+            #[trigger] m.tabs(g)[i],
+        ) by {
+            lemma_keep_contains(m.tabs(g), was, m.tabs(g)[i]);
+        }
+        assert(emptied_by_shape(m)(g)) by {
+            assert forall|i: int| 0 <= i < m.tabs(g).len() implies shaped_out(
+                m.info[#[trigger] m.tabs(g)[i]].facts,
+            ) by {
+                let v = victims.take(k + 1);
+                let x = choose|x: int| 0 <= x < v.len() && v[x] == m.tabs(g)[i];
+                assert(victims.contains(victims[x]));
+            }
+        }
+    }
+    assert forall|x: NodeId| #[trigger]
+        m.is_group(x) && !tabs_gone(m, victims, k + 1, x) implies tabs_held(
+        m,
+        c2,
+        victims,
+        k + 1,
+        x,
+    ) by {
+        lemma_shape_held_tabs(t, m, victims, k, key, x);
+    }
+    if empties_group(c, p) {
+        lemma_removal_dom(c, g);
+    }
+}
+
+/// LT-37: the tabs of a group that keeps one after step `k`.
+proof fn lemma_shape_held_tabs(
+    t: CloseTrace,
+    m: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    key: ContextKey,
+    x: NodeId,
+)
+    requires
+        m.wf(),
+        0 <= k < victims.len(),
+        m.info.contains_key(victims[k]),
+        shape_step(t, victims, key, k),
+        shape_held(m, t.mids[k], victims, k),
+        m.is_group(x),
+        !tabs_gone(m, victims, k + 1, x),
+        x == t.mids[k].info[victims[k]].group ==> t.mids[k].tabs(x).len() >= 2,
+        not_among(victims, k)(victims[k]),
+    ensures
+        tabs_held(m, t.mids[k + 1], victims, k + 1, x),
+{
+    let c = t.mids[k];
+    let c2 = t.mids[k + 1];
+    let p = victims[k];
+    let g = c.info[p].group;
+    let was = not_among(victims, k);
+    let now = not_among(victims, k + 1);
+    assert(victims.take(k + 1) =~= victims.take(k).push(p));
+    lemma_push_contains(victims.take(k), p);
+    assert forall|q: PanelId| #[trigger] now(q) <==> was(q) && q != p by {}
+    m.lemma_node(x);
+    if x == g {
+        c.lemma_panel(p);
+        let j = choose|j: int| 0 <= j < c.tabs(g).len() && c.tabs(g)[j] == p;
+        assert(c.tabs(g).index_of(p) == j);
+        lemma_keep_all_but(m.tabs(g), was, now, j);
+        lemma_remove_props(c.tabs(g), j);
+    } else {
+        assert forall|i: int| 0 <= i < m.tabs(x).len() implies was(#[trigger] m.tabs(x)[i]) == now(
+            m.tabs(x)[i],
+        ) by {
+            m.lemma_tab(x, i);
+        }
+        lemma_keep_agree(m.tabs(x), was, now);
+    }
+}
+
+/// LT-37: [`shape_held`] after any number of steps.
+proof fn lemma_shape_held(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        shapes_in_order(t, m, m2, victims, next, next2, key),
+        victims.no_duplicates(),
+        forall|q: PanelId| #[trigger]
+            victims.contains(q) ==> m.info.contains_key(q) && shaped_out(m.info[q].facts),
+        0 <= k <= victims.len(),
+    ensures
+        shape_held(m, t.mids[k], victims, k),
+        next <= t.nexts[k],
+    decreases k,
+{
+    if k > 0 {
+        lemma_shape_held(t, m, m2, victims, k - 1, next, next2, key);
+        assert(shape_step(t, victims, key, k - 1));
+        lemma_shape_held_step(t, m, victims, k - 1, key);
+    } else {
+        assert forall|g: NodeId| #[trigger] m.is_group(g) implies tabs_held(
+            m,
+            m,
+            victims,
+            0,
+            g,
+        ) by {
+            lemma_keep_all(m.tabs(g), not_among(victims, 0));
+        }
+    }
+}
+
+/// LT-37 (L2-1): [`shape_frame`] from the steps.
+proof fn lemma_shape_frame(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        shapes_in_order(t, m, m2, victims, next, next2, key),
+        victims.no_duplicates(),
+        forall|q: PanelId|
+            victims.contains(q) <==> m.info.contains_key(q) && shaped_out(m.info[q].facts),
+        closes_leave(m, m2),
+    ensures
+        shape_frame(m, m2),
+{
+    let n = victims.len() as int;
+    lemma_shape_held(t, m, m2, victims, n, next, next2, key);
+    assert(victims.take(n) =~= victims);
+    assert forall|g: NodeId| #[trigger] m.is_group(g) && !emptied_by_shape(m)(g) implies ({
+        let a = m.tabs(g)[m.nodes[g].kind->active as int];
+        &&& m2.is_group(g)
+        &&& m2.tabs(g) == keep(m.tabs(g), kept_by_shape(m))
+        &&& (kept_by_shape(m)(a) ==> m2.tabs(g)[m2.nodes[g].kind->active as int] == a)
+    }) by {
+        assert forall|i: int| 0 <= i < m.tabs(g).len() implies not_among(victims, n)(
+            #[trigger] m.tabs(g)[i],
+        ) == kept_by_shape(m)(m.tabs(g)[i]) by {
+            m.lemma_tab(g, i);
+        }
+        lemma_keep_agree(m.tabs(g), not_among(victims, n), kept_by_shape(m));
+        let i = choose|i: int|
+            0 <= i < m.tabs(g).len() && !shaped_out(m.info[#[trigger] m.tabs(g)[i]].facts);
+        assert(!victims.take(n).contains(m.tabs(g)[i]));
+    }
+}
+
 /// Changing the weights of a split keeps what `close_listed` has
 /// established about the panels, the tab groups and the links.
 proof fn lemma_reweighed_keeps(m: LayoutModel, c1: LayoutModel, c2: LayoutModel, s: NodeId)
@@ -1510,7 +1874,10 @@ proof fn lemma_reweighed_keeps(m: LayoutModel, c1: LayoutModel, c2: LayoutModel,
         groups_stable(m, c1) ==> groups_stable(m, c2),
         centre_kept(m, c1) ==> centre_kept(m, c2),
         links_survive(m, c1) ==> links_survive(m, c2),
+        closes_leave(m, c1) ==> closes_leave(m, c2),
+        only_shrinks(m, c1) ==> only_shrinks(m, c2),
 {
+    lemma_keep_agree(m.mru, live_other(c1.nodes, c1.focus), live_other(c2.nodes, c1.focus));
     assert forall|x: NodeId| c1.is_group(x) == c2.is_group(x) by {}
     if links_survive(m, c1) {
         assert forall|from: PanelId, to: NodeId| #[trigger]

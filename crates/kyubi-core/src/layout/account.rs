@@ -23,13 +23,17 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::props::lemma_lt4_closes_in_order_leave_the_rest;
+#[cfg(verus_only)]
 use super::repair::*;
 #[cfg(verus_only)]
 use super::shape::{
     lemma_centre_root_holds, lemma_made_start, lemma_no_second_start, lemma_start_stays,
 };
 #[cfg(verus_only)]
-use super::trace::{CloseTrace, ascending, closes_in_order, lemma_ascending_distinct};
+use super::trace::{
+    CloseTrace, ascending, closes_in_order, lemma_ascending_distinct, lemma_trace_push, trace_upto,
+};
 #[cfg(verus_only)]
 use super::util::*;
 use super::util::{get, vec_copy};
@@ -243,13 +247,23 @@ impl Arena {
         let mut np = next_panel;
         let mut k: usize = 0;
         let ghost mut first: Option<PanelId> = None;
-        proof {
-            assert(marks_stay(m, self@)) by {
-                reveal(LayoutModel::marks_wf);
-            }
-        }
+        let ghost mut t = CloseTrace {
+            mids: seq![m],
+            starts: Seq::empty(),
+            nexts: seq![next_panel as nat],
+        };
         while k < victims.len()
             invariant
+                trace_upto(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ),
                 self.aged(*old(self)),
                 k <= victims@.len(),
                 self.repr_ok(),
@@ -272,7 +286,6 @@ impl Arena {
                     self@.info.contains_key(q) && !m.info.contains_key(q) ==> next_panel
                         <= q.spec_raw() < np && self@.info[q].facts == start_facts(start_key),
                 survivors_stay(m, self@),
-                marks_stay(m, self@),
                 self@.dock_size == m.dock_size,
                 m == old(self)@,
                 first is None ==> np == next_panel,
@@ -356,7 +369,19 @@ impl Arena {
                         assert(c.is_group(gq));
                     }
                 }
-                lemma_marks_stay_trans(m, c, c2);
+                t =
+                lemma_trace_push(
+                    t,
+                    m,
+                    c,
+                    c2,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                    out.start,
+                );
             }
             if out.start.is_some() {
                 np += 1;
@@ -365,6 +390,16 @@ impl Arena {
         }
         proof {
             assert(victims@.take(victims@.len() as int) =~= victims@);
+            assert(closes_in_order(t, m, self@, victims@, next_panel as nat, np as nat, start_key));
+            lemma_lt4_closes_in_order_leave_the_rest(
+                t,
+                m,
+                self@,
+                victims@,
+                next_panel as nat,
+                np as nat,
+                start_key,
+            );
         }
         Ok(np)
     }

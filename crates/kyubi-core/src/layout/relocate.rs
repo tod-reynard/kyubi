@@ -1835,6 +1835,7 @@ impl Arena {
                 self@.nodes[h].kind->active == 0,
                 self@.nodes[h].region == m2.nodes[h].region,
                 self@.nodes[h].parent == m2.nodes[h].parent,
+                self@.nodes[h].depth == m2.nodes[h].depth,
                 !self@.nodes[h].kind->collapsed,
                 self@.nodes == m2.nodes.insert(h, self@.nodes[h]),
                 self@.dock_visibility == m2.dock_visibility,
@@ -1915,6 +1916,17 @@ impl Arena {
                         assert(m2.is_split(x));
                     }
                     assert(beside_frame(m1, m3, t));
+                    lemma_grown_refilled(
+                        m1,
+                        m2,
+                        m3,
+                        t,
+                        h,
+                        axis,
+                        side,
+                        tabs_of_one(p0),
+                        m3.nodes[h].kind,
+                    );
                 },
                 Plan::NewDock(_) => {
                     assert(m3.nodes.remove(h) =~= m1.nodes);
@@ -2505,6 +2517,89 @@ proof fn lemma_plan_now(
     }
 }
 
+/// Where `move` puts the panel, and what it leaves of focus history, zoom
+/// and docks, from its steps: `m1` after `p` left its group, `m2` after it
+/// arrived in `q`, `m3` after repair.
+proof fn lemma_move_arrived(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    m3: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    removed: Option<NodeId>,
+    q: NodeId,
+)
+    requires
+        m.wf(),
+        m1.core(),
+        m2.core(),
+        m.info.contains_key(p),
+        plan_ok(m, p, plan),
+        !(plan is Noop),
+        taken_out(m, m1, p, next, start_key, start, removed),
+        put_in_post(m1, m2, p, m.info[p].facts, plan, m.info[p].group, q),
+        m3.nodes == m2.nodes,
+        m3.roots == m2.roots,
+        m3.dock_size == m2.dock_size,
+        m3.focus == q,
+        m3.dock_visibility == shown_for(m2, q),
+        m3.zoomed == zoom_after(m2, q),
+        m3.mru == mru_after(m2, q),
+    ensures
+        arrived(over(m, nodes_without(m, p, start)), m3, p, plan, m.info[p].group, q),
+        rest_arrived(m, m3),
+{
+    let g1 = m.info[p].group;
+    let left = over(m, nodes_without(m, p, start));
+    m.lemma_panel(p);
+    match plan {
+        Plan::Into(g2, _) => {
+            m.lemma_node(g2);
+        },
+        Plan::Reorder(_) => {
+            m1.lemma_node(g1);
+            m1.lemma_tab(g1, 0);
+        },
+        Plan::Beside(g2, axis, side) => {
+            lemma_nodes_alone(m1, left, m3, g2, q, axis, side, tabs_of_one(p));
+        },
+        _ => {},
+    }
+    // No dock but the one `p` left loses its tree.
+    m1.lemma_roots();
+    assert forall|d: Region| #[trigger] m1.roots.contains_key(d) implies m2.roots.contains_key(
+        d,
+    ) by {
+        let x = m1.roots[d];
+        m2.lemma_region_root(x);
+    }
+    assert(m2.dock_visibility =~= docks_left(m, m2)) by {
+        m.lemma_node(g1);
+        if m.nodes[g1].parent is Some {
+            // The region `p` left still has a node: the group, or the
+            // sibling that took its space.
+            let s = m.nodes[g1].parent.unwrap();
+            m.lemma_node(s);
+            m.lemma_child(s, heir_index(m.children(s).index_of(g1)));
+            let x = if removed is Some {
+                m.children(s)[heir_index(m.children(s).index_of(g1))]
+            } else {
+                g1
+            };
+            reveal(nodes_after_removal);
+            assert(m1.nodes.contains_key(x) && m1.nodes[x].region == m.nodes[g1].region);
+            m1.lemma_region_root(x);
+        } else if removed is None {
+            m1.lemma_region_root(g1);
+        }
+    }
+    lemma_finish_rest(m, m2, m3);
+}
+
 /// The account of `move` from its steps: `m1` after `p` left its group,
 /// `m2` after it arrived in `q`, `m3` after repair.
 proof fn lemma_move_post(
@@ -2530,6 +2625,7 @@ proof fn lemma_move_post(
         !(plan is Noop),
         taken_out(m, m1, p, next, start_key, start, removed),
         put_in_post(m1, m2, p, m.info[p].facts, plan, m.info[p].group, q),
+        m1.core(),
         m2.core(),
         replacement == vacated_target(m, p),
         m3.nodes == m2.nodes,
@@ -2540,6 +2636,8 @@ proof fn lemma_move_post(
         m3.focus == q,
         m3.links == repaired_links(m3, m2.links, removed, replacement, false),
         m3.dock_visibility == shown_for(m2, q),
+        m3.zoomed == zoom_after(m2, q),
+        m3.mru == mru_after(m2, q),
     ensures
         move_post(m, m3, p, plan, next, start_key, start),
         m3.panels_below(next + one_more(start)),
@@ -2606,12 +2704,7 @@ proof fn lemma_move_post(
         assert(m2.info.contains_key(s));
         assert(m3.info.dom().contains(s));
     }
-    match plan {
-        Plan::Beside(g2, _, _) => {
-            assert(m.is_group(g2));
-        },
-        _ => {},
-    }
+    lemma_move_arrived(m, m1, m2, m3, p, plan, next, start_key, start, removed, q);
     assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies (x.spec_raw() as nat)
         < next + one_more(start) by {
         if m.info.contains_key(x) {

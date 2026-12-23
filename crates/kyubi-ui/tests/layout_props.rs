@@ -21,6 +21,8 @@ use proptest::prelude::*;
 mod background;
 #[path = "core/do_answers.rs"]
 mod do_answers;
+#[path = "layout/frames.rs"]
+mod frames;
 #[path = "core/identity_colours.rs"]
 mod identity_colours;
 #[path = "core/interface_zoom.rs"]

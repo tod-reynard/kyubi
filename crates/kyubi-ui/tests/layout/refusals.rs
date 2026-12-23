@@ -31,7 +31,7 @@ pub(super) fn navigation(context: u64) -> PanelFacts {
 }
 
 /// A panel of one account.
-fn of_account(context: u64, account: u32) -> PanelFacts {
+pub(super) fn of_account(context: u64, account: u32) -> PanelFacts {
     PanelFacts {
         accounts: PanelAccounts::One(AcctRef::new(account)),
         ..facts(context)
@@ -66,11 +66,11 @@ pub(super) fn one_beside_two() -> (Layout, NodeId, NodeId, NodeId) {
     (layout, left, upper, lower)
 }
 
-fn root(layout: &Layout, region: Region) -> NodeId {
+pub(super) fn root(layout: &Layout, region: Region) -> NodeId {
     layout.root(region).unwrap()
 }
 
-fn weights(layout: &Layout, split: NodeId) -> Vec<u32> {
+pub(super) fn weights(layout: &Layout, split: NodeId) -> Vec<u32> {
     match layout.node(split) {
         Some(NodeView::Split { weights, .. }) => weights,
         _ => Vec::new(),

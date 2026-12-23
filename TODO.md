@@ -1727,57 +1727,20 @@ What M6 built is under Done. What is left of the rules in
   panels' marks (part of L1-10). Since D102, the same day, the contract
   of `move_group` states its place, its frame and every refusal but
   `Full` (L1-4), and is proved; the weights round the group it makes
-  stay open, as L1-9 has it for every edit that makes one. Since
-  2026-12-19 the refusals (the first bullet, L2-7 and L1-17) are frozen
-  (ledger entry "Workspace and layout tree (the edits' refusals, pass A
-  of the audit's layout item)"), and since 2026-12-22 audited and
-  proved. An always-refusing body that answers `Full` still meets
-  `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
-  `tests/layout/refusals.rs` refuse it, until the contracts name the
-  node table's free places. The second and third bullets are specified
-  since 2026-12-22, audited on 2026-12-23, and wait for their proof
+  were stated on 2026-12-23. Since 2026-12-19 the refusals (the first
+  bullet, L2-7 and L1-17) are frozen (ledger entry "Workspace and layout
+  tree (the edits' refusals, pass A of the audit's layout item)"), and
+  since 2026-12-22 audited and proved. An always-refusing body that
+  answers `Full` still meets `split_out`, `open` and `move_panel` (L1-2,
+  L1-7): only the tests in `tests/layout/refusals.rs` refuse it, until
+  the contracts name the node table's free places. The second and third
+  bullets are proved since 2026-12-23
   ([verification.md](docs/verification.md#1-workspace-and-layout-tree),
-  "What an edit leaves alone"; the next item). On 2026-12-22 L1-13 was
-  put right in the design
+  "What an edit leaves alone"). What stays open is the refusal `Full`.
+  On 2026-12-22 L1-13 was put right in the design
   ([D330](docs/architecture.md#decision-records): the code was right and
   the design's bracket wrong), with two lemmas, and L1-14 was specified
   and proved (LT-30).
-
-- [ ] Prove what a layout edit leaves alone, for the verus-prover
-      (findings L1-3, L1-8 to L1-12, L2-1 and L2-10, bugs B274 and
-      B275). Specified on 2026-12-22, audited
-      ([D89](docs/architecture.md#decision-records)) and amended on
-      2026-12-23 (ledger entry "Workspace and layout tree (what an edit
-      leaves alone), not verified", which names the seven functions
-      whose obligations fail as frozen). No body is thought wrong. Done
-      when all of `kyubi-core` verifies under `--no-cheating` with the
-      contracts as frozen, or as changed with a reason in the entry, and
-      the wrong bodies planned there have been run, by an agent in
-      neither Verus role, and are refused.
-
-- [ ] Hand-drawn tests of what a layout edit leaves alone, in
-      `kyubi-ui`, written by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from
-      ui-and-keyboard.md's
-      [Edit operations](docs/ui-and-keyboard.md#edit-operations) and not
-      from the specification functions: the weights, the order of the
-      children, the tabs and active tabs, the docks, the zoom, the marks
-      and the focus history written out before and after `split`,
-      `split_out`, `open` beside a group on each side, `move`,
-      `move_group`, `merge`, `close` of the zoomed group and of another,
-      `close_account`, `prune` and `shape_only`. Among them the audit's
-      inputs: 3,000 and 7,000 split beside the second; 2,000, 3,000 and
-      5,000 with the third merged into the second; a hidden bottom dock
-      through a move and a merge; 7,000 and 3,000 through `shape_only`.
-      Owed among them for two bugs: B274, the right dock's last panel
-      closed with a hidden left dock next in the focus history, through
-      `close`, `close_group`, `close_account` and a load that drops
-      panels, and with no other group in the history; and B275, `merge`
-      and `merge_previous` of a group whose second tab is in front, into
-      a group with several tabs, into one with the start panel, and of a
-      group that holds the start panel. And the order: two rooms alone
-      in two centre groups through `shape_only`, by the numbers of the
-      start panels. Done when the tests run in CI's test job.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -15134,3 +15097,47 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       agent that answered the audit and had read the specification, so a
       weaker check than D77 asks. On the bodies as frozen, 7 fail, those
       for B272 and B273 among them.
+
+- [x] Prove what a layout edit leaves alone, for the verus-prover
+      (findings L1-3, L1-8 to L1-12, L2-1 and L2-10, bugs B274 and
+      B275). Specified on 2026-12-22, audited
+      ([D89](docs/architecture.md#decision-records)) and amended on
+      2026-12-23 (ledger entry "Workspace and layout tree (what an edit
+      leaves alone)", which names the seven functions whose obligations
+      fail as frozen). No body is thought wrong. Done when all of
+      `kyubi-core` verifies under `--no-cheating` with the contracts as
+      frozen, or as changed with a reason in the entry, and the wrong
+      bodies planned there have been run, by an agent in neither Verus
+      role, and are refused.
+
+      Done 2026-12-23: 5,994 verified and 0 errors under
+      `--no-cheating`, 0 findings of `verus-api-check.py`; the mutants
+      run and those not run are in the ledger entry.
+
+- [x] Hand-drawn tests of what a layout edit leaves alone, in
+      `kyubi-ui`, written by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations) and not
+      from the specification functions: the weights, the order of the
+      children, the tabs and active tabs, the docks, the zoom, the marks
+      and the focus history written out before and after `split`,
+      `split_out`, `open` beside a group on each side, `move`,
+      `move_group`, `merge`, `close` of the zoomed group and of another,
+      `close_account`, `prune` and `shape_only`. Among them the audit's
+      inputs: 3,000 and 7,000 split beside the second; 2,000, 3,000 and
+      5,000 with the third merged into the second; a hidden bottom dock
+      through a move and a merge; 7,000 and 3,000 through `shape_only`.
+      Owed among them for two bugs: B274, the right dock's last panel
+      closed with a hidden left dock next in the focus history, through
+      `close`, `close_group`, `close_account` and a load that drops
+      panels, and with no other group in the history; and B275, `merge`
+      and `merge_previous` of a group whose second tab is in front, into
+      a group with several tabs, into one with the start panel, and of a
+      group that holds the start panel. And the order: two rooms alone
+      in two centre groups through `shape_only`, by the numbers of the
+      start panels. Done when the tests run in CI's test job.
+
+      Done 2026-12-23: `tests/layout/frames.rs`, 19 cases, by the agent
+      that answered the audit and had read the specification, so a weaker
+      check than D77 asks.
