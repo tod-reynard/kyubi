@@ -57,6 +57,9 @@ use tokio::sync::{mpsc, oneshot};
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
 
+#[cfg(test)]
+mod planted_tests;
+
 /// What the core's reveal decision is asked on every request that would
 /// show something in clear: the gate's inputs from startup. Each such
 /// request asks `kyubi_core::dirs::may_reveal` with them and with the
@@ -1148,13 +1151,13 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
     }
 }
 
-/// The slash command a composer holds. It has no word of the user's but a
-/// flag's name.
-fn command_snapshot(command: &CommandSnap) -> CommandSnapshot {
+/// The slash command a composer holds. What is wrong with it can repeat a
+/// word of the draft: a name no command has, or a flag's.
+fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
     CommandSnapshot {
         usage: command.usage.clone(),
         here: command.here.clone(),
-        problem: command.problem.clone(),
+        problem: command.problem.as_deref().map(|p| shown(p, clear)),
     }
 }
 
@@ -1549,7 +1552,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
-            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
             emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
@@ -1829,7 +1834,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
-            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
             emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
@@ -2394,12 +2401,10 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                 .map(|p| PanelSnapshot {
                     id: p.id,
                     view: p.view.to_owned(),
-                    // A timeline's and an account editor's titles name an
-                    // account or a room.
-                    label: if p.view == "timeline" || p.view == "settings" {
-                        shown(&p.label, clear)
-                    } else {
+                    label: if p.plain_label {
                         p.label.clone()
+                    } else {
+                        shown(&p.label, clear)
                     },
                     preview: p.preview,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),

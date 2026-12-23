@@ -44515,7 +44515,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   keyring run, or `SetAsideRegistry` in a fixture run.
 
 - **Second check**: none yet. The tests by their callers come with the
-  shell's change; what stays owed is in `TODO.md`.
+  shell's change; what stays owed is in `TODO.md`. *Since 2026-12-23*
+  AG-8 has its check: `planted_tests` in `kyubi-automation`, by neither
+  Verus role, which found B474 and B475 in the endpoint and nothing
+  against the specification.
 
 - **Human help**: none.
 
@@ -54353,6 +54356,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (23) the seed's gap taken from `bounds.min`; (24) the account's old
   turn kept beside the new; (25) `due` that always, and (26) never lets
   through; (27) `sent` that notes nothing. Not run by the prover (D84).
+
+- **Mutants, run**: 2026-12-23, by the coordinating agent, Verus on the
+  `timing` module. Refused, all that were run: the misreadings (1), (3),
+  (5), (7) to (10) and (12) to (17), in the specification function and,
+  but for (13) and (17), in the body too, and the slips (18) to (27).
+  Not run: the misreadings (2), (4), (6) and (11), which only the
+  specifier's model has met.
 
 - **Second check**: `kyubi-net`'s `tests/turn_queue.rs` (2026-12-23), by
   an agent of neither Verus role that had read D332 and the signatures

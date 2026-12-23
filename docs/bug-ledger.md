@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 12: B49, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439 | yes, with every change |
-| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 3: B58, B81, B407 | no |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 5: B58, B81, B407, B474, B475 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 6: B56, B71, B111, B116, B120, B216 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 6: B82, B83, B85, B86, B121, B390 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
@@ -7189,6 +7189,42 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_press_in_an_event_panel_is_noted`.
 - **Fixed by**: "Give every request for older rows its turn in one
   queue" (2026-12-23).
+
+### B474. 2026-12-23, the snapshot names accounts, rooms and people in panel titles
+
+- **Found by**: the second check of AG-8
+  (`planted_tests::no_reply_carries_planted_text_without_its_permit`),
+  at its first run.
+- **Where**: `kyubi-automation`, `convert_node`; unverified shell.
+- **What goes wrong**: a panel's title became a length marker only for a
+  timeline and a settings editor. The thread, thread list, member,
+  management, search, room information, person, verification and source
+  panels name an account, and most a room or a person, and their titles
+  stood in every `snapshot`, with no reveal permit asked. By reading,
+  the event panel and the space browser too. Every session is a fixture
+  session today, so no real name left.
+- **Since**: each of those panels; none was added to the list of two.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)), which did.
+- **Regression test**: the same test.
+- **Fixed by**: this entry's commit. The workspace says which titles are
+  a view's own (`PanelSnap::plain_label`), and any other is masked, so a
+  new kind of panel is masked until somebody says otherwise.
+
+### B475. 2026-12-23, the snapshot repeats the first word of a draft that begins with a slash
+
+- **Found by**: the same test, at the same run.
+- **Where**: `kyubi-automation`, `command_snapshot`; unverified shell.
+- **What goes wrong**: with `/budget-q3 more` in a composer, the
+  snapshot's `command.problem` said that there is no command
+  `/budget-q3`: B58's text by another way. B407 had kept back only names
+  that may be an address.
+- **Since**: the slash commands (D460, 2026-12-23).
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)), which did.
+- **Regression test**: the same test.
+- **Fixed by**: this entry's commit: what is wrong with a command is
+  shown under the permit for a snapshot's text, else as a length marker.
 
 ### B480. 2026-12-23, a word that nothing completes keeps the window busy
 

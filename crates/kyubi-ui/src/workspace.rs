@@ -2833,6 +2833,10 @@ impl Workspace {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
+                        plain_label: matches!(
+                            self.panel_kind(p),
+                            PanelKind::View(_) | PanelKind::Kept(_)
+                        ),
                         preview: self.layout.is_preview(p),
                         model: self.panel_model(p, cx),
                     })
