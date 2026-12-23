@@ -598,6 +598,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Decline the invitation",
         "reject refuse room",
     ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineWithReason",
+        "Decline the invitation with a reason",
+        "reject refuse why room",
+    ),
     one(
         ROOM,
         NOT_JOINED,

@@ -135,6 +135,7 @@ use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
+use crate::reason::Reason;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
 mod bridge;
@@ -319,7 +320,12 @@ pub enum Command {
         room: RoomKey,
         /// Whom to invite.
         user: Invitee,
-        /// Answered when sent, or with [`CryptoError::InviteFailed`], or
+        /// Why, which the person and everyone in the room can read (D463).
+        /// A failed invite keeps it for the next try.
+        reason: Option<Reason>,
+        /// Answered when sent, or with [`CryptoError::ReasonNotSent`] when
+        /// it was sent without its reason, or with
+        /// [`CryptoError::InviteFailed`], or
         /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent, or
         /// with [`CryptoError::UnknownRoom`], keeping nothing, when the key
         /// names no room the account knows.
@@ -669,6 +675,8 @@ pub enum Command {
         browser: u64,
         /// The rooms to leave with the space.
         rooms: Vec<RoomKey>,
+        /// Why, which goes with each room and the space (D463).
+        reason: Option<Reason>,
         /// Answered when left, or with why not.
         done: oneshot::Sender<Result<(), HierarchyError>>,
     },
@@ -2176,6 +2184,7 @@ pub async fn start_prepared(
             reset: identity_reset::Reset::new(),
             deed: None,
             asking: own_keys::Asking::new(),
+            invite_reasons: HashMap::new(),
             flow_rooms: HashMap::new(),
             invites: PendingInvites::empty(),
             seat,
@@ -2220,6 +2229,17 @@ pub async fn start_prepared(
     Ok(())
 }
 
+/// What came of sending one invite.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InviteSent {
+    /// It did not go out.
+    No,
+    /// It went out, but the request that gives its reason after it failed.
+    WithoutReason,
+    /// All of it went out.
+    Yes,
+}
+
 /// An open timeline and the route to its forwarding task.
 struct OpenTimeline {
     timeline: Arc<Timeline>,
@@ -2251,6 +2271,8 @@ struct Actor {
     deed: Option<tokio::task::AbortHandle>,
     /// The requests for the account's own keys (D393).
     asking: own_keys::Asking,
+    /// The reasons of the invites in flight or failed that have one, by the invite's key.
+    invite_reasons: HashMap<u64, Reason>,
     /// The direct room of each running in-room flow, subscribed to while
     /// the flow runs.
     flow_rooms: HashMap<FlowKey, OwnedRoomId>,
@@ -2693,7 +2715,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
             }
-            Command::Invite { room, user, done } => {
+            Command::Invite {
+                room,
+                user,
+                reason,
+                done,
+            } => {
                 let _busy = actor.busy.raise();
                 // A key that names no room the client knows is no input to
                 // the core: there is nothing to invite into, so nothing is
@@ -2703,23 +2730,28 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 } else {
                     let user = actor.keys.user(&user.0);
                     actor
-                        .invite(InviteInput::UserInvite {
-                            room: room.0,
-                            user: user.0,
-                        })
+                        .invite(
+                            InviteInput::UserInvite {
+                                room: room.0,
+                                user: user.0,
+                            },
+                            reason,
+                        )
                         .await
                 };
                 let _answered = done.send(result);
             }
             Command::RetryInvite { invite, done } => {
                 let _busy = actor.busy.raise();
-                let result = actor.invite(InviteInput::UserRetry { key: invite.0 }).await;
+                let result = actor
+                    .invite(InviteInput::UserRetry { key: invite.0 }, None)
+                    .await;
                 let _answered = done.send(result);
             }
             Command::InviteWithoutHistory { invite, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor
-                    .invite(InviteInput::UserWithoutHistory { key: invite.0 })
+                    .invite(InviteInput::UserWithoutHistory { key: invite.0 }, None)
                     .await;
                 let _answered = done.send(result);
             }
@@ -2986,12 +3018,13 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::LeaveSpace {
                 browser,
                 rooms,
+                reason,
                 done,
             } => {
                 let _busy = actor.busy.raise();
                 let result = actor
                     .hierarchies
-                    .leave(&actor.client, &actor.keys, browser, &rooms)
+                    .leave(&actor.client, &actor.keys, browser, &rooms, reason.as_ref())
                     .await;
                 hierarchy_logged("leave_space", &result);
                 let _answered = done.send(result);
@@ -3912,8 +3945,9 @@ impl Actor {
     /// Carries out one of the user's three invite commands as the core
     /// answers it: a `Send` is sent and its outcome fed back under its key,
     /// whatever happened, so no invite stays in flight; a failed outcome is
-    /// reported and kept until the user's choice (Q70).
-    async fn invite(&mut self, input: InviteInput) -> CryptoOutcome {
+    /// reported and kept until the user's choice (Q70). `reason` is a new
+    /// invite's; a choice sends the one its invite came with.
+    async fn invite(&mut self, input: InviteInput, reason: Option<Reason>) -> CryptoOutcome {
         let (key, room, user, share) = match self.invite_step(input) {
             Some(InviteAction::Send {
                 key,
@@ -3928,10 +3962,24 @@ impl Actor {
                 return Err(CryptoError::UnknownInvite);
             }
         };
-        let ok = self.send_invite(RoomKey(room), UserKey(user), share).await;
+        if let Some(reason) = reason {
+            self.invite_reasons.insert(key, reason);
+        }
+        let reason = self.invite_reasons.get(&key).cloned();
+        let sent = self
+            .send_invite(RoomKey(room), UserKey(user), share, reason.as_ref())
+            .await;
+        let ok = sent != InviteSent::No;
         match self.invite_step(InviteInput::Outcome { key, ok }) {
             // The invite was sent and is forgotten (IV-5).
-            None => Ok(()),
+            None => {
+                self.invite_reasons.remove(&key);
+                if sent == InviteSent::WithoutReason {
+                    Err(CryptoError::ReasonNotSent)
+                } else {
+                    Ok(())
+                }
+            }
             Some(InviteAction::ReportFailed { key, room, .. }) => {
                 let invite = InviteKey(key);
                 let _sent = self.events.send(AccountEvent::InviteFailed {
@@ -3990,19 +4038,49 @@ impl Actor {
     /// Sends one invite, with the SDK's history share first (`share`) or
     /// the invite request alone, and says whether it went out. A room that
     /// left the client after the core's `Send`, or a user the keys no
-    /// longer name, is an invite not sent.
-    async fn send_invite(&self, room: RoomKey, user: UserKey, share: bool) -> bool {
+    /// longer name, is an invite not sent. The SDK's invite takes no reason,
+    /// so after it the invite request goes out once more, with the reason
+    /// (D463).
+    async fn send_invite(
+        &self,
+        room: RoomKey,
+        user: UserKey,
+        share: bool,
+        reason: Option<&Reason>,
+    ) -> InviteSent {
         let target = (self.known_room(room), self.keys.user_id(user));
-        let sent = match target {
-            (Some(room), Some(user)) if share => room.invite_user_by_id(&user).await.is_ok(),
-            (Some(room), Some(user)) => {
-                crate::room::invite_without_history(&self.client, &room, &user, None)
-                    .await
-                    .is_ok()
-            }
-            _ => false,
+        let alone = async |room: &Room, user: &UserId, config| {
+            crate::room::invite_without_history(&self.client, room, user, reason, config)
+                .await
+                .is_ok()
         };
-        tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = share, ok = sent);
+        let sent = match target {
+            // The SDK's call, whatever the room, where there is no reason; with
+            // one, only where it has history to share.
+            (Some(room), Some(user))
+                if share
+                    && (reason.is_none() || super::moderation::shares_history(&room).await) =>
+            {
+                if room.invite_user_by_id(&user).await.is_err() {
+                    InviteSent::No
+                } else if reason.is_none()
+                    // Tried once: the person is invited already, may answer
+                    // at any time, and is not to be invited again then.
+                    || alone(&room, &user, Some(super::moderation::once())).await
+                {
+                    InviteSent::Yes
+                } else {
+                    InviteSent::WithoutReason
+                }
+            }
+            (Some(room), Some(user)) if alone(&room, &user, None).await => InviteSent::Yes,
+            _ => InviteSent::No,
+        };
+        tracing::info!(
+            name: log_events::ACCOUNT_INVITE_SENT,
+            history = share,
+            ok = sent != InviteSent::No,
+        );
         sent
     }
 

@@ -5642,6 +5642,22 @@ What M6 built is under Done. What is left of the rules in
       flags, with the sentences of D461 as its `ensures`. Done when the
       shell asks it and decides nothing.
 
+- [ ] Ask matrix-rust-sdk for a reason in `Room::leave`,
+      `Room::invite_user_by_id` and `Client::join_room_by_id` (D463).
+      Version 0.21.0 and `main` have none (read 2026-12-23), so Kyubi
+      sends requests of its own, an invitation that shares history goes
+      out twice, and an invitation cannot be accepted with a reason.
+      Intended outcome: one request each, through the SDK. Done when a
+      release takes a reason and Kyubi's own requests for it are gone.
+
+- [ ] Offer a reason in the dialogs that join a room, and show the
+      reasons of others where a timeline shows who joined, left or was
+      invited (D463). Kyubi draws no such rows yet, so a reason is read
+      only on an invitation's page and in the members view. Intended
+      outcome: what `/join --reason` can say can be typed in the dialog
+      too, and it is read in the room. Done when both are built, or the
+      owner has said that the dialogs stay as they are.
+
 - [ ] Take slash commands into the workspace walk (B401, B402, B406 and
       B408, [bug-ledger.md](docs/bug-ledger.md)): commands run from the
       composer, over a fake account that holds its answers back for a

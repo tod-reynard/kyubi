@@ -1103,6 +1103,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
             all("escape", invite::Cancel, DIALOG),
+            all("tab", invite::NextField, DIALOG),
+            all("shift-tab", invite::NextField, DIALOG),
         ]);
     }
     // Answering an invitation and leaving a room (ui-and-keyboard.md,
@@ -1119,6 +1121,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
+                vim("space i shift-d", room::DeclineWithReason, at),
                 vim("space i c", room::WithdrawRequest, at),
             ]
         }));
@@ -1127,6 +1130,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", room::AcceptInvitation, PAGE),
             bare("d", room::DeclineInvitation, PAGE),
             all("secondary-backspace", room::DeclineInvitation, PAGE),
+            bare("shift-d", room::DeclineWithReason, PAGE),
+            all("secondary-shift-backspace", room::DeclineWithReason, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
             vim("space i s", room::LeaveSpace, NAV),
@@ -1138,6 +1143,42 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", rooms::Confirm, ROOMS),
             bare("n", rooms::Cancel, ROOMS),
             all("escape", rooms::Cancel, ROOMS),
+        ]);
+    }
+    // The field for a reason in the questions that have one (D463): the
+    // keys start on the answers, so a letter typed as one is never text.
+    {
+        use crate::workspace::membership_actions::leave_question;
+        use crate::workspace::reason_actions as reason;
+        use crate::workspace::room_commands_actions as rooms;
+        const FIELD: &str = "ReasonField > Input";
+        for asking in [
+            "LeavingRoom && !Input",
+            "RoomsQuestion && !Input",
+            "SpaceBrowser && leaving && !Input",
+            "Timeline && deleting && !Input",
+            "ThreadPanel && deleting && !Input",
+        ] {
+            rows.extend([
+                bare("r", reason::Focus, asking),
+                all("tab", reason::Focus, asking),
+            ]);
+        }
+        rows.extend([
+            all("enter", reason::Leave, FIELD),
+            all("escape", reason::Leave, FIELD),
+            all("tab", reason::Leave, FIELD),
+            all("tab", reason::Leave, "DeleteReason > Input"),
+            all(
+                "secondary-enter",
+                leave_question::Confirm,
+                "LeavingRoom > ReasonField > Input",
+            ),
+            all(
+                "secondary-enter",
+                rooms::Confirm,
+                "RoomsQuestion > ReasonField > Input",
+            ),
         ]);
     }
     // Acts on people (ui-and-keyboard.md, Removing, banning and roles;

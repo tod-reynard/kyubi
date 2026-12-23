@@ -29,8 +29,9 @@ use super::{
     context_menu_actions as menu, device_rename_actions as rename, emoji_picker_actions as emoji,
     forward_actions as forward, invite_actions as invite, link_actions as link,
     manage_actions as manage, media_actions as media, media_viewer_actions as viewer,
-    members_actions as members, message_edit_actions as edits, poll_dialog_actions as poll,
-    quiet_actions as quiet, report_dialog_actions as report, unsent_actions as unsent,
+    members_actions as members, membership_actions::leave_question as leave,
+    message_edit_actions as edits, poll_dialog_actions as poll, quiet_actions as quiet,
+    report_dialog_actions as report, room_commands_actions as rooms, unsent_actions as unsent,
     verification_actions as verification,
 };
 use crate::accounts::{self, composer, paste, pooled_row, send_as};
@@ -176,6 +177,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
             moderate::Confirm::name_for_type(),
+            leave::Confirm::name_for_type(),
+            rooms::Confirm::name_for_type(),
             manage::Save::name_for_type(),
             manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),

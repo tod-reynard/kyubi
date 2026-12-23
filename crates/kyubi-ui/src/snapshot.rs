@@ -970,6 +970,8 @@ pub struct SpaceLeaveSnap {
     pub loading: bool,
     /// The space and the rooms under it the account has joined.
     pub rooms: Vec<LeaveRoomSnap>,
+    /// How many characters the reason has.
+    pub reason_chars: usize,
 }
 
 /// One room of a leave question.

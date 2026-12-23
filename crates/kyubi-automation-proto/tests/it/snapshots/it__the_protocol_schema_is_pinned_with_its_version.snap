@@ -2900,11 +2900,15 @@ expression: schema
         ]
       },
       "LeavingSnapshot": {
-        "description": "The question before a room is left.",
+        "description": "The question before a room is left or, since protocol 63, its invitation\ndeclined with a reason.",
         "type": "object",
         "properties": {
           "room": {
             "description": "`room:<k>`: the room.",
+            "type": "string"
+          },
+          "ask": {
+            "description": "`leave` or `decline` (protocol 63).",
             "type": "string"
           },
           "state": {
@@ -2917,12 +2921,20 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "reason_chars": {
+            "description": "How many characters the reason has (protocol 63).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
           }
         },
         "required": [
           "room",
+          "ask",
           "state",
-          "warnings"
+          "warnings",
+          "reason_chars"
         ]
       },
       "EntrySnapshot": {
@@ -3415,6 +3427,15 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "reason_chars": {
+            "description": "How many characters the reason has; none where none can be given\n(protocol 63).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
           }
         },
         "required": [
@@ -3752,11 +3773,18 @@ expression: schema
           "sending": {
             "description": "Whether its invite is out, waiting for the account's answer.",
             "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "How many characters the reason has (protocol 63).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
           }
         },
         "required": [
           "user_chars",
-          "sending"
+          "sending",
+          "reason_chars"
         ]
       },
       "FailedInviteSnapshot": {
@@ -4102,11 +4130,18 @@ expression: schema
             "items": {
               "$ref": "#/$defs/LeaveRoomSnapshot"
             }
+          },
+          "reason_chars": {
+            "description": "How many characters the reason has (protocol 63).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
           }
         },
         "required": [
           "loading",
-          "rooms"
+          "rooms",
+          "reason_chars"
         ]
       },
       "LeaveRoomSnapshot": {

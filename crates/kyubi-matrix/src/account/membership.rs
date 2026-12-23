@@ -16,7 +16,8 @@
 //! account is in, by the `predecessor` the room's creator wrote (B220), so
 //! it is called only for a room whose create event the client holds and
 //! that names none. For any other room this module sends the one `/leave`
-//! request itself.
+//! request itself, and also where the user gave a reason, which the SDK's
+//! call has no place for ([D463](../../../../docs/architecture.md#decision-records)).
 
 use std::time::Duration;
 
@@ -37,6 +38,7 @@ use tokio::sync::oneshot;
 
 use super::rows::{Keys, Person, RoomKey};
 use crate::log_events;
+use crate::reason::Reason;
 
 /// An ask about the account's membership of a room.
 #[derive(Debug)]
@@ -47,6 +49,10 @@ pub struct ChangeMembership {
     pub ask: MembershipAsk,
     /// Whether the user agreed to the leave question.
     pub confirmed: bool,
+    /// Why, for a leave or a declined invitation. An invitation is accepted
+    /// without one: only the SDK's own join takes the history its inviter
+    /// shared, and that takes no reason.
+    pub reason: Option<Reason>,
     /// Answered with what came of it.
     pub done: oneshot::Sender<MembershipOutcome>,
 }
@@ -299,18 +305,28 @@ fn answer(sdk_room: Option<&Room>, key: RoomKey, ask: MembershipAsk, confirmed: 
 
 /// Leaves the room `permit` names and no other (inventory row 51): the one
 /// place a room is left. A server that says the account may not leave says
-/// that it is not in the room, which counts as left, as in the SDK.
+/// that it is not in the room, which counts as left, as in the SDK. With a
+/// `reason` the one request goes out whatever the permit's way: it asks for
+/// no more than the SDK's leave of a room without a predecessor does.
 #[expect(
     clippy::disallowed_methods,
     reason = "the sanctioned site: the core's permit says the room names no predecessor (D281)"
 )]
-async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), MembershipError> {
+async fn leave(
+    client: &Client,
+    keys: &Keys,
+    permit: LeavePermit,
+    reason: Option<&Reason>,
+) -> Result<(), MembershipError> {
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
     match permit.way() {
-        LeaveWay::WithTheSdk => sdk_room.leave().await.map_err(|e| MembershipError::of(&e)),
-        LeaveWay::ThisRoomOnly => {
-            let request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
+        LeaveWay::WithTheSdk if reason.is_none() => {
+            sdk_room.leave().await.map_err(|e| MembershipError::of(&e))
+        }
+        LeaveWay::WithTheSdk | LeaveWay::ThisRoomOnly => {
+            let mut request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
+            request.reason = Reason::field(reason);
             let sent = client
                 .send(request)
                 .with_request_config(RequestConfig::short_retry())
@@ -333,10 +349,11 @@ pub(super) async fn leave_listed(
     client: &Client,
     keys: &Keys,
     room: RoomKey,
+    reason: Option<&Reason>,
 ) -> Result<(), MembershipError> {
     let sdk_room = room_of(client, keys, room);
     match answer(sdk_room.as_ref(), room, MembershipAsk::Leave, true) {
-        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit)).await,
+        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit, reason)).await,
         // `Confirm` and `Join` are no answers to a confirmed leave (JL-1,
         // JL-3).
         Step::Refuse(_) | Step::Confirm | Step::Join => Ok(()),
@@ -461,6 +478,7 @@ async fn change(
     key: RoomKey,
     ask: MembershipAsk,
     confirmed: bool,
+    reason: Option<&Reason>,
 ) -> MembershipOutcome {
     let sdk_room = room_of(client, keys, key);
     let answer = answer(sdk_room.as_ref(), key, ask, confirmed);
@@ -481,7 +499,7 @@ async fn change(
             })
         }
         (Step::Join, Some(room)) => accept(client, &room).await,
-        (Step::Leave(permit), Some(_)) => within(ASK_WAITS, leave(client, keys, permit))
+        (Step::Leave(permit), Some(_)) => within(ASK_WAITS, leave(client, keys, permit, reason))
             .await
             .map(|()| MembershipChange::Left),
     }
@@ -493,9 +511,10 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
         room,
         ask,
         confirmed,
+        reason,
         done,
     } = command;
-    let outcome = change(client, keys, room, ask, confirmed).await;
+    let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
     tracing::info!(
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),

@@ -195,6 +195,8 @@ pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, Broad
 mod questions;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
+mod reason_field;
+pub use reason_field::actions as reason_actions;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
@@ -2199,7 +2201,7 @@ impl Workspace {
                     .get(&panel.raw())
                     .and_then(|editor| editor.field_handle(cx))
             })
-            .or_else(|| self.edits.reason_focus(panel.raw(), cx));
+            .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -2711,7 +2713,7 @@ impl Workspace {
                     sort_own: self.nav_order_is_own(),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
-                    leaving: self.leaving_snap(panel.raw()),
+                    leaving: self.leaving_snap(panel.raw(), cx),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -2803,7 +2805,7 @@ impl Workspace {
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     command: self.command_snap(panel, cx).map(Box::new),
-                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
@@ -2828,7 +2830,7 @@ impl Workspace {
                     invite: self.invite_snap(panel.raw(), cx),
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
-                    leaving: self.leaving_snap(panel.raw()).map(Box::new),
+                    leaving: self.leaving_snap(panel.raw(), cx).map(Box::new),
                     members: self
                         .sidebar_on(panel.raw(), SidebarList::Members)
                         .then(|| self.sidebar_model(panel, cx))
@@ -2842,7 +2844,7 @@ impl Workspace {
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
-            PanelKind::SpaceBrowser(context) => self.browser_model(context),
+            PanelKind::SpaceBrowser(context) => self.browser_model(context, cx),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
@@ -4976,6 +4978,7 @@ impl Render for Workspace {
             )
             .map(|d| membership::on_actions(d, cx))
             .map(|d| room_commands::on_actions(d, cx))
+            .map(|d| reason_field::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
@@ -4987,6 +4990,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &invites::actions::Cancel, w, cx| {
                 this.cancel_invite(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &invites::actions::NextField, w, cx| {
+                this.next_invite_field(w, cx);
             }))
             .on_action(
                 cx.listener(|this, action: &invites::actions::RetryWithHistory, _, cx| {

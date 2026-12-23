@@ -371,7 +371,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
         ws.refresh_joined(cx);
     });
     cx.run_until_parked();
-    let marks = cx.update(|_, cx| match workspace.read(cx).browser_model(900) {
+    let marks = cx.update(|_, cx| match workspace.read(cx).browser_model(900, cx) {
         Some(ModelSnap::SpaceBrowser { entries, .. }) => entries
             .iter()
             .map(|e| (e.name.clone(), e.joined_by.clone()))

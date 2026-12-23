@@ -214,12 +214,19 @@ fn link_node(link: &LinkAskSnapshot) -> Node {
         .flag("bypasses-proxy", link.bypasses_proxy)
 }
 
-/// The question before a room is left: which room, and what it warns of.
+/// The question before a room is left or its invitation declined: which
+/// room, what it warns of, and the reason's length.
 fn leaving_node(question: &kyubi_automation_proto::LeavingSnapshot) -> Node {
-    Node::new("alertdialog", "leave the room")
+    let title = if question.ask == "decline" {
+        "decline the invitation"
+    } else {
+        "leave the room"
+    };
+    Node::new("alertdialog", title)
         .attr("room", question.room.clone())
         .attr("state", question.state.clone())
         .attr("warnings", question.warnings.join(","))
+        .attr("reason", format!("{} chars", question.reason_chars))
 }
 
 /// An open report dialog: what it reports and the reason's length only.
@@ -1752,6 +1759,10 @@ fn rooms_node(question: &RoomsSnapshot) -> Node {
     Node::new("alertdialog", format!("{} rooms", question.act))
         .attr("stage", question.stage.clone())
         .attr("rooms", question.rooms.join(" "))
+        .attr_opt(
+            "reason",
+            question.reason_chars.map(|n| format!("{n} chars")),
+        )
         .flag("dry_run", question.dry_run)
 }
 
