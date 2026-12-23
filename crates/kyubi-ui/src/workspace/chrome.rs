@@ -24,7 +24,7 @@ use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
 use super::window_buttons::{End, window_buttons};
-use super::{PanelKind, Workspace, node_name, region_name};
+use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader};
 use crate::actions::panel::What;
@@ -315,8 +315,9 @@ impl Workspace {
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
+            PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
             PanelKind::View(_)
-            | PanelKind::Settings(_)
+            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
             | PanelKind::Search(_, None)

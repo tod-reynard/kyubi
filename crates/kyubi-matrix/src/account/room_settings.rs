@@ -43,6 +43,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
+use super::rows::RoomKey;
 use crate::log_events;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
@@ -111,6 +112,8 @@ pub enum RoomRequest {
     Given(RoomsGiven),
     /// Say what the sealed text is with changes made to it.
     Edit(RoomEdit),
+    /// Report where the values of a room's settings come from.
+    Report(RoomReportRequest),
 }
 
 impl RoomRequest {
@@ -125,7 +128,7 @@ impl RoomRequest {
                 let _gone = given.taken.send(());
                 None
             }
-            Self::Edit(_) => None,
+            Self::Edit(_) | Self::Report(_) => None,
         }
     }
 }
@@ -159,6 +162,15 @@ impl std::fmt::Debug for RoomChange {
     }
 }
 
+/// What becomes of a room's or a space's own settings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RoomEditKind {
+    /// These changes are made to them, in order.
+    Change(Vec<RoomChange>),
+    /// They all go.
+    Clear,
+}
+
 /// A change to one room's or space's own settings, for the store to check
 /// and to apply to the text it holds. It carries a room ID, as
 /// [`RoomLookup`] does.
@@ -169,8 +181,8 @@ pub struct RoomEdit {
     pub room_id: OwnedRoomId,
     /// Whether it is a space, whose settings its rooms take too.
     pub space: bool,
-    /// The changes, applied in order.
-    pub changes: Vec<RoomChange>,
+    /// What becomes of its settings.
+    pub kind: RoomEditKind,
     /// The new text, or why the changes are refused.
     pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
 }
@@ -179,12 +191,42 @@ impl std::fmt::Debug for RoomEdit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RoomEdit")
             .field("space", &self.space)
-            .field("changes", &self.changes)
+            .field("kind", &self.kind)
             .finish_non_exhaustive()
     }
 }
 
-/// Why a room's own settings did not change. No message names the room.
+/// A request to report the settings of one room or space for the settings
+/// editor, which knows the room by its key alone: whoever serves it gives
+/// the editor the report under that key and the account. It carries a room
+/// ID, as [`RoomLookup`] does.
+pub struct RoomReportRequest {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// The room or space, as the interface names it.
+    pub room: RoomKey,
+    /// The room or space.
+    pub room_id: OwnedRoomId,
+    /// Whether it is a space.
+    pub space: bool,
+    /// Its condition facts.
+    pub facts: Facts,
+    /// The account's space facts.
+    pub graph: SpaceGraph,
+    /// Answered once the report is there.
+    pub reported: oneshot::Sender<()>,
+}
+
+impl std::fmt::Debug for RoomReportRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomReportRequest")
+            .field("space", &self.space)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a room's own settings did not change, or could not be shown. No
+/// message names the room.
 #[derive(Debug, thiserror::Error)]
 pub enum RoomSettingsError {
     /// The account does not hold the room any more.
@@ -261,14 +303,14 @@ impl SealedRooms {
         let _taken = lookups.give(self.acct, self.read().await).await;
     }
 
-    /// Makes `changes` to the own settings of a room, or of a space: the
-    /// store checks them and gives the new text, which is sealed and written
-    /// before the store takes it.
-    pub(crate) async fn change(
+    /// Edits the own settings of a room, or of a space: the store checks the
+    /// edit and gives the new text, which is sealed and written before the
+    /// store takes it.
+    pub(crate) async fn edit(
         &self,
         room_id: OwnedRoomId,
         space: bool,
-        changes: Vec<RoomChange>,
+        kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
         let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
         let (reply, answer) = oneshot::channel();
@@ -278,7 +320,7 @@ impl SealedRooms {
                 account: self.acct.to_string(),
                 room_id,
                 space,
-                changes,
+                kind,
                 reply,
             }))
             .map_err(|_closed| RoomSettingsError::NoStore)?;
@@ -300,6 +342,31 @@ impl SealedRooms {
             .give(self.acct, RoomsRead::Text(text))
             .await
             .ok_or(RoomSettingsError::NoStore)
+    }
+
+    /// Has the store report the settings of the room `inputs` describe,
+    /// which the interface names `room`.
+    pub(crate) async fn report(
+        &self,
+        room: RoomKey,
+        space: bool,
+        inputs: RoomInputs,
+    ) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let (reported, answer) = oneshot::channel();
+        lookups
+            .0
+            .send(RoomRequest::Report(RoomReportRequest {
+                account: self.acct.to_string(),
+                room,
+                space,
+                facts: inputs.facts,
+                graph: inputs.graph(),
+                room_id: inputs.room_id,
+                reported,
+            }))
+            .map_err(|_closed| RoomSettingsError::NoStore)?;
+        answer.await.map_err(|_closed| RoomSettingsError::NoStore)
     }
 
     /// Sets the file aside and starts again with no room settings. A file

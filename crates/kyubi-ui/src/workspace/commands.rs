@@ -125,6 +125,7 @@ impl Workspace {
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
+            own_settings: [false, true].map(|space| self.settings_room(space).is_some()),
         }
     }
 

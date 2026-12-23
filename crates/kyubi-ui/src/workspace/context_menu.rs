@@ -497,6 +497,7 @@ impl Workspace {
                 // The pinned tabs are no space, and a space's is its key.
                 if tab.parse::<u64>().is_ok() {
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                    Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
@@ -610,11 +611,7 @@ impl Workspace {
     }
 
     /// The entries of a room of the navigator, or of a subspace. Whether it
-    /// is a subspace.
-    ///
-    /// The settings of one room are to be opened from here (D161): an entry
-    /// after a line, once settings have a scope for a room that a panel can
-    /// show (TODO.md, "Settings for one room from its menu").
+    /// is a subspace. An invitation has no settings of its own yet.
     fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>) -> bool {
         let account = self.nav.account;
         let key = |room| self.interned_context(account, room);
@@ -628,6 +625,7 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
@@ -656,10 +654,27 @@ impl Workspace {
                 "Does this room notify?",
                 quiet_actions::Why { room: true },
             );
-            items.line();
         }
+        if !self.not_joined_yet(account, row.room) {
+            Self::settings_items(items, false);
+        }
+        items.line();
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries for the own settings of the chosen room or subspace, or
+    /// of the space whose `tab` was chosen (D146).
+    fn settings_items(items: &mut Items, tab: bool) {
+        use super::room_settings::actions as room;
+        let (open, reset) = if tab {
+            ("Space settings", "Reset space settings")
+        } else {
+            ("Settings", "Reset settings")
+        };
+        items.line();
+        items.on_chosen("settings", open, room::OpenSettings { space: tab });
+        items.on_chosen("reset_settings", reset, room::ResetSettings { space: tab });
     }
 
     /// The entries that say more of `room`. Without a membership there are

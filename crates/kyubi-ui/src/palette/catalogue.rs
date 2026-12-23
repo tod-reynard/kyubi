@@ -396,6 +396,8 @@ pub(crate) const ROWS: &[Row] = &[
         "part exit quit space",
     ),
     each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
+    each(ROOM, ANYWHERE, "room::OpenSettings", open_own_settings),
+    each(ROOM, ANYWHERE, "room::ResetSettings", reset_own_settings),
     each(
         ROOM,
         IN_TIMELINE,
@@ -1168,6 +1170,40 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             filled(accounts::ToggleNthReaction { nth }, title)
         })
         .collect()
+}
+
+/// What opens or resets the settings of the room in view, and of the space
+/// the navigator shows.
+fn own_settings<A: Action>(
+    offer: &Offer,
+    action: fn(bool) -> A,
+    titles: [&'static str; 2],
+) -> Vec<Filled> {
+    [false, true]
+        .into_iter()
+        .zip(offer.own_settings)
+        .zip(titles)
+        .filter(|((_, there), _)| *there)
+        .map(|((space, _), title)| filled(action(space), title))
+        .collect()
+}
+
+fn open_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::OpenSettings;
+    let titles = [
+        "Open this room's settings",
+        "Open the settings of the space shown",
+    ];
+    own_settings(offer, |space| OpenSettings { space }, titles)
+}
+
+fn reset_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::ResetSettings;
+    let titles = [
+        "Reset this room's settings",
+        "Reset the settings of the space shown",
+    ];
+    own_settings(offer, |space| ResetSettings { space }, titles)
 }
 
 fn retry_invite(offer: &Offer) -> Vec<Filled> {

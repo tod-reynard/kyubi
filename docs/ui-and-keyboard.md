@@ -2270,10 +2270,33 @@ closed for the account marks its settings "inactive here"
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
 | `enter` / `down`, `escape` in the search field | go to the settings listed (`settings_editor::LeaveSearch`); empty the search and leave it | |
+| `secondary-shift-,`, anywhere in the window | open the settings of the focused panel's room, or of the room or subspace selected in the navigator (`room::OpenSettings`); with `space: true`, of the space whose tab the navigator shows | |
+| `shift-x` / `shift-delete` | ask before removing everything the room sets of its own (`room::ResetSettings`, with the same `space`) | `shift-x` only |
+| `enter`, `y` / `escape`, `n` while it asks | reset it (`room::ConfirmReset`) / change nothing (`room::CancelReset`) | letters only |
 
-The row menu, space, room and condition-block targets, the lock file,
-fan-out and the confirmation for security-ordered settings are not built
-(TODO.md).
+*The editor of one room or space, built 2026-12-22
+([D146](architecture.md#decision-records)):* the room's menu, a
+subspace's and a space tab's ([Context menus](#context-menus)) and
+`room::OpenSettings` open an editor for that room alone, seen through
+one account. Its only scope tab is "This room" or "This space", and it
+lists the settings a room can hold. A row's notes say where a value
+comes from, "This room" and "This space" among them. The window knows a
+room by its `RoomKey` only: the account's actor has the store report the
+room's settings (`Command::ReportRoomSettings`) and makes each change
+(`Command::ChangeRoomSettings`), and neither the report nor the panel
+holds a room ID. While a change is being saved, a second one is refused.
+A value field stays open until its change is made, so a refusal loses
+nothing. The report is made again whenever the settings change. An
+editor of a room is restored with the session, like its members panel.
+
+"Reset settings" opens that editor, so that what would go is in view,
+and asks there (`kyubi.panel.settings.<p>.reset`, with `.confirm` and
+`.cancel`; context `SettingsEditor` with `resetting`). It cannot be
+undone. Where an old plain table of the account's settings file still
+sets something for the room, the editor says so.
+
+The row menu, condition-block targets, the lock file, fan-out and the
+confirmation for security-ordered settings are not built (TODO.md).
 
 #### AccountManager
 
@@ -3496,10 +3519,10 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; leave |
+| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
-| A subspace | fold or unfold |
-| A space's tab | show its rooms, browse space, leave space |
+| A subspace | fold or unfold; settings, reset settings; leave |
+| A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
@@ -3525,8 +3548,9 @@ names the subject by its per-process key and `at` a place in the window.
 - **A space's tab and an account** are not selected by any key, so their
   menus open by a right click or by the action. When the navigator has
   no entry selected, the keys open the menu of the space it shows.
-- **Settings of one room** are to be an entry of the room's menu, once
-  settings can be scoped to a room there ([TODO.md](../TODO.md)).
+- **Settings of one room or space** (built 2026-12-22, D146): "Settings"
+  opens the [settings editor](#settingseditor) of it alone, and "Reset
+  settings" asks there before everything it sets of its own goes.
 
 ### Buttons on pointing, and scroll bars
 

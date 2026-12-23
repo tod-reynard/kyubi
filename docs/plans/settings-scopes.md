@@ -330,9 +330,13 @@ the sealed value.
    ([D147](../architecture.md#decision-records)). Then `rooms.enc` and
    its write path through the account actor
    ([configuration.md](../configuration.md#sealed-room-settings)).
-5. The editor's space and room targets, the menu entries, the move of
-   old tables, and what becomes of a room's values when the user leaves
-   or forgets it.
+5. Done 2026-12-22, in part: an editor for one room or space, opened
+   from its menu, and "Reset settings"
+   ([ui-and-keyboard.md](../ui-and-keyboard.md#settingseditor)). Left:
+   the move of old tables, the quick switches in the menu, the two
+   `threads` settings of step 2, and what becomes of a room's values
+   when the user forgets it, which waits for the app to have a way to
+   forget a room.
 6. Presets: the core's new layer source and its properties, the reader,
    the editor and the menu.
 7. Q424's test, then the appearance of two windows at once.

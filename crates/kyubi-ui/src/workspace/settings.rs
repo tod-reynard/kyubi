@@ -7,39 +7,125 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Role,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Role,
     Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_settings::schema::FileFormat;
 
 use super::key_tip::Words;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, SettingsOf, Workspace};
 use crate::accounts::Text;
-use crate::settings::SettingsGlobal;
+use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{
-    self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes,
+    self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes, Subject,
 };
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 use crate::theme::scaled;
+use crate::views::ViewKind;
 
 /// What the search field says while it is empty.
 const SEARCH: &str = "Search settings";
 
 impl Workspace {
-    /// Makes the state of settings editor `panel` of `account`, or of the
-    /// window, unless the account has stopped.
-    pub(super) fn make_editor(
+    /// What a settings editor of `of` is for, or why it shows nothing.
+    pub(super) fn subject(&self, of: SettingsOf, cx: &App) -> Result<Subject, &'static str> {
+        const STOPPED: &str = "This editor's account has stopped";
+        let account = |a: usize| self.accounts.get(a).ok_or(STOPPED);
+        match of {
+            SettingsOf::Window => Ok(Subject::Window {
+                profile: self.window_profile().to_owned(),
+            }),
+            SettingsOf::Account(a) => account(a).map(|model| Subject::Account {
+                acct: model.acct.to_string(),
+                profile: model.profile.clone(),
+            }),
+            SettingsOf::Room(a, room) => {
+                let acct = account(a)?.acct.to_string();
+                cx.try_global::<RoomReports>()
+                    .and_then(|reports| reports.get(&acct, room))
+                    .map(Subject::Room)
+                    .ok_or("Reading the settings used here")
+            }
+        }
+    }
+
+    /// What the settings editor of `of` is to the core, its context interned
+    /// on first use.
+    pub(super) fn settings_facts(&mut self, of: SettingsOf) -> Option<PanelFacts> {
+        let Some(account) = of.account() else {
+            return Some(ViewKind::Settings.facts());
+        };
+        let account = AcctRef::new(u32::try_from(account + 1).ok()?);
+        // A room's editor restored from the session may be a second key.
+        let existing = self.pick_key(
+            self.settings_contexts
+                .iter()
+                .filter(|(_, v)| **v == of)
+                .map(|(k, _)| *k),
+        );
+        let key = existing.unwrap_or_else(|| {
+            let key = self.next_context;
+            self.next_context += 1;
+            self.settings_contexts.insert(key, of);
+            key
+        });
+        Some(PanelFacts {
+            context: ContextKey::new(key),
+            role: PanelRole::Other,
+            accounts: PanelAccounts::One(account),
+            per_room: matches!(of, SettingsOf::Room(..)),
+        })
+    }
+
+    /// Opens the settings editor for the focused panel's context (D11): its
+    /// account for a timeline, room info or an account's or a room's editor,
+    /// the browsed account for the navigator, and the window otherwise.
+    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let of = match self.panel_kind(self.layout.focused_panel()) {
+            PanelKind::Timeline(a, _) | PanelKind::RoomInfo(a, _) => SettingsOf::Account(a),
+            PanelKind::Settings(of) => of.account().map_or(of, SettingsOf::Account),
+            PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
+                SettingsOf::Account(self.nav.account)
+            }
+            _ => SettingsOf::Window,
+        };
+        self.open_editor(of, window, cx);
+    }
+
+    /// Opens the settings editor of `of` as the navigator's preview (D205).
+    /// One already open for it is focused (LT-16).
+    pub(super) fn open_editor(
         &mut self,
-        panel: u64,
-        account: Option<usize>,
+        of: SettingsOf,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(subject) = self.subject(account) else {
+        let Some(facts) = self.settings_facts(of) else {
             return;
         };
+        self.open_in_preview(facts, window, cx);
+        // The editor's state exists from its opening, not from its first
+        // frame: a minimized window may not draw before the next action.
+        self.reconcile_composers(window, cx);
+    }
+
+    /// Makes the state of settings editor `panel` of `of`, and asks for what
+    /// a room's editor shows.
+    pub(super) fn make_editor(
+        &mut self,
+        panel: u64,
+        of: SettingsOf,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // A report that came after its editor closed is an old one by now.
+        self.drop_reports(cx);
+        let subject = self.subject(of, cx).ok();
+        if subject.is_none() && !matches!(of, SettingsOf::Room(..)) {
+            return;
+        }
         let mut field = |role, label: &'static str, id: &str, empty: &'static str| {
             let id = format!("kyubi.panel.settings.{panel}.{id}");
             cx.new(|cx| {
@@ -68,8 +154,11 @@ impl Workspace {
                 cx.notify();
             },
         );
-        self.editors
-            .insert(panel, EditorState::new(&subject, input, search, searching));
+        self.editors.insert(
+            panel,
+            EditorState::new(subject.as_ref(), input, search, searching),
+        );
+        self.report_room(panel, of, cx);
     }
 
     /// Whether settings editor `panel` has the list of a setting's values
@@ -87,10 +176,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let panel = self.layout.focused_panel();
-        let PanelKind::Settings(account) = self.panel_kind(panel) else {
+        let PanelKind::Settings(of) = self.panel_kind(panel) else {
             return;
         };
-        let Some(subject) = self.subject(account) else {
+        let Ok(subject) = self.subject(of, cx) else {
             return;
         };
         let Some(state) = self.editors.get_mut(&panel.raw()) else {
@@ -99,6 +188,9 @@ impl Workspace {
         let outcome = settings_editor::act(state, &subject, action, window, cx);
         if outcome.wrote {
             self.settings_written(window, cx);
+        }
+        if let (Some(asked), SettingsOf::Room(account, room)) = (outcome.ask, of) {
+            self.change_room(panel.raw(), account, room, asked, window, cx);
         }
         if !outcome.in_field {
             self.sync_focus(window, cx);
@@ -110,7 +202,7 @@ impl Workspace {
     /// What a settings editor says about the feature modules: an account's
     /// editor marks the settings of a module whose gate is closed for the
     /// account, by its account-level resolution.
-    fn editor_notes(&self, account: Option<usize>, cx: &gpui::App) -> ModuleNotes {
+    fn editor_notes(&self, account: Option<usize>, cx: &App) -> ModuleNotes {
         ModuleNotes::installed(cx, &|id| {
             account.is_some_and(|a| self.features.account_active(a, id) == Some(false))
         })
@@ -120,16 +212,20 @@ impl Workspace {
     fn editor_view(
         &self,
         panel: u64,
-        account: Option<usize>,
-        cx: &gpui::App,
+        of: SettingsOf,
+        cx: &App,
     ) -> Result<(&EditorState, EditorView), String> {
         let settings = cx
             .try_global::<SettingsGlobal>()
             .ok_or("No settings store in this window")?;
-        let (Some(subject), Some(state)) = (self.subject(account), self.editors.get(&panel)) else {
-            return Err("This editor's account has stopped".to_owned());
-        };
-        let notes = self.editor_notes(account, cx);
+        let state = self.editors.get(&panel);
+        let subject = self.subject(of, cx).map_err(|why| {
+            // What went wrong, where the rows would stand.
+            let failed = state.and_then(|s| s.message.as_ref()).filter(|m| m.error);
+            failed.map_or_else(|| why.to_owned(), |m| m.text.clone())
+        })?;
+        let state = state.ok_or("This editor's account has stopped")?;
+        let notes = self.editor_notes(of.account(), cx);
         settings_editor::view(
             &settings.0,
             &subject,
@@ -143,20 +239,20 @@ impl Workspace {
 
     /// A settings editor panel: the store's rows for its context, or why
     /// there are none.
-    pub(super) fn render_settings(
-        &self,
-        panel: PanelId,
-        account: Option<usize>,
-        cx: &gpui::App,
-    ) -> AnyElement {
+    pub(super) fn render_settings(&self, panel: PanelId, of: SettingsOf, cx: &App) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        let name = Text::new(|reader| {
-            account
-                .and_then(|a| self.accounts.get(a))
-                .map_or_else(|| "this window".to_owned(), |a| a.name(reader).to_owned())
-        });
-        match self.editor_view(p, account, cx) {
+        let name =
+            Text::new(
+                |reader| match (of, of.account().and_then(|a| self.accounts.get(a))) {
+                    (_, None) => "this window".to_owned(),
+                    (SettingsOf::Room(_, room), Some(a)) => {
+                        format!("{}, as {}", a.room_name(room), a.name(reader))
+                    }
+                    (_, Some(a)) => a.name(reader).to_owned(),
+                },
+            );
+        let body = match self.editor_view(p, of, cx) {
             Ok((state, view)) => {
                 let reset = Box::new(settings_editor::Reset);
                 let asked = Asked {
@@ -171,23 +267,37 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(text)
                 .into_any_element(),
-        }
+        };
+        let Some(question) = self.render_room_reset(p) else {
+            return body;
+        };
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .child(question)
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
     }
 
     /// A settings editor's view model (D25). An editor that lists nothing
     /// says why in its message.
-    pub(super) fn settings_model(
-        &self,
-        panel: u64,
-        account: Option<usize>,
-        cx: &gpui::App,
-    ) -> Option<ModelSnap> {
+    pub(super) fn settings_model(&self, panel: u64, of: SettingsOf, cx: &App) -> Option<ModelSnap> {
         self.editors.get(&panel)?;
-        let (state, view) = match self.editor_view(panel, account, cx) {
+        let account = of.account();
+        let room = match of {
+            SettingsOf::Room(a, room) => self.interned_context(a, room),
+            _ => None,
+        };
+        let resetting = self.asks_room_reset(panel);
+        let (state, view) = match self.editor_view(panel, of, cx) {
             Ok(both) => both,
             Err(text) => {
                 return Some(ModelSnap::Settings {
                     account: account.map(|a| a + 1),
+                    room,
+                    resetting,
                     targets: Vec::new(),
                     format: "jsonc",
                     notice: None,
@@ -240,6 +350,8 @@ impl Workspace {
             .collect();
         Some(ModelSnap::Settings {
             account: account.map(|a| a + 1),
+            room,
+            resetting,
             format: match view.format {
                 FileFormat::Jsonc => "jsonc",
                 FileFormat::Toml => "toml",

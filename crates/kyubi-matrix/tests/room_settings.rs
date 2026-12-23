@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
-    Discarded, RoomChange, RoomRequest, RoomSettingsError, RoomSettingsLookups,
+    Discarded, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError, RoomSettingsLookups,
 };
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
 use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -28,6 +28,7 @@ use crate::actor_timelines::{Syncs, client_and_writer};
 const STEP: Duration = Duration::from_secs(60);
 
 const ROOM: &str = "!sealed:hs.test";
+const SPACE: &str = "!space:hs.test";
 
 fn text(of: &str) -> RoomsRead {
     RoomsRead::Text(Zeroizing::new(of.to_owned()))
@@ -57,13 +58,24 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                     let _gone = given.taken.send(());
                 }
                 RoomRequest::Edit(edit) => {
-                    assert_eq!(edit.room_id.as_str(), ROOM);
-                    assert!(!edit.space);
-                    let answer = match edit.changes[0].key.as_str() {
+                    assert_eq!(edit.space, edit.room_id.as_str() == SPACE);
+                    assert!(edit.space || edit.room_id.as_str() == ROOM);
+                    let text = match &edit.kind {
+                        RoomEditKind::Change(changes) => changes[0].key.as_str(),
+                        RoomEditKind::Clear if edit.space => "space cleared",
+                        RoomEditKind::Clear => "cleared",
+                    };
+                    let answer = match text {
                         "refused" => Err("a reason".to_owned()),
                         text => Ok(Zeroizing::new(text.to_owned())),
                     };
                     let _gone = edit.reply.send(answer);
+                }
+                RoomRequest::Report(request) => {
+                    assert_eq!(request.account, acct.to_string());
+                    assert_eq!(request.space, request.room_id.as_str() == SPACE);
+                    assert!(request.space || request.room_id.as_str() == ROOM);
+                    let _gone = request.reported.send(());
                 }
             }
         }
@@ -76,17 +88,25 @@ async fn change(
     room: RoomKey,
     key: &str,
 ) -> Result<(), RoomSettingsError> {
+    let changes = vec![RoomChange {
+        key: key.to_owned(),
+        value: Some(json!(true)),
+    }];
+    told(handle, |done| Command::ChangeRoomSettings {
+        room,
+        changes,
+        done,
+    })
+    .await
+}
+
+/// What the actor answers to the command `with` makes.
+async fn told(
+    handle: &dyn AccountHandle,
+    with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
+) -> Result<(), RoomSettingsError> {
     let (done, answer) = oneshot::channel();
-    handle
-        .command(Command::ChangeRoomSettings {
-            room,
-            changes: vec![RoomChange {
-                key: key.to_owned(),
-                value: Some(json!(true)),
-            }],
-            done,
-        })
-        .expect("the actor runs");
+    handle.command(with(done)).expect("the actor runs");
     tokio::time::timeout(STEP, answer)
         .await
         .expect("an answer in time")
@@ -177,9 +197,17 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         .respond_with(Syncs {
             first: Mutex::new(Some(json!({
                 "pos": "1",
-                "lists": { "all_rooms": { "count": 1 } },
-                "rooms": { ROOM: { "name": "Sealed", "initial": true, "required_state": [],
-                    "timeline": [], "bump_stamp": 1, "joined_count": 1 } },
+                "lists": { "all_rooms": { "count": 2 } },
+                "rooms": {
+                    ROOM: { "name": "Sealed", "initial": true, "required_state": [],
+                        "timeline": [], "bump_stamp": 1, "joined_count": 1 },
+                    SPACE: { "name": "Space", "initial": true, "required_state": [{
+                            "type": "m.room.create", "state_key": "", "event_id": "$create",
+                            "sender": "@carol:hs.test", "origin_server_ts": 1,
+                            "content": { "room_version": "11", "type": "m.space" },
+                        }],
+                        "timeline": [], "bump_stamp": 2, "joined_count": 1 },
+                },
             }))),
         })
         .mount()
@@ -200,21 +228,32 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         Some(&Some(text("at the start"))),
         "given before any lookup, and before the actor is handed out"
     );
-    let room = tokio::time::timeout(STEP, async {
+    let (room, space) = tokio::time::timeout(STEP, async {
         let mut listed = eyeball_im::Vector::new();
+        let mut tabs = eyeball_im::Vector::<SpaceTab>::new();
         loop {
-            if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
-                for diff in diffs {
-                    diff.apply(&mut listed);
+            match events.recv().await.expect("the actor runs") {
+                AccountEvent::Rooms(diffs) => {
+                    for diff in diffs {
+                        diff.apply(&mut listed);
+                    }
                 }
-                if let Some(entry) = listed.front() {
-                    return entry.room;
+                AccountEvent::Spaces(diffs) => {
+                    for diff in diffs {
+                        diff.apply(&mut tabs);
+                    }
                 }
+                _ => {}
+            }
+            if let Some(tab) = tabs.front()
+                && let Some(entry) = listed.iter().find(|e| e.room != tab.space)
+            {
+                return (entry.room, tab.space);
             }
         }
     })
     .await
-    .expect("the room is listed");
+    .expect("the room and the space are listed");
     let drained = tokio::spawn(async move { while events.recv().await.is_some() {} });
 
     let given = || {
@@ -245,6 +284,33 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     assert_eq!(given(), Some(text("first")));
     std::fs::remove_dir_all(&file).expect("removed");
     std::fs::write(&file, good).expect("put back");
+
+    let report = |room| {
+        told(&handle, move |done| Command::ReportRoomSettings {
+            room,
+            done,
+        })
+    };
+    report(room).await.expect("reported");
+    let unknown = report(RoomKey(u64::MAX)).await;
+    assert!(matches!(unknown, Err(RoomSettingsError::UnknownRoom)));
+    told(&handle, |done| Command::ResetRoomSettings { room, done })
+        .await
+        .expect("reset");
+    assert_eq!(rooms::read(&data, acct, &key), text("cleared"));
+    assert_eq!(given(), Some(text("cleared")));
+
+    // A space's are asked for as a space's.
+    report(space).await.expect("reported");
+    change(&handle, space, "of a space").await.expect("changed");
+    assert_eq!(given(), Some(text("of a space")));
+    told(&handle, |done| Command::ResetRoomSettings {
+        room: space,
+        done,
+    })
+    .await
+    .expect("reset");
+    assert_eq!(given(), Some(text("space cleared")));
 
     assert_eq!(discard(&handle).await, Discarded::SetAside);
     assert_eq!(rooms::read(&data, acct, &key), RoomsRead::Missing);

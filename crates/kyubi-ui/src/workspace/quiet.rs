@@ -44,7 +44,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
-use super::{PanelKind, Workspace, labels, notifier};
+use super::{PanelKind, SettingsOf, Workspace, labels, notifier};
 use crate::settings_editor::Select;
 use crate::snapshot::QuietSnap;
 use crate::views::ViewKind;
@@ -681,7 +681,7 @@ impl Workspace {
                 }
             }
             Run::OpenSetting(key) => {
-                self.open_settings_of(Some(subject.account), window, cx);
+                self.open_editor(SettingsOf::Account(subject.account), window, cx);
                 let key = key.to_owned();
                 window.dispatch_action(Box::new(Select { key }), cx);
             }

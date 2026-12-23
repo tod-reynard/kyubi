@@ -4292,3 +4292,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: rewritten as the lints ask.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of a room's settings editor, slips
+
+- **Check**: `cargo clippy --workspace --all-targets --locked` and
+  `cargo test -p kyubi-matrix --test it room_settings`, in the cloud
+  container; then six of `workspace::room_settings_tests`, merged with
+  the accessibility contract of a landing that several features shared.
+- **Change under test**: the editor of one room's settings (D146).
+- **What failed**: `unwrap_in_result`, `map_unwrap_or`,
+  `wrong_self_convention` and `redundant_closure` in the change; a match
+  in `kyubi-ctl` without the panel's new fields; and the actor's test,
+  which took the space for the room. In the merge: "a selected state and
+  no Click", for the editor's one scope tab.
+- **Cause**: style slips, and a test that took the first of the listed
+  rooms, among which the space is. The tab named a scope that no action
+  could choose.
+- **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
+- **Follow-up**: fixed before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
