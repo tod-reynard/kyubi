@@ -3848,14 +3848,13 @@ What M6 built is under Done. What is left of the rules in
     (a), whichever Tor the account uses. Specified the same day as NP-10
     and EG-28
     ([verification.md §13](docs/verification.md#account-policy-and-accepted-urls)),
-    with EG-29 for [Q386](docs/open-questions.md#for-the-user). Left:
-    the audit (D89), the bodies of `is_dotted_onion`, `policy_check`,
-    `redirect_hop` and `route` with their proof, by the verus-prover;
-    then in the shell: `kyubi_net::HopRefused` names the new flag, and
-    `off_onion`, which it does not name either; the login form says why
-    `name.onion.` cannot be used (`AddFailure::NotAllowed` speaks of
-    `https` and Tor alone); and `make_http_client` refuses a revocation
-    permit beside a client permit of another address family;
+    with EG-29 for [Q386](docs/open-questions.md#for-the-user), and
+    proved that day. Left: the audit (D89); and in the shell:
+    `kyubi_net::HopRefused` names the new flag, and `off_onion`, which
+    it does not name either; the login form says why `name.onion.`
+    cannot be used (`AddFailure::NotAllowed` speaks of `https` and Tor
+    alone); and `make_http_client` refuses a revocation permit beside a
+    client permit of another address family;
 
   - a development build with a harness file but an empty allowlist keeps
     secrets in the fixture store (ST-3) while NP-1 accepts real

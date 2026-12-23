@@ -687,7 +687,7 @@ pub(crate) fn is_dotted_onion(host: &[u8]) -> (r: bool)
     ensures
         r == dotted_onion(host@),
 {
-    false
+    !host.is_empty() && host[host.len() - 1] == 0x2e && is_onion(host)
 }
 
 /// Whether two hosts are the same host.
@@ -936,9 +936,11 @@ pub fn policy_check(
         r.may_start ==> r.homeserver_accepted && policy_in(r.allowed, policy),
 {
     let scheme = utf8(homeserver.scheme.as_str());
-    let onion = is_onion(utf8(homeserver.host.as_str()));
+    let host = utf8(homeserver.host.as_str());
+    let onion = is_onion(host);
+    let onion_trailing_dot = is_dotted_onion(host);
     let listed = harness.len();
-    let homeserver_accepted = if listed == 0 {
+    let url_accepted = if listed == 0 {
         is_https(scheme) || (is_http(scheme) && onion)
     } else {
         is_on_harness(homeserver, harness)
@@ -969,15 +971,15 @@ pub fn policy_check(
         NetworkPolicy::Tor | NetworkPolicy::Direct => (false, false, false),
     };
     let refusals = PolicyRefusals {
-        homeserver_scheme: listed == 0 && !homeserver_accepted,
-        not_on_harness: listed > 0 && !homeserver_accepted,
+        homeserver_scheme: listed == 0 && !url_accepted,
+        not_on_harness: listed > 0 && !url_accepted,
         onion_needs_tor: onion && !over_tor,
         proxy_missing,
         proxy_scheme,
         require_tor: require_tor && !over_tor,
         tor_over_tor: !plain && matches!(policy, NetworkPolicy::Tor),
         proxy_port,
-        onion_trailing_dot: false,
+        onion_trailing_dot,
     };
     let tor_only = onion || require_tor;
     let preselection = if plain {
@@ -993,11 +995,12 @@ pub fn policy_check(
         NetworkPolicy::TorExternal
     };
     PolicyAnswer {
-        homeserver_accepted,
+        homeserver_accepted: url_accepted && !onion_trailing_dot,
         allowed: PolicySet { tor: plain, tor_external: true, proxy: !tor_only, direct: !tor_only },
         may_start: !(refusals.homeserver_scheme || refusals.not_on_harness
             || refusals.onion_needs_tor || refusals.proxy_missing || refusals.proxy_scheme
-            || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port),
+            || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port
+            || refusals.onion_trailing_dot),
         preselection,
         refusals,
     }
