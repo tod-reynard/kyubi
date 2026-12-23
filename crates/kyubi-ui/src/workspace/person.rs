@@ -514,6 +514,19 @@ impl Workspace {
         self.person.views.retain(|(_, whom), _| whom.0 != index);
     }
 
+    /// Has account `index`'s actor, which is another than before, follow the
+    /// people shown of it. It reads its own store and asks the homeserver
+    /// for nothing.
+    pub(super) fn people_again(&self, index: usize) {
+        for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
+            let open = PersonCommand::Open {
+                person: *person,
+                cause: Cause::Restored,
+            };
+            let _sent = self.tell_person(*account, open);
+        }
+    }
+
     /// Follows everybody a person view shows, and stops following those none
     /// shows any more.
     pub(super) fn reconcile_people(&mut self, cx: &mut Context<'_, Self>) {

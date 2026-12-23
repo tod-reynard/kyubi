@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What `membership.rs` draws: the page an invited room's panel shows in
-//! the place of its timeline, and the question before a room is left
+//! the place of its timeline, and the question before a room is left or its
+//! invitation declined with a reason
 //! ([D280](../../../../docs/architecture.md#decision-records)).
 //!
 //! The page's words about the room and the inviter are other people's, so
@@ -188,7 +189,11 @@ impl Workspace {
                             )),
                     ),
             )
-            .child(self.render_invitation_buttons(p, account, room, &base));
+            // The question before a decline stands in place of the buttons.
+            .child(match self.render_leaving(p, "timeline") {
+                Some(question) => div().w_full().child(question),
+                None => self.render_invitation_buttons(p, account, room, &base),
+            });
         crate::scroll::scrolled(
             format!("invitation-page-{p}"),
             div().flex_1().min_h_0(),
@@ -245,6 +250,8 @@ impl Workspace {
                         .child(WHY),
                 )
             })
+            // A question that was open keeps the keys until it is closed.
+            .children(self.render_leaving(p, "timeline"))
             .into_any_element()
     }
 
@@ -335,6 +342,13 @@ impl Workspace {
                 false,
                 Box::new(actions::DeclineInvitation),
             ))
+            .child(self.text_button(
+                p,
+                format!("{base}.decline_why"),
+                "Decline with a reason…",
+                false,
+                Box::new(actions::DeclineWithReason),
+            ))
         })
         .when(offered.withdraw, |d| {
             d.child(self.text_button(
@@ -361,30 +375,34 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The question before a room is left, in the panel `p` of view `view`
-    /// it was asked from.
+    /// The question before a room is left or its invitation declined, in the
+    /// panel `p` of view `view` it was asked from.
     pub(super) fn render_leaving(&self, p: u64, view: &str) -> Option<AnyElement> {
         let question = self.membership.question(p)?;
         let (account, room) = question.at;
         let model = self.accounts.get(account)?;
         let base = format!("kyubi.panel.{view}.{p}.leaving");
         let name = Self::timeline_entry(model, room).map_or_else(String::new, |e| e.name.clone());
-        let title = format!("Leave {name}?");
+        let declines = question.ask == MembershipAsk::Decline;
+        let title = if declines {
+            format!("Decline the invitation to {name}?")
+        } else {
+            format!("Leave {name}?")
+        };
         let lines: Vec<&'static str> = match question.state {
             Question::Asked {
-                notice,
-                members_known,
+                notice: Some((notice, members_known)),
             } => warnings(notice, members_known)
                 .into_iter()
                 .map(|(_, text)| text)
                 .collect(),
-            Question::Reading | Question::Leaving => Vec::new(),
+            Question::Asked { notice: None } | Question::Reading | Question::Leaving => Vec::new(),
         };
         let mut answers = Vec::new();
         if matches!(question.state, Question::Asked { .. }) {
             answers.push(Answer::strong(
                 "confirm",
-                "Leave".to_owned(),
+                if declines { "Decline" } else { "Leave" }.to_owned(),
                 actions::leave_question::Confirm,
             ));
         }
@@ -392,7 +410,7 @@ impl Workspace {
         let waiting = match question.state {
             Question::Asked { .. } => None,
             Question::Reading => Some("Checking the room…"),
-            Question::Leaving => Some(waiting_text(MembershipAsk::Leave)),
+            Question::Leaving => Some(waiting_text(question.ask)),
         };
         answers.push(if matches!(question.state, Question::Leaving) {
             Answer::plain("cancel", "Close".to_owned(), cancel)
@@ -424,6 +442,7 @@ impl Workspace {
                 )
                 .children(lines.into_iter().map(|line| self.question_note(line)))
                 .children(waiting.map(|text| self.waiting(format!("{base}.sending"), text)))
+                .children(question.field().map(|field| self.render_reason(field)))
                 .child(self.answers(p, &base, answers, &[]))
                 .into_any_element(),
         )

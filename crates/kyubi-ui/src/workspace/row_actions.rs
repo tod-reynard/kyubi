@@ -58,9 +58,9 @@ pub(super) struct TimelineUi {
     pub(super) confirm: Option<Pending>,
     /// A link's question that waits for the user (`link_opener.rs`).
     pub(super) link: Option<super::link_opener::LinkAsk>,
-    /// The open card of who reacted to the selected row, by how far it is
-    /// scrolled (`who_reacted.rs`, D267).
-    pub(super) reacted: Option<gpui::ScrollHandle>,
+    /// The open card about the selected row: who reacted to it, or its emoji
+    /// (`who_reacted.rs`, D267, D514).
+    pub(super) card: Option<super::who_reacted::Card>,
     /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
     pub(super) spoilers: std::collections::HashSet<RowKey>,
     /// The `details` blocks shown open, by row and place among the row's

@@ -10,9 +10,10 @@
 use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::actor::AccountHandle;
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, Tab};
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, SendState, SentAs, TimelineRow,
 };
@@ -103,7 +104,7 @@ fn a_rows_snapshot_carries_its_time(cx: &mut TestAppContext) {
     assert_eq!(times, [(5, Some(MS)), (6, None)]);
 }
 
-/// The navigator's snapshot gives each room entry the core's badge over
+/// The navigator's snapshot gives each room entry the core's marks over
 /// the room list's counts, and the label it draws reads that entry's
 /// badge, not another's.
 #[gpui::test]
@@ -168,14 +169,116 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
     });
     assert_eq!(
         entries,
-        [(1, false, 0, 0), (2, true, 3, 1), (3, true, 0, 0)]
+        [(1, false, 0, 0), (2, true, 1, 1), (3, true, 0, 0)]
     );
     assert_eq!(
         labels,
         [
             "general, nothing unread, as Account 1",
-            "random, 3 unread, 1 mention, as Account 1",
+            "random, 1 mention, as Account 1",
             "quiet, unread, as Account 1",
         ]
     );
+}
+
+/// D501: a space on the rail and a folded subspace have the number of all
+/// the rooms in them, through their subspaces, with a room that is in
+/// several counted once, though the spaces go round in a circle. A room its
+/// level mutes adds nothing, and a space with nothing but activity has no
+/// number.
+#[gpui::test]
+fn a_space_s_number_counts_each_room_once(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
+        acct: AcctId::new_random(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let entry = |key: u64, name: &str, messages, highlights| RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
+        room: RoomKey(key),
+        name: name.to_owned(),
+        direct: false,
+        highlights,
+        messages,
+        notifications: messages,
+        space: key >= 10,
+        encrypted: true,
+        topic: None,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        address: "#room:example.org".to_owned(),
+        direct_with: Vec::new(),
+        latest: None,
+    };
+    workspace.update_in(cx, |ws, window, cx| {
+        let model = &mut ws.accounts[0];
+        model.rooms = [
+            entry(1, "general", 5, 2),
+            entry(2, "random", 1, 1),
+            entry(3, "quiet", 4, 0),
+            entry(4, "outside", 1, 0),
+            entry(10, "work", 0, 0),
+            entry(11, "team", 0, 0),
+            entry(12, "archive", 0, 0),
+        ]
+        .into_iter()
+        .collect();
+        let held = |space, children: &[u64]| kyubi_core::room_tree::SpaceChildren {
+            space,
+            children: children.to_vec(),
+        };
+        model.space_children = vec![
+            held(10, &[11, 1, 3]),
+            held(11, &[1, 12]),
+            held(12, &[2, 10]),
+        ];
+        model.strip.clear();
+        model
+            .strip
+            .push_back(kyubi_matrix::account::rows::SpaceTab {
+                space: RoomKey(10),
+                name: "work".to_owned(),
+                face: kyubi_matrix::account::avatars::Face::default(),
+            });
+        model.tab_rooms = [entry(11, "team", 0, 0), entry(1, "general", 5, 2)]
+            .into_iter()
+            .collect();
+        ws.nav.tab = Tab::Space(RoomKey(10));
+        ws.accounts[0].tab_rooms_for = Some(ws.nav.tab);
+        ws.navigator.fold_too(0, &[RoomKey(11)]);
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+    });
+    cx.run_until_parked();
+    let marks = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let Some(ModelSnap::Navigator { tabs, entries, .. }) =
+                ws.panel_model(ws.layout.focused_panel(), cx)
+            else {
+                panic!("the navigator is focused");
+            };
+            let tabs: Vec<_> = tabs.iter().map(|t| (t.unread, t.mentions)).collect();
+            let folded = entries.iter().find(|e| e.space).expect("the subspace");
+            (tabs, (folded.unread, folded.mentions))
+        })
+    };
+    let (tabs, folded) = marks(cx);
+    assert_eq!(tabs, [(true, 0), (false, 0), (true, 3)]);
+    assert_eq!(folded, (true, 3), "through the circle too");
+    let set = |cx: &mut VisualTestContext, rooms: &[u64]| {
+        let from = LevelFrom::Room;
+        let level = Level::Mute;
+        let levels = rooms
+            .iter()
+            .map(|room| (RoomKey(*room), RoomLevel { level, from }))
+            .collect();
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(0, AccountEvent::Levels(levels), cx);
+        });
+        marks(cx)
+    };
+    let (tabs, folded) = set(cx, &[2]);
+    assert_eq!((tabs[2], folded), ((true, 2), (true, 2)));
+    let (tabs, _) = set(cx, &[1, 2]);
+    assert_eq!(tabs[2], (true, 0), "activity alone is a dot");
+    let (tabs, _) = set(cx, &[1, 2, 3]);
+    assert_eq!(tabs[2], (false, 0));
 }

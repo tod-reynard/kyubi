@@ -40,6 +40,7 @@ use gpui::{
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div,
 };
+use kyubi_core::account_state::AccountState;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket,
@@ -190,7 +191,7 @@ impl Workspace {
         let Some(panel) = self.focused_manager() else {
             return;
         };
-        if self.renaming(panel) {
+        if self.manager_asks(panel) {
             return;
         }
         let Some(account) = self.manager_selection(panel) else {
@@ -198,6 +199,7 @@ impl Workspace {
             cx.notify();
             return;
         };
+        self.account_page.devices.remove(&panel);
         self.removal
             .dialogs
             .entry(panel)
@@ -261,10 +263,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(account) = self.removal.dialogs.get(&panel).map(|d| d.account) else {
+            return;
+        };
+        if self.reroutes.runs(account) || self.deed_of(account) {
+            self.status = Some("Refused: another change to this account is not finished".into());
+            cx.notify();
+            return;
+        }
         let Some(dialog) = self.removal.dialogs.get_mut(&panel) else {
             return;
         };
-        let Some(model) = self.accounts.get(dialog.account).filter(|m| !m.removed) else {
+        let Some(model) = self.accounts.get(account).filter(|m| !m.removed) else {
             self.status = Some("Refused: no such account".into());
             cx.notify();
             return;
@@ -284,7 +294,6 @@ impl Workspace {
         // the worse case.
         let _sent = model.handle.command(Command::ReadKeyLoss { done });
         dialog.stage = Stage::Reading;
-        let account = dialog.account;
         self.removal.pending += 1;
         self.data_revision += 1;
         cx.notify();
@@ -575,6 +584,7 @@ impl Workspace {
         self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
+        self.file_facts.forget_account(index);
         self.packs.forget_account(index);
         self.drafts.forget_account(index);
         self.completion.forget_account(index);
@@ -582,6 +592,7 @@ impl Workspace {
         self.joined.forget_account(index);
         self.media.forget_account(index);
         self.forwards.forget_account(index);
+        self.forget_review_account(index);
         self.membership.forget_account(index);
         self.inbox.forget_account(index);
         self.forget_broadcast_account(index);
@@ -593,6 +604,7 @@ impl Workspace {
         self.forget_room_info_account(index);
         self.forget_person_account(index);
         self.unread.forget_account(index);
+        self.reroutes.forget_account(index);
         self.tor_told.remove(&acct);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
@@ -621,13 +633,18 @@ impl Workspace {
         let dialog = self.removal.dialogs.get(&p)?;
         let t = &self.tokens;
         let account = self.accounts.get(dialog.account);
+        let gone = account.is_some_and(|a| a.state == AccountState::SignedOut);
         let title = Text::new(|reader| {
             let name = account.map_or("", |a| a.name(reader));
             match dialog.kind {
                 RemovalKind::Remove => format!("Remove {name}: sign this device out and delete it"),
+                // The homeserver has said that this device is gone.
+                RemovalKind::ForgetLocally if gone => {
+                    format!("Remove {name}: delete it here, where it is signed out already")
+                }
                 RemovalKind::ForgetLocally => format!(
-                    "Forget {name} locally: delete it here; the device stays on the server until \
-                     another client removes it"
+                    "Remove {name} without signing out: delete it here; the device stays on the \
+                     server until another client removes it"
                 ),
             }
         });
@@ -643,10 +660,7 @@ impl Workspace {
         };
         let yes = |text: &str| Answer::strong("confirm", text.to_owned(), removal_actions::Confirm);
         let mut answers = match dialog.stage {
-            Stage::Confirm => vec![yes(match dialog.kind {
-                RemovalKind::Remove => "Remove",
-                RemovalKind::ForgetLocally => "Forget",
-            })],
+            Stage::Confirm => vec![yes("Remove")],
             Stage::Failed(_) => vec![yes("Try again")],
             Stage::KeyLoss => vec![
                 Answer::strong(

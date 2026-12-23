@@ -82,6 +82,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("leave_room::Cancel", &[]),
     ("rooms::Confirm", &[]),
     ("rooms::Cancel", &[]),
+    ("reason::Focus", &[]),
+    ("reason::Leave", &[]),
     ("notifications::SelectNext", &[]),
     ("notifications::SelectPrev", &[]),
     ("notifications::SelectFirst", &[]),
@@ -115,6 +117,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("switcher::OpenTab", &[]),
     ("switcher::OpenRight", &[]),
     ("switcher::OpenBelow", &[]),
+    ("forward::Tick", &[]),
+    ("forward::TickBack", &[]),
+    ("forward::Clear", &[]),
+    ("forward::Send", &[]),
     ("palette::Close", &[]),
     ("palette::SelectNext", &[]),
     ("palette::SelectPrev", &[]),
@@ -182,6 +188,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("media_viewer::PanDown", &[]),
     ("media_viewer::Save", &[]),
     ("media_viewer::Retry", &[]),
+    ("media_viewer::ShowDetails", &[]),
     ("media_viewer::Close", &[]),
     ("source::ScrollDown", &[]),
     ("source::ScrollUp", &[]),
@@ -189,7 +196,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("source::ScrollToBottom", &[]),
     ("message_text::Copy", &[]),
     ("message_text::Close", &[]),
-    ("reactions::Close", &["timeline::ShowReactions"]),
+    (
+        "reactions::Close",
+        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+    ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),
@@ -233,6 +243,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("room::CancelStartDm", &[]),
     ("invite_dialog::Send", &[]),
     ("invite_dialog::Cancel", &[]),
+    ("invite_dialog::NextField", &[]),
     ("report_dialog::Send", &[]),
     ("report_dialog::Cancel", &[]),
     ("broadcast::SelectNext", &[]),
@@ -279,6 +290,21 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_removal::ConfirmKeyLoss", &[]),
     ("account_removal::SetUpRecoveryFirst", &[]),
     ("account_removal::Cancel", &[]),
+    ("account::Edit", &["workspace::OpenAccountManager"]),
+    ("account_manager::RemoveAccount", &["account::Remove"]),
+    ("account_connection::NextConnection", &[]),
+    ("account_connection::Submit", &[]),
+    ("account_connection::Cancel", &[]),
+    ("account_devices::SelectNext", &[]),
+    ("account_devices::SelectPrev", &[]),
+    ("account_devices::Close", &[]),
+    ("account_deed::Confirm", &[]),
+    ("account_deed::SendPassword", &[]),
+    ("account_deed::ToggleErase", &[]),
+    ("account_deed::OpenPage", &[]),
+    ("account_deed::CopyPage", &[]),
+    ("account_deed::ForgetHere", &[]),
+    ("account_deed::Cancel", &[]),
     ("device_rename::Continue", &[]),
     ("device_rename::Generate", &[]),
     ("device_rename::Submit", &[]),
@@ -464,7 +490,7 @@ enum From {
 }
 
 /// An account actor that counts what it is asked, and answers only what
-/// notifies.
+/// notifies and what a room sets.
 struct Counting {
     acct: AcctId,
     asked: Arc<AtomicUsize>,
@@ -484,13 +510,18 @@ impl AccountHandle for Counting {
                     event: None,
                     own: false,
                     rule: PushRule::Notifies,
+                    level: None,
                 }));
             }
             Command::Quiet(QuietCommand::Room { done, .. }) => {
                 let _answered = done.send(Some(RoomNotifies {
                     push: RoomPush::Every,
+                    level: None,
                     settings: None,
                 }));
+            }
+            Command::ReportRoomSettings { done, .. } | Command::ChangeRoomSettings { done, .. } => {
+                let _answered = done.send(Ok(()));
             }
             _ => {}
         }
@@ -632,6 +663,10 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
+    ),
+    (
+        "notifications::Levels.0",
+        "the fixture has no report of a room's settings; `quiet_tests` has",
     ),
 ];
 

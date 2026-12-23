@@ -108,6 +108,8 @@ pub struct QuietDialogSnap {
     pub text: String,
     /// Its buttons, by ID, in order.
     pub choices: Vec<&'static str>,
+    /// The button of the level that is set, in the dialog of the levels.
+    pub current: Option<&'static str>,
     /// Which button is selected.
     pub selected: usize,
 }
@@ -178,6 +180,11 @@ pub struct PanelSnap {
     pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
+    /// Whether its tab says that something is unread there, by a dot or a
+    /// number (D505).
+    pub unread: bool,
+    /// The number on its tab: the unread mentions and keywords.
+    pub mentions: u64,
     /// Its view model, for the views that have one.
     pub model: Option<ModelSnap>,
 }
@@ -971,6 +978,8 @@ pub struct SpaceLeaveSnap {
     pub loading: bool,
     /// The space and the rooms under it the account has joined.
     pub rooms: Vec<LeaveRoomSnap>,
+    /// How many characters the reason has.
+    pub reason_chars: usize,
 }
 
 /// One room of a leave question.
@@ -1064,6 +1073,10 @@ pub struct TabSnap {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether anything unread in its rooms shows a mark (NL-5, D501).
+    pub unread: bool,
+    /// The number it shows: the mentions and keywords in its rooms.
+    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1083,14 +1096,19 @@ pub struct EntrySnap {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether the room shows as unread (the core's room badge, TH-7).
+    /// Whether it shows a mark: something in the room is unread that its
+    /// level does not hide, or in the rooms a folded subspace hides (NL-4,
+    /// NL-5, D501).
     pub unread: bool,
-    /// The badge's count (TH-6).
+    /// The number it shows, which is that of its mentions.
     pub count: u64,
-    /// The badge's unread mentions (TH-6).
+    /// The unread mentions and keywords.
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
+    /// How much the room notifies, as `notifications.level` names it
+    /// (D500); none for a space, and before the account has said.
+    pub level: Option<&'static str>,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,
@@ -1154,6 +1172,31 @@ pub struct RichSnap {
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).
     pub file: Option<&'static str>,
+    /// What the message's file gives away, by kind (D580); none for a row
+    /// without a file that was sent.
+    pub metadata: Option<MetadataSnap>,
+}
+
+/// What the window shows of what a message's file gives away
+/// (ui-and-keyboard.md, Metadata of files): kinds, never what they say.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MetadataSnap {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: &'static str,
+    /// Whether the details are open in this panel.
+    pub open: bool,
+    /// Whether the core says to warn of it: it is the account's own, and
+    /// the warning is not hidden (D581).
+    pub warned: bool,
+    /// Whether the head has a moderator's note about it (D582).
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names.
+    pub kinds: Vec<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

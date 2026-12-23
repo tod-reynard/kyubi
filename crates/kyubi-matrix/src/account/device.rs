@@ -25,8 +25,11 @@
 
 use kyubi_core::device_name::{Verdict, check_typed, generate};
 use matrix_sdk::Client;
+use matrix_sdk::ruma::OwnedDeviceId;
 use tokio::sync::oneshot;
 
+use super::devices::DeviceKey;
+use super::rows::Keys;
 use crate::log_events;
 
 /// What a string the name was checked against is, by its place in the
@@ -110,6 +113,9 @@ pub type RenameOutcome = Result<(), RenameError>;
 
 /// A rename to carry out.
 pub struct RenameCommand {
+    /// The device, by the number the account's list gave it; none for this
+    /// one.
+    pub device: Option<DeviceKey>,
     /// The name the user typed or generated.
     pub name: String,
     /// Whether the user confirmed a name that was flagged. A flagged name
@@ -189,16 +195,25 @@ pub fn rename_step(name: &str, avoid: &[String], confirmed: bool) -> RenameOutco
     }
 }
 
-/// Renames the account's device through its own client, when
+/// The ID of the device that is renamed.
+fn device_id(client: &Client, keys: &Keys, device: Option<DeviceKey>) -> Option<OwnedDeviceId> {
+    match device {
+        Some(key) => keys.device_id(key),
+        None => client.device_id().map(ToOwned::to_owned),
+    }
+}
+
+/// Renames one of the account's devices through its own client, when
 /// [`rename_step`] lets the name go, and answers. `local` is
 /// [`local_names`]'s answer. Logs the outcome without the name.
-pub async fn rename(client: &Client, command: RenameCommand, local: [String; 2]) {
+pub async fn rename(client: &Client, keys: &Keys, command: RenameCommand, local: [String; 2]) {
     let RenameCommand {
+        device,
         name,
         confirmed,
         done,
     } = command;
-    let result = match (client.user_id(), client.device_id()) {
+    let result = match (client.user_id(), device_id(client, keys, device)) {
         (Some(user), Some(device)) => {
             let [host, os_user] = local;
             let avoid = [
@@ -209,7 +224,7 @@ pub async fn rename(client: &Client, command: RenameCommand, local: [String; 2])
             ];
             match rename_step(&name, &avoid, confirmed) {
                 Ok(()) => client
-                    .rename_device(device, &name)
+                    .rename_device(&device, &name)
                     .await
                     .map(|_| ())
                     .map_err(|e| RenameError::Request(Box::new(e))),

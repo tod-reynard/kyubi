@@ -73,17 +73,18 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
-`command_search`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s.
-
-Sealed settings (component 129) are `sealed_settings`'s. Key badges
-(component 154) are in `keys`, in its `badges` module.
+`message_text`, `command`, `levels`, `database`, `room_sidebar`,
+`image_packs`, `command_search`, `account_edit`, `reactions`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -236,9 +237,11 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
-  room's sidebar), `IP-` (image packs), `PA-` (the palette's order). The
-  ranges are in the [summary table](../verification.md#summary).
+  `CL-` (the command language), `NL-` (notification levels), `DB-`
+  (encrypted databases), `RB-` (the room's sidebar), `IP-` (image
+  packs), `PA-` (the palette's order), `AE-` (editing an account), `RX-`
+  (reactions of one meaning; `RG-` is the registry's). The ranges are in
+  the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -246,6 +249,7 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`MX-`** is the prefix of what a file gives away (component 125).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
@@ -1364,6 +1368,32 @@ ledger entry is "Message text, all but one clause proved".
   `char` into its code, so the text is written out as `u32` literals,
   and `reveal_strlit` with `=~=` says that the string has those codes.
 
+### Findings of 2026-12-23, what a file gives away
+
+Found by the verus-prover's run on MX-1 to MX-11, at the pinned release;
+the ledger entry is "What a file gives away, verified".
+
+- **A field of a type with an invariant takes no `push` in place.**
+  Verus refuses `self.queued.push(id)` ("this function should be marked
+  `no_unwind`"), and with it every method of the field that takes
+  `&mut self` and may unwind, also where the invariant would hold after
+  it. Swap the list out with `core::mem::swap` against an empty one,
+  change the local and assign it back. The invariant is checked at the
+  swap and at each assignment, so clear or set the other fields in an
+  order that keeps it (`exposure::Checks`).
+- **verusfmt 0.7.4 cannot parse a range beside another pattern.** A
+  match arm `0x9003 | 0x9010..=0x9012` stops it ("Expected one of:
+  COMMENT, pipe_str, if_str"); the numbers written out, a range alone in
+  its arm, and ranges inside `matches!` pass. Clippy's
+  `manual_range_patterns` does not ask for the range where the numbers
+  of an arm have gaps.
+- **A run of many calls needs one lemma about `take`.** For a state
+  machine folded over a `Seq` of calls, a lemma that relates
+  `calls.take(n + 1)` to `calls.take(n)` and `calls[n]`, called once for
+  each place, proves the values after sixteen calls with no state
+  written out between them (`exposure::lemma_mx10_a_queue_in_values`,
+  3.7 million rlimit units).
+
 ### Findings of 2026-12-23
 
 Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
@@ -1415,6 +1445,30 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, editing an account
+
+Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
+the ledger entry is "Editing an account, verified".
+
+- **A trigger that stands only inside an `exists` is no term to match.**
+  An `ensures` of the form
+  `forall|i| .. ==> exists|k| listed[k].number == #[trigger] others[i]`
+  failed although the same statement had just been asserted, and
+  `--expand-errors` found every part proved. Once the solver has fixed
+  `i` to refute it, `others[i]` stands only under the inner quantifier,
+  so nothing instantiates the asserted one. Name the `exists` in a
+  private specification function of `others[i]`
+  (`account_edit::spec_listed`).
+- **The same holds of an answer bound by `matches`.**
+  `f(x) matches Ok(devices) && exists|i| #[trigger] devices[i] == ..`
+  needs the answer named in the proof: `let devices = f(x)->Ok_0;` alone
+  was enough (`lemma_ae5_others_keep_the_order`).
+- **An attempt can run on CI without a commit.** The command of
+  `on-ci.yml` may begin by unpacking a compressed patch of the working
+  tree, `echo <base64> | base64 -d | gunzip | git apply`: the branch
+  then holds only the finished proof. A patch of 700 lines is 10 kB, and
+  GitHub takes 65 kB.
+
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned
@@ -1434,6 +1488,27 @@ release.
   `reveal_with_fuel` of two such specification functions met the limit.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
+### Findings of 2026-12-23, merged reactions
+
+Found while reactions of one meaning (component 132) were proved, at the
+pinned release.
+
+- **A field of a list's item is borrowed mutably as it stands.**
+  `merged[at].keys.push(i)`, `merged[at].own = ..` and a call with
+  `&mut merged[at].people, &mut known[at]`, over a `Vec` of structs and
+  a `Vec` of `BTreeSet`s, verify without taking the item out, and the
+  other items are known to be unchanged (`reactions::merge_reactions`).
+- **A clause of a two-variable `forall` that names one variable gets a
+  `forall` of its own.** With the triggers `joined[a], joined[b]`,
+  `!list.contains(joined[b])` was proved in an `assert forall` and not
+  found by the same clause of the `ensures`: `--expand-errors` showed
+  the goal split into its parts, and that part has no `joined[a]`, so
+  most likely nothing matched the trigger (`reactions::lemma_joined`).
+- **A specification that recurs from the end is carried over
+  `take(i)`.** Each step needs one hint,
+  `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
+  `s.take(s.len()) =~= s`.
 
 ### The rustc argument file on Windows (2026-12-13)
 
@@ -1657,10 +1732,17 @@ that every other statement named. What that means in kyubi:
   95 (joining and leaving a room), 115 (moderation) and 96 (what a
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  130 (encrypted databases: DB-1 to DB-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
+  (editing an account: AE-1 to AE-3, with which policy an account starts
+  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
+  when a request that cannot be undone is sent and what is said of its
+  end) and 130 (encrypted databases: DB-1 to DB-6). A new component that
+  decides what leaves the machine, what is shown in clear, or what is
+  kept secret joins the list.
+
+Component 125 (what a file gives away) is on it too: MX-1, which values
+are shown, MX-2 and MX-3, which files are looked at and downloaded for
+it, and MX-9, which kind a tag is.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

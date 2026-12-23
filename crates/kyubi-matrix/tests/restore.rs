@@ -193,7 +193,7 @@ fn pause_entry(store: &MemoryStore, temp: &Temp, acct: AcctId) {
 
 /// The client settings of a profile that lets its accounts connect without
 /// Tor, the rest at their defaults.
-fn direct() -> ClientSettings {
+pub(crate) fn direct() -> ClientSettings {
     ClientSettings {
         require_tor: false,
         ipv4_only: false,
@@ -223,13 +223,13 @@ pub(crate) fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String])
 }
 
 /// Seeds from a list, in turn.
-fn seeds(list: Vec<u64>) -> Seeds {
+pub(crate) fn seeds(list: Vec<u64>) -> Seeds {
     let mut list = list.into_iter();
     Box::new(move || list.next().ok_or(StoreError::Random))
 }
 
 /// The next state an account's events report, within `limit`.
-async fn next_state(events: &mut Events, limit: Duration) -> Option<AccountState> {
+pub(crate) async fn next_state(events: &mut Events, limit: Duration) -> Option<AccountState> {
     tokio::time::timeout(limit, async {
         while let Some(event) = events.recv().await {
             if let AccountEvent::State(state) = event {
@@ -701,7 +701,7 @@ fn a_disconnected_profiles_accounts_stop_together_or_after_their_own_delay() {
 }
 
 /// The room list's answer: one joined room, named, in the `all_rooms` list.
-fn one_room() -> serde_json::Value {
+pub(crate) fn one_room() -> serde_json::Value {
     json!({
         "pos": "1",
         "lists": { "all_rooms": { "count": 1 } },
@@ -1534,7 +1534,7 @@ async fn asked_for_thread_subscriptions(server: &MatrixMockServer) -> bool {
 /// Adds an account through `first` and waits until it has synced once,
 /// each a named [`step`]: the first half of a test that then stops the
 /// actor and restores the account.
-async fn add_synced(first: &Manager, homeserver: &str) -> (AcctId, ActorHandle, Events) {
+pub(crate) async fn add_synced(first: &Manager, homeserver: &str) -> (AcctId, ActorHandle, Events) {
     let started = step(
         "the account is added",
         first.add_password(PasswordLogin {

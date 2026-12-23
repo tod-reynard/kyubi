@@ -216,6 +216,19 @@ impl Workspace {
             .retain(|(_, account, _), _| *account != index);
     }
 
+    /// Has account `index`'s actor, which is another than before, follow the
+    /// rooms info views show of it.
+    pub(super) fn room_info_again(&self, index: usize) {
+        let Some(model) = self.accounts.get(index) else {
+            return;
+        };
+        for (_, room) in self.room_info.rooms.keys().filter(|(of, _)| *of == index) {
+            let _sent = model
+                .handle
+                .command(Command::RoomInfo(RoomInfoCommand::Open { room: *room }));
+        }
+    }
+
     /// Follows every room an info view shows, and stops following those
     /// none shows any more.
     pub(super) fn reconcile_room_info(&mut self) {

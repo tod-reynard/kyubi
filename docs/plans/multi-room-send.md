@@ -108,14 +108,14 @@ spaces, so each way is one key or one checkbox in the same dialog.
   `/broadcast --group <text>` sends to the composer's tab group,
   `--shown` to what every tab group shows, and `--open` to every panel
   of the window; flags combine as a union, and `--` ends them so a
-  message may begin with two dashes. The flag words follow the
-  user-visible terms [Q346](../open-questions.md#for-the-user) settles,
-  so they may be renamed with it. A flag skips the picker and nothing
-  else: a relation's barred targets are left out and counted in the
-  status line, an empty result is refused, and more than one account
-  still asks first unless `broadcast.confirm_accounts` is `allow`.
-  Reading the flags is a rule over the arguments, so it is the core's
-  (BR-13), and the command's `parse` only calls it.
+  message may begin with two dashes. The flag words fit the user-visible
+  terms [Q346](../open-questions.md#for-the-user) settled on 2026-12-23,
+  so they stay. A flag skips the picker and nothing else: a relation's
+  barred targets are left out and counted in the status line, an empty
+  result is refused, and more than one account still asks first unless
+  `broadcast.confirm_accounts` is `allow`. Reading the flags is a rule
+  over the arguments, so it is the core's (BR-13), and the command's
+  `parse` only calls it.
 - **Without a flag the picker opens.** It is where the user sees which
   accounts will act, so it is the review step even when no confirmation
   follows.
@@ -611,8 +611,8 @@ would make text that begins with "shown" ambiguous.
 
 *Answered by the owner, 2026-12-21:* flags may skip the picker but not
 the confirmation for more than one account, unless that is turned off.
-They are `--group`, `--shown` and `--open`, named in kyubi's terms until
-Q346 settles the user-visible words.
+They are `--group`, `--shown` and `--open`, which fit the words Q346
+settled on 2026-12-23.
 
 ### Q404. What starts checked?
 

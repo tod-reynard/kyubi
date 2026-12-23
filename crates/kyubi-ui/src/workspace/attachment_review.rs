@@ -63,9 +63,10 @@ use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_n
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::badges::Badged as _;
-use super::broadcast::SeveralFile;
+use super::broadcast::{ForwardRoom, SeveralFile, rooms_text};
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
 use super::previews::in_words;
@@ -152,7 +153,7 @@ pub(super) struct ReviewDraft {
     /// Whether the original name is kept.
     keep_name: bool,
     /// Whether original quality is asked for.
-    original_quality: bool,
+    pub(super) original_quality: bool,
     /// Whether the user set the two toggles: until then each follows the
     /// room's setting as the actor's answer gives it.
     keep_name_set: bool,
@@ -172,6 +173,9 @@ pub(super) struct ReviewDraft {
     /// earlier run is dropped.
     run: u64,
     stage: Stage,
+    /// The rooms a forwarded file goes to (D235); none for the panel's own
+    /// room.
+    pub(super) rooms: Vec<ForwardRoom>,
     /// Lines are kept: a forwarded caption may have several (D252).
     pub(super) caption: Entity<TextareaState>,
 }
@@ -433,6 +437,7 @@ impl Workspace {
                 asked: None,
                 run: 0,
                 stage: Stage::Preparing,
+                rooms: Vec::new(),
                 caption,
             },
         );
@@ -575,6 +580,9 @@ impl Workspace {
         {
             ui.send_confirm = None;
         }
+        if let Some(item) = draft.item() {
+            self.broadcasts.forget_file(panel, item);
+        }
         draft.discard();
     }
 
@@ -627,11 +635,11 @@ impl Workspace {
                 let handle = self.handle_for(panel, cx);
                 window.focus(&handle, cx);
             }
-            ReviewStep::Send => {
+            ReviewStep::Send if draft.rooms.is_empty() => {
                 self.send_review(raw, window, cx);
                 return;
             }
-            ReviewStep::SendToRooms => {
+            ReviewStep::Send | ReviewStep::SendToRooms => {
                 self.review_to_rooms(panel, window, cx);
                 return;
             }
@@ -679,10 +687,15 @@ impl Workspace {
 
     /// Whether the broadcast module is on in the room of `panel`, so that
     /// its dialog offers several rooms.
-    fn sends_to_rooms(&self, panel: PanelId) -> bool {
+    fn offers_rooms(&self, panel: PanelId) -> bool {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return false;
         };
+        self.sends_to_rooms(account, room)
+    }
+
+    /// Whether the broadcast module is on in `room` of `account`.
+    pub(super) fn sends_to_rooms(&self, account: usize, room: RoomKey) -> bool {
         self.features
             .resolutions(account, Some(room))
             .iter()
@@ -698,7 +711,8 @@ impl Workspace {
     }
 
     /// Opens the list of rooms with the panel's attachment as the dialog
-    /// shows it (`broadcast.rs`), or says why it cannot go yet. The dialog
+    /// shows it (`broadcast.rs`), or sends it to those it was forwarded to,
+    /// or says why it cannot go yet. The dialog
     /// stays until the sending begins.
     pub(super) fn review_to_rooms(
         &mut self,
@@ -710,7 +724,9 @@ impl Workspace {
             return;
         };
         let why = match &draft.stage {
-            _ if !self.sends_to_rooms(panel) => "Refused: sending to several rooms is off here",
+            _ if draft.rooms.is_empty() && !self.offers_rooms(panel) => {
+                "Refused: sending to several rooms is off here"
+            }
             _ if draft.sending => "Refused: the file is already being sent",
             Stage::Preparing => "Refused: the file is still being processed",
             Stage::Ready(review) if draft.sendable() => {
@@ -731,7 +747,18 @@ impl Workspace {
                     picture: draft.picture.clone(),
                 };
                 let caption = draft.caption(cx).unwrap_or_default();
-                self.open_file_broadcast(panel, file, caption, window, cx);
+                let rooms: Vec<_> = draft.rooms.iter().map(|room| room.target).collect();
+                let rooms = (!rooms.is_empty()).then_some(rooms);
+                let item = review.item;
+                // No picker covers the dialog while the rooms are read, so it
+                // is held as it is, like one that goes to its own room.
+                if rooms.is_some() {
+                    self.hold_review(panel.raw(), cx);
+                }
+                self.open_file_broadcast(panel, file, caption, rooms, window, cx);
+                if !self.broadcasts.forwards_file(panel.raw(), item) {
+                    self.review_sent(panel.raw(), item, false, cx);
+                }
                 return;
             }
             Stage::Ready(review) if review.parse_ok && !refused(review) => {
@@ -740,6 +767,26 @@ impl Workspace {
             Stage::Ready(_) | Stage::Failed(_) => "Refused: the file cannot be sent",
         };
         self.say_attaching(why, cx);
+    }
+
+    /// Lets nothing in the panel's dialog change while its attachment is on
+    /// its way.
+    fn hold_review(&mut self, panel: u64, cx: &mut gpui::App) {
+        if let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) {
+            draft.set_sending(true, cx);
+        }
+    }
+
+    /// Takes the rooms of the removed account `account` out of the reviews
+    /// of forwarded files. A review's own room is always one of its rooms,
+    /// so one that is left alone needs no list.
+    pub(super) fn forget_review_account(&mut self, account: usize) {
+        for draft in self.review_dialogs.dialogs.values_mut() {
+            draft.rooms.retain(|room| room.account != account);
+            if draft.rooms.len() < 2 {
+                draft.rooms.clear();
+            }
+        }
     }
 
     /// The attachment `item` of the panel's dialog is on its way to several
@@ -822,7 +869,7 @@ impl Workspace {
         let title = "Review the attachment before it is sent";
         let several = self
             .panel_numbered(p)
-            .is_some_and(|panel| self.sends_to_rooms(panel))
+            .is_some_and(|panel| draft.rooms.is_empty() && self.offers_rooms(panel))
             .then(|| {
                 self.text_button_in(
                     p,
@@ -851,7 +898,10 @@ impl Workspace {
                 p,
                 vec![caption.clone()],
                 format!("{base}.send"),
-                "Send",
+                match draft.rooms.len() {
+                    0 => "Send".to_owned(),
+                    n => format!("Send to {}", rooms_text(n)),
+                },
                 draft.sendable(),
                 vec![Box::new(actions::Send)],
             ));
@@ -968,19 +1018,25 @@ impl Workspace {
                 .into_any_element()
         };
         let sent_as = Text::new(|reader| format!("Sent as {}", model.name(reader)));
-        let mut lines = vec![
-            div()
-                .id(SharedString::from(format!("{base}.account")))
-                .role(Role::Paragraph)
-                .aria_label(sent_as.label)
-                .accessibility_id(format!("{base}.account"))
-                .child(id_wrap(
-                    &sent_as.drawn,
-                    model.drawn_id().as_slice(),
-                    "attachment-account",
-                ))
-                .into_any_element(),
-        ];
+        let account = div()
+            .id(SharedString::from(format!("{base}.account")))
+            .role(Role::Paragraph)
+            .aria_label(sent_as.label)
+            .accessibility_id(format!("{base}.account"))
+            .child(id_wrap(
+                &sent_as.drawn,
+                model.drawn_id().as_slice(),
+                "attachment-account",
+            ));
+        let mut lines = if draft.rooms.is_empty() {
+            vec![account.into_any_element()]
+        } else {
+            let names: Vec<&str> = draft.rooms.iter().map(|room| room.name.as_str()).collect();
+            vec![
+                line("account", self.rooms_summary(&draft.rooms)).into_any_element(),
+                quiet("rooms", names.join(", ")),
+            ]
+        };
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),

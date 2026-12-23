@@ -317,7 +317,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: None,
-                    body: body().text,
+                    body: body(),
                     again: false,
                     file: None,
                     done
@@ -331,7 +331,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: Some(thread),
-                    body: body().text,
+                    body: body(),
                     again: false,
                     file: None,
                     done
@@ -411,6 +411,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::Invite {
                 room,
                 user: Invitee(user_id!("@bob:hs.test").to_owned()),
+                reason: None,
                 done
             }),
         ),
@@ -658,6 +659,7 @@ async fn joining_leaving_and_verifying_go_on() {
             put!(r, gate, |done| Command::LeaveSpace {
                 browser: 1,
                 rooms: vec![room],
+                reason: None,
                 done
             }),
             put!(r, gate, |done| Command::RequestVerification {
@@ -667,6 +669,7 @@ async fn joining_leaving_and_verifying_go_on() {
             put!(r, gate, |done| Command::Links(LinkCommand::Open {
                 href: "https://matrix.to/#/!elsewhere:hs.test".into(),
                 confirmed: false,
+                reason: None,
                 done
             })),
             put!(r, gate, |done| Command::Threads(

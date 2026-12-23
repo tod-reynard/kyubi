@@ -283,8 +283,8 @@ fn route_words(policy: NetworkPolicy) -> (&'static str, &'static str) {
     }
 }
 
-/// What the bar says of an account that does not sync.
-fn state_words(state: AccountState) -> &'static str {
+/// What the window says of an account that does not sync.
+pub(super) fn state_words(state: AccountState) -> &'static str {
     match state {
         AccountState::Syncing => "connected",
         AccountState::Starting => "connecting",

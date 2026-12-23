@@ -17,6 +17,8 @@ use gpui::{
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
+use kyubi_core::thread_rules::RoomBadge;
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::badges::Badged as _;
 use super::context_menu::actions::Subject;
@@ -600,6 +602,27 @@ impl Workspace {
         })
     }
 
+    /// The number or the dot of `marks` on a tab (D505), as on a room's row
+    /// in the room list (D501), named after `of` for the tests. The dot takes
+    /// the colour of `room`, whose tab it is, where the row's does.
+    fn tab_mark_of(
+        &self,
+        of: &str,
+        marks: RoomBadge,
+        room: Option<(usize, RoomKey)>,
+    ) -> Option<gpui::Div> {
+        if marks.count > 0 {
+            let name = format!("{of}-count");
+            return Some(self.count_pill(marks.count, true).debug_selector(|| name));
+        }
+        marks.unread.then(|| {
+            let seed = room.and_then(|(account, room)| self.room_seed(account, room));
+            let name = format!("{of}-unread");
+            self.own_dot(Element::RoomListUnread, seed)
+                .debug_selector(|| name)
+        })
+    }
+
     /// Whether `panel` draws a header of its own, or needs none: a room, a
     /// list of rooms and the start panel (D205).
     fn names_itself(&self, panel: PanelId) -> bool {
@@ -757,7 +780,8 @@ impl Workspace {
             let p = panel.raw();
             let shown = i == active;
             let preview = self.layout.is_preview(*panel);
-            let title = self.marked_title(*panel);
+            let marks = self.panel_marks(*panel);
+            let title = Self::with_marks(self.marked_title(*panel), marks);
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
@@ -869,6 +893,7 @@ impl Workspace {
                             self.panel_account_id(*panel).as_slice(),
                         )),
                 )
+                .children(self.tab_mark_of(&format!("tab-{p}"), marks, room))
                 // A dock's tabs carry no X: the dock is hidden, and a panel of
                 // it is closed by name, from its menu (D160).
                 .children(dock.is_none().then(|| {
@@ -995,6 +1020,8 @@ impl Workspace {
         let t = &self.tokens;
         let p = panel.raw();
         let count = panels.len();
+        // What is unread in any of its tabs, most of which it doesn't name.
+        let marks = self.group_marks(panels);
         // Above or below its siblings it is a row, and else a column.
         let flat = within == Some(Axis::Vertical);
         let tab = div()
@@ -1038,12 +1065,16 @@ impl Workspace {
                     self.panel_account_id(panel).as_slice(),
                 )))
             })
-            .child(div().flex_none().child(count.to_string()));
+            .child(div().flex_none().child(count.to_string()))
+            .children(self.tab_mark_of(&format!("strip-{p}"), marks, None));
         let tabs = if count == 1 { "tab" } else { "tabs" };
         let strip = div()
             .id(SharedString::from(format!("tabs-{}", node_name(id))))
             .role(Role::TabList)
-            .aria_label(format!("{count} {tabs}, collapsed"))
+            .aria_label(Self::with_marks(
+                format!("{count} {tabs}, collapsed"),
+                marks,
+            ))
             .aria_expanded(false)
             .size_full()
             .bg(t.background)
