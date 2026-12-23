@@ -891,17 +891,6 @@ What M6 built is under Done. What is left of the rules in
       Both are the owner's to say
       ([Q328](docs/open-questions.md#for-the-user)).
 
-- [ ] The name typed at login stays in clear in the log. matrix-sdk
-      0.20.0's `info` record "Logging in" (`login_builder.rs`) holds it
-      in the field `identifier`; the redactor replaces a whole user ID
-      and leaves a localpart typed alone (found 2026-12-15, M6 task
-      25B). The default `log.filter` does not keep the record. The owner
-      decided on 2026-12-23 that the logging layer drops the field, as
-      it drops the SDK's device ID and key fields
-      ([D823](docs/architecture.md#decision-records)). Done when the
-      test that pins the dropped names holds it and feeds the layer the
-      SDK's shape, and verification.md §6 says so.
-
 - [ ] What a `do` answers: the two readings only the owner can confirm
       ([Q331](docs/open-questions.md#for-the-user)). Built and proved as
       today's behaviour (`kyubi_core::action_answer`, AG-9 to AG-12): an
@@ -5843,6 +5832,14 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The name typed at login does not reach the log (2026-12-23,
+      [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's
+      record "Logging in" held it in the field `identifier`, which the
+      logging layer drops now by its name, as it does the SDK's device
+      ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
+      and feed the layer the SDK's shape with a localpart, an email
+      address and a number.
 
 - [x] Ask before one of the user's accounts reaches another (2026-12-23,
       [D821](docs/architecture.md#decision-records), Q312, Q239). An

@@ -12061,9 +12061,8 @@ matrix-sdk's `info` record of a login holds what the user typed in the
 field `identifier`, and the redactor leaves a localpart typed alone. The
 owner decided on 2026-12-23, answering Q329: the logging layer drops the
 field, as it drops the device ID and key fields (D78). Whether the
-homeserver's port stays was not asked, and it stays. Not built yet:
-[TODO.md](../TODO.md), "The name typed at login stays in clear in the
-log".
+homeserver's port stays was not asked, and it stays. Built 2026-12-23 in
+`kyubi`'s `logs.rs`.
 
 ### D824. The navigator's selection follows its room (accepted)
 

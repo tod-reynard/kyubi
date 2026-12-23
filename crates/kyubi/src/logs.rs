@@ -18,8 +18,9 @@
 //! ([`crate::log_files`]).
 //!
 //! Before any of that, the layer drops the fields named in [`DROPPED`],
-//! the SDK's device ID and identity keys, from events and spans alike: they
-//! reach neither the redactor nor the ring (D78, Q115).
+//! the SDK's device ID and identity keys and the name typed at login, from
+//! events and spans alike: they reach neither the redactor nor the ring (D78,
+//! Q115, D823).
 
 use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
@@ -44,12 +45,21 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// the device to anyone who can query keys for the account, and the
 /// redactor has no category for them. Its record of an OAuth login has the
 /// new device's ID inside `scopes`
-/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Matched by name in every event and
-/// span, whatever the target: kyubi's own events never use these names,
-/// since their fields never hold an identifier. Comparing a field's name
+/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Its record of a
+/// password login has what the user typed as their name under `identifier`
+/// (`authentication/matrix/login_builder.rs`, 0.20.1), and the redactor knows
+/// a whole user ID but no localpart, email address or number typed alone
+/// (D823). Matched by name in every event and span, whatever the target:
+/// kyubi's own events never use these names, since their fields never hold an identifier. Comparing a field's name
 /// with these literals stays in the shell without a core function under
 /// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
-pub(crate) const DROPPED: [&str; 4] = ["device_id", "curve25519_key", "ed25519_key", "scopes"];
+pub(crate) const DROPPED: [&str; 5] = [
+    "device_id",
+    "curve25519_key",
+    "ed25519_key",
+    "scopes",
+    "identifier",
+];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
 /// carries it under this name (`client/builder/homeserver_config.rs`,
@@ -601,7 +611,13 @@ mod tests {
     fn the_sdks_device_id_and_key_fields_are_dropped() {
         assert_eq!(
             DROPPED,
-            ["device_id", "curve25519_key", "ed25519_key", "scopes"]
+            [
+                "device_id",
+                "curve25519_key",
+                "ed25519_key",
+                "scopes",
+                "identifier"
+            ]
         );
         // Each seeded value holds letters outside hex, so no tag can spell it.
         let seeded = [
@@ -661,6 +677,36 @@ mod tests {
             records[1].fields,
             vec![("count".to_owned(), FieldValue::Uint(1))]
         );
+    }
+
+    /// D823: what the user typed as their name at a login reaches no record,
+    /// neither its fields nor the values the log view keeps in the clear. The
+    /// event is matrix-sdk 0.20.1's (`login_builder.rs`, "Logging in"), whose
+    /// field holds one of the SDK's `UserIdentifier` shapes; the homeserver
+    /// beside it stays, redacted.
+    #[test]
+    fn the_name_typed_at_login_is_dropped() {
+        for typed in [
+            r#"Some(Matrix(MatrixUserIdentifier { user: "qzlocal" }))"#,
+            r#"Some(Email(EmailUserIdentifier { address: "qzlocal@example.org" }))"#,
+            r#"Some(Msisdn(MsisdnUserIdentifier { number: "qzlocal" }))"#,
+        ] {
+            let records = capture(|| {
+                tracing::info!(
+                    target: "matrix_sdk::authentication::matrix::login_builder",
+                    homeserver = "https://hs.example.org/",
+                    identifier = %typed,
+                    "Logging in"
+                );
+            });
+            let [record] = &records[..] else {
+                unreachable!("one record");
+            };
+            let names: Vec<&str> = record.fields.iter().map(|(n, _)| n.as_str()).collect();
+            assert_eq!(names, ["message", "homeserver"]);
+            assert!(!format!("{record:?}").contains("qzlocal"));
+            assert!(!to_json(record).to_string().contains("qzlocal"));
+        }
     }
 
     /// D33, LR-8: a known homeserver's host is redacted inside the URL of a
