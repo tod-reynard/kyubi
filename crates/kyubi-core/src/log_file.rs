@@ -1,19 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Encrypted log files: which frame of a `KYL1` file is read next and when the
-//! file is over, what a run does with its file, when a file is full and which
-//! old ones go (D74, D635).
+//! Encrypted log files: what a log file is by its first bytes, which frame of a
+//! `KYL1` file is read next and when the file is over, what a run does with its
+//! file, when a file is full and which old ones go (D74, D635).
 //!
 //! Component 137 of [verification.md](../../../docs/verification.md), "Log
-//! files", properties LE-1 to LE-9. The shell reads and writes the bytes and
+//! files", properties LE-1 to LE-10. The shell reads and writes the bytes and
 //! seals and opens each frame; it asks:
 //!
+//! - [`log_file_kind`] of a file it is to show, with the file's first bytes;
 //! - [`LogReader::frame`] at each place where a frame would start, with the
 //!   bytes that are left and the frame's head. The answer
 //!   [`FrameStep::Take`] holds the reader until the shell has opened the
 //!   frame's seal, so nothing after a frame that did not open can be read;
-//! - [`log_file_step`] whenever it has records to write, or the setting or the
-//!   key changed;
+//! - [`log_file_step`] whenever it has records to write, the setting or the key
+//!   changed, or the run is ending;
 //! - [`file_is_full`] after each frame it wrote, and [`files_to_delete`] once
 //!   it has begun a file.
 //!
@@ -21,6 +22,9 @@
 use vstd::prelude::*;
 
 verus! {
+
+/// The bytes of a file's header: its mark, then 32 that are random.
+pub const LOG_HEADER_BYTES: usize = 40;
 
 /// The bytes before a frame's ciphertext: its kind, length, number and nonce.
 pub const FRAME_HEAD_BYTES: u64 = 37;
@@ -153,16 +157,22 @@ pub open spec fn spec_run(asked: Seq<Asked>) -> Option<ReaderModel>
     }
 }
 
-/// LE-6. What a run does with its log file: it writes only where the setting
-/// wants a file and the key is there, into the open file or a new one; it
-/// closes an open file where either is missing; and without a file it keeps
-/// the records where the setting wants them.
-pub closed spec fn spec_log_file_step(to_file: bool, key: bool, open: bool) -> LogFileStep {
-    match (to_file && key, open) {
+/// LE-6. What a run does with its log file. While it is ending it only closes
+/// an open file. Before that it writes only where the setting wants a file and
+/// the key is there, into the open file or a new one; it closes an open file
+/// where either is missing; and without a file it keeps the records where the
+/// setting wants them.
+pub closed spec fn spec_log_file_step(
+    to_file: bool,
+    key: bool,
+    open: bool,
+    ending: bool,
+) -> LogFileStep {
+    match (to_file && key && !ending, open) {
         (true, true) => LogFileStep::Write,
         (true, false) => LogFileStep::Begin,
         (false, true) => LogFileStep::Close,
-        (false, false) => if to_file {
+        (false, false) => if to_file && !ending {
             LogFileStep::Hold
         } else {
             LogFileStep::Nothing
@@ -176,6 +186,58 @@ pub open spec fn spec_open_after(step: LogFileStep, open: bool) -> bool {
         LogFileStep::Begin => true,
         LogFileStep::Close => false,
         LogFileStep::Write | LogFileStep::Hold | LogFileStep::Nothing => open,
+    }
+}
+
+/// LE-6. One time that the shell asks what to do with the file, but for whether
+/// one is open, which follows from what it did before.
+pub ghost struct RunAsked {
+    /// The setting then.
+    pub to_file: bool,
+    /// Whether the key is there then.
+    pub key: bool,
+    /// Whether the run is ending then.
+    pub ending: bool,
+}
+
+/// LE-6. Whether a file is open once each step of a run was carried out, one
+/// after another, where `open` says whether one was at first.
+pub open spec fn spec_open_through(open: bool, asked: Seq<RunAsked>) -> bool
+    decreases asked.len(),
+{
+    if asked.len() == 0 {
+        open
+    } else {
+        let now = asked.last();
+        let before = spec_open_through(open, asked.drop_last());
+        spec_open_after(spec_log_file_step(now.to_file, now.key, before, now.ending), before)
+    }
+}
+
+/// LE-10. The four letters that every version of the format begins with.
+pub open spec fn spec_log_letters() -> Seq<u8> {
+    seq![0x4bu8, 0x59u8, 0x4cu8, 0x31u8]
+}
+
+/// LE-10. The mark of the version and mode that kyubi writes and reads: the
+/// letters, 1, 1 and two zeros.
+pub open spec fn spec_log_mark() -> Seq<u8> {
+    spec_log_letters() + seq![1u8, 1u8, 0u8, 0u8]
+}
+
+/// LE-10. What a log file is by its first bytes: one that kyubi reads where a
+/// whole header is there and begins with the mark; another of the format where
+/// its bytes agree with the letters as far as either goes; and plain text else,
+/// as where there is no byte.
+pub closed spec fn spec_log_file_kind(start: Seq<u8>) -> LogFileKind {
+    if start.len() >= LOG_HEADER_BYTES && spec_log_mark().is_prefix_of(start) {
+        LogFileKind::Known
+    } else if start.len() > 0 && (spec_log_letters().is_prefix_of(start) || start.is_prefix_of(
+        spec_log_letters(),
+    )) {
+        LogFileKind::Unknown
+    } else {
+        LogFileKind::Plain
     }
 }
 
@@ -279,6 +341,18 @@ pub enum LogFileStep {
     Close,
     /// Write nothing and keep nothing for a file.
     Nothing,
+}
+
+/// What a log file is, by its first bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LogFileKind {
+    /// Lines of text, not sealed.
+    Plain,
+    /// An encrypted log of the version this kyubi reads, its header whole.
+    Known,
+    /// An encrypted log that this kyubi does not read: of another version or
+    /// mode, or cut inside its header.
+    Unknown,
 }
 
 impl LogReader {
@@ -424,25 +498,60 @@ impl FrameStep {
 
 /// Decides what a run does with its log file. `to_file` is
 /// `privacy.logs.to_file` as it is in force, `key` whether the shell has the
-/// key that log files are sealed with, and `open` whether a file of this run is
-/// open. After `Begin` and `Close` the shell asks again.
+/// key that log files are sealed with, `open` whether a file of this run is
+/// open, and `ending` whether the run is ending; once it is, it stays so. After
+/// `Begin` and `Close` the shell asks again.
 ///
-/// LE-6: it writes or begins a file only where the setting wants one and the
-/// key is there; closes an open one where either is gone; and keeps the records
-/// in memory where the setting wants them, there is no key and no file. LE-9:
-/// no precondition, never panics.
-pub fn log_file_step(to_file: bool, key: bool, open: bool) -> (r: LogFileStep)
+/// LE-6: a run that is ending closes an open file and does nothing else, so
+/// that what comes in late begins no second file. Before that it writes or
+/// begins a file only where the setting wants one and the key is there; closes
+/// an open one where either is gone; and keeps the records in memory where the
+/// setting wants them, there is no key and no file. LE-9: no precondition,
+/// never panics.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "each flag is one fact of the setting, the key, the file or the run"
+)]
+pub fn log_file_step(to_file: bool, key: bool, open: bool, ending: bool) -> (r: LogFileStep)
     ensures
-        r == spec_log_file_step(to_file, key, open),
+        r == spec_log_file_step(to_file, key, open, ending),
         // LE-6. Each answer, over the arguments.
-        r == LogFileStep::Write <==> to_file && key && open,
-        r == LogFileStep::Begin <==> to_file && key && !open,
-        r == LogFileStep::Close <==> open && (!to_file || !key),
-        r == LogFileStep::Hold <==> to_file && !key && !open,
-        r == LogFileStep::Nothing <==> !to_file && !open,
+        r == LogFileStep::Write <==> !ending && to_file && key && open,
+        r == LogFileStep::Begin <==> !ending && to_file && key && !open,
+        r == LogFileStep::Close <==> open && (ending || !to_file || !key),
+        r == LogFileStep::Hold <==> !ending && to_file && !key && !open,
+        r == LogFileStep::Nothing <==> !open && (ending || !to_file),
 {
-    let _ = (to_file, key, open);
+    let _ = (to_file, key, open, ending);
     LogFileStep::Nothing
+}
+
+/// Says what a log file is, for the shell that is to show it. `start` is the
+/// file's first bytes, [`LOG_HEADER_BYTES`] of them or all there are; more
+/// change nothing.
+///
+/// LE-10: `Known` exactly where a whole header is there that begins with
+/// `KYL1`, 1, 1 and two zeros; `Unknown` exactly where that is not so and the
+/// bytes begin with `KYL1`, or are the beginning of it and at least one; and
+/// `Plain` for every other start, an empty one among them. LE-9: no
+/// precondition, never panics.
+pub fn log_file_kind(start: &[u8]) -> (r: LogFileKind)
+    ensures
+        r == spec_log_file_kind(start@),
+        // LE-10. Byte by byte: 75, 89, 76, 49 are `KYL1`.
+        r == LogFileKind::Known <==> start@.len() >= 40 && start@[0] == 75 && start@[1] == 89
+            && start@[2] == 76 && start@[3] == 49 && start@[4] == 1 && start@[5] == 1 && start@[6]
+            == 0 && start@[7] == 0,
+        r == LogFileKind::Plain <==> {
+            ||| start@.len() == 0
+            ||| start@[0] != 75
+            ||| start@.len() >= 2 && start@[1] != 89
+            ||| start@.len() >= 3 && start@[2] != 76
+            ||| start@.len() >= 4 && start@[3] != 49
+        },
+{
+    let _ = start;
+    LogFileKind::Unknown
 }
 
 /// Whether a file is ended before more is written: `written` is the number of
@@ -618,34 +727,98 @@ pub proof fn lemma_le5_a_run_is_in_order_and_ends_once(asked: Seq<Asked>)
 }
 
 /// LE-6. What a run does with its file, in values.
-pub proof fn lemma_le6_each_step_in_values()
+pub proof fn lemma_le6_each_step_in_values(to_file: bool, key: bool)
     ensures
-// The setting, the key, an open file.
+// The setting, the key, an open file, and a run that is not ending.
 
-        spec_log_file_step(true, true, true) == LogFileStep::Write,
-        spec_log_file_step(true, true, false) == LogFileStep::Begin,
-        spec_log_file_step(true, false, true) == LogFileStep::Close,
-        spec_log_file_step(true, false, false) == LogFileStep::Hold,
-        spec_log_file_step(false, true, true) == LogFileStep::Close,
-        spec_log_file_step(false, true, false) == LogFileStep::Nothing,
-        spec_log_file_step(false, false, true) == LogFileStep::Close,
-        spec_log_file_step(false, false, false) == LogFileStep::Nothing,
+        spec_log_file_step(true, true, true, false) == LogFileStep::Write,
+        spec_log_file_step(true, true, false, false) == LogFileStep::Begin,
+        spec_log_file_step(true, false, true, false) == LogFileStep::Close,
+        spec_log_file_step(true, false, false, false) == LogFileStep::Hold,
+        spec_log_file_step(false, true, true, false) == LogFileStep::Close,
+        spec_log_file_step(false, true, false, false) == LogFileStep::Nothing,
+        spec_log_file_step(false, false, true, false) == LogFileStep::Close,
+        spec_log_file_step(false, false, false, false) == LogFileStep::Nothing,
+        // One that is, whatever the setting and the key.
+        spec_log_file_step(to_file, key, true, true) == LogFileStep::Close,
+        spec_log_file_step(to_file, key, false, true) == LogFileStep::Nothing,
 {
 }
 
 /// LE-6. Asking again leads somewhere: once a file was begun or closed, the
 /// next answer is neither, and each other answer stands until something
 /// changes.
-pub proof fn lemma_le6_asking_again_comes_to_rest(to_file: bool, key: bool, open: bool)
+pub proof fn lemma_le6_asking_again_comes_to_rest(
+    to_file: bool,
+    key: bool,
+    open: bool,
+    ending: bool,
+)
     ensures
         ({
-            let step = spec_log_file_step(to_file, key, open);
-            let next = spec_log_file_step(to_file, key, spec_open_after(step, open));
+            let step = spec_log_file_step(to_file, key, open, ending);
+            let next = spec_log_file_step(to_file, key, spec_open_after(step, open), ending);
             &&& next != LogFileStep::Begin
             &&& next != LogFileStep::Close
             &&& step == LogFileStep::Begin ==> next == LogFileStep::Write
             &&& step != LogFileStep::Begin && step != LogFileStep::Close ==> next == step
         }),
+{
+}
+
+/// LE-6. Over the end of a run. From the first time the shell asks with the run
+/// ending, however often it asks and however the setting and the key change
+/// meanwhile, a file that was open is closed by the first step, and nothing is
+/// done after it: no file is begun, written to, or closed twice, and no record
+/// is kept.
+pub proof fn lemma_le6_an_ending_run_begins_nothing(open: bool, asked: Seq<RunAsked>)
+    requires
+        forall|i: int| 0 <= i < asked.len() ==> (#[trigger] asked[i]).ending,
+    ensures
+        asked.len() > 0 ==> !spec_open_through(open, asked),
+        forall|i: int|
+            0 <= i < asked.len() ==> spec_log_file_step(
+                (#[trigger] asked[i]).to_file,
+                asked[i].key,
+                spec_open_through(open, asked.take(i)),
+                asked[i].ending,
+            ) == if i == 0 && open {
+                LogFileStep::Close
+            } else {
+                LogFileStep::Nothing
+            },
+    decreases asked.len(),
+{
+}
+
+/// LE-10. First bytes in values: a header with any 32 random bytes, and with a
+/// frame behind it; the same cut anywhere, of another version or mode, and with
+/// something in the two bytes that are zero; no byte; a line of JSON, whatever
+/// follows its brace; and letters that are nearly the format's.
+pub proof fn lemma_le10_first_bytes_in_values(random: Seq<u8>, more: Seq<u8>)
+    requires
+        random.len() == 32,
+    ensures
+        ({
+            let header = seq![75u8, 89, 76, 49, 1, 1, 0, 0] + random;
+            &&& spec_log_file_kind(header) == LogFileKind::Known
+            &&& spec_log_file_kind(header + more) == LogFileKind::Known
+            &&& forall|cut: int|
+                0 < cut < 40 ==> spec_log_file_kind(#[trigger] header.take(cut))
+                    == LogFileKind::Unknown
+            &&& spec_log_file_kind(header.update(4, 2)) == LogFileKind::Unknown
+            &&& spec_log_file_kind(header.update(5, 2)) == LogFileKind::Unknown
+            &&& spec_log_file_kind(header.update(6, 1)) == LogFileKind::Unknown
+            &&& spec_log_file_kind(header.update(7, 1)) == LogFileKind::Unknown
+            &&& spec_log_file_kind(header.update(3, 50)) == LogFileKind::Plain
+        }),
+        spec_log_file_kind(Seq::empty()) == LogFileKind::Plain,
+        spec_log_file_kind(seq![123u8] + more) == LogFileKind::Plain,
+        spec_log_file_kind(seq![75u8]) == LogFileKind::Unknown,
+        spec_log_file_kind(seq![75u8, 89, 76, 49]) == LogFileKind::Unknown,
+        spec_log_file_kind(seq![75u8, 89, 76, 50]) == LogFileKind::Plain,
+        spec_log_file_kind(seq![75u8, 10]) == LogFileKind::Plain,
+        spec_log_file_kind(seq![107u8, 121, 108, 49]) == LogFileKind::Plain,
 {
 }
 

@@ -109,7 +109,10 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]).
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

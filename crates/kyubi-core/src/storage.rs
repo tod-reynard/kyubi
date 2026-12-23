@@ -5,10 +5,11 @@
 //! where a passphrase opens them, the label and order of a new account, what
 //! to do about the state key at startup, where a session is written, how an
 //! account is removed (D14, D26, D32, D392), what a start does with a folder
-//! that others can reach (D633), and whether the keys move between the
-//! keyring and a passphrase (D634).
+//! that others can reach (D633), whether the keys move between the keyring and
+//! a passphrase, and what becomes of the key file that a move to the keyring
+//! leaves behind (D634).
 //!
-//! Properties ST-1 to ST-12 and ST-18 to ST-29 here, and ST-13 to ST-17, the
+//! Properties ST-1 to ST-12 and ST-18 to ST-30 here, and ST-13 to ST-17, the
 //! removal of an account, in the submodule `removal` ([`Removals`]). For all
 //! but those five the shell reads the facts, which is I/O: the
 //! DACL through `kyubi-platform`, a directory's mode bits on Unix
@@ -82,6 +83,10 @@ pub const MOST_KDF_MEMORY_KIB: u32 = 1_048_576;
 /// The most passes, and the most lanes, that a `keys.enc` may ask of Argon2id
 /// (ST-21, D392).
 pub const MOST_KDF_PASSES_OR_LANES: u32 = 16;
+
+/// The days for which a `keys.enc.old` stays beside a keyring that holds the
+/// state key (ST-30, D634).
+pub const OLD_KEYS_FILE_DAYS: u64 = 7;
 
 /// ST-3, ST-4, ST-19. Which store holds the secrets: the fixture file exactly
 /// under [`harness_root`]; otherwise the passphrase wherever the root holds a
@@ -296,15 +301,19 @@ pub closed spec fn spec_acl_others(
     }
 }
 
-/// ST-23. What a start does with one of its folders: it refuses another
-/// user's, opens one that is closed to others, mends any other once, and then
-/// uses one that others can only read and refuses one they can write to.
+/// ST-23. What a start does with one of its folders: on a volume that keeps no
+/// rights it uses it as it is; elsewhere it refuses another user's, opens one
+/// that is closed to others, mends any other once, and then uses one that
+/// others can only read and refuses one they can write to.
 pub closed spec fn spec_folder_step(
     owner: FolderOwner,
     others: OthersMay,
+    keeps_rights: bool,
     mended: bool,
 ) -> FolderStep {
-    if owner is Other {
+    if !keeps_rights {
+        FolderStep::OpenUnprotected
+    } else if owner is Other {
         FolderStep::Refuse(FolderRefusal::AnotherOwner)
     } else {
         match others {
@@ -364,16 +373,40 @@ pub closed spec fn spec_key_move_admitted(
 
 /// ST-25. Whether the keyring's copy of a key is deleted: only while the
 /// passphrase's file is the store in use, only a copy that is the same, and
-/// the state key only by an installation in the system's own place.
-pub closed spec fn spec_forget_in_keyring(
-    store: SecretStore,
-    held: Held,
-    state_key: bool,
-    root: RootSource,
-) -> bool {
-    &&& store is Passphrase
-    &&& held is Same
-    &&& state_key ==> root is PlatformDefaults
+/// only while the file on the disk holds the key too.
+pub closed spec fn spec_forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> bool {
+    store is Passphrase && held is Same && keys_file
+}
+
+/// ST-30. What a start does with a `keys.enc.old`. Beside a `keys.enc` it is
+/// deleted. Without one it is put back where there are accounts and the
+/// keyring is not known to hold the state key, and deleted once the keyring
+/// has held the key for a week. Otherwise it stays.
+pub closed spec fn spec_old_keys_file_step(
+    old_file: bool,
+    keys_file: bool,
+    registry_exists: bool,
+    state_key: Option<bool>,
+    days: u64,
+) -> OldFileStep {
+    if !old_file {
+        OldFileStep::Nothing
+    } else if keys_file {
+        OldFileStep::Delete
+    } else {
+        match state_key {
+            Some(true) => if days >= OLD_KEYS_FILE_DAYS {
+                OldFileStep::Delete
+            } else {
+                OldFileStep::Nothing
+            },
+            _ => if registry_exists {
+                OldFileStep::PutBack
+            } else {
+                OldFileStep::Nothing
+            },
+        }
+    }
 }
 
 /// ST-26. How many seconds the next try waits after `failures` wrong
@@ -584,6 +617,9 @@ pub enum FolderStep {
     Mend,
     /// Use it, and have the log say that others can read it.
     OpenExposed,
+    /// Use it as it is, and have the log say that its drive keeps no rights, so
+    /// that whoever has the drive can read and change what is there.
+    OpenUnprotected,
     /// Stop the start, and open nothing in it.
     Refuse(FolderRefusal),
 }
@@ -615,11 +651,23 @@ pub enum KeyMoveRefusal {
     AlreadyThere,
     /// No keyring opens.
     NoKeyring,
-    /// The keyring holds another installation's state key, which opens that
-    /// one's accounts.
+    /// The keyring holds another state key under this installation's name, and
+    /// other accounts may need that one.
     AnothersKeys,
     /// The keys are a harness root's, in the fixture store.
     FixtureStore,
+}
+
+/// What a start does with the `keys.enc.old` that a move to the keyring left
+/// (D634).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OldFileStep {
+    /// Leave everything as it is.
+    Nothing,
+    /// Rename it to `keys.enc` again, and go on as a start that finds that one.
+    PutBack,
+    /// Delete it.
+    Delete,
 }
 
 /// Whether an entry is an allow entry for the current user, SYSTEM or
@@ -1048,29 +1096,37 @@ pub fn acl_others(protected: bool, dacl_present: bool, aces: &[FolderAce]) -> (r
 
 /// Decides what a start does with `<config>`, `<data>` or `<cache>`, before it
 /// opens anything in it. `owner` is whose the folder is, `others` what
-/// [`mode_others`] or [`acl_others`] says of it as it is now, and `mended`
-/// whether this start has already tried to make it the user's alone, whether
-/// that worked or not. After [`FolderStep::Mend`] the shell looks at the owner
-/// and at the access anew, and asks again.
+/// [`mode_others`] or [`acl_others`] says of it as it is now, `keeps_rights`
+/// whether its volume keeps owners and rights at all, and `mended` whether this
+/// start has already tried to make it the user's alone, whether that worked or
+/// not. `keeps_rights` is `false` only where the shell knows it: a question
+/// that failed is `true`. After [`FolderStep::Mend`] the shell looks at all
+/// four anew, and asks again.
 ///
-/// ST-23: another user's folder is refused at once, and never mended. One that
-/// lets others do nothing is opened. Any other is mended, once; after that one
-/// that others can only read is used and reported, and one that they can write
-/// to is refused. ST-10: the function has no precondition and never panics.
-pub fn folder_step(owner: FolderOwner, others: OthersMay, mended: bool) -> (r: FolderStep)
+/// ST-23: a folder on a volume that keeps no rights is used at once, whatever
+/// is said of its owner and of others. Elsewhere another user's folder is
+/// refused at once, and never mended. One that lets others do nothing is
+/// opened. Any other is mended, once; after that one that others can only read
+/// is used and reported, and one that they can write to is refused. ST-10: the
+/// function has no precondition and never panics.
+pub fn folder_step(owner: FolderOwner, others: OthersMay, keeps_rights: bool, mended: bool) -> (r:
+    FolderStep)
     ensures
-        r == spec_folder_step(owner, others, mended),
+        r == spec_folder_step(owner, others, keeps_rights, mended),
         // ST-23. Each answer, over the arguments.
-        r == FolderStep::Refuse(FolderRefusal::AnotherOwner) <==> owner == FolderOwner::Other,
-        r == FolderStep::Open <==> owner != FolderOwner::Other && others == OthersMay::Nothing,
-        r == FolderStep::Mend <==> owner != FolderOwner::Other && others != OthersMay::Nothing
-            && !mended,
-        r == FolderStep::OpenExposed <==> owner != FolderOwner::Other && others == OthersMay::Read
-            && mended,
-        r == FolderStep::Refuse(FolderRefusal::OthersWrite) <==> owner != FolderOwner::Other
-            && others == OthersMay::Write && mended,
+        r == FolderStep::OpenUnprotected <==> !keeps_rights,
+        r == FolderStep::Refuse(FolderRefusal::AnotherOwner) <==> keeps_rights && owner
+            == FolderOwner::Other,
+        r == FolderStep::Open <==> keeps_rights && owner != FolderOwner::Other && others
+            == OthersMay::Nothing,
+        r == FolderStep::Mend <==> keeps_rights && owner != FolderOwner::Other && others
+            != OthersMay::Nothing && !mended,
+        r == FolderStep::OpenExposed <==> keeps_rights && owner != FolderOwner::Other && others
+            == OthersMay::Read && mended,
+        r == FolderStep::Refuse(FolderRefusal::OthersWrite) <==> keeps_rights && owner
+            != FolderOwner::Other && others == OthersMay::Write && mended,
 {
-    let _ = (owner, others, mended);
+    let _ = (owner, others, keeps_rights, mended);
     FolderStep::Refuse(FolderRefusal::AnotherOwner)
 }
 
@@ -1148,31 +1204,68 @@ pub fn key_move_admitted(
 /// Decides whether the keyring's copy of one key is deleted, once a passphrase
 /// has opened the `keys.enc` that the keys moved to. `store` is the store in
 /// use, `held` what the keyring holds under the key's name compared with the key
-/// that the `keys.enc` gave, `state_key` whether it is the installation's state
-/// key and not one of its accounts' store keys, and `root` the source
-/// [`crate::dirs::choose_root`] chose. The shell asks for each key by itself,
-/// and only after the file was opened in this start.
+/// in use, and `keys_file` whether the `keys.enc` on the disk opens at this
+/// moment and holds this same key. The shell asks for each key by itself, the
+/// state key and each account's alike, and reads the file anew for it: what it
+/// read at the start does not say that the file is still there.
 ///
-/// ST-25: exactly where the store in use is the passphrase's and the copy is
-/// the same, and for the state key only where the data is in the system's own
-/// place, since an installation in another shares the keyring's with that one.
-/// So nothing is deleted while the keyring is the store in use, nor a key that
-/// differs. ST-10: the function has no precondition and never panics.
-pub fn forget_in_keyring(store: SecretStore, held: Held, state_key: bool, root: RootSource) -> (r:
-    bool)
+/// ST-25: exactly where the store in use is the passphrase's, the copy is the
+/// same and the file holds the key. So nothing is deleted while the keyring is
+/// the store in use, nor a key that differs; and once a move back to the
+/// keyring has renamed the file, no key is deleted at all, although the
+/// passphrase's store is in use until kyubi starts again. ST-10: the function
+/// has no precondition and never panics.
+pub fn forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> (r: bool)
     ensures
-        r == spec_forget_in_keyring(store, held, state_key, root),
+        r == spec_forget_in_keyring(store, held, keys_file),
         // ST-25. When it is kept.
         !r <==> {
             ||| store == SecretStore::OsKeyring
             ||| store == SecretStore::FixtureFile
             ||| held == Held::Absent
             ||| held == Held::Different
-            ||| state_key && root != RootSource::PlatformDefaults
+            ||| !keys_file
         },
 {
-    let _ = (store, held, state_key, root);
+    let _ = (store, held, keys_file);
     false
+}
+
+/// Decides what a start does with a `keys.enc.old`, the key file that a move to
+/// the keyring renamed, before it chooses its store. `old_file` says whether
+/// the root holds one, `keys_file` and `registry_exists` whether it holds a
+/// `keys.enc` and the account registry, `state_key` whether the keyring holds
+/// the installation's state key, `None` where no keyring opens or it could not
+/// be read, and `days` how many whole days ago the file was renamed. The shell
+/// asks at every start but a harness root's, also where no keyring opens, and
+/// chooses the store from what the root holds once the answer was carried out.
+///
+/// ST-30: the file is put back exactly where there is no `keys.enc`, there are
+/// accounts, and the keyring does not hold the state key or cannot say. It is
+/// deleted exactly beside a `keys.enc`, or where the keyring holds the key and
+/// a week is over. ST-10: the function has no precondition and never panics.
+pub fn old_keys_file_step(
+    old_file: bool,
+    keys_file: bool,
+    registry_exists: bool,
+    state_key: Option<bool>,
+    days: u64,
+) -> (r: OldFileStep)
+    ensures
+        r == spec_old_keys_file_step(old_file, keys_file, registry_exists, state_key, days),
+        // ST-30. Each answer, over the arguments.
+        r == OldFileStep::PutBack <==> old_file && !keys_file && registry_exists && (state_key
+            == Some(false) || state_key is None),
+        r == OldFileStep::Delete <==> old_file && (keys_file || state_key == Some(true) && days
+            >= 7),
+        r == OldFileStep::Nothing <==> {
+            ||| !old_file
+            ||| !keys_file && state_key == Some(true) && days < 7
+            ||| !keys_file && state_key != Some(true) && !registry_exists
+        },
+{
+    let _ = (old_file, keys_file, registry_exists, state_key, days);
+    OldFileStep::Nothing
 }
 
 /// How many seconds the passphrase window waits before it takes another try,
@@ -1761,58 +1854,71 @@ pub proof fn lemma_st12_only_six_bits_are_read(mode: u32, other: u32)
 }
 
 /// ST-23. The two looks a start can take at one folder. Whatever is seen, the
-/// second never asks for another mend; and a folder that is used, after either,
-/// was the user's or the system's when it was looked at last, and others could
-/// not write to it.
+/// second never asks for another mend. A folder that is used on a volume that
+/// keeps rights, after either look, was the user's or the system's when it was
+/// looked at last, and others could not write to it; and that no rights are
+/// kept is always said, and never of a volume that keeps them. The volume is
+/// looked at anew too, since on Unix only the mending shows that it keeps none.
 pub proof fn lemma_st23_at_most_one_mend(
     owner: FolderOwner,
     others: OthersMay,
+    keeps_rights: bool,
     owner_after: FolderOwner,
     others_after: OthersMay,
+    keeps_rights_after: bool,
 )
     ensures
         ({
-            let first = spec_folder_step(owner, others, false);
-            let second = spec_folder_step(owner_after, others_after, true);
+            let first = spec_folder_step(owner, others, keeps_rights, false);
+            let second = spec_folder_step(owner_after, others_after, keeps_rights_after, true);
             &&& second != FolderStep::Mend
             &&& first != FolderStep::OpenExposed
+            &&& first == FolderStep::Mend ==> keeps_rights
             &&& first == FolderStep::Open ==> owner != FolderOwner::Other && others
                 == OthersMay::Nothing
             &&& second == FolderStep::Open || second == FolderStep::OpenExposed ==> owner_after
                 != FolderOwner::Other && others_after != OthersMay::Write
+            &&& first == FolderStep::OpenUnprotected <==> !keeps_rights
+            &&& second == FolderStep::OpenUnprotected <==> !keeps_rights_after
         }),
 {
 }
 
 /// ST-23. D633's folders in values, from the mode on: one made with the
-/// system's defaults, which mending closes; one on a stick that knows no
-/// owners, which it does not; one that anyone can still write to; one of the
-/// system's; and one of another user, closed as it is.
+/// system's defaults, which mending closes; one that it does not close; one
+/// that anyone can still write to; one of the system's; and one of another
+/// user, closed as it is. Then a stick that keeps no rights: found out by
+/// mending, as on Unix, and known at the first look, as on Windows, where it
+/// seems to be another's and open to all; and one that looks closed.
 pub proof fn lemma_st23_folders_in_values()
     ensures
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o755), false)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o755), true, false)
             == FolderStep::Mend,
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), true)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), true, true)
             == FolderStep::Open,
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), false)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), true, false)
             == FolderStep::Open,
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o755), true)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o755), true, true)
             == FolderStep::OpenExposed,
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o777), false)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o777), true, false)
             == FolderStep::Mend,
-        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o777), true)
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o777), true, true)
             == FolderStep::Refuse(FolderRefusal::OthersWrite),
-        spec_folder_step(FolderOwner::System, spec_mode_others(0o755), true)
+        spec_folder_step(FolderOwner::System, spec_mode_others(0o755), true, true)
             == FolderStep::OpenExposed,
-        spec_folder_step(FolderOwner::System, spec_mode_others(0o775), true) == FolderStep::Refuse(
-            FolderRefusal::OthersWrite,
-        ),
-        spec_folder_step(FolderOwner::Other, spec_mode_others(0o700), false) == FolderStep::Refuse(
-            FolderRefusal::AnotherOwner,
-        ),
-        spec_folder_step(FolderOwner::Other, spec_mode_others(0o777), true) == FolderStep::Refuse(
-            FolderRefusal::AnotherOwner,
-        ),
+        spec_folder_step(FolderOwner::System, spec_mode_others(0o775), true, true)
+            == FolderStep::Refuse(FolderRefusal::OthersWrite),
+        spec_folder_step(FolderOwner::Other, spec_mode_others(0o700), true, false)
+            == FolderStep::Refuse(FolderRefusal::AnotherOwner),
+        spec_folder_step(FolderOwner::Other, spec_mode_others(0o777), true, true)
+            == FolderStep::Refuse(FolderRefusal::AnotherOwner),
+        // A stick.
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o777), false, true)
+            == FolderStep::OpenUnprotected,
+        spec_folder_step(FolderOwner::Other, spec_mode_others(0o777), false, false)
+            == FolderStep::OpenUnprotected,
+        spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), false, false)
+            == FolderStep::OpenUnprotected,
 {
 }
 
@@ -1870,21 +1976,22 @@ pub proof fn lemma_st24_no_setting_shuts_anyone_out(
 }
 
 /// ST-25. What is deleted from the keyring is not read there again. Over every
-/// start that finds a `keys.enc`: where a key is deleted, no later start of the
-/// same build in the same root that finds the file uses the keyring, whatever
-/// became of the setting and the keyring; and a start that uses the keyring
-/// deletes nothing in it. Below, each case in values.
+/// start, and whatever the file is found to be when a key is asked about: where
+/// a key is deleted, no later start of the same build in the same root that
+/// finds a `keys.enc` uses the keyring, whatever became of the setting and the
+/// keyring; and a start that uses the keyring deletes nothing in it. Below,
+/// each case in values.
 pub proof fn lemma_st25_nothing_in_use_is_forgotten(
     build: BuildKind,
     root: RootSource,
     harness_file: bool,
     setting: KeyStorage,
     keyring_opens: bool,
-    keys_file: bool,
+    found_keys_file: bool,
     later_setting: KeyStorage,
     later_opens: bool,
     held: Held,
-    state_key: bool,
+    keys_file: bool,
 )
     ensures
         ({
@@ -1894,7 +2001,7 @@ pub proof fn lemma_st25_nothing_in_use_is_forgotten(
                 harness_file,
                 setting,
                 keyring_opens,
-                keys_file,
+                found_keys_file,
             ).store;
             let later = spec_choose_secret_store(
                 build,
@@ -1904,46 +2011,135 @@ pub proof fn lemma_st25_nothing_in_use_is_forgotten(
                 later_opens,
                 true,
             ).store;
-            &&& spec_forget_in_keyring(store, held, state_key, root) ==> later
-                == SecretStore::Passphrase
-            &&& store == SecretStore::OsKeyring ==> !spec_forget_in_keyring(
-                store,
-                held,
-                state_key,
-                root,
-            )
+            &&& spec_forget_in_keyring(store, held, keys_file) ==> later == SecretStore::Passphrase
+            &&& store == SecretStore::OsKeyring ==> !spec_forget_in_keyring(store, held, keys_file)
         }),
-        // An account's key, in either place.
-        spec_forget_in_keyring(
-            SecretStore::Passphrase,
-            Held::Same,
-            false,
-            RootSource::PlatformDefaults,
-        ),
-        !(root is PlatformDefaults) ==> spec_forget_in_keyring(
-            SecretStore::Passphrase,
-            Held::Same,
-            false,
-            root,
-        ),
-        // The state key, in the system's place alone.
-        spec_forget_in_keyring(
-            SecretStore::Passphrase,
-            Held::Same,
+        // The one case in which a key goes.
+        spec_forget_in_keyring(SecretStore::Passphrase, Held::Same, true),
+        // The file gone, another key, no key, and the keyring in use.
+        !spec_forget_in_keyring(SecretStore::Passphrase, Held::Same, false),
+        !spec_forget_in_keyring(SecretStore::Passphrase, Held::Different, keys_file),
+        !spec_forget_in_keyring(SecretStore::Passphrase, Held::Absent, keys_file),
+        !spec_forget_in_keyring(SecretStore::OsKeyring, Held::Same, keys_file),
+        !spec_forget_in_keyring(SecretStore::FixtureFile, Held::Same, keys_file),
+{
+}
+
+/// ST-25. After a move back. Where a move to the keyring was admitted, so that
+/// every key is the same there and the passphrase's store is still the one in
+/// use, and the file was then renamed, nothing is deleted from the keyring,
+/// whichever key is asked about and whatever the keyring holds under its name.
+pub proof fn lemma_st25_a_move_back_forgets_nothing(
+    store: SecretStore,
+    keyring_opens: bool,
+    keyring_state_key: Held,
+    held: Held,
+)
+    requires
+        spec_key_move_admitted(store, KeyMove::ToKeyring, keyring_opens, keyring_state_key) is Ok,
+    ensures
+        store == SecretStore::Passphrase,
+        !spec_forget_in_keyring(store, held, false),
+{
+}
+
+/// ST-30. An old key file keeps the accounts. Over every start that finds one
+/// beside a registry, once the answer was carried out: the store is chosen from
+/// what the root holds then (ST-3, ST-4, ST-19, ST-24), the start is not
+/// refused for want of a `keys.enc` (ST-20), and the registry is not set aside
+/// (ST-8), whatever the setting and the keyring say and however old the file
+/// is. A file that was put back is asked its passphrase, and asking again finds
+/// nothing to do. `key_in_file` is what the store that is no keyring says of
+/// the state key.
+pub proof fn lemma_st30_an_old_file_keeps_the_accounts(
+    build: BuildKind,
+    root: RootSource,
+    harness_file: bool,
+    setting: KeyStorage,
+    keyring_opens: bool,
+    keys_file: bool,
+    state_key: Option<bool>,
+    days: u64,
+    key_in_file: bool,
+)
+    requires
+// Only a keyring that opens can say what it holds.
+
+        state_key is Some ==> keyring_opens,
+    ensures
+        ({
+            let step = spec_old_keys_file_step(true, keys_file, true, state_key, days);
+            let old_after = step == OldFileStep::Nothing;
+            let file_after = keys_file || step == OldFileStep::PutBack;
+            let store = spec_choose_secret_store(
+                build,
+                root,
+                harness_file,
+                spec_key_storage_at_start(setting, true, file_after),
+                keyring_opens,
+                file_after,
+            ).store;
+            let key_present = if store == SecretStore::OsKeyring {
+                state_key == Some(true)
+            } else {
+                key_in_file
+            };
+            &&& store == SecretStore::Passphrase ==> spec_passphrase_start(file_after, true)
+                == PassphraseStart::AskExisting
+            &&& store == SecretStore::OsKeyring ==> key_present
+            &&& spec_state_key_action(store, key_present, true) != StateKeyAction::SetAsideRegistry
+            &&& step == OldFileStep::PutBack ==> store != SecretStore::OsKeyring
+            &&& step == OldFileStep::Delete ==> file_after || state_key == Some(true)
+            &&& step != OldFileStep::Nothing ==> spec_old_keys_file_step(
+                old_after,
+                file_after,
+                true,
+                state_key,
+                days,
+            ) == OldFileStep::Nothing
+        }),
+{
+}
+
+/// ST-30. D634's starts in values: the root's old file, its `keys.enc`, its
+/// registry, what the keyring says of the state key, and the days. A keyring
+/// that kept the key, up to a week and after it; one that forgot, one that does
+/// not open, and either after a year; no accounts; a second move to a
+/// passphrase; and no old file. And a relation: a file that is deleted on one
+/// day is on every later one.
+pub proof fn lemma_st30_starts_in_values(
+    keys_file: bool,
+    registry_exists: bool,
+    state_key: Option<bool>,
+    days: u64,
+    later: u64,
+)
+    requires
+        days <= later,
+    ensures
+        spec_old_keys_file_step(true, false, true, Some(true), 0) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, false, true, Some(true), 6) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, false, true, Some(true), 7) == OldFileStep::Delete,
+        spec_old_keys_file_step(true, false, true, Some(true), 365) == OldFileStep::Delete,
+        spec_old_keys_file_step(true, false, true, Some(false), 0) == OldFileStep::PutBack,
+        spec_old_keys_file_step(true, false, true, Some(false), 365) == OldFileStep::PutBack,
+        spec_old_keys_file_step(true, false, true, None, 0) == OldFileStep::PutBack,
+        spec_old_keys_file_step(true, false, true, None, 365) == OldFileStep::PutBack,
+        spec_old_keys_file_step(true, false, false, Some(false), 365) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, false, false, None, 365) == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, false, false, Some(true), 7) == OldFileStep::Delete,
+        spec_old_keys_file_step(true, true, true, Some(false), 0) == OldFileStep::Delete,
+        spec_old_keys_file_step(true, true, true, None, 0) == OldFileStep::Delete,
+        spec_old_keys_file_step(false, keys_file, registry_exists, state_key, days)
+            == OldFileStep::Nothing,
+        spec_old_keys_file_step(true, keys_file, registry_exists, state_key, days)
+            == OldFileStep::Delete ==> spec_old_keys_file_step(
             true,
-            RootSource::PlatformDefaults,
-        ),
-        !(root is PlatformDefaults) ==> !spec_forget_in_keyring(
-            SecretStore::Passphrase,
-            Held::Same,
-            true,
-            root,
-        ),
-        // Another key, no key, and the keyring in use.
-        !spec_forget_in_keyring(SecretStore::Passphrase, Held::Different, state_key, root),
-        !spec_forget_in_keyring(SecretStore::Passphrase, Held::Absent, state_key, root),
-        !spec_forget_in_keyring(SecretStore::OsKeyring, Held::Same, state_key, root),
-        !spec_forget_in_keyring(SecretStore::FixtureFile, Held::Same, state_key, root),
+            keys_file,
+            registry_exists,
+            state_key,
+            later,
+        ) == OldFileStep::Delete,
 {
 }
 
