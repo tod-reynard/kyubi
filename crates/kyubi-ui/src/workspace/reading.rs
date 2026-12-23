@@ -817,8 +817,10 @@ impl Workspace {
         let p = panel.raw();
         let rows = self.read_rows(account, room, cx);
         let (line, held) = self.reading(p).map_or((None, None), |reading| {
-            let held = reading.awaits_mark(&rows).then(|| reading.held());
-            (reading.line(), held.flatten())
+            // A line whose row has gone leads to where the receipt stood.
+            let line = reading.line();
+            let held = (line.is_some() || reading.awaits_mark(&rows)).then(|| reading.held());
+            (line, held.flatten())
         });
         if let Some(at) = line.and_then(|key| rows.iter().position(|row| row.key == key))
             && let Some(row) = rows.get(at)
