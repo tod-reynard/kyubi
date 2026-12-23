@@ -163,6 +163,8 @@ icons! {
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
     Reset => "lucide/undo-2",
+    /// A tray: the inbox (D430).
+    Inbox => "lucide/inbox",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.

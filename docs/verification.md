@@ -209,7 +209,7 @@ attempt, successful or not, is recorded in
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
+| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -8965,13 +8965,14 @@ part of a sync answer was cut short asked for what was missed. When it
 is asked, when it is asked again and what of the answers was missed are
 the core's: NT-27 to NT-29, below, two methods of `NotifySession` and
 the function `missed_events`, specified and frozen with stub bodies
-([D71](architecture.md#decision-records)), not proved. The first freeze
-was audited the same day ([D89](architecture.md#decision-records)) and
-amended before any proof; what is below is the second (ledger entries
-"Notification decision (what a sync cut short left out)" and
-"Notification decision (what a sync cut short left out, amended after
-its audit)"). The caller planned is the account's notification task
-(`kyubi_matrix::account::notify`).
+([D71](architecture.md#decision-records)), and proved on 2026-12-23. The
+first freeze was audited on the day it was made
+([D89](architecture.md#decision-records)) and amended before any proof;
+what is below is the second (ledger entries "Notification decision (what
+a sync cut short left out)", "Notification decision (what a sync cut
+short left out, amended after its audit)" and "Notification decision
+(what a sync cut short left out), verified"). The caller planned is the
+account's notification task (`kyubi_matrix::account::notify`).
 
 *Sketch (as verified):*
 
@@ -9068,7 +9069,7 @@ pub fn body_as_markup(body: &str) -> (markup: String)
     ensures markup@ == spec_as_markup(body@), /* and the clauses below */;
 ```
 
-*Sketch of the addition of 2026-12-22 (as specified, not proved).*
+*Sketch of the addition of 2026-12-22 (as verified 2026-12-23).*
 
 ```rust
 pub const GAP_REQUESTS: u32 = 3;    // requests for one gap at most (D432)
@@ -9367,26 +9368,25 @@ shown for the event.
   unchanged, since its body also goes to a snapshot and to desktops that
   take plain text.
 - NT-27. When a room is asked for what was missed (added 2026-12-22,
-  amended the same day; [D432](architecture.md#decision-records);
-  specified, not proved). A room's part of a sync answer may be cut
-  short: there were more events than it holds. `asks_for_missed` says to
-  ask for them exactly when a sync of the session has completed (NT-10),
-  the room's part was cut short, its newest event is one the session had
-  not heard of before and is not too old for it (NT-16), it had heard of
-  another event of the room, the room is not known to be muted, and no
-  request of the account failed since the part was heard. So the first
-  part of a room in a session asks nothing: a room just joined has a
-  history that nobody missed. A newest event whose time cannot be read
-  asks nothing, and neither does a session whose start is not known. A
-  room whose mute is not known yet is asked. Stated a second time by the
-  literal clause of `asks_for_missed`; by `lemma_nt27_a_session_asks`:
-  over any run of things heard from a session's start, and as the place
-  where the newest event would itself be reported; by
-  `lemma_nt27_each_fact_alone`, what each fact does whatever the others
-  are; and by `lemma_nt27_in_values`.
+  amended the same day; [D432](architecture.md#decision-records); proved
+  2026-12-23). A room's part of a sync answer may be cut short: there
+  were more events than it holds. `asks_for_missed` says to ask for them
+  exactly when a sync of the session has completed (NT-10), the room's
+  part was cut short, its newest event is one the session had not heard
+  of before and is not too old for it (NT-16), it had heard of another
+  event of the room, the room is not known to be muted, and no request
+  of the account failed since the part was heard. So the first part of a
+  room in a session asks nothing: a room just joined has a history that
+  nobody missed. A newest event whose time cannot be read asks nothing,
+  and neither does a session whose start is not known. A room whose mute
+  is not known yet is asked. Stated a second time by the literal clause
+  of `asks_for_missed`; by `lemma_nt27_a_session_asks`: over any run of
+  things heard from a session's start, and as the place where the newest
+  event would itself be reported; by `lemma_nt27_each_fact_alone`, what
+  each fact does whatever the others are; and by `lemma_nt27_in_values`.
 - NT-28. What was missed (added 2026-12-22, amended the same day, D432;
-  specified, not proved). `missed_events` takes everything the requests
-  for one gap brought, up to three batches one behind the other, newest
+  proved 2026-12-23). `missed_events` takes everything the requests for
+  one gap brought, up to three batches one behind the other, newest
   event first, each event marked as known where the session had heard of
   it. It answers the places of exactly the events that are not known,
   each once, the oldest first, so that the places strictly fall. A known
@@ -9404,7 +9404,7 @@ shown for the event.
   a relation between two runs that differ in their times alone; and by
   `lemma_nt28_in_values`.
 - NT-29. When to ask again (added 2026-12-22, amended the same day,
-  D432; specified, not proved). `asks_again` says to ask for the events
+  D432; proved 2026-12-23). `asks_again` says to ask for the events
   before a batch exactly when the room's start was not reached, fewer
   than `GAP_REQUESTS`, three, requests were made for this gap, and the
   batch is empty, or its last event, the oldest, is not known and at
@@ -28449,9 +28449,12 @@ selection goes and which room is next are decisions over plain data, so
 under [D15](architecture.md#decision-records) they are the core's, in
 `kyubi-core::inbox`. Specified and frozen on 2026-12-22 by the
 verus-specifier, and amended the same day on its doubts by the session
-that wrote D430 (ledger entry "The inbox"). Not audited
-([D89](architecture.md#decision-records)) and not proved yet: the
-functions are stubs that list nothing, change nothing and find nothing.
+that wrote D430. Audited the same day by the verus-auditor
+([D89](architecture.md#decision-records)), which found no clause to
+change, and then proved: every property is verified (ledger entries "The
+inbox"). After that, still on 2026-12-22, IB-2 was changed, because a
+run of the app showed its rule to be wrong (ledger entry "The inbox, a
+mention takes the message over"), and proved again.
 
 *Sketch (as frozen):*
 
@@ -28493,8 +28496,12 @@ not read, since they were not there on 2026-12-22):
   `num_unread_messages` and `num_unread_mentions` with the same counts
   of the room's threads added ([component 27](#27-thread-rules), TH-6),
   so that a room unread only in a thread is listed after a restart too.
-  `muted` is the account's mute and `silenced` the room's own, by its
-  push rules. As matrix-sdk 0.20.1 computes them
+  *As built (2026-12-22):* `kyubi-ui` passes the room's own counts
+  without its threads', because matrix-sdk 0.20.1 lists a room's threads
+  only after a request, and the inbox makes none (D430). An open item of
+  [TODO.md](../TODO.md) ("The inbox: what is left"). `muted` is the
+  account's mute and `silenced` the room's own, by its push rules. As
+  matrix-sdk 0.20.1 computes them
   (`event_cache/caches/read_receipts.rs`, read on 2026-12-22), the
   counts start at the account's latest receipt, or its own latest
   message. The first counts messages, stickers, polls and events not
@@ -28583,8 +28590,11 @@ not read, since they were not there on 2026-12-22):
 - IB-1: the literal clause of `listed`, which names the push rules, the
   account's mute, the own accounts and the thread rules and no function
   of component 10.
-- IB-2: the literal clauses of `note_added`, with the number 500, and
-  `lemma_ib2_an_event_is_held_once`, over time.
+- IB-2: the literal clauses of `note_added`, with the number 500: what a
+  new event does, what alone can change where the event is held, and
+  that the list holds a mention of the event after one arrived;
+  `lemma_ib2_an_event_is_held_once`, over time; and
+  `lemma_ib2_in_values`.
 - IB-3: the literal clauses of `note_done`, `room_done` and
   `receipt_seen`: when `done` is set, and that the message is the old
   one but for it; and `lemma_ib3_in_values`.
@@ -28641,8 +28651,8 @@ and `next_filter` always.
   lists, so by an older time where the filter hides its latest message.
 - **`next_unread` answers a place in `rooms`**, as `Group::room` does,
   not in the groups, which its caller does not have.
-- **A list longer than 500 is cut when an event is added**, and stays as
-  it is when the event is held already. The core never makes one.
+- **A list longer than 500 is cut when an event is added**, and keeps
+  its length when the event is held already. The core never makes one.
 - **A second account's arrival takes the message over where it is that
   account's mention and not the first's**, and changes nothing
   otherwise. It goes first in the list, since IB-4 counts an account's
@@ -28655,6 +28665,8 @@ and `next_filter` always.
   *Changed on 2026-12-22:* such an arrival changed nothing before, so a
   mention that another account heard of first was never shown as one,
   and went away when that account read the room.
+- **In a list that holds an event twice its first place decides**, and
+  no other message goes out. The core never makes one.
 - **A row that stands twice in `after`** is followed to its first place.
 - **`reselect` prefers a row after to one before**, however far, so a
   room that leaves with its messages gives way to the room after it, and
@@ -28668,14 +28680,28 @@ said when a thread reply is read, or took a deleted message out:
 `receipt_seen`, `note_removed` and `account_removed` were added, with
 IB-14.
 
+**As called (2026-12-22).** The shell passes a time ahead of its own
+clock as the time now, for messages and receipts alike. After marking a
+room read it calls `receipt_seen` with what each receipt covered and not
+`room_done`, which would also take out a message that arrived meanwhile;
+so `room_done` has no caller at present.
+
 **Left as it is.** A receipt is compared by the times the senders'
 servers gave the messages, not by the order in which they arrived. A
 message that arrives after the one a receipt names, with an earlier or
 the same time, counts as read by it. A message two accounts received is
-listed under the first, and only that account's reading, leaving or
-signing out counts for it. A second account's `notifying` counts it too,
-though the list does not hold it there, so an older message of that room
-and account may stay unread by one.
+listed under one of them (IB-2), and only that account's reading,
+leaving or signing out counts for it. The other account's `notifying`
+counts it too, though the list does not hold it there, so an older
+message of that room and account may stay unread by one. Where a message
+mentions two accounts, it is a mention of the one that received it
+first, and is read when that one reads it: the user has then seen it.
+The other account's group may still be marked as having a mention, from
+its counts, and show none. Where the second account heard of the event
+plain, after the first, and hears of it again as a mention, the mention
+goes first though the account has received others since; IB-4 may then
+count one older message as read too early. That takes a homeserver that
+sends one event twice.
 
 **Cost.** A note for the prover, no property. The functions run when the
 data change, not at each frame, with up to 5,000 rooms and 500 messages.
@@ -28686,6 +28712,20 @@ place of the same room without comparing every two rooms, which 5,000
 rooms make 12.5 million; and sort in O(n log n), as
 [component 58](#58-the-log-tables-order) does. IB-13 leaves the way
 free.
+
+*As built.* `inbox_groups` finds each message's room and counts its
+newer ones once, in messages times rooms and messages steps; sorts the
+rooms by account, room and place, so that a room given twice stands
+beside itself, and sorts the groups, both with one merge sort in O(n log
+n); and reads the messages once for each room that can have a group. So
+it takes about rooms times messages steps twice over, and compares no
+two rooms outside the sort. `next_unread` makes the groups under `All`
+and reads its answer off them. In a release build on the prover's
+container (2026-12-22) both took 5 to 7 ms with 5,000 rooms and 500
+messages. The other functions pass over the messages once, but for
+`reselect`, which looks each row of `before` up in `after` until one is
+found: one pass over `after` where the row is still there, and rows
+times rows where none is left.
 
 **Not proved.** That the shell passes the rooms of the profile's
 accounts and no other's (D134), with the counts as read above; that it
@@ -28828,7 +28868,7 @@ island lands.
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed`. For SX-12: the four recorded handshakes (domain, IPv4, IPv6 and onion) end in `Connect` with the host and port they name; random acceptable handshakes are owed by neither Verus role ([TODO.md](../TODO.md)) |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. For GT-14 (which rooms are dropped; 2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)), in `kyubi-ui`'s `features::tests::the_rooms_no_panel_shows_are_dropped`: every choice of shown (account, room) pairs over two accounts and three rooms, given reversed and with a pair twice, against every choice of what the first account holds of those rooms, compared with a rule over sets (the commands sent, the hooks heard by each account and what each account keeps); asked again, nothing is dropped; an account whose handle is gone forgets its rooms and sends nothing |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. For SA-16 and SA-17 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), every permit of every focus state and every typing end offered to both accounts' actors, a context that pairs one account's name with the other's `acct-id`, an actor handed the other account's permits and typing end, which asks the homeserver for nothing, and in `kyubi-ui` the account a typing stop goes to. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
-| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, not proved; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
+| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, proved 2026-12-23; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
 | Notification body as markup | `kyubi-matrix` | For NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code |
@@ -28889,6 +28929,7 @@ island lands.
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
+| The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
@@ -28896,7 +28937,6 @@ island lands.
 | Message edits and deletions | `kyubi-ui`, `kyubi-matrix` | Built 2026-12-22 (`message_edit_tests.rs`), by the implementer of the composer's edits, neither Verus role ([D77](architecture.md#decision-records)), from the bullets of D250: `may_edit`, `edit_draft`, `submit_edit` and `deletion` over every input, built through a `match` with no wildcard arm; `last_editable` over every list of up to eight rows against the standard library's `rposition`; and random runs of writing, begins and ends against a model that keeps the first draft. These six fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at the spec's commit). Built the same day by an agent that wrote neither the spec nor the proof and read neither, from D251, D252 and the prose of [section 93](#93-message-edits-and-deletions): in the same file, `forwarded_as` over all sixteen inputs and `place_forward` over all forty, built through a `match` with no wildcard arm, and the two together over all 128 (ME-11, ME-12), five tests that fail on the frozen spec's stubs and pass on the proved bodies; and in `kyubi-matrix`'s `tests/held_by.rs`, `held_by` over every list of up to six requests, refused or not, each with no failed one, one at every place and one past the end, and the queue on and off, against the standard library's `position`, that no request is named that never failed, and the design's cases by hand (ME-10), three tests that pass on the proved body and fail on one that answers only `Nothing`, only `Unknown` or the first of the list |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
-| The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and frozen (2026-12-22), not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; and `reselect` over every pair of short lists |
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |

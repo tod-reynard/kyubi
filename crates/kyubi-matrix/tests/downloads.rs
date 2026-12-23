@@ -29,7 +29,6 @@ use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
@@ -37,6 +36,8 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::TimelineBuilder;
 use serde_json::json;
 use tokio::sync::oneshot;
+
+use crate::mock_server::Server;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -62,7 +63,7 @@ fn joined() -> &'static RoomId {
 /// A homeserver, a client of it that is in the room, and one account's
 /// fetches.
 struct Account {
-    server: MatrixMockServer,
+    server: Server,
     client: Client,
     keys: Keys,
     busy: Busy,
@@ -71,7 +72,7 @@ struct Account {
 
 impl Account {
     async fn new() -> Self {
-        let server = MatrixMockServer::new().await;
+        let server = Server::new().await;
         let client = server
             .client_builder()
             .server_versions(vec![MatrixVersion::V1_11])

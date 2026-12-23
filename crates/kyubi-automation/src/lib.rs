@@ -30,7 +30,7 @@ use kyubi_automation_proto::{
     BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot,
     BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
     DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
@@ -1963,6 +1963,29 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: *selected,
+        },
+        ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            filter: inbox.filter.to_owned(),
+            show_read: inbox.show_read,
+            waiting: inbox.waiting,
+            rows: inbox
+                .rows
+                .iter()
+                .map(|row| InboxRowSnapshot {
+                    kind: row.kind.to_owned(),
+                    account: format!("acct:{}", row.account),
+                    room: format!("room:{}", row.room),
+                    message: row.message,
+                    name: shown(&row.name, clear),
+                    text: row.text.as_ref().map(|text| shown(text, clear)),
+                    unread: row.unread,
+                    mention: row.mention,
+                    thread: row.thread,
+                    read: row.read,
+                })
+                .collect(),
+            selected: inbox.selected,
+            asking: inbox.asking,
         },
         ModelSnap::Source {
             account,

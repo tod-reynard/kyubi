@@ -67,6 +67,7 @@ const NAVIGATOR: &str = "Navigator";
 const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
+const INBOX: &str = "Inbox";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -81,6 +82,7 @@ const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
+const IN_INBOX: &str = "Notifications";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_SETTINGS: &str = "SettingsEditor";
@@ -217,6 +219,57 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::Open",
         "Go to the latest notification",
     ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::OpenInbox",
+        "Open the inbox",
+        "notifications notification center unread mentions missed catch up",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::OpenNextUnread",
+        "Go to the next unread room",
+        "mention notification catch up",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::WriteSelected",
+        "Open the selected room and write in it",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::PreviewSelected",
+        "Show the selected room and stay in the inbox",
+    ),
+    each(
+        INBOX,
+        IN_INBOX,
+        "notifications::SplitSelected",
+        split_from_inbox,
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::MarkRead",
+        "Mark the selected room read",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::MarkAllRead",
+        "Mark every room the inbox shows read",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::ToggleRead",
+        "Show or hide the messages already read",
+    ),
+    each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
     each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
@@ -1102,6 +1155,31 @@ fn theme_modes(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(mode, title)| filled(SetMode { mode }, title))
+    .collect()
+}
+
+fn split_from_inbox(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{SplitArg, SplitSelected};
+    [
+        (SplitArg::Right, "Open the selected room to the right"),
+        (SplitArg::Down, "Open the selected room below"),
+    ]
+    .into_iter()
+    .map(|(direction, title)| filled(SplitSelected { direction }, title))
+    .collect()
+}
+
+fn inbox_filters(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{FilterArg, SetFilter};
+    [
+        (FilterArg::All, "List everything in the inbox"),
+        (FilterArg::Mentions, "List only mentions in the inbox"),
+        (FilterArg::Direct, "List only direct messages in the inbox"),
+        (FilterArg::Threads, "List only thread replies in the inbox"),
+        (FilterArg::Invites, "List only invitations in the inbox"),
+    ]
+    .into_iter()
+    .map(|(filter, title)| filled(SetFilter { filter }, title))
     .collect()
 }
 

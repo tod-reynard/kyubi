@@ -5263,3 +5263,126 @@ found is answered under I or V, which would have come before it.
   `view_tests::status_bar::accounts_speak_up_only_with_something_to_say`
   checks when one is drawn.
 - **Fixed by**: this entry's commit (D420).
+
+### B370. 2026-12-22, marking a room read hides a message that arrives meanwhile
+
+- **Found by**: the shell review
+  ([D90](architecture.md#decision-records)) of the inbox, before it
+  landed.
+- **Where**: `kyubi-ui`'s `workspace/inbox.rs`, unverified shell.
+- **What goes wrong**: when the receipts of a room were out, every
+  message held of it was taken out of the inbox, one that arrived during
+  the request too, which no receipt covers. In "Mark all read" the
+  accounts wait for their turns, so the span was minutes, not seconds.
+- **Since**: the inbox; never landed.
+- **Would have caught it first**: a property test of the inbox over
+  random interleavings of arrivals, receipts, marks and answers, judged
+  by "a message leaves only where a receipt covers it". It does not
+  exist.
+- **Regression test**: `marking_a_room_read_asks_its_own_account` and
+  `a_message_that_arrives_before_the_turn_stays_unread`.
+- **Fixed by**: this entry's commit (D431).
+
+### B371. 2026-12-22, "Mark all read" lets two accounts send at once
+
+- **Found by**: the shell review
+  ([D90](architecture.md#decision-records)) of the inbox, before it
+  landed.
+- **Where**: `kyubi-ui`'s `workspace/inbox.rs`, unverified shell.
+- **What goes wrong**: the gaps lay between the starts of the accounts'
+  runs, so an account with many rooms was still sending when the next
+  one began, which links the two (D11). A second "Mark all read" could
+  start beside the first.
+- **Since**: the inbox; never landed.
+- **Would have caught it first**: a mock homeserver for each account
+  that answers slowly, and a check over every fan-out that no two
+  accounts' requests overlap. It does not exist; the view test's
+  accounts never answered.
+- **Regression test**: `marking_all_read_asks_first_and_takes_turns`.
+- **Fixed by**: this entry's commit (D431).
+
+### B372. 2026-12-22, one message dated years ahead hides a room's later ones
+
+- **Found by**: the shell review
+  ([D90](architecture.md#decision-records)) of the inbox, before it
+  landed.
+- **Where**: `kyubi-matrix::account::notify`, unverified shell.
+- **What goes wrong**: the inbox compares messages with receipts by the
+  time the sender's server gave. Reading a message dated in the future
+  set a receipt that no later message was newer than, so all of them
+  counted as read until kyubi was restarted.
+- **Since**: the inbox; never landed.
+- **Would have caught it first**: a fuzzer over the events a server may
+  send, their times included, judged by "a new message that notifies is
+  listed". It does not exist.
+- **Regression test**: `a_date_in_the_future_reads_no_later_message`.
+- **Fixed by**: this entry's commit (D430).
+
+### B373. 2026-12-22, a mention is shown under an account it does not mention
+
+- **Found by**: a run of the live app with two accounts in one room.
+- **Where**: `kyubi-core::inbox::note_added`, verified: IB-2 itself was
+  wrong ([110](verification.md#110-the-inbox)).
+- **What goes wrong**: a message two accounts receive was held under the
+  one that heard of it first, whatever came later. Where it mentions the
+  other one, no mention was shown, and the message left the inbox when
+  the first account read the room. Which account hears first differs
+  from message to message.
+- **Since**: the inbox; never landed.
+- **Would have caught it first**: a property test of the inbox over one
+  event that arrives at several accounts in every order, judged by "a
+  mention of any account is shown as one". It does not exist (owed, row
+  "The inbox" of *Property tests in the shell*).
+- **Regression test**: `lemma_ib2_in_values` and
+  `a_mention_is_listed_under_the_account_it_mentions`.
+- **Fixed by**: this entry's commit (D430).
+
+### B374. 2026-12-22, a room marked read keeps its count
+
+- **Found by**: a run of the live app.
+- **Where**: `kyubi-matrix::account::mark_read`, unverified shell.
+- **What goes wrong**: the room's receipt named the newest event the
+  account held. Where that was a reply in a thread, matrix-sdk 0.20.1
+  did not find it among the room's events outside threads, and the
+  room's count and mentions stayed.
+- **Since**: the inbox; never landed.
+- **Would have caught it first**: a test of every way to mark something
+  read against the mock homeserver that sends the receipt back and looks
+  at the count, not only at the request. It exists now for this one.
+- **Regression test**: `a_reply_that_is_newest_keeps_no_count`.
+- **Fixed by**: this entry's commit (D431).
+
+### B375. 2026-12-22, a mention taken over moves an older one out of the inbox
+
+- **Found by**: the verus-auditor, reading the changed IB-2.
+- **Where**: `kyubi-core::inbox::note_added`, verified: the rule again
+  ([110](verification.md#110-the-inbox)).
+- **What goes wrong**: an account that hears of one event twice, first
+  without its text and then as a mention, had it moved to the front of
+  its messages, ahead of ones it received later. The inbox counts a
+  room's unread messages from the front, so an older unread mention
+  could count as read.
+- **Since**: the fix of B373; never landed.
+- **Would have caught it first**: the property test B373 names, with one
+  account that receives the event twice and other messages between.
+- **Regression test**: `lemma_ib2_in_values`.
+- **Fixed by**: this entry's commit (D430).
+
+### B376. 2026-12-22, of several messages at once only the newest is heard of
+
+- **Found by**: a run of the live app, looking at the inbox.
+- **Where**: the room list's subscription, matrix-sdk-ui 0.20.1
+  `DEFAULT_LIST_TIMELINE_LIMIT` (1), which kyubi leaves as it is.
+- **What goes wrong**: in a room that no panel shows, several messages
+  that arrive between two sync answers come as the newest alone. The
+  others raise no notification, are not in the inbox, and the room's
+  count is short by them. Of three messages sent at once, the one in the
+  middle, a mention, was missed in three runs of three.
+- **Since**: the first notifications; the inbox shows it.
+- **Would have caught it first**: an end-to-end test that sends a burst
+  to a room that is not open and counts what is notified of.
+- **Regression test**: `kyubi-matrix`, `notify.rs`,
+  `what_a_sync_answer_left_out_is_reported_before_the_newest` and the
+  tests beside it. The end-to-end test is open ([TODO.md](../TODO.md)).
+- **Fixed by**: the account asks for what a cut sync answer left out
+  ([D432](architecture.md#decision-records), NT-27 to NT-29).

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 48,
+  "protocol_version": 49,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2090,6 +2090,62 @@ expression: schema
             ]
           },
           {
+            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "inbox"
+              },
+              "filter": {
+                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
+                "type": "string"
+              },
+              "show_read": {
+                "description": "Whether the messages already read are listed.",
+                "type": "boolean"
+              },
+              "waiting": {
+                "description": "How many rooms and invitations wait, whatever the filter.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The rows, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/InboxRowSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position in `rows`.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "asking": {
+                "description": "How many rooms the open question would mark read.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "filter",
+              "show_read",
+              "waiting",
+              "rows"
+            ]
+          },
+          {
             "description": "A source panel (`timeline::ViewSource`): which row of which room\nit shows and how the row was encrypted, never the row's JSON\n(protocol 22).",
             "type": "object",
             "properties": {
@@ -4039,6 +4095,72 @@ expression: schema
         "required": [
           "view",
           "name"
+        ]
+      },
+      "InboxRowSnapshot": {
+        "description": "One row of the inbox.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`room`, `invitation` or `message`.",
+            "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message's number, for a message: what `notifications::Select`\ntakes.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "name": {
+            "description": "The room's name, or the sender's for a message, or a length marker.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The message's text, or the room's latest message where its line\nshows it, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "description": "A room's unread messages.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "mention": {
+            "description": "Whether it mentions the account, or a room's unread messages do.",
+            "type": "boolean"
+          },
+          "thread": {
+            "description": "Whether the message is a reply in a thread.",
+            "type": "boolean"
+          },
+          "read": {
+            "description": "Whether it counts as read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "account",
+          "room",
+          "name",
+          "unread",
+          "mention",
+          "thread",
+          "read"
         ]
       },
       "LogRowSnapshot": {

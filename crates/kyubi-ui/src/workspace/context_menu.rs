@@ -31,6 +31,7 @@ use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
 use super::forward::actions::Forward;
+use super::inbox::Line;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::navigator::tab_key;
@@ -106,6 +107,16 @@ pub mod actions {
             panel: u64,
             /// The member's interned key, as in their `.member.<k>` ID.
             member: u64,
+        },
+        /// A row of the inbox: a room's, or a message's under it.
+        Inbox {
+            /// The room's interned (account, room) key, as in its
+            /// `.room.<k>` ID.
+            #[serde(default)]
+            room: Option<u64>,
+            /// The message's number, as in its `.message.<n>` ID.
+            #[serde(default)]
+            message: Option<u64>,
         },
         /// The composer of a timeline or a thread panel.
         Composer {
@@ -310,7 +321,10 @@ impl Workspace {
         // click, which the menu is not.
         let selects = matches!(
             subject,
-            Subject::Row { .. } | Subject::Room { .. } | Subject::Member { .. }
+            Subject::Row { .. }
+                | Subject::Room { .. }
+                | Subject::Member { .. }
+                | Subject::Inbox { .. }
         );
         if selects && !self.choose(&subject, window, cx) {
             return;
@@ -382,6 +396,7 @@ impl Workspace {
         };
         match self.panel_kind(focused) {
             PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
+            PanelKind::View(ViewKind::Notifications) => self.selected_in_inbox().unwrap_or(panel),
             PanelKind::Timeline(..) if self.active_sidebar(p).is_some() => {
                 member().unwrap_or(panel)
             }
@@ -405,6 +420,20 @@ impl Workspace {
             }
             _ => panel,
         }
+    }
+
+    /// The inbox's selected row.
+    fn selected_in_inbox(&self) -> Option<Subject> {
+        Some(match self.inbox_line()? {
+            Line::Room { at, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+            },
+            Line::Note { event, .. } => Subject::Inbox {
+                room: None,
+                message: Some(event),
+            },
+        })
     }
 
     /// The navigator's selected entry, or the space it shows where that has
@@ -469,6 +498,12 @@ impl Workspace {
                     self.select_member(*member, cx);
                 }
             }
+            Subject::Inbox { room, message } => {
+                self.focus_view(ViewKind::Notifications, window, cx);
+                if self.status.is_none() {
+                    self.select_inbox_row(*room, *message, cx);
+                }
+            }
             Subject::Composer { panel } => {
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
@@ -484,15 +519,21 @@ impl Workspace {
 
     /// Focuses the navigator, whose actions act from there.
     fn focus_navigator(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let navigator = PanelKind::View(ViewKind::Navigator);
+        self.focus_view(ViewKind::Navigator, window, cx);
+    }
+
+    /// Focuses the panel of `view`, whose actions act from there.
+    fn focus_view(&mut self, view: ViewKind, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self
             .layout
             .panels()
             .into_iter()
-            .find(|p| self.panel_kind(*p) == navigator);
-        match panel {
-            Some(panel) => self.activate_panel(panel.raw(), window, cx),
-            None => self.status = Some("Refused: the navigator is not open".into()),
+            .find(|p| self.panel_kind(*p) == PanelKind::View(view));
+        if let Some(panel) = panel {
+            self.activate_panel(panel.raw(), window, cx);
+        } else {
+            let name = view.title().to_lowercase();
+            self.status = Some(format!("Refused: the {name} is not open").into());
         }
     }
 
@@ -543,6 +584,10 @@ impl Workspace {
                 items.on_chosen("chat", "Open direct chat", members::OpenChat);
                 items.on_chosen("verify", "Verify", verification::RequestVerification);
                 "Member"
+            }
+            Subject::Inbox { room, message } => {
+                self.inbox_items(&mut items, *room, *message);
+                if message.is_some() { "Message" } else { "Room" }
             }
             Subject::Composer { panel } => {
                 // A thread's composer takes no file yet.
@@ -735,6 +780,25 @@ impl Workspace {
         items.line();
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries of a row of the inbox.
+    fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
+        use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
+        let Some(line) = self
+            .inbox_place(room, message)
+            .and_then(|at| self.inbox.lines.get(at).copied())
+        else {
+            return;
+        };
+        items.on_chosen("open", "Open", WriteSelected);
+        let split = |direction| SplitSelected { direction };
+        items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
+        items.on_chosen("open_below", "Open below", split(SplitArg::Down));
+        if self.inbox_marks(line) {
+            items.line();
+            items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
+        }
     }
 
     /// The entries for the own settings of the chosen room or subspace, or
@@ -955,6 +1019,14 @@ impl Workspace {
             Subject::Member { panel, member } => {
                 of(*panel);
                 ("kyubi.panel.", format!(".member.{member}"))
+            }
+            Subject::Inbox { room, message } => {
+                let end = match (room, message) {
+                    (_, Some(message)) => format!(".message.{message}"),
+                    (Some(room), None) => format!(".room.{room}"),
+                    (None, None) => String::new(),
+                };
+                ("kyubi.panel.notifications.", end)
             }
             Subject::Composer { panel } => {
                 of(*panel);

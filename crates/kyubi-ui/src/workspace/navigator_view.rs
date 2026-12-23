@@ -147,7 +147,7 @@ pub(super) fn drawn_tip(
 }
 
 /// A count as a badge has room for it.
-fn count_text(count: u64) -> String {
+pub(super) fn count_text(count: u64) -> String {
     if count > 99 {
         "99+".to_owned()
     } else {

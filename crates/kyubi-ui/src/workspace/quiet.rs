@@ -304,6 +304,8 @@ impl Workspace {
     fn look_at_mutes(&mut self, cx: &mut Context<'_, Self>) {
         let now = now(cx);
         self.quiet.looked = now;
+        // The inbox leaves out what is muted (D430).
+        self.inbox_is_stale();
         for mutes in self.quiet.mutes.values_mut() {
             mutes.account = mutes.account.filter(|mute| mute_holds(Some(*mute), now));
             mutes.rooms.retain(|room| mute_holds(Some(room.1), now));
@@ -360,6 +362,17 @@ impl Workspace {
         })
     }
 
+    /// Whether account `account` is muted, by its setting (D66) or for a
+    /// while (D340).
+    pub(super) fn account_muted(&self, account: usize) -> bool {
+        let set = self.accounts.get(account).is_some_and(|a| a.muted);
+        let own = self.mute_of(Subject {
+            account,
+            room: None,
+        });
+        account_is_muted(set, own, self.quiet.looked)
+    }
+
     /// Account `account`'s part of the window title's total: the highlights
     /// of its rooms without the muted ones (QT-7), and whether the account
     /// is muted, by its setting (D66) or for a while.
@@ -379,13 +392,9 @@ impl Workspace {
                 }),
             })
             .collect();
-        let own = self.mute_of(Subject {
-            account,
-            room: None,
-        });
         notifier::account_counts(
             counted_highlights(&rooms, looked).into_iter(),
-            account_is_muted(model.muted, own, looked),
+            self.account_muted(account),
         )
     }
 

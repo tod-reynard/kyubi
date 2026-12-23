@@ -27,6 +27,7 @@ use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
+use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::config::RequestConfig;
@@ -55,7 +56,6 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::ReceiveFrom;
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
@@ -74,10 +74,11 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::held::{self, Held, HeldSends};
 use super::links::{self, LinkCommand};
+use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::new_room::{self, CreateRoom};
-use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
+use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
@@ -93,7 +94,9 @@ use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
     RoomSettingsLookups, SealedRooms, read_inputs,
 };
-use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::rows::{
+    self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
+};
 use super::search::{SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -109,6 +112,7 @@ use super::threads::{
 use super::tor_service::AccountTor;
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
+use super::{ReceiveFrom, Threading};
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -697,6 +701,8 @@ pub enum Command {
     /// Accept or decline an invitation, leave a room or withdraw a request
     /// to join (`super::membership`, D280).
     ChangeMembership(ChangeMembership),
+    /// Mark rooms read without opening them (D431).
+    MarkRead(MarkRead),
     /// Read a room's invitation from the account's store
     /// (`super::membership::Invitation`).
     ReadInvitation {
@@ -773,6 +779,9 @@ pub struct Options {
     /// `kyubi_core::sync_restart::RESTART_BOUNDS`. The send queue's tries
     /// take the same ones (D320). Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
+    /// The threading support the account's client was built with, which
+    /// the client does not give back.
+    pub threading: Threading,
     /// For a `tor` account: its slots and gate, which its client was built
     /// with. The actor holds them for as long as it runs, reports the gate
     /// to the account's state (AS-11), and lets go of them before it
@@ -982,6 +991,22 @@ pub enum AccountEvent {
     /// The account's push rules flagged an event, with the facts the
     /// desktop notification is decided on (D62, `super::notify`).
     Notification(Box<NotifyFacts>),
+    /// The account's own read receipt moved, here or on another device: the
+    /// user has read this part of the room up to an event of this time, in
+    /// milliseconds since the Unix epoch (`super::notify`, D430).
+    ReadUpTo {
+        /// The room.
+        room: RoomKey,
+        /// The part of it.
+        part: ReadPart,
+        /// The time of the event the receipt names.
+        at: u64,
+    },
+    /// An event was deleted (`super::notify`, D430).
+    Deleted(SharedEvent),
+    /// What the inbox knows of rooms beside their entries, for each room
+    /// the next [`AccountEvent::Rooms`] adds or changes (D430).
+    Activity(Vec<(RoomKey, RoomActivity)>),
     /// The account's timed mutes, when it starts with any and when one
     /// changes (D340).
     Mutes(Mutes),
@@ -1572,10 +1597,17 @@ pub async fn start_prepared(
             controller.set_filter(Box::new(new_filter_non_left()));
             let mut stream = std::pin::pin!(stream);
             while let Some(diffs) = stream.next().await {
+                let mut activity = Vec::new();
                 let diffs = diffs
                     .into_iter()
-                    .map(|diff| diff.map(|item| rows::entry(&list_keys, &item)))
+                    .map(|diff| {
+                        diff.map(|item| {
+                            activity.push(rows::activity(&list_keys, &item));
+                            rows::entry(&list_keys, &item)
+                        })
+                    })
                     .collect();
+                let _sent = list_events.send(AccountEvent::Activity(activity));
                 if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
                     break;
                 }
@@ -1742,6 +1774,7 @@ pub async fn start_prepared(
                 own_users: options.own_users.clone(),
                 lookups: options.room_settings.clone(),
                 threads: threads_active.clone(),
+                threading: options.threading,
                 events: events.clone(),
             },
             list_states,
@@ -1780,6 +1813,7 @@ pub async fn start_prepared(
     .with_active(threads_active)
     .with_polls(polls.watch())
     .with_seat(seat.clone())
+    .with_numbers(options.notify.clone())
     .with_settings(acct, options.room_settings.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
@@ -1788,6 +1822,16 @@ pub async fn start_prepared(
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
+    let marks = MarkReader {
+        client: client.clone(),
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        settings: options
+            .room_settings
+            .clone()
+            .map(|lookups| (acct.to_string(), lookups)),
+        threaded: !matches!(options.threading, Threading::Off),
+    };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let read_only = ReadOnly::new(
         client.clone(),
@@ -1860,6 +1904,7 @@ pub async fn start_prepared(
             threads,
             polls,
             receipts,
+            marks,
             quiet,
             send_checks,
             held,
@@ -1958,6 +2003,8 @@ struct Actor {
     polls: Polls,
     /// Automatic read receipts and typing notices.
     receipts: Receipts,
+    /// What a room is marked read with (D431).
+    marks: MarkReader,
     /// The mutes, and what "Does this notify?" is answered from.
     quiet: Quiet,
     /// The send-as check's state.
@@ -2842,6 +2889,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 links::command(
                     &actor.client,
                     &actor.keys,
+                    actor.marks.ids.as_ref(),
                     &mut actor.links,
                     &actor.read_only,
                     |room| {
@@ -2858,6 +2906,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 new_room::create(&actor.client, &actor.keys, command).await;
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => {
                 let _busy = actor.busy.raise();
                 let read = room_membership::invitation(&actor.client, &actor.keys, room).await;
@@ -3364,6 +3413,21 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::MarkRead`], on a task of its own: its requests go one
+    /// after another.
+    fn mark_read(&mut self, command: MarkRead) {
+        let sender = self.marks.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                sender.run(command).await;
                 drop(busy);
             }
             .in_current_span(),

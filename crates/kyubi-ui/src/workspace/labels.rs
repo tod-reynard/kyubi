@@ -83,6 +83,26 @@ pub(super) fn clock(ms: u64) -> Option<String> {
     full.split_once(' ').map(|(_, minute)| minute.to_owned())
 }
 
+/// When something in a list happened, short: its minute if that was within
+/// the last day, else its date, in this machine's zone.
+pub(super) fn lately(ms: u64) -> Option<String> {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())?;
+    let full = time_text(ms, &system_zone())?;
+    let (date, minute) = full.split_once(' ')?;
+    Some(
+        if now.saturating_sub(ms) < DAY {
+            minute
+        } else {
+            date
+        }
+        .to_owned(),
+    )
+}
+
 /// The day a rule between rows names, such as "Wednesday 2026-12-16", in
 /// this machine's zone. It never says "today", which a timeline left open
 /// past midnight would get wrong.

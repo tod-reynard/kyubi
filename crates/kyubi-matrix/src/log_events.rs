@@ -222,6 +222,10 @@ pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded
 /// An event the push rules flagged was not reported for a desktop
 /// notification; `reason` is `settings_gone` or `setting_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
+/// A room whose sync answer was cut short was asked for what it missed
+/// (D432): `flagged` is how many of the missed events the push rules flag,
+/// `failed` whether a request failed or took too long.
+pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
@@ -238,6 +242,12 @@ pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// `account.receipt_sent`, or `not_own` for a permit that names another
 /// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
+/// A room was marked read from a list, its threads too (D431); `public` as
+/// for `account.receipt_sent`.
+pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
+/// Marking a room read failed; `reason` is `request`, or `no_event` where
+/// the account holds no event of the room to name.
+pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
@@ -754,6 +764,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("reason", "string")],
     },
     EventDecl {
+        name: ACCOUNT_MISSED_ASKED,
+        level: "debug",
+        fields: &[("flagged", "number"), ("failed", "boolean")],
+    },
+    EventDecl {
         name: NOTIFICATIONS_HISTORY_CLEARED,
         level: "info",
         fields: &[("ok", "boolean")],
@@ -772,6 +787,16 @@ pub const EVENTS: &[EventDecl] = &[
             ("public", "boolean"),
             ("sent", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_MARKED_READ,
+        level: "info",
+        fields: &[("public", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_MARK_FAILED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,

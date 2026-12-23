@@ -8,8 +8,8 @@
 //! At its left stands what belongs to the focused panel: the view, the room
 //! and the account that acts there, and the keys that lead on, or in their
 //! stead what the last action said. At its right stands what belongs to the
-//! window: "Do not disturb" and the accounts. Every part is a button that
-//! dispatches a named action (D25).
+//! window: "Do not disturb", the inbox and the accounts. Every part is a
+//! button that dispatches a named action (D25).
 //!
 //! How long a message stays, whether the bar is drawn, how an account's
 //! state counts, whether routes are said and which accounts are drawn are
@@ -436,6 +436,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(2.))
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
+            .child(self.render_inbox_button())
             .children(self.status_bar.accounts.then(|| self.status_accounts()));
         let bar = div()
             .id("status-bar")
@@ -461,7 +462,7 @@ impl Workspace {
     }
 
     /// A button of the bar: no frame, and a ground under the pointer.
-    fn status_button(
+    pub(super) fn status_button(
         &self,
         id: &str,
         label: impl Into<SharedString>,

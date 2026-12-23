@@ -379,6 +379,7 @@ impl Workspace {
         facts: &NotifyFacts,
         cx: &mut Context<'_, Self>,
     ) {
+        self.note_arrived(account, facts);
         let accounts = &self.accounts;
         let names = |index: usize| {
             accounts.get(index).map_or(
@@ -645,12 +646,15 @@ mod tests {
                 room: 40,
                 id: event,
             },
+            at: 0,
+            root: None,
             sender: 500,
             encrypted: false,
             push_notify: true,
             push_highlight: false,
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
+            sender_named: true,
             body: BODY.to_owned(),
             html: None,
             settings: settings(content),

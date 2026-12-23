@@ -107,6 +107,9 @@ impl Workspace {
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
+            || (self.inbox.asking.is_some()
+                && self.panel_kind(self.layout.focused_panel())
+                    == PanelKind::View(ViewKind::Notifications))
             || self.edits.is_asking(panel)
     }
 

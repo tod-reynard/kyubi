@@ -234,6 +234,13 @@ the left dock's `room tree` (coordinating with
 
 ### 3. Cross-room Thread Inbox panel (`ViewKind::ThreadInbox`)
 
+*Since 2026-12-22* the inbox
+([D430](../architecture.md#decision-records),
+[ui-and-keyboard.md](../ui-and-keyboard.md#the-inbox)) lists the thread
+replies that notify, with a filter for threads. The followed threads and
+the policies below would be a further filter of that view rather than a
+second panel (proposed).
+
 A new ordinary D17 navigation panel (accessible via `space o h` / pinned
 navigator icon / palette `threads::OpenInbox`, for one account or all
 accounts of the window's profile):

@@ -1080,6 +1080,7 @@ pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Lau
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&profile)),
         restart_bounds: None,
+        threading: settings.threading,
         halt,
         tor,
     };

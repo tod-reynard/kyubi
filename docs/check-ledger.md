@@ -4292,6 +4292,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `kyubi-ctl` against the inbox's panel model, slip
+
+- **Check**: the type check of the automation build
+  (`e2e/harness/automation-build.sh`), run in the cloud container.
+- **Change under test**: the inbox (D430), as first pushed to its
+  branch.
+- **What failed**: `kyubi-ctl`'s view of a panel does not cover the new
+  `PanelModel::Inbox` (E0004).
+- **Cause**: only the crates that were changed had been type-checked,
+  not those that depend on them.
+- **Bug**: none.
+- **Follow-up**: this entry's commit prints the inbox's rows.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the egress inventory names a type, slip
+
+- **Check**: `inventory_rows_name_code_that_exists` (`kyubi-e2e`), in
+  `check.yml` on the branch.
+- **Change under test**: the inbox (D431), row 44 of
+  [privacy-and-security.md](privacy-and-security.md).
+- **What failed**: the row named `mark_read::MarkReader`, which is no
+  function.
+- **Cause**: the test was not run in the container before the push.
+- **Bug**: none.
+- **Follow-up**: the row names `mark_read::run`, as the test reads it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, a proof of the broadcast's arguments, broken by a getter
 
 - **Check**: `check-verus` on the feature's branch.
@@ -4634,6 +4661,55 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc on the module that asks for missed messages, slip
+
+- **Check**:
+  `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`, in the
+  cloud container.
+- **Change under test**: hearing of every message of a burst (D432).
+- **What failed**: "public documentation for `notify` links to private
+  item `missed`", in `kyubi-matrix`.
+- **Cause**: a link to a private module from a public one's text.
+- **Bug**: none.
+- **Follow-up**: named in code font, before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, CI's clippy on the inbox's view tests, slip
+
+- **Check**: `check.yml` on the feature's branch, `cargo clippy` with
+  `build.warnings` set to deny.
+- **Change under test**: the inbox (D430, D431).
+- **What failed**: `clippy::assert_is_empty`, one place in
+  `view_tests/inbox.rs`, and by a look at the container's log two in
+  `kyubi-matrix`'s tests of missed messages (D432).
+- **Cause**: the same lint ran in the cloud container as a warning,
+  which ends with success; only its exit status was read. A merge added
+  a third, `unnested_or_patterns`, in a `match`.
+- **Bug**: none.
+- **Follow-up**: rewritten as the lint asks, and the container's run
+  denies warnings too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, two tests over a mock server that never end, wrong check
+
+- **Check**: `kyubi-matrix`'s `downloads::a_row_names_its_file`, once in
+  a run of the whole suite, and
+  `mark_read::a_reply_that_is_newest_keeps_no_count`, in 1 of 31 runs
+  with eight at a time, in the cloud container.
+- **Change under test**: the inbox (D430 to D432), which brought the
+  second test.
+- **What failed**: each used a whole core without end.
+- **Cause**: the one of 2026-12-22, a `wiremock` server dropped in a
+  poll whose budget tokio had used up; the stack of the first shows it
+  in `MockServer::verify`.
+- **Bug**: none in kyubi.
+- **Follow-up**: `tests/mock_server.rs` holds a server that is dropped
+  on a thread of its own. Its test uses the budget up first: a plain
+  server spins there every time, this one does not. The rest is in
+  `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  first test was not looked up.
 
 ### 2026-12-22, clippy on `message_edit`'s stubs, slip
 

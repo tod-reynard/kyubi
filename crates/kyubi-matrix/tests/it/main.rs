@@ -47,6 +47,8 @@ mod held_by;
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../mark_read.rs"]
+mod mark_read;
 #[path = "../matrix_to.rs"]
 mod matrix_to;
 #[path = "../matrix_uri.rs"]
@@ -61,6 +63,8 @@ mod membership;
 mod message_edits;
 #[path = "../message_search_rules.rs"]
 mod message_search_rules;
+#[path = "../mock_server.rs"]
+mod mock_server;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]

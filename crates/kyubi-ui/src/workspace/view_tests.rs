@@ -1210,12 +1210,15 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
     let facts = |event: u64| NotifyFacts {
         room: RoomKey(1),
         event: SharedEvent { room: 1, id: event },
+        at: 0,
+        root: None,
         sender: 500,
         encrypted: false,
         push_notify: true,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
+        sender_named: true,
         body: "a message".to_owned(),
         html: None,
         settings: NotifySettings {
@@ -1921,6 +1924,9 @@ mod focused;
 
 /// The Features view (`view_tests/features.rs`).
 mod features;
+
+/// The inbox (`view_tests/inbox.rs`, D430).
+mod inbox;
 
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).

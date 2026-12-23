@@ -103,7 +103,10 @@ mod history;
 pub(crate) mod id_draw;
 mod id_words;
 mod identity;
+mod inbox;
+mod inbox_view;
 mod invites;
+pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
 mod membership;
 pub use membership::actions as membership_actions;
@@ -547,6 +550,8 @@ pub struct Workspace {
     unread: unread::UnreadUi,
     /// The desktop notifications this window posted (`notifier.rs`).
     notifier: notifier::Notifier,
+    /// The inbox (`inbox.rs`, D430).
+    inbox: inbox::InboxUi,
     /// The window title last set, from the badge total (`notifier.rs`).
     title: Option<String>,
     /// The window, which a notification's tag names.
@@ -697,6 +702,7 @@ impl Workspace {
             receipts: receipts::ReceiptsUi::default(),
             unread: unread::UnreadUi::default(),
             notifier: notifier::Notifier::default(),
+            inbox: inbox::InboxUi::default(),
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
@@ -2514,6 +2520,7 @@ impl Workspace {
                     .collect(),
             }),
             PanelKind::View(ViewKind::Log) => self.log_model(panel.raw(), cx),
+            PanelKind::View(ViewKind::Notifications) => Some(ModelSnap::Inbox(self.inbox_snap())),
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -2721,6 +2728,10 @@ impl Workspace {
                     "Navigation NavigatorDialog"
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
+                // Its question alone takes keys.
+                PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
+                    "MarkingAllRead"
+                }
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
                 PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
@@ -2798,12 +2809,12 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, a timeline, the members, a search, a room's
-                // info and the settings run to the panel's edges.
+                // The navigator, the inbox, a timeline, the members, a search,
+                // a room's info and the settings run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
-                        PanelKind::View(ViewKind::Navigator)
+                        PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
                             | PanelKind::Members(..)
                             | PanelKind::Search(..)
@@ -2878,6 +2889,9 @@ impl Workspace {
                     body.child(self.render_account_manager(panel, cx))
                 }
                 PanelKind::View(ViewKind::NewTab) => body.child(self.render_new_tab(panel, cx)),
+                PanelKind::View(ViewKind::Notifications) => {
+                    body.child(self.render_inbox(panel, cx))
+                }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
                 }
@@ -3252,6 +3266,7 @@ impl Render for Workspace {
         self.reconcile_browsers();
         self.reconcile_source();
         self.reconcile_log(window, cx);
+        self.refresh_inbox();
         self.update_receipts(window, cx);
         self.update_title(window);
         self.hints.begin_frame(window, cx);
@@ -4120,6 +4135,7 @@ impl Render for Workspace {
                     this.toggle_do_not_disturb(a.minutes, cx);
                 }),
             )
+            .map(|root| inbox::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -4816,6 +4832,18 @@ impl Workspace {
                 this.notified(index, &facts, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
+                this.inbox.read_up_to(index, room, part, at);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
+                this.inbox.deleted(event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Activity(rooms) => {
+                this.inbox.heard_activity(index, rooms);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Mutes(mutes) => {
                 this.mutes_told(index, mutes, cx);
                 None
@@ -4891,6 +4919,7 @@ impl Workspace {
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
             if rooms {
+                this.inbox.rooms_changed();
                 this.read_invitations_again(index, cx);
             }
             // What failed while the account was away may load now.
@@ -4906,6 +4935,7 @@ impl Workspace {
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);
+                this.settle_landing(cx);
             }
             if gates {
                 this.rows_shown_changed(index, cx);
