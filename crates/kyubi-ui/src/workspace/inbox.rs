@@ -52,6 +52,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::navigator::OpenRoom;
 use super::people::{UNNAMED_PERSON, plain_name};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_list::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use super::{PanelKind, Workspace};
@@ -914,7 +915,7 @@ impl Workspace {
                 }
                 _ => None,
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let focused = this.layout.focused_panel();
                 let there = this.panel_kind(focused) == PanelKind::Timeline(at.0, at.1);
                 match (found, thread) {
