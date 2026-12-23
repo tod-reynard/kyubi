@@ -72,12 +72,14 @@ and time is never read.
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
 `membership`, `switcher`, `space_order`, `moderation`, `profiles`,
-`saved_layouts`, `wrong_account`, `command`, plus `trusted`. The names
-for components 8 to 18 are **proposed**. A new decision gets its own
-module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, and completion (component 108) is `completion`'s.
+`saved_layouts`, `wrong_account`, `message_heads`, `message_text`,
+`command`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -229,8 +231,9 @@ From
   `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
-  (wrong-account guards), `CL-` (the command language). The ranges are
-  in the [summary table](../verification.md#summary).
+  (wrong-account guards), `MH-` (message heads), `MT-` (message text),
+  `CL-` (the command language). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -238,6 +241,8 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`BQ-`** is the prefix of a broadcast's message in the send queue
+  (component 91).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
@@ -1329,6 +1334,51 @@ the ledger entry is "Adding an account, verified".
   `ids::ipv4_split` are about subranges. `lemma_quad_bytes` turns them
   into facts about the host's own bytes once, and every other proof
   about a host starts from those.
+
+Found by the verus-prover's run on MT-1 to MT-8, the same day; the
+ledger entry is "Message text, all but one clause proved".
+
+- **A clause whose outer trigger stands only below an inner quantifier
+  does not follow from itself.**
+  `forall|k| #![trigger s[k]] 0 <= k < s.len() ==> exists|e| p(s[k], e)`
+  fails as a postcondition of a lemma that has the same clause as its
+  only `requires`. In the goal `s[k]` occurs only inside the `exists`,
+  so nothing outside a quantifier names it, and no fact triggered on
+  `s[k]` fires (the cause is inferred, the failure was run). Within a
+  body, `assert forall .. by` proves it, since the block can name
+  `s[k]`; an `ensures` has no such place. In a spec, give the `exists` a
+  name, `==> q(#[trigger] s[k])`, or put a condition on `s[k]` before
+  the `==>`: both verified. A stub that answers an empty list meets the
+  clause and does not show the fault.
+- **`compute_only` evaluates recursive specification functions over
+  texts.** 59 values of `spec_addresses` and `spec_start`, on texts of
+  up to 51 characters, passed at the first run. It does not turn a
+  `char` into its code, so the text is written out as `u32` literals,
+  and `reveal_strlit` with `=~=` says that the string has those codes.
+
+### Findings of 2026-12-23
+
+Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
+the ledger entry is "Message text, typed Matrix names, verified".
+
+- **Hide the rule in a lemma of many values.** Each value is proved in
+  an `assert .. by { .. }` of its own by `compute_only`, but the lemma's
+  `ensures` names the rule once for each value, and the solver unfolds
+  them all beside each other. Twenty values took 22 million units and
+  nineteen took 17. With `hide(spec_names_alone);` as the first
+  statement they took 1.3 and 1.7: congruence is all the solver needs
+  there, and `compute_only` evaluates a hidden function all the same. So
+  no such lemma has to be split into helpers that say its values again.
+- **What a scan keeps from an earlier place needs its bound beside it.**
+  The end of a name, looked up once and kept in a struct for later
+  places, met the specification function and still failed
+  `to <= text.len()`: the `ensures` of the function that found it gives
+  the bound only where it is called. Put it into the invariant of what
+  is kept (`message_text`'s `spec_ahead`).
+- **A focused run through `on-ci.yml` needs
+  `CARGO_BUILD_WARNINGS=warn`** to exit with 0: the workflow denies
+  warnings, and Verus prints some on every run (`just verus` sets it). A
+  proof's result is printed either way.
 
 Found by the verus-prover's run on CL-1 to CL-22, at the pinned release;
 the ledger entry is "The command language, verified".

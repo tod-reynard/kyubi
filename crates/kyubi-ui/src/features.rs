@@ -185,6 +185,31 @@ pub enum PaletteOffer {
     Unavailable,
 }
 
+/// The feature modules' actions that kyubi's own views press by name: a
+/// button of a module that is not linked is left out, so a wrong name here
+/// or there would only make a button vanish. The app's tests check that
+/// every one is registered.
+pub const PRESSED_BY_NAME: [&str; 18] = [
+    "polls::Create",
+    "spaces::CancelEdit",
+    "spaces::CancelJoin",
+    "spaces::CancelLeave",
+    "spaces::ClosePreview",
+    "spaces::ConfirmEdit",
+    "spaces::ConfirmJoin",
+    "spaces::ConfirmLeave",
+    "spaces::LoadMore",
+    "spaces::NextEditor",
+    "spaces::ToggleLeaveRoom",
+    "threads::FocusParent",
+    "threads::LoadMore",
+    "threads::MarkRead",
+    "threads::Open",
+    "threads::OpenList",
+    "threads::ToggleFilter",
+    "threads::ToggleSubscription",
+];
+
 /// Whether and how the palette lists `name`. Called while the palette
 /// opens, before focus moves into it, so availability is the focused
 /// panel's.

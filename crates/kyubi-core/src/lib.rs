@@ -73,9 +73,11 @@
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]). For a room an account is invited
-//! to, has joined or has asked to join: what it may do about it, which way it
-//! is left, and what leaving it warns of ([`membership`]). Against acting as
+//! which order they are sent ([`broadcast`]); and whether a room's send queue
+//! takes such a message, and what one that failed there comes to
+//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! has asked to join: what it may do about it, which way it is left, and what
+//! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
 //! paste asks first ([`wrong_account`]). For administrators and moderators:
 //! what an account may do to a person in a room or to the room itself, which
@@ -88,12 +90,18 @@
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
-//! becomes of it in the room it is forwarded to ([`message_edit`]). For
-//! completing what is typed in the composer: what a menu offers and which bytes
-//! an entry replaces, the moves in the menu and in the emoji grid, and when a
-//! draft is shown, stored and mirrored ([`completion`]). For slash commands:
-//! what the text behind a command's name says by its table of flags, what the
-//! word at the caret is, and whom a word or a pattern names ([`command`]).
+//! becomes of it in the room it is forwarded to ([`message_edit`]). For the
+//! messages of a timeline: which are drawn without their sender's name and
+//! avatar, under the message of the same person above them ([`message_heads`]).
+//! For the text of a message: where the web addresses in it stand, which text
+//! of a formatted body is looked through for them, and whether a text is only
+//! emoji ([`message_text`]); and where the Matrix links and names stand that
+//! somebody typed in it, and where each leads. For completing what is typed in
+//! the composer: what a menu offers and which bytes an entry replaces, the
+//! moves in the menu and in the emoji grid, and when a draft is shown, stored
+//! and mirrored ([`completion`]). For slash commands: what the text behind a
+//! command's name says by its table of flags, what the word at the caret is,
+//! and whom a word or a pattern names ([`command`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -136,6 +144,8 @@ pub mod appearance;
 pub mod attachment;
 
 pub mod broadcast;
+
+pub mod broadcast_queue;
 
 pub mod capture;
 
@@ -192,6 +202,10 @@ pub mod message_search;
 pub mod message_edit;
 
 pub mod membership;
+
+pub mod message_heads;
+
+pub mod message_text;
 
 pub mod moderation;
 

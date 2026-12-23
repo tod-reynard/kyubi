@@ -92,6 +92,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::page_turns::AskedBy;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
+use super::runs::{LastRuns, Run};
 use super::send_as::PendingSend;
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts::TimelineBatch;
@@ -287,6 +288,9 @@ pub(super) struct PanelList {
     /// Moves pressed while the rows had changed since the latest layout,
     /// waiting for the next one, in order.
     waiting: VecDeque<RowMove>,
+    /// How its rows stood among their senders' messages when they were last
+    /// drawn (D264).
+    runs: LastRuns,
 }
 
 impl PanelList {
@@ -368,6 +372,19 @@ impl TimelineLists {
     pub(super) fn remeasure(&self) {
         for shown in self.panels.values() {
             shown.list.remeasure();
+        }
+    }
+
+    /// Has panel `panel`'s list measure again the rows that gained or lost
+    /// their head since they were last drawn (D264).
+    pub(super) fn settle_runs(
+        &self,
+        panel: u64,
+        rows: &eyeball_im::Vector<kyubi_matrix::account::rows::TimelineRow>,
+        runs: &[Run],
+    ) {
+        if let Some(shown) = self.panels.get(&panel) {
+            shown.runs.settle(&shown.list, rows, runs);
         }
     }
 
@@ -566,6 +583,7 @@ impl Workspace {
                     record: Record::default(),
                     stepped: None,
                     waiting: VecDeque::new(),
+                    runs: LastRuns::default(),
                 },
             );
         }
@@ -625,7 +643,7 @@ impl Workspace {
     ) {
         if batch.unfit {
             self.status = Some(
-                "A change to the timeline did not fit its rows; the timeline is opened again"
+                "The messages shown were out of step with the account; they are loaded again"
                     .into(),
             );
             if let Some(model) = self.accounts.get(account) {

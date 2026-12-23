@@ -6363,6 +6363,31 @@ Reason: a broadcast is watched less closely than one message, so what it
 reports must be final, and nothing it leaves behind may act later on its
 own.
 
+### D234. Which send queue a broadcast is refused by, and what stops one (proposed)
+
+Chosen on 2026-12-23. It corrects two sentences of
+[D231](#decision-records), whose other text stands, to what matrix-sdk
+0.20.1 does and `kyubi-core::broadcast_queue` was proved for
+([component 91](verification.md#91-a-broadcasts-message-in-the-send-queue)).
+
+- **What stops a queue.** D231 says that matrix-sdk stops a room's queue
+  when a send fails for good. It is the other way round: a failure that
+  may pass stops the queue. A message that failed for good is marked in
+  the store, and holds up what is behind it while the queue runs on.
+- **Which queue is refused.** D231 refuses a queue that holds other
+  unsent messages, and lets the user's retry start it. A queue is
+  refused when it is stopped, which a retry starts, or when a message in
+  it failed for good, which a retry cannot help: the user sends or drops
+  that message first. Messages that only wait refuse nothing.
+- **Known limit.** A message the user drops in the room's timeline just
+  as its broadcast's wait ends for another reason is reported as sent,
+  since the queue only says that it is no longer there. The room lacks a
+  message the user dropped, and never has one twice.
+
+Reason: the two sentences were written before the library's source was
+read for the proof. Following them would refuse a broadcast to every
+room with a message on its way.
+
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
 Chosen on 2026-12-22 for the profile switcher (D134;
@@ -8403,6 +8428,473 @@ read 2026-12-22). VS Code puts the global items at the left; kyubi
 follows the mockup and keeps them at the right, since the panel's name
 at the left is what the keys depend on.
 
+### D260. The thread list and the thread panel look and work like the rest (accepted)
+
+The owner asked on 2026-12-22 for the features there are to be polished,
+judged in the running app. The threads were the plainest part: the panel
+and the list drew their facts as lines of text
+(`subscription: unavailable`, `filter: all`), no button, no avatar, and
+a click on a listed thread did nothing.
+
+- **A strip under the header.** In a thread panel it names who started
+  the thread and how it begins, with what is unread, and has buttons to
+  mark it read, to follow it where the server lets the account, to list
+  the room's threads and to show the room. In a thread list it counts
+  the threads and holds the filter as two answers, *All* and *Mine*, of
+  which the one in force is drawn as chosen. Facts that say nothing to
+  the reader, such as a subscription the server does not offer, are left
+  to the accessibility tree and the snapshot.
+- **An entry is drawn as a message is**: the avatar and the name of who
+  started the thread, in their colour, when the thread was last active,
+  the text, the number of replies and the latest. A click opens it, as
+  `enter` does the selected one. A thread that has left the list since
+  it was drawn opens nothing, as a room in the navigator does (B162).
+- **The composer is the timeline's**, with its account, its hint and its
+  send button. The hint begins "Reply in the thread". It has no button
+  that attaches a file, since files go to the room's timeline alone.
+- **A count nobody knows is not drawn as 0.** A thread whose replies the
+  account does not hold is a chip that says "Thread" (B212).
+- **What was missing says so in words**: a room without threads, a
+  filter that leaves none, a list that is being read or could not be.
+
+Reason: D200's questions. Someone from another chat app looks for a
+thread by who began it and what they said, and clicks it.
+
+### D261. Every question a panel asks is one card with buttons (accepted)
+
+Seen in the running app on 2026-12-22: before it sent, joined, left,
+removed or reported something, a panel asked with a line of text that
+listed the keys, such as `y leave, escape cancel`. Someone with a mouse
+could not answer, against D200, and no two questions looked alike.
+
+- **One card.** What it asks, a note in muted text where there is
+  something to know, tick lines, and the answers as buttons in one row:
+  the one that goes on first, *Cancel* last. Each button names its key
+  while that key reaches it, and runs the same named action, so key,
+  button, palette and `kyubi-ctl` do one thing (D25). `kyubi-ui`'s
+  `workspace/questions.rs` draws all of them: sending as another account
+  or from a preview, joining, leaving, previewing and changing a space,
+  links, reports, invitations, polls, attachments, and renaming,
+  removing and forgetting an account.
+- **An answer that cannot be given is not drawn**: *Send* waits until
+  the attachment is ready, *Other account* until there is another.
+- **A tick line is pressed anywhere along it**, and `space` or its key
+  does the same.
+- **A press on a button leaves the keys in the field beside it**, so the
+  user goes on typing.
+- **A text field with the keys has its border in the accent**, the same
+  in forms, filters and the log.
+- A question taller than its panel scrolls.
+- **The accounts view has buttons** for what its keys do: rename the
+  device, sign out and remove, forget on this computer, add an account.
+  An only account counts as the selected one.
+- **The member list** cuts a long name with dots, and shows a power
+  level only where it is not the usual one for the role.
+
+Reason: D200's first question, and one look to learn instead of twelve.
+
+### D262. Pinned messages are a strip of rows with buttons (accepted)
+
+Seen in the running app on 2026-12-22: the pinned list was plain text
+under a line of keys, nothing in the window opened it, and a click on an
+entry only selected it.
+
+- **A timeline's header has a button** that shows and hides the list,
+  drawn as on while it shows.
+- **The strip** has a title, how many are pinned and a button that hides
+  it. An entry is one line: the avatar, the name in its colour, the text
+  cut with dots, and when it was sent. Past seven entries it scrolls and
+  follows the selection. Without any it says how to pin one.
+- **A click on an entry goes to it**, as `g p` does the selected one,
+  and the pointer finds a button on it that takes its pin off. An entry
+  that has left the list since it was drawn does nothing (B162).
+- **The message chosen last is the one unpinned.** Choosing a message of
+  the timeline by pointer or from its menu ends the selection in the
+  list, so *Unpin* never acts on the other (B213).
+- **The pin means pinned messages alone.** *Keep open*, which had the
+  same icon beside it, has an anchor.
+
+Reason: D200. A pinned message is something to click on to get there.
+
+### D263. A space's rooms are listed as the navigator lists rooms (accepted)
+
+Seen in the running app on 2026-12-22: the space browser drew each room
+as a line of facts
+(`room Garden 7 members, joined, joined by @user:server`), with `>` for
+a chevron, and a click only selected.
+
+- **A row** has a chevron where it is a space, the avatar, the name in
+  its colour, and under it in plain words how many are in it, whether
+  the account is, or who may join, which *other* accounts of the user
+  are in it, and its topic. That the account itself joined is said once.
+- **A click does what it does in the navigator**: a room opens, a space
+  unfolds in place. A room the account is not in asks to join first, as
+  `spaces::Open` does, and has a *Join* button that shows it. The core's
+  `join_answer` (SH-15) says which rooms have it.
+- **The header** names the space, the account where there are several,
+  and has buttons to add a room and to leave.
+- **The tab** has the space's avatar and its name alone; where the
+  group's tabs are of several accounts, the account's avatar tells them
+  apart (D38). Its tooltip still names the account.
+- **No picture is fetched for it**: a room has its avatar where the
+  account's own lists hold the room already, and its colour and initials
+  elsewhere.
+
+Reason: D200, and one way to draw a room.
+
+### D264. Successive messages of one person stand under one name (accepted; the choices listed as proposed are proposed)
+
+Every message had a head line: the sender's avatar, name and user ID,
+the row's notes and the time. Somebody who writes five messages in a
+minute had it five times, which reads as a log and not as a
+conversation. This is the part "successive messages of one sender under
+one name" of *The rest of Suzuri's window* in [TODO.md](../TODO.md);
+somebody who comes from another chat app expects it
+([ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person)).
+
+- **What a message without a head shows.** A message that continues the
+  one above it is drawn without avatar, name and user ID. Its notes
+  stay, the shield's warning among them (D135). Its time shows while it
+  is pointed at or selected, and showing it changes no row's height
+  (**proposed**).
+- **When it continues.** It shows no quote of another message, and is no
+  thread's reply shown among the room's messages. The nearest drawn row
+  above it is a message of the same sender, whose name, user ID and
+  avatar are drawn the same there, and the two were sent at most five
+  minutes apart, in either order: the sender's server sets the time, so
+  it may run backwards. A row the panel does not draw stands between no
+  two messages. A drawn row that is no message, such as a day divider,
+  ends the run.
+- **What nothing continues.** The next message has a head under a
+  thread's reply shown among the room's messages, or it would read as
+  part of the thread, and under a thread's root, whose row ends with a
+  line that can name another person ("3 replies, Bob: latest text").
+  Such a root may itself continue the message above it. Under a reply
+  with its quote the same person goes on.
+- **Everything else has a head**, and so has every message of which
+  something is not known, such as its time. A head too many costs a
+  line; one too few can put a message under somebody else's name. The
+  one exception is a message that could not be decrypted or was deleted.
+  matrix-sdk-ui leaves out what it answers, so that is not known, and it
+  counts as answering nothing. It still stands under a head that names
+  its sender, which is known. What it shows of a thread counts as on any
+  other row: a thread's line can stand under such a message too.
+- **No message under another's name.** This is the property the rule is
+  held to on its own: above a message without a head stands a head that
+  names its sender, with nothing drawn between the two but messages of
+  that sender.
+- **What the rows say stays** (**proposed**). The row's accessible label
+  and the snapshot name the sender and the time on every message, with a
+  head or without, so nobody who reads without pixels has to look for a
+  name further up (D25).
+- **The core decides** which rows have a head, for the whole list at
+  once (`kyubi-core::message_heads`,
+  [verification.md section 94](verification.md#94-message-heads)). A row
+  that gains or loses its head changes its height, so the shell compares
+  the answer with the one before and has those rows measured again.
+
+A run has no longest length: whether a very long one repeats the name is
+[Q560](open-questions.md#for-the-user).
+
+Reason: it is how people read a conversation, and it leaves more of it
+on the screen. The rule looks at the row above and not at the run's
+first message, so that a person who keeps writing is not named again in
+the middle of what they say.
+
+### D265. A button leads back to the newest message (accepted)
+
+Seen in the running app on 2026-12-22: whoever scrolled up in a room had
+`shift-g`, `end` and the wheel to come back to its end, and nothing in
+the window said that newer messages were below.
+
+- **A round button with an arrow** stands over the lower edge of a
+  timeline's messages, in the middle, for as long as the panel is
+  scrolled away from its end. It is `kyubi.panel.timeline.<p>.newest`
+  and runs `timeline::SelectNewestRow`, as the keys do, after which the
+  panel follows new messages again.
+- **It takes the keys from nobody.** Pressed in the focused panel it
+  leaves them where they are, in the composer most of the time.
+  Otherwise the next letters typed would be bare keys on a message.
+- In the middle it is clear of a message's own buttons and of the
+  readers, which stand at the right (D206, D185).
+
+Reason: D200. Every chat app has this button, and a room left scrolled
+up looks like a room where nobody answers.
+
+### D266. Addresses in a message are links, "/me" reads as an action, and a message of only emoji is large (accepted; the choices listed as proposed are proposed)
+
+Most clients send a web address as it was typed, in a message with no
+`formatted_body`, and leave it to the reader's client to find it. Kyubi
+drew a link only where the sender's client had marked one up (D136), so
+most addresses that people send could be neither clicked nor opened by a
+key. An `m.emote` ("/me waves") was drawn like any message, "waves", as
+if the person had said so. And a message of one emoji stood in the size
+of text. All three are what somebody who comes from another chat app
+expects.
+
+**Addresses.**
+
+- **What is an address.** `https://` or `http://`, in any ASCII case,
+  where no ASCII letter or digit stands right before it, followed by an
+  ASCII letter or digit, or by a character beyond ASCII that neither
+  ends an address nor is given back at its end. Nothing else is one: no
+  `www.`, no bare domain, no IPv6 address in brackets and no mail
+  address (**proposed**; Matrix IDs are D269's). Most of them would need
+  a guess at what was meant, and a wrong guess sends somebody to a
+  server that the message did not name.
+
+- **Where it ends.** Before the first of these:
+  - white space and control characters, `<`, `>`, `"`, the backtick,
+    `{`, `}`, `|`, the backslash and `^`, none of which an address
+    holds;
+  - characters that draw nothing, or nothing of their own: U+00AD,
+    U+061C, U+115F, U+1160, U+180E, U+200B to U+200F, U+202A to U+202E,
+    U+2060 to U+206F, U+2800, U+3164, U+FEFF, U+FFA0, U+FFF9 to U+FFFB
+    and U+E0000 to U+E0FFF. An address that holds one reads as another
+    address. The list is closed: Unicode has more such characters, and
+    some that emoji and Persian words need are in it;
+  - the punctuation of Japanese and Chinese text, U+3000 to U+303F and
+    the full-width forms of ASCII punctuation (U+FF01 to U+FF0F, U+FF1A
+    to U+FF20, U+FF3B to U+FF40, U+FF5B to U+FF65), since such a text
+    puts no space between an address and the sentence's end;
+  - a `)` or `]` that closes no `(` or `[` of the address, each kind
+    counted by itself. So "(see `https://example.org/a_(b)`)", without
+    the code marks, links `https://example.org/a_(b)`, and Markdown that
+    a client sent as plain text, `[words](https://example.org)` or
+    `[https://example.org](https://example.org)`, links each address
+    without its bracket.
+
+  Letters beyond ASCII belong to an address, as in the article of
+  another language's encyclopedia.
+
+- **What its end gives back to the sentence.** From its end, again and
+  again: any of `?`, `!`, `.`, `,`, `:`, `;`, `*`, `_`, `~`, `'` and
+  U+2026, and the quotation marks U+00AB, U+00BB, U+2018 to U+201F,
+  U+2039 and U+203A. Inside an address each of them stays, as the
+  apostrophe of a title does. GitHub's rule for bare addresses is the
+  model; it gives back `)` at the end alone and knows ASCII quotation
+  marks only.
+
+- **What is drawn.** The address as it stands in the text, so that what
+  is read is where it leads. The rest of the text, line breaks and
+  repeated spaces included, is drawn as before.
+
+- **Where.** In a message's plain text, and in the text of a formatted
+  body outside `a`, `code` and `pre` elements. An address that a
+  sender's markup divides is not put together again: its first part is
+  an address or not as it stands. The same goes for every place that
+  draws a message's text: a thread panel, the pinned list and the event
+  panel, read only as they are (D136).
+
+- **What follows it.** Nothing by itself: no request, no preview (D16).
+  The question before it opens names the whole target, so an address cut
+  short by a character that draws nothing does not lead anywhere unseen.
+  The link is one like a marked-up link in every respect: a `matrix.to`
+  address is drawn as a mention or a room's link (HS-3), a message with
+  thousands of addresses is shortened like any formatted body (HS-5),
+  and what the sanitizer keeps (HS-2), what the account's route forbids
+  (LA-1 to LA-11), its hint key and its menu are the same.
+
+**Actions.** An `m.emote` is drawn with an asterisk and its sender's
+name, in the sender's colour, before its text: "* Mika waves". Its head
+stays as on every message, since the head says who it is by user ID
+(D123) (**proposed**). Its label says the same words.
+
+**Only emoji.** A message without formatting whose text is one to ten
+emoji, with nothing beside them but white space, is drawn at twice the
+text's size (**proposed**, the number and the size). What is an emoji is
+what Kyubi draws as one in a text (EP-4), counted by grapheme cluster,
+so a family is one and a digit is none.
+
+**The core decides** where the addresses are, which text of a formatted
+body is looked through, and whether a text is only emoji
+(`kyubi-core::message_text`,
+[verification.md section 112](verification.md#112-message-text)). The
+shell reads the characters, their Unicode properties (EX-3) and the
+parsed HTML, and draws.
+
+Reason: an address that cannot be opened is the most noticeable thing
+missing from a message, and the rule is worth proving because a link
+that ends one character late, or swallows the words after it, leads
+somewhere else than it reads.
+
+### D268. The screen says what is loading, and what a restart cannot bring back stays away (accepted)
+
+Seen in the running app on 2026-12-22, in the first seconds after a
+start and after a restart.
+
+- **A list that has not come yet says so.** Before its first sync an
+  account's rooms read "Loading rooms…", where "No rooms here" stood. A
+  timeline with no row yet reads "Loading messages…", or, offline and
+  while waiting for Tor, "This loads once the account is online": a room
+  with no messages still has its start, so no row at all means that none
+  has come. These words, and "No rooms here", come in after 0.4 s, so
+  that a list the store fills at once does not flash them.
+- **Source and event panels do not come back after a restart.** Each
+  shows one message, which the saved layout does not name, so all that
+  came back was a tab that said "Unavailable view" and could only be
+  closed. The loader now leaves them out, as it does the panels of an
+  account that is gone (D110), and the file still counts as loaded as
+  written. Space browsers and views this build does not know keep their
+  placeholder: closing one is the user's to decide. (For space browsers
+  superseded by D490.)
+- **The source panel has a "Copy source" button**, with its key on it,
+  and says how a message was encrypted in the words of its shield
+  (D135), with the SDK's code after them.
+- **A new tab lists places as the quick switcher does** (D370), under a
+  framed field and no wider than it can be read across: with avatars,
+  what is unread and, in a window of several accounts, whose it is.
+  Rooms that arrive after the views were listed take the selection, as
+  long as nobody chose an entry.
+- **The key hints say the command palette's words** for an action, not
+  the notes of the code that defines it.
+- **A bottom dock that nobody has sized opens at two fifths of the
+  window at most**, and at 8 lines at least. D155 gave it 16 lines in
+  every window, which in a low one left the conversation a third of the
+  height or none. It still gets 16 where there is room, and D155 stands
+  otherwise.
+
+Reason: D200. An empty list that says "none" while it loads is wrong,
+and a tab that can only be closed is a chore after every start.
+
+### D490. A space browser comes back after a restart (accepted)
+
+2026-12-23. Supersedes what D268 says of space browsers. The saved
+layout named a space browser's account but not its space, so each one
+came back as a tab that said "Unavailable view" and could only be closed
+(B463).
+
+- **The file names the space** by its room ID, in the `room` field that
+  every room panel has, inside the sealed layout file. The file's format
+  and version stay the same: a build from before this one reads such an
+  entry and shows its placeholder.
+- **It comes back as a room panel does**: the account is asked, alone,
+  whether it still has the space (D11). If it has, the browser opens
+  under the same panel and asks the homeserver for what the space holds,
+  as opening it by hand does. If it has not, the panel closes.
+- **While spaces are off for the account**, or not known to be on, the
+  panel waits and says so, as a thread panel does for threads.
+- **What is not named stays away**: a browser of a space the account is
+  not in, known only by an address someone sent, and an entry from an
+  older file. The loader leaves both out, as D268 has it for source and
+  event panels.
+
+What it shows the server: one request for a space's rooms after a start,
+for each space browser left open, from the account that had it open.
+
+### D492. Notices are fainter, and a menu points at what it is for (accepted)
+
+2026-12-23. The owner asked for both.
+
+- **The text of an `m.notice` is drawn in the muted text colour.**
+  Programs send notices, and they are read less closely than what people
+  say. Links, mentions and colours the sender chose keep theirs. In a
+  high-contrast theme the muted colour is as readable as that theme asks
+  (D400), so nothing is lost by it.
+- **A context menu has a tip on the edge that faces what it is for**,
+  which ends where the menu was asked for: at the pointer, or on the
+  selected thing when a key opened it. The menu stands right of that
+  place, else left of it, else under it, else over it, whichever is the
+  first with room for the whole menu and its tip. Where no side has
+  room, it stays inside the window and has no tip.
+
+### D494. The title bar has back and forward buttons, and the profile's name in its colour (accepted)
+
+2026-12-23. The owner asked for all three.
+
+- **Back and forward stand right of the profile switcher.** They do what
+  the mouse's side buttons do (D205): `workspace::JumpBack` and
+  `JumpForward`, through the panels that had the focus.
+- **Their keys are the system's own, in every preset and in text too**:
+  `alt-left` and `alt-right` on Windows and Linux, as browsers and file
+  managers there have them, and `cmd-[` and `cmd-]` on macOS, as Safari
+  and Finder do. On macOS `alt` with an arrow moves by word in text, so
+  there the arrows work only outside text. They serve a keyboard on
+  which `[` needs `alt`, as the German one does. The vim-like preset
+  keeps `ctrl-o` and `ctrl-i` beside them. This replaces D205's rule
+  that `alt-left` and `alt-right` are kept outside text.
+- **A jump from a text field leaves the draft there and puts the caret
+  in the composer it arrives at**, so that typing goes on. While a
+  dialog or another layer holds the keys, a jump is refused and says so.
+- **The switcher's button is the profile's name on a tint of its
+  identity colour**, with a border and text of that colour, as the mark
+  of an encrypted room is drawn. The square with two letters that D240's
+  button had looked like the picture of an account, which a profile does
+  not have. The switcher's list draws its names the same way.
+
+### D269. Matrix links and names typed as text are links (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for `matrix:` links, room aliases and user
+IDs typed as plain text to be links, as web addresses are (D266), in the
+timeline and in the composer. This replaces D266's proposed choice that
+no Matrix ID in a text is a link; D266 stands otherwise. A `matrix.to`
+link is a web address, which D266 covers.
+
+**What is one.** Three forms, each looked for only outside the web
+addresses that D266 finds, so an address that holds one stays whole:
+
+- **A `matrix:` URI**: `matrix:` in any ASCII case, with no ASCII letter
+  or digit right before it, then `u/`, `r/`, `roomid/`, `user/` or
+  `room/`, in small letters as the parser reads them, then an ASCII
+  letter or digit, `_`, `%`, `-`, `.`, `=`, `+`, or a character beyond
+  ASCII that may stand first in an address (MT-2). Bridges name their
+  users and rooms with a `_` first, and Matrix clients write a letter
+  beyond ASCII with `%`. The ID of a room of
+  [version 12](https://spec.matrix.org/latest/rooms/v12/) is a hash in
+  URL-safe base64, so one in 64 starts with `-`, which a URI holds as it
+  is: `matrix:roomid/-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdeE`. The
+  other three may stand first in a user ID. The sigils `@`, `#`, `!` and
+  `$` may not: a URI leaves them out. It ends as an address does (MT-3,
+  MT-4), or before a web address that starts in it, and something must
+  be left of it after the type.
+- **A user ID**: `@`, then one or more of the ASCII letters and digits
+  and `.`, `_`, `=`, `-`, `/` and `+`, then `:` and a server name.
+- **A room alias**: `#`, then one or more characters other than `:`,
+  `,`, `(`, `)`, `[`, `]` and those that end an address (MT-3), then `:`
+  and a server name. Letters beyond ASCII are part of one, and so is a
+  second `#`, as in the aliases of a bridge.
+
+Before the `@` or `#` stands no ASCII letter or digit and none of `_`,
+`.`, `-`, `+`, `/`, `=`, `%`, `&`, `@`, `#` and `:`, so neither a mail
+address nor part of a path is one.
+
+**A server name in a text** (**proposed**) is two or more labels of
+ASCII letters, digits and `-`, divided by single dots, each starting and
+ending with a letter or digit, the last one starting with a letter and
+having two or more characters; and then, if they follow, `:` and one to
+five digits that no other digit follows. It is as long as the text
+allows, so the full stop that ends a sentence stays outside. What
+follows it does not matter, since a Japanese sentence goes on without a
+space; so a server's name written with letters beyond ASCII can be cut
+short, and the link then holds what is drawn as one and leads there. A
+server without a dot in its name, and one named by an IP address, is no
+link when typed as text: `#todo:fix` and `#3:4.5` are more often
+something else. Nor is one whose last label has a single character, so
+`@5:30p.m.` and `#note:e.g.` are no links; no public top-level domain
+has only one (none of the 1,446 in the ICANN part of the
+[Public Suffix List](https://publicsuffix.org/list/), read 2026-12-23).
+
+**Where it leads.** The core's parsers decide last: a `matrix:` URI that
+`MatrixUri::parse_link` refuses, and a name that `UserId::parse` or
+`RoomAlias::parse` refuses, is drawn as text, with all that stands in
+it. A comma ends no URI, as it ends no address, so two URIs with a comma
+and no space between them are one, which the parser refuses unless the
+second stands in the query of the first. The target of a URI is its text
+as it was typed. The target of a name is the `matrix.to` link that
+`format_matrix_to` writes of it, so what follows is a Matrix link's
+(HS-3, LA-8 to LA-10): it opens in Kyubi, a room the account is in at
+once, and otherwise after the question whether to join it or start a
+chat. Nothing is asked of a server before the answer.
+
+**What is drawn.** The text as it was typed; a user ID in the shape of a
+mention. It mentions nobody: who is notified is what the sender's
+message says, not what its text looks like.
+
+**While writing.** The composer draws web addresses, Matrix links and
+names in the colour of links wherever the message will show one, outside
+code and whether or not Markdown is on. A user ID typed by hand stays
+text when it is sent and notifies nobody.
+
 ### D430. The inbox: unread rooms and what notified, in one tab of the bottom dock (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for a notification centre or inbox,
@@ -9122,3 +9614,35 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D600. How thick the icons' lines are is a setting (accepted)
+
+The owner asked on 2026-12-23 whether the thickness that
+[D210](#decision-records) gives Lucide's icons can be changed while
+kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
+asks for it. `appearance.icon_stroke` now says which. D210 stands, and
+its stroke of 2.4 is the default.
+
+- **A percentage of the set's own thickness**, 120 by default. 100 is
+  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
+  gets the settings editor's number field with its bounds, and keeps its
+  meaning if icons ever come from another set that is drawn in lines.
+- **From 50 to 200.** Thinner lines are fainter than one pixel on most
+  icons, and thicker ones fill the gaps of small icons.
+- **At once.** GPUI keeps a drawn icon by its path and size, and asks
+  for the file only the first time. The thickness is therefore part of
+  the path (`kyubi/lucide/pin.svg#120`), and an icon drawn before is
+  drawn afresh when the setting changes. The window's own buttons on
+  Windows follow it too. The mark (D129) is no line drawing and stays as
+  it is.
+- **For a profile at most**, as the rest of `appearance` (D145). It is
+  one value for the process, so what
+  [Q424](open-questions.md#settled-by-a-test-or-prototype) says of the
+  theme holds for it.
+
+The name leaves `appearance.icons` free for a choice of icon sets, which
+is still open ([TODO.md](../TODO.md)).
+
+Reason: how heavy an icon should look depends on the screen, its scale
+and the eyes in front of it, and the stroke was already set in one
+place.

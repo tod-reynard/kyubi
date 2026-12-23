@@ -138,6 +138,12 @@ fn count_text(count: usize) -> String {
     }
 }
 
+/// A place as wide as a row's readers, with nothing drawn in it
+/// (`row_notes::marks_apart`).
+pub(super) fn apart() -> Div {
+    div().flex_none().w(scaled(COLUMN))
+}
+
 impl Workspace {
     /// The column at the right edge of row `key` of panel `p`, with the
     /// avatars of `group`: the newest at the right edge, over the others.

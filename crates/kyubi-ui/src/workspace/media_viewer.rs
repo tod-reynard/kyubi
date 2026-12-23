@@ -31,17 +31,17 @@ use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::FileKey;
-use kyubi_matrix::account::previews::PreviewAnswer;
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
 use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::key_tip::Words;
 use super::media::file_of;
-use super::view_place::{Pair, drawn, fit, kept, on_image, zoomed};
+use super::view_place::{Pair, drawn, expected, fit, kept, on_image, zoomed};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
-use crate::picture::{Picture, paint_viewed};
+use crate::picture::{Picture, paint_standing, paint_viewed, viewed_size};
 use crate::snapshot::ViewerSnap;
 use crate::theme::{Tokens, scaled};
 
@@ -112,20 +112,6 @@ enum Shown {
 }
 
 impl Shown {
-    fn of(answer: PreviewAnswer) -> Self {
-        match answer {
-            PreviewAnswer::Loaded(pixels) => {
-                RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)
-                    .map_or(Self::Failed, |image| {
-                        Self::Picture(Rc::new(Picture::large(image)))
-                    })
-            }
-            PreviewAnswer::Held => Self::Held,
-            PreviewAnswer::TooLarge => Self::TooLarge,
-            PreviewAnswer::Failed | PreviewAnswer::Refused => Self::Failed,
-        }
-    }
-
     /// The state's name in a snapshot.
     const fn name(&self) -> &'static str {
         match self {
@@ -288,7 +274,7 @@ impl Workspace {
                 loading: Task::ready(()),
                 _watch: watch,
             };
-            viewer.show(at, answer, cx);
+            viewer.show(at, answer, window, cx);
             viewer
         });
         window.focus(&viewer.focus_handle(cx), cx);
@@ -346,7 +332,7 @@ impl Workspace {
         let file = file_of(row)?;
         let images = self.images(panel);
         let caption = match &row.content {
-            RowContent::Message { body } if file.captioned => {
+            RowContent::Message { body, .. } if file.captioned => {
                 Some(super::rich_rows::plain_body(row, body))
             }
             _ => None,
@@ -495,6 +481,7 @@ impl MediaViewer {
         &mut self,
         at: At,
         answer: Option<oneshot::Receiver<PreviewAnswer>>,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.at = at;
@@ -503,17 +490,48 @@ impl MediaViewer {
         self.offset = (0., 0.);
         self.press = None;
         self.scrolled = 0.;
-        self.loading = cx.spawn(async move |this, cx| {
+        self.loading = cx.spawn_in(window, async move |this, cx| {
             let answer = match answer {
                 Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
                 None => PreviewAnswer::Failed,
             };
+            let shown = match answer {
+                // What stands in stays until the image can be drawn, so that
+                // no frame is without either (B246).
+                PreviewAnswer::Loaded(pixels) => {
+                    let own = (pixels.width, pixels.height);
+                    let Ok(size) = this.update_in(cx, |this, window, _| this.first(own, window))
+                    else {
+                        return;
+                    };
+                    cx.background_executor()
+                        .spawn(async move { ready(pixels, size) })
+                        .await
+                        .map_or(Shown::Failed, |picture| Shown::Picture(Rc::new(picture)))
+                }
+                PreviewAnswer::Held => Shown::Held,
+                PreviewAnswer::TooLarge => Shown::TooLarge,
+                PreviewAnswer::Failed | PreviewAnswer::Refused => Shown::Failed,
+            };
             let _closed = this.update(cx, |this, cx| {
-                this.shown = Shown::of(answer);
+                this.shown = shown;
                 this.tell(cx);
             });
         });
         cx.notify();
+    }
+
+    /// The size to make an image of `own` pixels at for its first frame, in
+    /// which it is fitted: that of the stage as it is, or as good as the
+    /// whole window before the stage was drawn. Another size is made once it
+    /// is drawn at one, and this one stands in for it.
+    fn first(&self, own: (u32, u32), window: &Window) -> (u32, u32) {
+        let mut stage = self.stage.get();
+        if stage.is_empty() {
+            stage.size = window.viewport_size();
+        }
+        let at = image_bounds(own, ViewZoom::Fit, (0., 0.), stage, window);
+        viewed_size(own, at, window).unwrap_or(own)
     }
 
     /// Draws again, and moves the revision a waiting script looks at.
@@ -550,14 +568,14 @@ impl MediaViewer {
         });
     }
 
-    fn step(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+    fn step(&mut self, step: Step, window: &Window, cx: &mut Context<'_, Self>) {
         let (panel, place, at) = (self.panel, self.place, self.at);
         let next = self.workspace.update(cx, |ws, _| {
             let next = ws.image_beside(panel, at, step)?;
             Some((next, ws.ask_image(place, next.file)))
         });
         if let Ok(Some((next, answer))) = next {
-            self.show(next, answer, cx);
+            self.show(next, answer, window, cx);
             self.tell(cx);
         }
     }
@@ -578,7 +596,7 @@ impl MediaViewer {
         window.dispatch_action(Box::new(save), cx);
     }
 
-    fn retry(&mut self, cx: &mut Context<'_, Self>) {
+    fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !matches!(self.shown, Shown::Failed) {
             return;
         }
@@ -587,7 +605,7 @@ impl MediaViewer {
             .workspace
             .update(cx, |ws, _| ws.ask_image(place, at.file))
         {
-            self.show(at, answer, cx);
+            self.show(at, answer, window, cx);
             self.tell(cx);
         }
     }
@@ -610,7 +628,7 @@ impl MediaViewer {
         let workspace = self.workspace.upgrade()?;
         let viewed = workspace.read(cx).viewed(self.panel, self.at)?;
         let preview = viewed.preview?;
-        Some(viewed.declared.unwrap_or_else(|| preview.dimensions()))
+        Some(expected(viewed.declared, preview.dimensions()))
     }
 
     /// `at` from the middle of the stage.
@@ -765,23 +783,26 @@ impl MediaViewer {
         }
     }
 
-    /// The part of the window the image is drawn in, with `standing` in for
-    /// one that is not there yet, at the size `declared`.
+    /// The part of the window the image is drawn in, with its preview in the
+    /// place of one that is not there yet.
     fn render_stage(
         &self,
         viewed: Option<&Viewed>,
         t: &Tokens,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let standing = matches!(self.shown, Shown::Loading)
-            .then(|| viewed.and_then(|v| v.preview.clone()))
-            .flatten();
-        let picture = match &self.shown {
-            Shown::Picture(picture) => Some((Rc::clone(picture), picture.dimensions())),
-            _ => standing.map(|preview| {
-                let own = preview.dimensions();
-                (preview, viewed.and_then(|v| v.declared).unwrap_or(own))
-            }),
+        // The image, or what stands in, and the size it is drawn as.
+        let (standing, picture) = match &self.shown {
+            Shown::Picture(picture) => (false, Some((Rc::clone(picture), picture.dimensions()))),
+            Shown::Loading => {
+                let preview = viewed.and_then(|v| Some((v.preview.clone()?, v.declared)));
+                let sized = preview.map(|(preview, declared)| {
+                    let size = expected(declared, preview.dimensions());
+                    (preview, size)
+                });
+                (true, sized)
+            }
+            _ => (false, None),
         };
         let words = picture.is_none().then(|| self.shown.words());
         let failed = matches!(self.shown, Shown::Failed);
@@ -820,7 +841,11 @@ impl MediaViewer {
                     move |bounds, (), window, cx| {
                         if let Some((picture, image)) = &picture {
                             let at = image_bounds(*image, zoom, offset, bounds, window);
-                            paint_viewed(picture, at, window, cx);
+                            if standing {
+                                paint_standing(picture, at, window);
+                            } else {
+                                paint_viewed(picture, at, window, cx);
+                            }
                         }
                     },
                 )
@@ -838,7 +863,7 @@ impl MediaViewer {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .pressable(
                             "kyubi.media_viewer.retry",
-                            cx.listener(|this, _, _, cx| this.retry(cx)),
+                            cx.listener(|this, _, w, cx| this.retry(w, cx)),
                         )
                         .cursor_pointer()
                         .px(scaled(10.))
@@ -1036,6 +1061,13 @@ fn fitting(image: (u32, u32), stage: Pair, display: f32) -> u32 {
     fit(image, (held(stage.0), held(stage.1)), display)
 }
 
+/// The picture of `pixels`, made at `size`; none where they are not as many
+/// as they say.
+fn ready(pixels: PreviewPixels, size: (u32, u32)) -> Option<Picture> {
+    let image = RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)?;
+    Some(Picture::large_at(image, size))
+}
+
 /// Where an image of `image` pixels is drawn in `stage`, from a whole device
 /// pixel, so that at one for one none falls between two.
 fn image_bounds(
@@ -1132,8 +1164,10 @@ impl Render for MediaViewer {
             .bg(cover)
             .text_color(t.text)
             .text_size(scaled(13.))
-            .on_action(cx.listener(|this, _: &actions::Previous, _, cx| this.step(Step::Prev, cx)))
-            .on_action(cx.listener(|this, _: &actions::Next, _, cx| this.step(Step::Next, cx)))
+            .on_action(
+                cx.listener(|this, _: &actions::Previous, w, cx| this.step(Step::Prev, w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::Next, w, cx| this.step(Step::Next, w, cx)))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(true, None, w, cx);
             }))
@@ -1154,7 +1188,7 @@ impl Render for MediaViewer {
             .on_action(cx.listener(|this, _: &actions::PanUp, w, cx| this.pan(0., -1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::PanDown, w, cx| this.pan(0., 1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::Save, w, cx| this.save(w, cx)))
-            .on_action(cx.listener(|this, _: &actions::Retry, _, cx| this.retry(cx)))
+            .on_action(cx.listener(|this, _: &actions::Retry, w, cx| this.retry(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .child(head)
             .child(

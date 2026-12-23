@@ -425,7 +425,7 @@ pub fn scope_schema(
         .into_generator();
     let schema_ref = json!({
         "type": "string",
-        "description": "The JSON Schema this file is checked against. kyubi ignores it."
+        "description": "The JSON Schema this file is checked against. Kyubi ignores it."
     });
     let profile_name = json!({ "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$" });
     let settings_parent = json!({
@@ -436,7 +436,7 @@ pub fn scope_schema(
     let gen_ = &mut generator;
     let (title, mut root, defs) = match file {
         SchemaFile::Application => (
-            "kyubi application settings",
+            "Kyubi application settings",
             scope_section(
                 registry,
                 Scope::Application,
@@ -448,7 +448,7 @@ pub fn scope_schema(
             None,
         ),
         SchemaFile::Profile => (
-            "kyubi profile settings",
+            "Kyubi profile settings",
             scope_section(
                 registry,
                 Scope::Profile,
@@ -460,7 +460,7 @@ pub fn scope_schema(
             None,
         ),
         SchemaFile::Policy => (
-            "kyubi policy",
+            "Kyubi policy",
             scope_section(
                 registry,
                 Scope::Policy,
@@ -508,7 +508,7 @@ pub fn scope_schema(
                 gen_,
             )?;
             (
-                "kyubi account settings",
+                "Kyubi account settings",
                 root,
                 Some(json!({ "room": room, "space": space })),
             )

@@ -184,6 +184,11 @@ impl Line {
         }
     }
 
+    /// Whether the row is an invitation, to a room the account is not in.
+    pub(super) const fn is_invitation(self) -> bool {
+        matches!(self, Self::Room { invited: true, .. })
+    }
+
     /// What the row is of: its room, and the message for a message's row.
     const fn subject(self) -> (Place, Option<u64>) {
         match self {

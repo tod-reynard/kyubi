@@ -44,11 +44,13 @@ use super::avatars::{AvatarKey, Face, seed};
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
+pub use super::mentions::SentAs;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::storage::AcctId;
+use crate::typed_links::typed_links;
 
 /// A room, as the UI names it: an interned key, never the room ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -333,6 +335,9 @@ pub enum RowContent {
     Message {
         /// The body text.
         body: String,
+        /// Which kind of message it is: what its sender says, what they do
+        /// (`m.emote`, D266), or a notice (`m.notice`, D492).
+        sent_as: SentAs,
     },
     /// An encrypted event the account could not decrypt, and that the key
     /// pool does not show.
@@ -516,6 +521,10 @@ pub struct RowSource {
     /// row's `body` is then the caption in plain text, and `kyubi-ui`
     /// draws the caption from this as it draws `html` (D136).
     pub caption_html: Option<Arc<str>>,
+    /// The message's `body`, or a media message's caption, where it has no
+    /// HTML and the core finds a web address in it (MT-1 to MT-5): the text
+    /// `kyubi-ui` draws with links in it (D266).
+    pub addressed: Option<Arc<str>>,
     /// The image of an image message (`m.image`), as its preview is asked
     /// for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
@@ -1252,8 +1261,9 @@ fn own_content(content: &TimelineItemContent) -> RowContent {
                     msgtype: message.msgtype().msgtype().to_owned(),
                     body: message.body().to_owned(),
                 },
-                _ => RowContent::Message {
+                msgtype => RowContent::Message {
                     body: message.body().to_owned(),
+                    sent_as: SentAs::of(msgtype),
                 },
             },
             MsgLikeKind::Sticker(_) => RowContent::Typed {
@@ -1304,6 +1314,7 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         encrypted: event.encryption_info().is_some(),
         html: html_body(event),
         caption_html: caption_html(event),
+        addressed: addressed(event),
         image: image(keys, event),
         file: file(keys, event),
         shield: shield_of(event.get_shield(false)),
@@ -1386,6 +1397,25 @@ fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
         _ => None,
     }?;
     (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
+}
+
+/// A message's text, or a media message's caption, where it has no HTML and
+/// holds a link that somebody typed (D266, D269).
+fn addressed(event: &EventTimelineItem) -> Option<Arc<str>> {
+    if html_body(event).or_else(|| caption_html(event)).is_some() {
+        return None;
+    }
+    let text = match event.content().as_message()?.msgtype() {
+        MessageType::Text(content) => content.body.as_str(),
+        MessageType::Notice(content) => content.body.as_str(),
+        MessageType::Emote(content) => content.body.as_str(),
+        MessageType::Audio(content) => content.caption()?,
+        MessageType::File(content) => content.caption()?,
+        MessageType::Image(content) => content.caption()?,
+        MessageType::Video(content) => content.caption()?,
+        _ => return None,
+    };
+    (!typed_links(text).is_empty()).then(|| Arc::from(text))
 }
 
 /// The image of an image message.
@@ -1548,9 +1578,13 @@ pub fn row(
             }),
         ) => (
             match content {
-                PooledContent::Message { body, html } => {
+                PooledContent::Message {
+                    body,
+                    sent_as,
+                    html,
+                } => {
                     pooled_html = html;
-                    RowContent::Message { body }
+                    RowContent::Message { body, sent_as }
                 }
                 PooledContent::Dispatched { event_type, text } => {
                     pooled_text = Some(text);

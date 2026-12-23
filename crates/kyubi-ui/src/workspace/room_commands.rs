@@ -45,12 +45,13 @@ use super::focused_row::MessagePanel;
 use super::link_opener::{LINK_WAITS, LinkAsk};
 use super::membership_view::warnings;
 use super::navigator_view::id_text;
+use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
 use crate::assets::MONO;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::scaled;
 use kyubi_core::layout::OpenKind;
 
 /// The question's actions (D25).
@@ -368,7 +369,8 @@ fn changed(answer: Option<&EditAnswer>, agreed: bool) -> Fate {
 
 impl Workspace {
     /// Carries out a command about rooms from the focused panel, bound to
-    /// (`account`, `room`). Whether its draft goes.
+    /// (`account`, `room`). Whether its draft goes: a dry run's stays, to be
+    /// run without the flag.
     pub(super) fn run_room_command(
         &mut self,
         command: RoomCommand,
@@ -475,7 +477,7 @@ impl Workspace {
             .collect();
         self.ask_rooms_about(panel, account, act, rooms, dry, window, cx);
         self.run_rooms(given.has(YES) && !dry, window, cx);
-        true
+        !dry
     }
 
     /// Changes one room, and takes the command out of its composer once that
@@ -603,7 +605,7 @@ impl Workspace {
         if given.has(YES) && !dry {
             self.confirm_rooms(window, cx);
         }
-        true
+        !dry
     }
 
     /// Joins the room a link names, and opens it.
@@ -717,7 +719,7 @@ impl Workspace {
         let dry = given.has(DRY_RUN);
         self.ask_rooms_about(panel, account, Act::Leave, rooms, dry, window, cx);
         self.run_rooms(false, window, cx);
-        true
+        !dry
     }
 
     /// The room of `account` that `address` names.
@@ -1263,86 +1265,60 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .children(rows);
-        let buttons = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(scaled(8.));
-        let asks = question.stage == Stage::Asked && !question.dry && question.goes();
-        let buttons = buttons.children(asks.then(|| {
-            self.text_button(
-                p,
-                format!("{base}.confirm"),
-                match question.act {
-                    Act::Join => "Join",
-                    Act::Leave => "Leave",
-                    Act::Topic(_) => "Change topic",
-                    Act::Name(_) => "Rename",
-                },
-                true,
-                Box::new(actions::Confirm),
-            )
-        }));
-        let buttons = buttons.child(self.text_button(
-            p,
-            format!("{base}.cancel"),
-            match question.stage {
-                Stage::Acting => "Stop",
-                Stage::Finished => "Close",
-                Stage::Asked if question.dry => "Close",
-                Stage::Asked | Stage::Checking => "Cancel",
-            },
-            false,
-            Box::new(actions::Cancel),
-        ));
+        let mut answers = Vec::new();
+        if question.stage == Stage::Asked && !question.dry && question.goes() {
+            let verb = match question.act {
+                Act::Join => "Join",
+                Act::Leave => "Leave",
+                Act::Topic(_) => "Change topic",
+                Act::Name(_) => "Rename",
+            };
+            answers.push(Answer::strong("confirm", verb.to_owned(), actions::Confirm));
+        }
+        let cancel = match question.stage {
+            Stage::Acting => "Stop",
+            Stage::Finished => "Close",
+            Stage::Asked if question.dry => "Close",
+            Stage::Asked | Stage::Checking => "Cancel",
+        };
+        answers.push(Answer::plain("cancel", cancel.to_owned(), actions::Cancel));
         Some(
-            div()
-                .id(SharedString::from(format!("rooms-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(format!("{title} As {}.", model.label))
-                .accessibility_id(base.clone())
-                .debug_selector(|| format!("rooms-{p}"))
-                .flex_none()
-                .m(scaled(8.))
-                .px(scaled(12.))
-                .py(scaled(10.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.overlay)
-                .flex()
-                .flex_col()
-                .gap(scaled(7.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(scaled(14.))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(scaled(4.))
-                        .text_size(scaled(12.))
-                        .text_color(t.text_muted)
-                        .child("as")
-                        .child(id_draw::name_or_id(
-                            model.drawn_name(),
-                            model.drawn_id().is_some(),
-                        )),
-                )
-                .children(text.map(|text| {
-                    div()
-                        .text_size(scaled(12.5))
-                        .line_clamp(3)
-                        .child(crate::emoji::text(text))
-                }))
-                .child(list)
-                .child(buttons)
-                .into_any_element(),
+            self.question(
+                Role::AlertDialog,
+                &base,
+                format!("{title} As {}.", model.label),
+            )
+            .debug_selector(|| format!("rooms-{p}"))
+            .flex_none()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(14.))
+                    .child(title),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(scaled(4.))
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child("as")
+                    .child(id_draw::name_or_id(
+                        model.drawn_name(),
+                        model.drawn_id().is_some(),
+                    )),
+            )
+            .children(text.map(|text| {
+                div()
+                    .text_size(scaled(12.5))
+                    .line_clamp(3)
+                    .child(crate::emoji::text(text))
+            }))
+            .child(list)
+            .child(self.answers(p, &base, answers, &[]))
+            .into_any_element(),
         )
     }
 

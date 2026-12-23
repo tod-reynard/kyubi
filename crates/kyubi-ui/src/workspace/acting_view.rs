@@ -17,6 +17,7 @@ use kyubi_matrix::account::moderation::Answer;
 
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted};
 use super::navigator_view::id_text;
+use super::questions::Answer as Button;
 use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::MONO;
@@ -169,7 +170,7 @@ impl Workspace {
                 .aria_label(label)
                 .accessibility_id(base.clone())
                 .flex_none()
-                .m(scaled(8.))
+                .my(scaled(6.))
                 .px(scaled(12.))
                 .py(scaled(10.))
                 .rounded(RADIUS_CONTROL)
@@ -503,19 +504,14 @@ impl Workspace {
                 .text_color(self.tokens.text_muted)
                 .child(text)
         };
-        let confirm = |label| {
-            self.text_button(
-                p,
-                format!("{base}.confirm"),
-                label,
-                true,
-                Box::new(actions::Confirm),
-            )
-        };
+        let mut answers = Vec::new();
+        let confirm =
+            |label: &'static str| Button::strong("confirm", label.to_owned(), actions::Confirm);
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
             Stage::Asked if question.going() > 0 && !question.dry => {
-                row.child(confirm(verb(question.act)))
+                answers.push(confirm(verb(question.act)));
+                row
             }
             Stage::Acting => {
                 let told = question.listed.iter().filter(|l| l.answer.is_some());
@@ -525,7 +521,10 @@ impl Workspace {
                     question.listed.len()
                 )))
             }
-            Stage::Finished if question.retries() => row.child(confirm("Try again")),
+            Stage::Finished if question.retries() => {
+                answers.push(confirm("Try again"));
+                row
+            }
             Stage::Asked | Stage::Finished => row,
         };
         let cancel = match question.stage {
@@ -534,21 +533,12 @@ impl Workspace {
             Stage::Acting => "Stop",
             Stage::Finished => "Close",
         };
-        row.when(question.can_unshare(), |d| {
-            d.child(self.text_button(
-                p,
-                format!("{base}.without_history"),
-                "Invite without earlier messages",
-                false,
-                Box::new(actions::WithoutHistory),
-            ))
-        })
-        .child(self.text_button(
-            p,
-            format!("{base}.cancel"),
-            cancel,
-            false,
-            Box::new(actions::Cancel),
-        ))
+        if question.can_unshare() {
+            let text = "Invite without earlier messages";
+            let action = actions::WithoutHistory;
+            answers.push(Button::plain("without_history", text.to_owned(), action));
+        }
+        answers.push(Button::plain("cancel", cancel.to_owned(), actions::Cancel));
+        row.child(self.answers(p, base, answers, &[]))
     }
 }

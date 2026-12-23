@@ -112,11 +112,12 @@ use super::acting::{ROLES, Target, Wanted};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
+use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO};
+use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -436,7 +437,9 @@ impl Identity {
     const fn text(self) -> &'static str {
         match self {
             Self::Reading => "Reading the member's identity",
-            Self::Read(IdentityStatus::Unknown) => "This account knows no identity of the member",
+            Self::Read(IdentityStatus::Unknown) => {
+                "This person's identity is not known to this account"
+            }
             Self::Read(IdentityStatus::Verified) => "Identity verified by this account",
             Self::Read(IdentityStatus::Unverified) => "Identity not verified by this account",
             Self::Failed => "The member's identity could not be read",
@@ -516,10 +519,10 @@ const fn role_heading(role: MemberRole) -> &'static str {
 }
 
 /// A timeline panel's member sidebar, while it is shown.
-struct Sidebar {
-    focus: FocusHandle,
+pub(super) struct Sidebar {
+    pub(super) focus: FocusHandle,
     /// Whether the panel's keys go to it rather than to the messages.
-    active: bool,
+    pub(super) active: bool,
 }
 
 /// How high one line of a members list is, in design pixels.
@@ -556,8 +559,8 @@ impl PanelState {
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 
 /// A members panel's filter field.
-struct Filter {
-    input: Entity<InputState>,
+pub(super) struct Filter {
+    pub(super) input: Entity<InputState>,
     _changes: Subscription,
 }
 
@@ -571,9 +574,9 @@ pub(super) struct MembersUi {
     /// Each members panel's state, by `PanelId`.
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
-    filters: HashMap<u64, Filter>,
+    pub(super) filters: HashMap<u64, Filter>,
     /// The member sidebars shown in timeline panels, by `PanelId`.
-    sidebars: HashMap<u64, Sidebar>,
+    pub(super) sidebars: HashMap<u64, Sidebar>,
     /// The identities of the members selected in a members view, by
     /// (account, member).
     identities: HashMap<(usize, UserKey), Identity>,
@@ -613,13 +616,19 @@ pub(super) fn member_name(member: &Member) -> Option<String> {
         .map(|name| name.replace(['\n', '\r'], " "))
 }
 
-/// What a member's row says after the name: the role and the power level
-/// the actor read.
-fn member_power(member: &Member) -> String {
-    match member.power {
-        Power::Creator => member.role.name().to_owned(),
-        Power::Level(level) => format!("{}, power {level}", member.role.name()),
-    }
+/// A member's power level where it is not the one the role usually has:
+/// the role is in the heading above, and says the rest.
+fn member_power(member: &Member) -> Option<String> {
+    let Power::Level(level) = member.power else {
+        return None;
+    };
+    let usual = match member.role {
+        MemberRole::Creator => return None,
+        MemberRole::Administrator => 100,
+        MemberRole::Moderator => 50,
+        MemberRole::User => 0,
+    };
+    (level != usual).then(|| format!("power {level}"))
 }
 
 /// The membership after or before `membership`, wrapping.
@@ -1585,7 +1594,7 @@ impl Workspace {
             return;
         };
         let Some(user) = row.sender else {
-            self.status = Some("Refused: the selected row has no sender".into());
+            self.status = Some("Refused: nobody sent what is selected".into());
             cx.notify();
             return;
         };
@@ -1808,13 +1817,13 @@ impl Workspace {
     /// no member: the list's selection and the question may differ.
     fn render_member_chat(&self, p: u64) -> Option<AnyElement> {
         self.members.panels.get(&p)?.chat?;
-        Some(self.dialog(
-            format!("members-{p}-chat"),
-            format!("{}.chat", self.members_id(p)),
+        Some(self.ask(
+            p,
+            &format!("{}.chat", self.members_id(p)),
             CHAT_ASK.to_owned(),
             vec![
-                "enter: start the chat".to_owned(),
-                "escape: cancel".to_owned(),
+                Answer::strong("start", "Start the chat".to_owned(), actions::StartDm),
+                Answer::cancel(actions::CancelStartDm),
             ],
             &[],
         ))
@@ -1860,7 +1869,17 @@ impl Workspace {
                 Line::Role(role, count) => Some(self.role_line(*role, *count)),
                 Line::Member(at) => {
                     let member = members.get(*state.shown.get(*at)?)?;
-                    Some(self.member_line(panel, (account, room), member, *at, state))
+                    let line = self.member_line(panel, (account, room), member, *at, state);
+                    // The list gives an entry with margins the width of its
+                    // text, which would then never be cut with dots.
+                    Some(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(line)
+                            .into_any_element(),
+                    )
                 }
             })
             .collect()
@@ -1903,8 +1922,6 @@ impl Workspace {
         let name = member_name(member);
         let power = member_power(member);
         let holds_keys = self.members.sidebars.get(&panel).is_none_or(|s| s.active);
-        // The sidebar is narrow, and its headings say the roles.
-        let wide = !self.members_shown(panel);
         let label = name.as_deref().unwrap_or(UNNAMED);
         let tooltip = name.as_ref().map_or_else(
             || member.user_id.clone(),
@@ -1941,10 +1958,17 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
-            .aria_label(if marked {
-                format!("{label}, {power}, marked")
-            } else {
-                format!("{label}, {power}")
+            .aria_label({
+                let mut said = format!("{label}, {}", member.role.name());
+                for more in power
+                    .iter()
+                    .map(String::as_str)
+                    .chain(marked.then_some("marked"))
+                {
+                    said.push_str(", ");
+                    said.push_str(more);
+                }
+                said
             })
             // A sidebar's list is chosen in only while it has the keys: the
             // focus is the timeline's otherwise, and so is what a reader
@@ -2022,16 +2046,14 @@ impl Workspace {
                 .map(|d| super::timeline_view::opens_person(d, panel, Some(member.user))),
             )
             .child(names)
-            .when(wide, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .text_size(scaled(11.5))
-                        .text_color(t.text_muted)
-                        .child(power),
-                )
-            })
+            .children(power.map(|power| {
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(power)
+            }))
             .into_any_element()
     }
 
@@ -2057,6 +2079,7 @@ impl Workspace {
         };
         let region = div()
             .id(SharedString::from(format!("members-{p}-sidebar")))
+            .debug_selector(|| format!("members-{p}-sidebar"))
             .role(Role::Complementary)
             .aria_label("Members")
             .accessibility_id(self.members_id(p))
@@ -2132,10 +2155,17 @@ impl Workspace {
         let membership = state.map_or(Membership::Joined, |s| s.membership);
         let count = state.map_or(0, |s| s.shown.len());
         let lines = state.map_or(0, |s| s.lines.len());
+        let reading = count == 0 && matches!(list.map(|l| l.listing), None | Some(Listing::Asked));
+        let filtered = self
+            .members
+            .filters
+            .get(&p)
+            .is_some_and(|filter| !filter.input.read(cx).value().trim().is_empty());
         let status = match list.map(|l| l.listing) {
-            None | Some(Listing::Asked) if count == 0 => Some("Reading the members"),
+            _ if reading => Some("Loading members\u{2026}"),
             Some(Listing::Failed) => Some("The members could not be read"),
-            _ if count == 0 => Some("No members"),
+            _ if count == 0 && filtered => Some("Nobody here has that name"),
+            _ if count == 0 => Some("Nobody"),
             _ => None,
         };
         let room_name = self
@@ -2143,7 +2173,12 @@ impl Workspace {
             .get(account)
             .map_or_else(String::new, |m| m.room_name(room));
         let id = self.members_id(p);
-        let shown = format!("{} members: {count}", membership.name());
+        // Nobody is counted before the list has come.
+        let shown = if reading {
+            format!("{} members", membership.name())
+        } else {
+            format!("{} members: {count}", membership.name())
+        };
         let heading = match membership {
             Membership::Joined => "Members".to_owned(),
             Membership::Asking => "Asking to join".to_owned(),
@@ -2203,12 +2238,14 @@ impl Workspace {
                             .text_size(scaled(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(heading)
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::NORMAL)
-                                    .text_color(t.text_muted)
-                                    .child(count.to_string()),
-                            ),
+                            .when(!reading, |d| {
+                                d.child(
+                                    div()
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(t.text_muted)
+                                        .child(count.to_string()),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -2233,19 +2270,36 @@ impl Workspace {
                         .key_context("MembersFilter")
                         .relative()
                         .child(crate::a11y::field_target(format!("{id}.filter"), focus))
+                        .child(crate::a11y::field_border(
+                            &filter.input,
+                            t.divider,
+                            t.accent,
+                        ))
                         .flex_none()
                         .mx(scaled(8.))
                         .mt(scaled(7.))
                         .h(scaled(26.))
                         .px(scaled(8.))
                         .flex()
+                        .flex_row()
                         .items_center()
+                        .gap(scaled(6.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
-                        .border_color(t.divider)
                         .bg(t.background)
                         .text_size(scaled(12.))
-                        .child(Input::new(&filter.input)),
+                        .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(Input::new(&filter.input)),
+                        )
+                        .children(
+                            self.frame_keys
+                                .member_filter(p)
+                                .map(|keys| self.key_cap(&keys)),
+                        ),
                 )
             })
             .children(self.render_member_lists(p, &id, account, room, membership))

@@ -528,9 +528,14 @@ impl Workspace {
             return;
         }
         self.acting.forget();
-        let command = wanted
-            .typed
-            .map(|typed| self.take_command(typed, window, cx));
+        // A dry run stays in its composer, to be run without the flag.
+        let command = wanted.typed.map(|typed| {
+            if wanted.dry {
+                typed
+            } else {
+                self.take_command(typed, window, cx)
+            }
+        });
         let panel = self.layout.focused_panel().raw();
         let everyone = wanted
             .targets

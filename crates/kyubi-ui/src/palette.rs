@@ -178,6 +178,8 @@ impl Listing {
 pub struct Offer {
     /// The colours to draw in.
     pub tokens: Tokens,
+    /// A query to open with, already typed.
+    pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
     /// The profiles the window does not show, by name and by what they are
@@ -243,6 +245,48 @@ pub struct Offer {
     /// navigator, and a space whose tab the navigator shows, whose own
     /// settings can be opened.
     pub own_settings: [bool; 2],
+}
+
+impl Offer {
+    /// What could be offered in some state, for the words of an action
+    /// whatever the state. It names no account, space, tab or room.
+    fn everything() -> Self {
+        use RegionArg::{Bottom, Centre, Left, Right};
+        let regions = vec![Left, Right, Bottom, Centre];
+        Self {
+            profiles: Vec::new(),
+            tokens: Tokens::for_look(kyubi_core::appearance::ThemeMode::Light),
+            listing: Listing::Actions,
+            query: None,
+            layouts: Vec::new(),
+            replaced: true,
+            places: Places::default(),
+            accounts: Vec::new(),
+            browsed: 0,
+            account_known: true,
+            spaces: Vec::new(),
+            outside: true,
+            direct: true,
+            listed: None,
+            docks: vec![Side::Left, Side::Right, Side::Bottom],
+            groups: 0,
+            tabs: Vec::new(),
+            moves: [true; 4],
+            group_moves: [true; 4],
+            regions: regions.clone(),
+            group_regions: regions,
+            idle: Vec::new(),
+            room: true,
+            message: true,
+            mutable: true,
+            muted: true,
+            muted_accounts: Vec::new(),
+            reactions: Vec::new(),
+            failed_invite: true,
+            status_bar: kyubi_settings::groups::StatusBar::default(),
+            own_settings: [true; 2],
+        }
+    }
 }
 
 /// Whether `row`'s action does something with focus where `stack` says.
@@ -364,6 +408,9 @@ impl Palette {
                     .with_placeholder(Some(listing.placeholder().into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
+            if let Some(query) = offer.query.clone() {
+                state.set_value(query, window, cx);
+            }
             state
         });
         let entries = match listing {
@@ -469,6 +516,12 @@ impl Palette {
     pub(crate) fn position(&self) -> (usize, bool) {
         let offset = self.scroll.0.borrow().base_handle.offset();
         (self.selected, offset.y < px(0.))
+    }
+
+    /// What the query field holds.
+    #[cfg(test)]
+    pub(crate) fn query(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
     }
 
     /// Puts focus in the query field.

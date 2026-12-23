@@ -31,6 +31,7 @@ use gpui::{
 use gpui_base::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 use kyubi_matrix::account::rows::RowKey;
 
+use super::rich_rows::CELL_BREAK;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::clipboard;
@@ -55,6 +56,22 @@ impl Picked {
     /// The panel the selection is in: it stays in one list.
     fn panel(&self) -> Option<u64> {
         self.0.borrow().iter().next().map(|(p, ..)| *p)
+    }
+}
+
+/// What ends the text of a table's cell that another cell of its row
+/// follows. gpui-base puts a line break between two blocks;
+/// [`selected_text`] makes this and the break [`CELL_BREAK`].
+pub(super) const CELL_END: char = '\u{1f}';
+
+/// The window's selected text, as it is copied.
+fn selected_text(window: &mut Window, cx: &mut gpui::App) -> String {
+    let text = TextSelection::selected_text(window, cx);
+    if text.contains(CELL_END) {
+        text.replace(&format!("{CELL_END}\n"), CELL_BREAK)
+            .replace(CELL_END, "")
+    } else {
+        text
     }
 }
 
@@ -205,7 +222,7 @@ impl Workspace {
     ) -> Option<String> {
         self.picked
             .takes_in(p, key)
-            .then(|| TextSelection::selected_text(window, cx))
+            .then(|| selected_text(window, cx))
             .filter(|text| !text.is_empty())
     }
 
@@ -213,7 +230,7 @@ impl Workspace {
     /// text, or the selected message where the keys act on messages. The
     /// window's own copy does not say whether the clipboard took it.
     pub(super) fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let text = TextSelection::selected_text(window, cx);
+        let text = selected_text(window, cx);
         let panel = self.layout.focused_panel();
         let on_messages = self.selection_shown(panel.raw())
             && matches!(self.panel_kind(panel), PanelKind::Timeline(..));

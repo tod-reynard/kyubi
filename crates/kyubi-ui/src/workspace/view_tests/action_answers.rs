@@ -219,10 +219,10 @@ fn a_modules_text_is_a_refusal(cx: &mut TestAppContext) {
 #[test]
 fn a_text_is_a_refusal_by_its_first_word() {
     for (line, refusal) in [
-        (StatusLine::from("Refused: no row selected"), true),
+        (StatusLine::from("Refused: no message selected"), true),
         (StatusLine::from("Refused"), true),
-        (StatusLine::from("Refuse: no row selected"), false),
-        (StatusLine::from("refused: no row selected"), false),
+        (StatusLine::from("Refuse: no message selected"), false),
+        (StatusLine::from("refused: no message selected"), false),
         (StatusLine::from("Not Refused"), false),
         (StatusLine::from("Join failed"), false),
         (StatusLine::from("Source copied".to_owned()), false),

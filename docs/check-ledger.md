@@ -5225,6 +5225,91 @@ Backfilled on 2026-12-19 (issue 2).
   before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `verusfmt --check` and name resolution on the drafts of the typed Matrix names, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` runs
+  51204996399 on `521aab58` and 51205652909 on `e32f657a`; and Verus, in
+  `check-verus` run 51204996396 on `521aab58`.
+- **Change under test**: the drafts of the spec of MT-9 to MT-16
+  (component 112).
+- **What failed**: verusfmt's layout of the new functions, twice; and
+  `crate::ids::spec_format_matrix_to` did not resolve.
+- **Cause**: verusfmt and Verus are not installed in the cloud
+  container, so the layout was written by hand; and `ids` does not name
+  every specification function of its private `ids::uri`, which
+  `cargo check` does not see, since the import is for Verus alone.
+- **Bug**: none.
+- **Follow-up**: `e32f657a` names the function in `ids.rs`, and
+  `c1de0f1f` has verusfmt's layout, taken from the check's own diff.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy and the gate's script on the proof of the typed Matrix names, slips
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked`, in the
+  cloud container; and `cargo verus verify` through `on-ci.yml` (run
+  51240045699).
+- **Change under test**: the bodies and proofs of MT-9 to MT-16
+  (component 112).
+- **What failed**: `non_shorthand_field_patterns` for a
+  `let Address { from, to } = ..` inside `verus!`; and the gate's run
+  stopped on warnings, with no error of Verus.
+- **Cause**: `verus!` writes the shorthand pattern out, so the lint
+  fires on code that has it short. `on-ci.yml` denies warnings, which
+  Verus prints for what its macro adds; `just verus` allows them, and
+  the script called cargo itself.
+- **Bug**: none.
+- **Follow-up**: the fields are read by name; and the script sets
+  `CARGO_BUILD_WARNINGS=warn`, as verus.md says now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the interface work's tests on the proved core, wrong check
+
+- **Check**: the unit tests `typed_links::tests::every_form_is_a_link`
+  (`kyubi-matrix`) and
+  `workspace::rich_rows::tests::a_typed_matrix_name_is_a_link`
+  (`kyubi-ui`), run in a container.
+- **Change under test**: the timeline's links for typed Matrix names
+  (D269), written against the core's stubs and run once they were
+  proved.
+- **What failed**: each expected `%3A` and `%40` in a `matrix.to` link
+  where `format_matrix_to` leaves `:` and `@` as they are.
+- **Cause**: the expected links were written from memory of the Matrix
+  specification's examples and not from the core's function.
+- **Bug**: none.
+- **Follow-up**: the expected links corrected in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the interface work merged with high contrast, slip
+
+- **Check**: the unit test `a11y::tests::a_faded_element_asks_the_theme`
+  (`kyubi-ui`), run in a container.
+- **Change under test**: the words "Loading…" of a list that fills
+  slowly (D268), merged with the high-contrast themes (D400), which
+  landed first.
+- **What failed**: "`workspace/timeline_view.rs` fades an element in
+  every theme".
+- **Cause**: the words faded in over a third of a second. The rule and
+  its test came with D400, after they were written.
+- **Bug**: none on master.
+- **Follow-up**: they now come at once, whole, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the interface work's view tests on Windows, wrong check
+
+- **Check**: the view test
+  `zoom_tests::the_bars_field_keeps_its_room_at_the_largest_zoom`
+  (`kyubi-ui`), run on Windows through `on-ci.yml`. It passed on Linux.
+- **Change under test**: the window bar's field, which stands between
+  the bar's ends where there is no room to centre it (B217).
+- **What failed**: the field is 970 px wide and not 630 px.
+- **Cause**: on Windows kyubi draws the window's three buttons, which
+  need more room than the test's window had at 300 %. The bar did what
+  it should there.
+- **Bug**: none.
+- **Follow-up**: the test's window is as wide as centring takes with the
+  buttons, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the two-user verification test, real bugs
 
 - **Check**: `kyubi-e2e`'s T1a test
@@ -5409,6 +5494,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, bug
+
+- **Check**: the `gui` tier in CI's `gui-windows`, on a landing (run
+  51268412995); `gui-linux`, on a wider screen, passed.
+- **Change under test**: the composer's emoji button (D411).
+- **What failed**: "the composer is labelled": hint mode had no label
+  for the composer of a narrow panel.
+- **Cause**: the text field had no width left. Read from the code and
+  measured in a view test, not on the runner.
+- **Bug**: B359.
+- **Follow-up**: a view test draws the composer in narrow windows, so
+  that the next button is caught before a landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `e2ee::a_device_that_an_old_answer_made_unverified_heals`, upstream
 
 - **Check**: `kyubi-e2e`'s 27 `e2ee` tests in the cloud container, on
@@ -5555,20 +5654,6 @@ Backfilled on 2026-12-19 (issue 2).
   waits, so it does not depend on the machine's speed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, bug
-
-- **Check**: the `gui` tier in CI's `gui-windows`, on a landing (run
-  51268412995); `gui-linux`, on a wider screen, passed.
-- **Change under test**: the composer's emoji button (D411).
-- **What failed**: "the composer is labelled": hint mode had no label
-  for the composer of a narrow panel.
-- **Cause**: the text field had no width left. Read from the code and
-  measured in a view test, not on the runner.
-- **Bug**: B359.
-- **Follow-up**: a view test draws the composer at every width from 200
-  pixels up, so that the next button is caught before a landing.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
 ### 2026-12-23, the composer's fuzz target after `/spoiler`, slip
 
 - **Check**: `check.yml` on the branch (run 51273976818), before any
@@ -5615,3 +5700,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc of the icons' thickness, slip
+
+- **Check**: `cargo doc` with warnings denied, in the cloud container,
+  before the landing.
+- **Change under test**: `appearance.icon_stroke` (D600).
+- **What failed**: the documentation of the public `Assets` linked to
+  `icon_path`, which is private to the crate.
+- **Cause**: as in the entry of 2026-12-19 for `KeyPool::change_facts`;
+  clippy does not see it.
+- **Bug**: none.
+- **Follow-up**: the name stands there without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_stopped_account_keeps_a_broadcasts_message` under load, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, repeated eight times
+  beside the full suites before a landing; three of the runs failed.
+- **Change under test**: component 91's shell (B186), which added the
+  test.
+- **What failed**: "the actor runs", while the test waited for the
+  answer to its stop.
+- **Cause**: the test read the account's events meanwhile, and an actor
+  that ends closes them a moment before its stop is answered (D233).
+- **Bug**: none.
+- **Follow-up**: the test waits for the answer alone, as the other tests
+  stop an account.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels` leaves a space, bug
+
+- **Check**: end-to-end, the `gui` tier, on demand on CI (run
+  51297210817, Linux), and again in a cloud container.
+- **Change under test**: the polish of the space browser, not landed.
+- **What failed**: `kyubi-ctl do spaces::Leave` got no answer: the app
+  had stopped at "Duplicate a11y node id".
+- **Cause**: a new button in the header shared its ID with the question.
+- **Bug**: B494.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -13,16 +13,21 @@
 //! that they belong together, nor of the other accounts.
 //!
 //! **Ending.** The core's run waits for an outcome of every send, so every
-//! path here ends in one: the queue's report, a queue that is stopped or
-//! held up by an earlier message, reports missed by lagging, and a bound on
-//! the wait. matrix-sdk 0.20.1 keeps a message whose send failed in the
-//! room's queue, and sends it when the queue next runs; a failed send is
-//! therefore taken out of the queue before it is answered, or a retry would
-//! bring the room the message twice.
+//! path here ends in one. matrix-sdk 0.20.1 keeps a message whose send
+//! failed in the room's queue, and sends it when the queue next runs; a
+//! failed send is therefore taken out of the queue before it is answered, or
+//! a retry would bring the room the message twice. Whether a queue takes a
+//! message, and what each report comes to, is the core's
+//! (`kyubi_core::broadcast_queue`, component 91 of
+//! [verification.md](../../../../docs/verification.md)); this file waits,
+//! converts and calls.
 
 use std::time::Duration;
 
 use kyubi_core::attachment::AttachmentPermit;
+use kyubi_core::broadcast_queue::{
+    Admission, End, Failure, Heard, Refusal, Step, Taken, Unsent, Waiting, admit, hear, look,
+};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     CoreGate, RoomPredicate, SendLevel, ServerFacts, ServerRequirement, TransportNeeds, resolve,
@@ -37,7 +42,7 @@ use matrix_sdk::send_queue::{
 use matrix_sdk::{Client, Room};
 use tokio::sync::{broadcast, oneshot};
 
-use super::actor::SendError;
+use super::actor::{Halts, SendError};
 use super::attachments::{self, ReviewedFile};
 use super::facts::{SendType, room_facts_under};
 use super::room_settings::LookupFor;
@@ -137,9 +142,9 @@ pub enum BroadcastError {
     /// Nothing was heard of the message in [`SEND_WAIT`].
     #[error("no answer came")]
     NoAnswer,
-    /// The message failed and could not be taken out of the queue, which
-    /// may still send it.
-    #[error("the message failed and is still queued")]
+    /// The message may still be in the queue, which may still send it: it
+    /// failed and could not be taken out, or its account was told to stop.
+    #[error("the message is still queued")]
     StillQueued,
 }
 
@@ -271,12 +276,15 @@ impl Ready {
     /// `again` starts a stopped one.
     pub(crate) async fn of(room: &Room, again: bool) -> Result<Self, BroadcastError> {
         let queue = room.send_queue();
-        let (waiting, updates) = queue
+        let (held, updates) = queue
             .subscribe()
             .await
             .map_err(|_refused| BroadcastError::Queue)?;
-        if admitted(waiting.iter().any(failed), queue.is_enabled(), again)? {
-            queue.set_enabled(true);
+        match admit(&waiting(&held, None), queue.is_enabled(), again) {
+            Admission::Take => {}
+            Admission::StartAndTake => queue.set_enabled(true),
+            Admission::Refused(Refusal::HeldUp) => return Err(BroadcastError::HeldUp),
+            Admission::Refused(Refusal::Stopped) => return Err(BroadcastError::Stopped),
         }
         Ok(Self { queue, updates })
     }
@@ -340,149 +348,154 @@ pub struct Queued {
 
 impl Queued {
     /// Waits, `wait` at most, until the server has the message or it
-    /// failed. A message that failed is taken out of the queue. Where its
-    /// own failure stopped the queue, the queue is started again: nothing
-    /// that failed is left in it, and later messages of the room would
-    /// otherwise wait behind a stop the user never saw.
+    /// failed. A message that failed is taken out of the queue, which is
+    /// started again where the message's own failure stopped it. Once `stop`
+    /// is given, for an account told to stop, the message is left in its
+    /// queue for the next start (D232).
     ///
     /// # Errors
     ///
-    /// Why the message was not sent.
-    pub async fn outcome(mut self, wait: Duration) -> BroadcastOutcome {
-        let transaction = self.handle.transaction_id().to_owned();
-        let heard = tokio::time::timeout(wait, self.heard(&transaction)).await;
-        let failure = match heard {
-            Ok(Ok(())) => return Ok(()),
-            // It is no longer in the queue.
-            Ok(Err(BroadcastError::Cancelled)) => return Err(BroadcastError::Cancelled),
-            Ok(Err(failure)) => failure,
-            Err(_elapsed) => BroadcastError::NoAnswer,
+    /// Why the message was not sent, or that it may still go.
+    pub async fn outcome(mut self, wait: Duration, stop: &Halts) -> BroadcastOutcome {
+        let unsent = match self.followed(wait, stop).await {
+            Followed::Ended(end) => return told(&end),
+            Followed::TakeOut(unsent) => unsent,
         };
-        let taken = self.handle.abort().await.ok();
-        let (outcome, restart) = ended(failure, taken, self.queue.is_enabled());
-        if restart {
-            self.queue.set_enabled(true);
-        }
-        outcome
+        self.taken_out(unsent, stop).await
     }
 
-    /// Follows the queue's reports until one settles the message.
-    async fn heard(&mut self, transaction: &TransactionId) -> BroadcastOutcome {
-        // Stopped since it was looked at, by a message before this one
-        // whose report came before this queue was listened to.
-        if !self.queue.is_enabled() && self.updates.is_empty() {
-            return Err(BroadcastError::Stopped);
+    /// Takes the message out of its queue, and gives the outcome.
+    async fn taken_out(self, unsent: Unsent, stop: &Halts) -> BroadcastOutcome {
+        let taken = match self.handle.abort().await {
+            Ok(true) => Taken::Out,
+            Ok(false) => Taken::Gone,
+            Err(_refused) => Taken::Refused,
+        };
+        let settled = unsent.settle(taken, !stop.given());
+        if settled.restart {
+            self.queue.set_enabled(true);
         }
+        told(&settled.end)
+    }
+
+    /// Asks the core about each report of the queue, and about what the
+    /// queue holds whenever a report may have been missed, until it says
+    /// what follows. One may have been missed before the message was queued:
+    /// the queue was read before it was listened to.
+    async fn followed(&mut self, wait: Duration, stop: &Halts) -> Followed {
+        let transaction = self.handle.transaction_id().to_owned();
+        let mut elapsed = std::pin::pin!(tokio::time::sleep(wait));
+        let mut owes_a_look = true;
         loop {
-            let settled = match self.updates.recv().await {
-                Ok(update) => settled(&update, transaction),
-                Err(broadcast::error::RecvError::Lagged(_)) => self.missed(transaction).await?,
-                Err(broadcast::error::RecvError::Closed) => Some(Err(BroadcastError::Queue)),
+            let step = tokio::select! {
+                biased;
+                () = stop.wait() => hear(Heard::Stopping),
+                step = self.met(&transaction, &mut owes_a_look) => step,
+                () = &mut elapsed => hear(Heard::Elapsed),
             };
-            if let Some(outcome) = settled {
-                return outcome;
+            // The signal is given before the account's queues are switched
+            // off, so a queue found stopped by that is not a failure's.
+            let step = if stop.given() {
+                hear(Heard::Stopping)
+            } else {
+                step
+            };
+            match step {
+                Step::Wait => {}
+                Step::Ended(end) => return Followed::Ended(end),
+                Step::TakeOut(unsent) => return Followed::TakeOut(unsent),
             }
         }
     }
 
-    /// After missed reports, what the queue itself says of the message, and
-    /// a new place in its reports.
-    async fn missed(
-        &mut self,
-        transaction: &TransactionId,
-    ) -> Result<Option<BroadcastOutcome>, BroadcastError> {
-        let (waiting, updates) = self
-            .queue
-            .subscribe()
-            .await
-            .map_err(|_refused| BroadcastError::Queue)?;
-        self.updates = updates;
-        Ok(standing(&waiting, self.queue.is_enabled(), transaction))
-    }
-}
-
-/// Whether a room's queue takes a message of a broadcast, and if it does,
-/// whether it is started first. `held` is whether a message in it failed
-/// for good, and `again` whether the user asked for the send once more.
-fn admitted(held: bool, enabled: bool, again: bool) -> Result<bool, BroadcastError> {
-    if held {
-        Err(BroadcastError::HeldUp)
-    } else if enabled {
-        Ok(false)
-    } else if again {
-        Ok(true)
-    } else {
-        Err(BroadcastError::Stopped)
-    }
-}
-
-/// What a send that failed with `failure` comes to, and whether the queue
-/// is started again. `taken` is whether the message was still in the queue
-/// and was taken out of it, or none where the store refused.
-fn ended(failure: BroadcastError, taken: Option<bool>, enabled: bool) -> (BroadcastOutcome, bool) {
-    match taken {
-        // The queue no longer has it: the server took it after all.
-        Some(false) => (Ok(()), false),
-        Some(true) => {
-            let restart = matches!(failure, BroadcastError::NotSent) && !enabled;
-            (Err(failure), restart)
+    /// The next step: a look at the queue where one is owed and no report
+    /// waits to be read, and else the next report. Cancel safe.
+    async fn met(&mut self, transaction: &TransactionId, owes_a_look: &mut bool) -> Step {
+        if *owes_a_look && self.updates.is_empty() {
+            let (step, pending) = self.looked(transaction).await;
+            *owes_a_look = pending;
+            return step;
         }
-        None => (Err(BroadcastError::StillQueued), false),
+        match self.updates.recv().await {
+            Ok(update) => hear(heard(&update, transaction, self.queue.is_enabled())),
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                *owes_a_look = true;
+                Step::Wait
+            }
+            Err(broadcast::error::RecvError::Closed) => hear(Heard::Lost),
+        }
+    }
+
+    /// Reads the queue, then whether it runs, then whether a report came
+    /// meanwhile, and asks the core. With whether one did: the look is then
+    /// still owed.
+    async fn looked(&self, transaction: &TransactionId) -> (Step, bool) {
+        let Ok((held, _updates)) = self.queue.subscribe().await else {
+            return (hear(Heard::Lost), false);
+        };
+        let held = waiting(&held, Some(transaction));
+        let enabled = self.queue.is_enabled();
+        let pending = !self.updates.is_empty();
+        (look(&held, enabled, pending), pending)
     }
 }
 
-/// Whether a message in the queue failed for good and holds up the queue.
-fn failed(echo: &LocalEcho) -> bool {
-    match &echo.content {
-        LocalEchoContent::Event { send_error, .. }
-        | LocalEchoContent::Redaction { send_error, .. } => send_error.is_some(),
-        LocalEchoContent::React { .. } => false,
-    }
+/// What ended the wait for a message: the core's [`Step`] without the wait.
+enum Followed {
+    Ended(End),
+    TakeOut(Unsent),
 }
 
-/// What one report of the room's queue settles about the message queued as
-/// `transaction`; `None` while it says nothing about it. A failure of
-/// another message stops the queue or holds it up, so this one would wait
-/// for as long as that lasts.
-fn settled(update: &RoomSendQueueUpdate, transaction: &TransactionId) -> Option<BroadcastOutcome> {
-    let ours = |id: &OwnedTransactionId| &**id == transaction;
+/// The messages a queue holds, as the core reads them. `own` is the
+/// transaction of the message asked about, or none before it is queued.
+fn waiting(held: &[LocalEcho], own: Option<&TransactionId>) -> Vec<Waiting> {
+    held.iter()
+        .map(|echo| Waiting {
+            own: own.is_some_and(|own| &*echo.transaction_id == own),
+            failed: match &echo.content {
+                LocalEchoContent::Event { send_error, .. }
+                | LocalEchoContent::Redaction { send_error, .. } => send_error.is_some(),
+                LocalEchoContent::React { .. } => false,
+            },
+        })
+        .collect()
+}
+
+/// One report of the queue as the core reads it, for the message queued as
+/// `transaction`. `enabled` is whether the queue runs now.
+fn heard(update: &RoomSendQueueUpdate, transaction: &TransactionId, enabled: bool) -> Heard {
+    let own = |id: &OwnedTransactionId| &**id == transaction;
     match update {
-        RoomSendQueueUpdate::SentEvent { transaction_id, .. } if ours(transaction_id) => {
-            Some(Ok(()))
-        }
-        RoomSendQueueUpdate::CancelledLocalEvent { transaction_id } if ours(transaction_id) => {
-            Some(Err(BroadcastError::Cancelled))
-        }
-        RoomSendQueueUpdate::SendError { transaction_id, .. } if ours(transaction_id) => {
-            Some(Err(BroadcastError::NotSent))
-        }
-        RoomSendQueueUpdate::SendError { .. } => Some(Err(BroadcastError::HeldUp)),
-        _ => None,
+        RoomSendQueueUpdate::SentEvent { transaction_id, .. } => Heard::Sent {
+            own: own(transaction_id),
+        },
+        RoomSendQueueUpdate::CancelledLocalEvent { transaction_id } => Heard::Cancelled {
+            own: own(transaction_id),
+        },
+        RoomSendQueueUpdate::SendError { transaction_id, .. } => Heard::Failed {
+            own: own(transaction_id),
+            enabled,
+        },
+        RoomSendQueueUpdate::NewLocalEvent(_)
+        | RoomSendQueueUpdate::ReplacedLocalEvent { .. }
+        | RoomSendQueueUpdate::RetryEvent { .. }
+        | RoomSendQueueUpdate::MediaUpload { .. } => Heard::Other,
     }
 }
 
-/// What the queue's contents settle about the message queued as
-/// `transaction`, where reports were missed. One the queue no longer holds
-/// has been sent.
-fn standing(
-    waiting: &[LocalEcho],
-    enabled: bool,
-    transaction: &TransactionId,
-) -> Option<BroadcastOutcome> {
-    let Some(own) = waiting
-        .iter()
-        .find(|echo| &*echo.transaction_id == transaction)
-    else {
-        return Some(Ok(()));
-    };
-    if failed(own) {
-        Some(Err(BroadcastError::NotSent))
-    } else if waiting.iter().any(failed) {
-        Some(Err(BroadcastError::HeldUp))
-    } else if enabled {
-        None
-    } else {
-        Some(Err(BroadcastError::Stopped))
+/// An end as a [`BroadcastSend`] is answered with it.
+fn told(end: &End) -> BroadcastOutcome {
+    match end {
+        End::Sent => Ok(()),
+        End::Cancelled => Err(BroadcastError::Cancelled),
+        End::StillQueued => Err(BroadcastError::StillQueued),
+        End::Failed(removed) => Err(match removed.why() {
+            Failure::NotSent => BroadcastError::NotSent,
+            Failure::HeldUp => BroadcastError::HeldUp,
+            Failure::Stopped => BroadcastError::Stopped,
+            Failure::Lost => BroadcastError::Queue,
+            Failure::NoAnswer => BroadcastError::NoAnswer,
+        }),
     }
 }
 
@@ -496,7 +509,89 @@ pub fn reply<T>() -> (oneshot::Sender<T>, oneshot::Receiver<T>) {
 mod tests {
     use std::time::Duration;
 
-    use super::{BroadcastError, SEND_WAIT, admitted, ended, file_wait};
+    use matrix_sdk::Room;
+    use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
+    use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+    use matrix_sdk::ruma::{event_id, room_id};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use serde_json::json;
+
+    use super::{BroadcastError, End, Followed, Halts, Queued, Ready, SEND_WAIT, Step, file_wait};
+
+    fn text(body: &str) -> AnyMessageLikeEventContent {
+        AnyMessageLikeEventContent::RoomMessage(RoomMessageEventContent::text_plain(body))
+    }
+
+    /// A joined room on `server`, which takes what it is sent if `takes`,
+    /// and else answers "too many requests"; and a message in its queue.
+    async fn queued(server: &MatrixMockServer, takes: bool) -> (Room, Queued) {
+        let client = server.client_builder().build().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        let send = server.mock_room_send();
+        let mock = if takes {
+            send.ok(event_id!("$sent:hs.test"))
+        } else {
+            send.respond_with_code_and_json(
+                429,
+                json!({ "errcode": "M_LIMIT_EXCEEDED", "error": "slow", "retry_after_ms": 10 }),
+            )
+        };
+        mock.mount().await;
+        let room = server
+            .sync_joined_room(&client, room_id!("!den:hs.test"))
+            .await;
+        let ready = Ready::of(&room, false).await.expect("the queue runs");
+        let handle = ready.queue.send(text("hello")).await.expect("queued");
+        (room, ready.queued(handle))
+    }
+
+    /// Whether the account stops is read again when the message has been
+    /// taken out: its queue, which its own failure stopped, is started
+    /// again for a running account alone (BQ-5, B186).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_while_a_message_is_taken_out_starts_no_queue() {
+        for stops in [false, true] {
+            let server = MatrixMockServer::new().await;
+            let (room, mut queued) = queued(&server, false).await;
+            let stop = Halts::default();
+            let Followed::TakeOut(unsent) = queued.followed(SEND_WAIT, &stop).await else {
+                panic!("the send failed");
+            };
+            assert!(!room.send_queue().is_enabled(), "its failure stopped it");
+            if stops {
+                stop.own.give();
+            }
+            let told = queued.taken_out(unsent, &stop).await;
+            assert!(matches!(told, Err(BroadcastError::NotSent)), "{told:?}");
+            assert_eq!(room.send_queue().is_enabled(), !stops);
+        }
+    }
+
+    /// Missed reports call for a look at the queue, and so does the moment
+    /// before the message was queued: here nobody tells the wait that the
+    /// message was sent, and the queue no longer holds it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_look_finds_what_no_report_told() {
+        let server = MatrixMockServer::new().await;
+        let (room, mut queued) = queued(&server, true).await;
+        let queue = room.send_queue();
+        while !queue.subscribe().await.expect("the queue").0.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        queue.set_enabled(false);
+        for n in 0..40 {
+            let _handle = queue.send(text(&format!("later {n}"))).await;
+        }
+        let transaction = queued.handle.transaction_id().to_owned();
+        let mut owes_a_look = false;
+        let step = queued.met(&transaction, &mut owes_a_look).await;
+        assert!(matches!(step, Step::Wait));
+        assert!(owes_a_look, "reports were missed");
+
+        queued.updates = queued.updates.resubscribe();
+        let ended = queued.followed(SEND_WAIT, &Halts::default()).await;
+        assert!(matches!(ended, Followed::Ended(End::Sent)));
+    }
 
     /// A file's wait is longer than all the tries the SDK gives its upload,
     /// whatever its size.
@@ -506,43 +601,5 @@ mod tests {
         assert_eq!(file_wait(0), minutes(15) + SEND_WAIT);
         assert_eq!(file_wait(75_000_000), minutes(30) + SEND_WAIT);
         assert!(file_wait(usize::MAX) >= file_wait(75_000_000));
-    }
-
-    /// A held-up queue is refused even when the user asks again, and a
-    /// stopped one is started only then.
-    #[test]
-    fn a_queue_is_started_only_by_the_user() {
-        for (enabled, again) in [(false, false), (false, true), (true, false), (true, true)] {
-            let held = admitted(true, enabled, again);
-            assert!(matches!(held, Err(BroadcastError::HeldUp)));
-        }
-        assert!(matches!(admitted(false, true, false), Ok(false)));
-        assert!(matches!(admitted(false, true, true), Ok(false)));
-        assert!(matches!(admitted(false, false, true), Ok(true)));
-        let stopped = admitted(false, false, false);
-        assert!(matches!(stopped, Err(BroadcastError::Stopped)));
-    }
-
-    /// A message the store would not give back is reported as still queued,
-    /// and its queue is left as it is. A queue is started again only after
-    /// its own message stopped it.
-    #[test]
-    fn a_failed_send_says_what_became_of_its_message() {
-        let stuck = ended(BroadcastError::NotSent, None, false);
-        assert!(matches!(stuck, (Err(BroadcastError::StillQueued), false)));
-        let late = ended(BroadcastError::NoAnswer, None, true);
-        assert!(matches!(late, (Err(BroadcastError::StillQueued), false)));
-        assert!(matches!(
-            ended(BroadcastError::NoAnswer, Some(false), true),
-            (Ok(()), false)
-        ));
-        assert!(matches!(
-            ended(BroadcastError::NotSent, Some(true), false),
-            (Err(BroadcastError::NotSent), true)
-        ));
-        assert!(matches!(
-            ended(BroadcastError::HeldUp, Some(true), false),
-            (Err(BroadcastError::HeldUp), false)
-        ));
     }
 }

@@ -899,3 +899,33 @@ fn it_works_by_mouse_alone(cx: &mut TestAppContext) {
     });
     assert!(writing, "the room is ready to type in");
 }
+
+/// The room of the selected row can be muted from the inbox, a message's
+/// as well as a room's own. An invitation's cannot: it is not joined.
+#[gpui::test]
+fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let mut invited = room(4, "book club", 0, 0);
+    invited.membership = Membership::Invited;
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0), invited]);
+    arrive(&workspace, cx, 0, message(1, 10, "first"));
+    let titled = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("space q m");
+        cx.run_until_parked();
+        let open = cx.update(|_, cx| workspace.read(cx).quiet_snap(cx).dialog);
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        open.map(|dialog| dialog.title)
+    };
+
+    cx.simulate_keystrokes("g g");
+    assert_eq!(titled(cx), None);
+    let refused = "Refused: you have not joined this room";
+    assert_eq!(status(&workspace, cx).as_deref(), Some(refused));
+    for row in ["the room's", "the message's"] {
+        cx.simulate_keystrokes("j");
+        assert_eq!(titled(cx).as_deref(), Some("Mute general"), "{row}");
+    }
+}

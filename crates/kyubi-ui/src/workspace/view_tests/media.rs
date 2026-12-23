@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{
-    Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    point, px,
+    Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
@@ -607,24 +607,72 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
     );
 }
 
+/// Gives row `key` a preview of `width` by `height` pixels.
+fn preview(shown: &mut Shown<'_>, key: u64, width: u32, height: u32) {
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let place = (0, RoomKey(1), PreviewKey(key));
+        ws.previews.answered(place, pixels(width, height), 0);
+        cx.notify();
+    });
+}
+
+/// From the first frame of the viewer on, an image stands in its place: the
+/// preview until the image itself can be drawn, over the same part of the
+/// window, and no frame without either (B246). So it is when the viewer goes
+/// on to another image, whose preview no row has drawn.
+#[gpui::test]
+fn no_frame_is_without_an_image(cx: &mut TestAppContext) {
+    use crate::picture::painted;
+    /// The viewer's image in the frame drawn now.
+    fn frame(shown: &mut Shown<'_>) -> (Bounds<Pixels>, i32) {
+        painted::take();
+        draw(shown.cx);
+        let stage = shown
+            .cx
+            .debug_bounds("media-viewer-stage")
+            .expect("the stage is drawn");
+        // The rows' own previews are painted too, under the viewer.
+        let (at, size) = painted::take()
+            .pop()
+            .expect("the frame has an image in the viewer");
+        assert!((at.center().x - stage.center().x).abs() <= px(1.));
+        assert!((at.center().y - stage.center().y).abs() <= px(1.));
+        (at, size.width.0)
+    }
+
+    let mut shown = shown(cx, 3);
+    preview(&mut shown, 3, 40, 20);
+    preview(&mut shown, 7, 40, 20);
+    shown.settle();
+    for key in ["o", "right"] {
+        shown.cx.simulate_keystrokes(key);
+        let (place, wide) = frame(&mut shown);
+        assert_eq!(wide, 40, "the preview, in its own pixels");
+        // The test window has two device pixels for each of its own.
+        assert_eq!(place.size, size(px(200.), px(100.)), "as it was declared");
+        let (_, done) = {
+            let mut asked = shown.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.images.pop().expect("an image was asked for")
+        };
+        done.send(pixels(400, 200)).expect("the viewer waits");
+        // One task at a time, as frames may fall between any two.
+        let mut widths = Vec::new();
+        while shown.cx.executor().tick() {
+            let (at, wide) = frame(&mut shown);
+            assert_eq!(at, place, "nothing moves");
+            widths.push(wide);
+        }
+        assert_eq!(widths.last(), Some(&400), "the image itself: {widths:?}");
+        assert!(widths.is_sorted(), "{widths:?}");
+    }
+}
+
 /// A click on the preview that stands in for the image does nothing, and
 /// neither does the second of the double click that opened the viewer.
 #[gpui::test]
 fn a_click_while_it_loads_keeps_the_viewer(cx: &mut TestAppContext) {
     let mut shown = shown(cx, 3);
-    shown.workspace.update(shown.cx, |ws, cx| {
-        let pixels = PreviewPixels {
-            width: 40,
-            height: 20,
-            rgba: vec![200; 3200],
-        };
-        ws.previews.answered(
-            (0, RoomKey(1), PreviewKey(3)),
-            PreviewAnswer::Loaded(pixels),
-            0,
-        );
-        cx.notify();
-    });
+    preview(&mut shown, 3, 40, 20);
     shown.keys("o");
     let stage = shown
         .cx
