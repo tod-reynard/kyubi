@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The messages between kyubi and the decoding process (D850), in both
+//! directions, all numbers little-endian.
+//!
+//! The process says what it is and what it could still reach ([`Hello`]),
+//! once. After that kyubi sends a [`Question`] and the file's bytes, and the
+//! process sends a [`Head`] and, for a picture, its pixels. Answers come in
+//! any order. `kyubi_core::decoding::PROTOCOL` counts the versions.
+//!
+//! What kyubi reads here a hostile process wrote. It reads fixed sizes, and
+//! no pixels before the core has said how many may follow.
+
+use std::io::{self, Read, Write};
+
+use image::RgbaImage;
+use kyubi_core::decoding::{Bound, PROTOCOL, ProcessReport, Request};
+use kyubi_platform::Reach;
+
+/// What a picture is wanted for: which limits it is decoded under, and which
+/// of its sides the asked one bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An avatar, whose shorter side is bound (`kyubi_media::avatar`).
+    Avatar,
+    /// A module's thumbnail, whose shorter side is bound
+    /// (`kyubi_media::sized::picture`).
+    Thumbnail,
+    /// A message's image, whose longer side is bound
+    /// (`kyubi_media::sized::preview`).
+    Preview,
+}
+
+impl Kind {
+    /// The core's bound for a picture of this kind at `side`.
+    #[must_use]
+    pub const fn bound(self, side: u32) -> Bound {
+        match self {
+            Self::Avatar | Self::Thumbnail => Bound::Shorter(side),
+            Self::Preview => Bound::Longer(side),
+        }
+    }
+
+    const fn to_byte(self) -> u8 {
+        match self {
+            Self::Avatar => 1,
+            Self::Thumbnail => 2,
+            Self::Preview => 3,
+        }
+    }
+
+    const fn of_byte(byte: u8) -> Option<Self> {
+        match byte {
+            1 => Some(Self::Avatar),
+            2 => Some(Self::Thumbnail),
+            3 => Some(Self::Preview),
+            _ => None,
+        }
+    }
+}
+
+/// The process's first message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hello {
+    /// The version of the messages it speaks.
+    pub protocol: u32,
+    /// What it could reach, one bit each. Every other bit must be clear.
+    pub reached: u8,
+}
+
+impl Hello {
+    /// What this process says of itself.
+    #[must_use]
+    pub fn of(reach: Reach) -> Self {
+        let bits = [
+            reach.reads_files,
+            reach.writes_files,
+            reach.network,
+            reach.programs,
+            reach.parent,
+            reach.new_code,
+        ];
+        let reached = bits
+            .iter()
+            .enumerate()
+            .fold(0, |all, (at, &bit)| all | (u8::from(bit) << at));
+        Self {
+            protocol: PROTOCOL,
+            reached,
+        }
+    }
+
+    /// The core's form of it. A bit nobody defined counts as every one: the
+    /// process means something kyubi doesn't know.
+    #[must_use]
+    pub fn report(self) -> ProcessReport {
+        let unknown = self.reached >> 6 != 0;
+        let bit = |at: u8| unknown || self.reached >> at & 1 == 1;
+        ProcessReport {
+            protocol: self.protocol,
+            reads_files: bit(0),
+            writes_files: bit(1),
+            network: bit(2),
+            programs: bit(3),
+            parent: bit(4),
+            new_code: bit(5),
+        }
+    }
+
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        out.write_all(&self.protocol.to_le_bytes())?;
+        out.write_all(&[self.reached])?;
+        out.flush()
+    }
+
+    /// Reads it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends first.
+    pub fn read(from: &mut impl Read) -> io::Result<Self> {
+        Ok(Self {
+            protocol: u32::from_le_bytes(array(from)?),
+            reached: u8::from_le_bytes(array(from)?),
+        })
+    }
+}
+
+/// What is sent before a file's bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Question {
+    /// Names the question in its answer.
+    pub id: u64,
+    /// What the picture is for.
+    pub kind: Kind,
+    /// The side it is bound by.
+    pub side: u32,
+    /// How many bytes follow.
+    pub bytes: u64,
+}
+
+impl Question {
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        let mut head = Vec::with_capacity(21);
+        head.extend_from_slice(&self.id.to_le_bytes());
+        head.push(self.kind.to_byte());
+        head.extend_from_slice(&self.side.to_le_bytes());
+        head.extend_from_slice(&self.bytes.to_le_bytes());
+        out.write_all(&head)
+    }
+
+    /// Reads it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends first, or the kind is none.
+    pub fn read(from: &mut impl Read) -> io::Result<Self> {
+        let id = u64::from_le_bytes(array(from)?);
+        let [kind] = array(from)?;
+        Ok(Self {
+            id,
+            kind: Kind::of_byte(kind).ok_or(io::ErrorKind::InvalidData)?,
+            side: u32::from_le_bytes(array(from)?),
+            bytes: u64::from_le_bytes(array(from)?),
+        })
+    }
+}
+
+/// The status byte of a picture.
+const PICTURE: u8 = 0;
+/// The status byte of a file that is no picture kyubi shows.
+const REFUSED: u8 = 1;
+
+/// The start of an answer: whose it is, and the size of the picture whose
+/// pixels follow, or none for a file that was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Head {
+    /// The question's.
+    pub id: u64,
+    /// The picture's width and height.
+    pub size: Option<(u32, u32)>,
+}
+
+impl Head {
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        let (status, (width, height)) = match self.size {
+            Some(size) => (PICTURE, size),
+            None => (REFUSED, (0, 0)),
+        };
+        let mut head = Vec::with_capacity(17);
+        head.extend_from_slice(&self.id.to_le_bytes());
+        head.push(status);
+        head.extend_from_slice(&width.to_le_bytes());
+        head.extend_from_slice(&height.to_le_bytes());
+        out.write_all(&head)
+    }
+
+    /// Reads it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends first, or the answer is neither a picture nor a
+    /// refusal.
+    pub fn read(from: &mut impl Read) -> io::Result<Self> {
+        let id = u64::from_le_bytes(array(from)?);
+        let [status] = array(from)?;
+        let size = (
+            u32::from_le_bytes(array(from)?),
+            u32::from_le_bytes(array(from)?),
+        );
+        let size = match (status, size) {
+            (PICTURE, size) => Some(size),
+            (REFUSED, (0, 0)) => None,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        };
+        Ok(Self { id, size })
+    }
+}
+
+/// Reads the pixels of a picture of `width` by `height`, if that size may
+/// answer `request`. Makes no room for them before the core has agreed.
+///
+/// # Errors
+///
+/// When the size does not fit the question, there is no memory for it, or
+/// the pipe ends before the last pixel.
+pub fn read_pixels(
+    from: &mut impl Read,
+    request: &Request,
+    width: u32,
+    height: u32,
+) -> io::Result<RgbaImage> {
+    let bytes = request
+        .answer_bytes(width, height)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let len = usize::try_from(bytes).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(len)
+        .map_err(|_none| io::ErrorKind::OutOfMemory)?;
+    from.take(bytes).read_to_end(&mut pixels)?;
+    if pixels.len() != len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    RgbaImage::from_raw(width, height, pixels).ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+fn array<const N: usize>(from: &mut impl Read) -> io::Result<[u8; N]> {
+    let mut bytes = [0; N];
+    from.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::decoding::{ProcessReport, Starts, started};
+    use kyubi_platform::Reach;
+
+    use super::{Head, Hello, Kind, Question};
+
+    type Says = fn(&ProcessReport) -> bool;
+
+    #[test]
+    fn a_question_and_an_answer_are_read_as_they_were_written() {
+        for kind in [Kind::Avatar, Kind::Thumbnail, Kind::Preview] {
+            let question = Question {
+                id: 7,
+                kind,
+                side: 640,
+                bytes: 1 << 33,
+            };
+            let mut sent = Vec::new();
+            question.write(&mut sent).expect("a Vec takes it");
+            assert_eq!(Question::read(&mut &*sent).expect("whole"), question);
+            Question::read(&mut &sent[..sent.len() - 1]).expect_err("cut short");
+        }
+        for size in [Some((3, 4)), None] {
+            let head = Head { id: u64::MAX, size };
+            let mut sent = Vec::new();
+            head.write(&mut sent).expect("a Vec takes it");
+            assert_eq!(Head::read(&mut &*sent).expect("whole"), head);
+        }
+    }
+
+    #[test]
+    fn an_answer_that_is_neither_picture_nor_refusal_is_none() {
+        let mut sent = Vec::new();
+        Head { id: 1, size: None }
+            .write(&mut sent)
+            .expect("a Vec takes it");
+        let mut other = sent.clone();
+        other[8] = 2;
+        Head::read(&mut &*other).expect_err("no such answer");
+        sent[9] = 1;
+        Head::read(&mut &*sent).expect_err("a refusal has no size");
+    }
+
+    /// Each thing a process can reach reaches the core as itself, and what
+    /// kyubi doesn't know as all of them.
+    #[test]
+    fn the_report_says_what_the_process_reached() {
+        let none = Reach::default();
+        let each: [(Reach, Says); 6] = [
+            (
+                Reach {
+                    reads_files: true,
+                    ..none
+                },
+                |r| r.reads_files,
+            ),
+            (
+                Reach {
+                    writes_files: true,
+                    ..none
+                },
+                |r| r.writes_files,
+            ),
+            (
+                Reach {
+                    network: true,
+                    ..none
+                },
+                |r| r.network,
+            ),
+            (
+                Reach {
+                    programs: true,
+                    ..none
+                },
+                |r| r.programs,
+            ),
+            (
+                Reach {
+                    parent: true,
+                    ..none
+                },
+                |r| r.parent,
+            ),
+            (
+                Reach {
+                    new_code: true,
+                    ..none
+                },
+                |r| r.new_code,
+            ),
+        ];
+        for (at, (reach, says)) in each.iter().enumerate() {
+            let hello = Hello::of(*reach);
+            assert_eq!(hello.reached, 1 << at);
+            assert!(says(&hello.report()));
+            let others = each.iter().filter(|(_, says)| says(&hello.report()));
+            assert_eq!(others.count(), 1);
+        }
+        let mut sent = Vec::new();
+        Hello::of(none).write(&mut sent).expect("a Vec takes it");
+        let hello = Hello::read(&mut &*sent).expect("whole");
+        assert!(each.iter().all(|(_, says)| !says(&hello.report())));
+        for reached in [0x40, 0x80] {
+            let unknown = Hello { reached, ..hello }.report();
+            assert!(each.iter().all(|(_, says)| says(&unknown)));
+            let (_, permit) = started(Starts::none(), Some(unknown), 0);
+            permit.map(drop).expect_err("it is handed nothing");
+        }
+    }
+}

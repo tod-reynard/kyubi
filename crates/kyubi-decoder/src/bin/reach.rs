@@ -49,10 +49,13 @@ fn main() -> ExitCode {
 
     let (go, started) = mpsc::channel::<()>();
     let theirs = attempts.clone();
+    let (up, running) = mpsc::channel::<()>();
     let earlier = std::thread::spawn(move || {
+        let _up = up.send(());
         let _go = started.recv();
         reach(&theirs)
     });
+    let _runs = running.recv();
     if mode == "confined"
         && let Err(e) = confine_self(memory)
     {

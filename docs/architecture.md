@@ -10414,7 +10414,8 @@ Linux and macOS (D841). This record says how, for every kind of media.
   open the process that started it and make memory into code. It reports
   what worked. Only if nothing did does the core give the permit that a
   picture is handed over under ([verification.md](verification.md),
-  component 153).
+  component 153). Its threads run before it is confined, since a system
+  may refuse what the C library does at a thread's start (B860).
 
 - **What it answers is hostile too.** An answer is a size and pixels,
   never a file that something else would decode. The core says which

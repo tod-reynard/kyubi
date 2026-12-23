@@ -5629,6 +5629,20 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] Decode every received picture in the decoding process (D841,
+      [D850](docs/architecture.md#decision-records)). `kyubi-decoder`
+      and kyubi's side of it exist and are tested on Linux (2026-12-23);
+      nothing in the app uses them yet, and the bodies in
+      `kyubi-core::decoding` are not proved. What is left: the proof of
+      component 153; one `Decoder` for each profile, asked by avatars,
+      message previews, the viewer and module thumbnails, with no
+      decoding of received files in the main process; the program beside
+      `kyubi` in every package, in `scripts/app-install.py` and in what
+      `kyubi-ctl` copies; a fuzz target for what kyubi reads of it; the
+      confinement test on macOS, which has not run. Done when a test
+      finds no other caller of the decoders on received bytes and the
+      confinement test has passed on all three systems.
+
 - [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
       component 153;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

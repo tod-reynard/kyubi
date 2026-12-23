@@ -3,4 +3,7 @@
 
 //! The crate's integration tests in one binary, one module per file.
 
+mod client;
 mod confinement;
+mod log_events;
+mod pictures;

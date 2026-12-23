@@ -98,7 +98,10 @@ pub fn spawn_confined(
 
 /// The confined process's own half: gives up what it still could reach,
 /// for every thread it has. It can start no thread afterwards, so it starts
-/// them first, and it must have read nothing yet. It may take `memory` bytes.
+/// them first and waits until each has run a line of its own: what the C
+/// library does at a thread's start is refused by then too, and glibc ends
+/// the process for it (B860). It must have read nothing yet. It may take
+/// `memory` bytes.
 ///
 /// # Errors
 ///

@@ -4964,7 +4964,12 @@ dependencies = [
 name = "kyubi-decoder"
 version = "0.0.0"
 dependencies = [
+ "image",
+ "kyubi-core",
+ "kyubi-media",
  "kyubi-platform",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

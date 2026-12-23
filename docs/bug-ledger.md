@@ -8144,3 +8144,23 @@ found is answered under I or V, which would have come before it.
   and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
   `crates/kyubi/tests/faces.rs`, on Windows.
 - **Fixed by**: this entry's commit (D640).
+
+### B860. 2026-12-23, the decoding process crashes on Linux when files come at once
+
+- **Found by**: `everyone_who_asks_gets_their_own` in
+  `crates/kyubi-decoder/tests/it/pictures.rs`, on its first run. Nothing
+  had landed.
+- **Where**: `kyubi-decoder`'s start and `kyubi-platform`'s
+  `confine_self`, unverified shell.
+- **What goes wrong**: a thread that was started but had not run yet
+  when the process confined itself then makes a system call the filter
+  refuses (`rseq`, in glibc 2.39), and glibc ends the process. 33 of 80
+  processes that were sent twelve files at once died this way.
+- **Since**: the commit before this entry's, on the same branch.
+- **Would have caught it first**: this test, or any that starts the
+  process often under load. No check in place looks for a race with the
+  C library.
+- **Regression test**: the same test. By hand, 160 processes under the
+  same load all answered after the fix.
+- **Fixed by**: this entry's commit: the threads say that they run
+  before the process is confined.
