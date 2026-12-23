@@ -1033,8 +1033,7 @@ pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Option<Naming<'
         },
         way matches Some(Naming::Hash(bytes)) ==> {
             &&& sources.hash is Some
-            &&& forall|i: int|
-                0 <= i < 8 ==> #[trigger] bytes@[i] == sources.hash->Some_0@[i]
+            &&& forall|i: int| 0 <= i < 8 ==> #[trigger] bytes@[i] == sources.hash->Some_0@[i]
         },
         way matches Some(Naming::Original(original)) ==> original@ == sources.original@,
         way is None <==> (mode is Random && sources.drawn is None) || (mode is Hash

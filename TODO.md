@@ -9661,7 +9661,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       review control ship with view tests, and a unit test checks the
       digest reflects stripped output bytes rather than raw input bytes.
 
-- [ ] The property test of the ways of naming a file (AT-42 to AT-45,
+- [ ] The property test of the ways of naming a file (AT-42 to AT-46,
       and AT-2, AT-4 and AT-7 with them;
       [verification.md §17](docs/verification.md#17-attachment-decisions),
       [D77, D583](docs/architecture.md#decision-records)). *Problem:*
@@ -9671,13 +9671,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       an agent of neither Verus role that has read D583 and
       privacy-and-security.md's "Names that differ", and not the
       specification functions: names compared with what the standard
-      library's formatting gives for random bytes and for real SHA-256
-      digests, under every sniffed type and none; original names seeded
-      with dates, languages and counters that never reach `body`,
-      `filename` or a permit in the other three ways; a list of modes
-      built through a `match` without a wildcard. *Done when:* they pass
-      on the proved bodies and section 17's row in
-      *Property tests in the shell* names them.
+      library's formatting gives for random bytes and for the first
+      eight bytes of real SHA-256 digests, given whole, under every
+      sniffed type and none; every mode with each source there and
+      absent, where a name is missing exactly when the mode's own source
+      is; original names seeded with dates, languages and counters that
+      never reach `body`, `filename` or a permit in the other three
+      ways; a list of modes built through a `match` without a wildcard.
+      *Done when:* they pass on the proved bodies and section 17's row
+      in *Property tests in the shell* names them.
 
 - [ ] Unified privacy dashboard and same-homeserver startup deferral
       ([plan](docs/plans/privacy-dashboard.md),
