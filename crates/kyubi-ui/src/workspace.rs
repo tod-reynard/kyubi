@@ -264,6 +264,7 @@ mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
+mod thread_reactions;
 mod thread_rows;
 mod threads;
 mod threads_view;
@@ -3157,6 +3158,9 @@ impl Workspace {
                     "ThreadPanel send_confirming"
                 }
                 PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
+                PanelKind::Thread(..) if self.card_open(panel.raw()) => {
+                    "ThreadPanel reactions_open"
+                }
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",

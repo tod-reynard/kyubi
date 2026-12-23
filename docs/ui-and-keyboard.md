@@ -2956,9 +2956,10 @@ asks the same way (2026-12-05): its `AlertDialog` is
 `kyubi.panel.thread.<p>.send_confirm`, the keys are bound in
 `ThreadPanel && send_confirming && !Input`, its draft stays until the
 reply is queued, and its snapshot's `send_as` names `thread_reply`. A
-reply the actor refuses because the thread's root is one the key pool
-shows from another account's keys (KS-24), from a thread panel opened
-other than from the root's row, waits behind the same dialog
+reaction to a thread's message waits there too, as `react` (2026-12-23,
+D614). A reply the actor refuses because the thread's root is one the
+key pool shows from another account's keys (KS-24), from a thread panel
+opened other than from the root's row, waits behind the same dialog
 (2026-12-13): its text names the account whose keys decrypted the root
 and the one replying (D46), `send_as::Confirm` sends that reply again
 confirmed, the next reply asks again, and the snapshot's `send_as` names
@@ -3147,6 +3148,7 @@ hosted by `kyubi-ui`.
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
 | `.` | the menu of the selected message | yes |
+| `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
 | `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
@@ -5201,14 +5203,17 @@ people who sent it ([D267](architecture.md#decision-records)); `g +`
 (`timeline::ShowReactions`) shows the same of every reaction to the
 selected message, in a card between the rows and the composer. Both name
 the emoji and give its short codes above the people
-([D514](architecture.md#decision-records)).
+([D514](architecture.md#decision-records)). A thread panel's messages
+have both, and the card of a message's emoji (`g e`) too (built
+2026-12-23, [D614](architecture.md#decision-records)).
 
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
   as "👍 3: you, Mika and Ren". The card is
-  `kyubi.panel.timeline.<p>.reacted`, a `Group`, with a `List` of the
-  same labels.
+  `kyubi.panel.timeline.<p>.reacted`, in a thread panel
+  `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
+  labels.
 - While the card is open the panel's key context has `reactions_open`,
   and the rows keep their keys.
 
@@ -6570,8 +6575,10 @@ above, with the gaps listed below. The roles in use:
   (`event::SelectRow { row }`). The spaces and threads modules' actions
   carry no arguments, so the selects of their views are the host's. Each
   selects what its view lists, as `j` and `k` move the selection, and
-  refuses in the status line what it does not list; a space browser's
-  row is not selected while the leave question waits. The drift test's
+  refuses in the status line what it does not list (since 2026-12-23 a
+  timeline or thread panel then has no message selected, so that what
+  follows never acts on the one selected before); a space browser's row
+  is not selected while the leave question waits. The drift test's
   exception lines name the relative moves the keyboard reaches the same
   selection through for the members view, the pinned list and the event
   panel (`event::SelectNextRow` and `SelectPrevRow`, since 2026-12-13):
