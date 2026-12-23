@@ -7982,3 +7982,43 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
             .finish()
     }
 }
+
+// Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
+// a room, a state key or a name.
+impl fmt::Debug for crate::image_packs::PackSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackSeen")
+            .field("room", &self.room)
+            .field("key", &self.key)
+            .field("place", &self.place)
+            .field("older", &self.older)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PackUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackUse")
+            .field("emoji", &self.emoji)
+            .field("stickers", &self.stickers)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PictureName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Title { from, to } => f
+                .debug_struct("Title")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Alt { from, to } => f
+                .debug_struct("Alt")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Unnamed => f.write_str("Unnamed"),
+        }
+    }
+}

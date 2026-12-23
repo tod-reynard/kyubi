@@ -5526,6 +5526,16 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] The property test of image packs
+      ([verification.md](docs/verification.md#118-image-packs)), by
+      neither Verus role and by an agent that has not read
+      `image_packs`' specification functions (D77). `pack_list`,
+      `image_use`, `picture_name` and `packs_due` are specified and have
+      no check that does not come from the specification. What it covers
+      is in verification.md, *Property tests in the shell*, "Image
+      packs". Done when it stands in `kyubi-matrix` and `kyubi-ui` and
+      passes on the proved bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
