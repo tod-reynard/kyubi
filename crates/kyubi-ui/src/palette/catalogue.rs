@@ -82,8 +82,7 @@ const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator";
 /// Where a room the account may not be in is named.
-const BEFORE_JOINING: &str =
-    "Timeline || ThreadPanel || EventPanel || Invitation || Navigator || SpaceBrowser";
+const BEFORE_JOINING: &str = "Timeline || ThreadPanel || EventPanel || Invitation || Navigator || SpaceBrowser || NavigatorDialog || (CreateJoinField > Input)";
 const IN_EVENT: &str = "EventPanel";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";

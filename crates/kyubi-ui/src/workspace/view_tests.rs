@@ -2048,12 +2048,12 @@ mod page_turns;
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Reading a room before joining it (`room_preview.rs`).
+mod room_preview;
 /// Emoji typed in the fields.
 mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
-/// Reading a room before joining it (`room_preview.rs`).
-mod room_preview;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

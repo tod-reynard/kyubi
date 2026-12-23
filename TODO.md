@@ -5644,6 +5644,19 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] Tie a preview's answer to its request
+      ([verification.md §143](docs/verification.md#143-previews-of-rooms-not-joined)).
+      `kyubi_core::room_preview` tells an answer from another by its
+      shape alone, and cannot say that loading again failed, since the
+      state after it is the state before: `kyubi-matrix`'s `Reader`
+      keeps both right by holding one request at a time and a field of
+      its own. Intended outcome: a permit carries a number that
+      `Preview::answered` compares, and the core says which request
+      failed last. Done when `Reader::failed` is gone and a late answer
+      changes nothing by a proved clause. Found by the audit of the
+      second freeze on 2026-12-23. The planned mutants of the component
+      have not been run either (D84).
+
 - [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
       component 143;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

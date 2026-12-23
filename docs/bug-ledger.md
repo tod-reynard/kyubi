@@ -8184,3 +8184,40 @@ found is answered under I or V, which would have come before it.
   and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
   `crates/kyubi/tests/faces.rs`, on Windows.
 - **Fixed by**: this entry's commit (D640).
+
+### B740. 2026-12-23, a preview's Join could enter another room than the one read
+
+- **Found by**: the verus-auditor, reading the second frozen spec of
+  component 143 against the caller being written, before it landed.
+- **Where**: `kyubi-matrix`'s `account::room_preview`, unverified shell.
+- **What goes wrong**: a preview opened from an address asked for the
+  summary and joined by the address, and the messages by the room ID. If
+  the address is moved to another room meanwhile, loading again shows
+  that room's facts over the first one's messages, and *Join* enters a
+  room nobody read.
+- **Since**: never landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) against a homeserver that answers
+  at random, judged by "one preview shows and joins one room". They are
+  an open item of `TODO.md`, "The tests of previews of rooms not
+  joined".
+- **Regression test**: `kyubi-matrix`'s
+  `a_moved_alias_changes_neither_what_is_read_nor_what_is_joined` in
+  `room_preview_tests.rs`.
+- **Fixed by**: the commit that brought the module in.
+
+### B741. 2026-12-23, one permit could send three requests
+
+- **Found by**: the same audit.
+- **Where**: `kyubi-matrix`'s `account::room_preview`, unverified shell.
+- **What goes wrong**: a preview's requests went out under matrix-sdk's
+  `RequestConfig::short_retry`, which repeats a request that fails up to
+  three times in all, though the core counts one request for a permit
+  and five for one act of the user's.
+- **Since**: never landed.
+- **Would have caught it first**: the faulty network
+  ([N](#checks-the-entries-call-for)), judged by a budget of requests
+  for each act of the user's. It does not exist for previews.
+- **Regression test**: `no_preview_opens_without_a_summary` in
+  `room_preview_tests.rs`, which has a server fail and counts.
+- **Fixed by**: the commit that brought the module in.

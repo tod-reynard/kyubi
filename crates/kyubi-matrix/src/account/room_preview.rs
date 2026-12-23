@@ -997,11 +997,13 @@ impl Reader {
         if rows == self.shown {
             return;
         }
-        let event = if !self.shown.is_empty() && rows.ends_with(&self.shown) {
-            let older = rows.len() - self.shown.len();
+        let before = rows
+            .strip_suffix(self.shown.as_slice())
+            .filter(|_| !self.shown.is_empty());
+        let event = if let Some(older) = before {
             FocusEvent::Timeline {
                 focus: self.number,
-                diffs: rows[..older]
+                diffs: older
                     .iter()
                     .rev()
                     .map(|row| VectorDiff::PushFront { value: row.clone() })
@@ -1021,6 +1023,10 @@ impl Reader {
 
     /// Sends the request a permit names: the one place a preview asks the
     /// homeserver anything (egress inventory).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a permit is spent on its one request"
+    )]
     fn send(&self, permit: PreviewPermit) -> Asking {
         let client = self.client.clone();
         let request = permit.request();
@@ -1087,13 +1093,12 @@ async fn page(client: Client, room: OwnedRoomId, limit: u32, from: Option<String
         let Some(sender) = &event.sender else {
             continue;
         };
-        event.ignored = match ignored.get(sender) {
-            Some(known) => *known,
-            None => {
-                let answer = client.is_user_ignored(sender).await;
-                ignored.insert(sender.clone(), answer);
-                answer
-            }
+        event.ignored = if let Some(known) = ignored.get(sender) {
+            *known
+        } else {
+            let answer = client.is_user_ignored(sender).await;
+            ignored.insert(sender.clone(), answer);
+            answer
         };
     }
     let people = answer.state.iter().filter_map(member).collect();

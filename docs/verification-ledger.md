@@ -58757,13 +58757,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the proof. Its changes are the answers to the audit of the first, and
   no auditor has read them against D730 and D731. That touches all of
   RV-1 to RV-5, whose state moved into the core, and RV-12 and RV-13,
-  which are new. So that these are proved says that the code meets the
-  statements, not that an auditor found the statements right. The prover
-  changed no specification function, `requires`, `ensures` or public
-  signature, checked by a comparison of the file with the frozen one,
-  and found no statement false or unprovable, and no gap. The component
-  is on the high-stakes list, for RV-1 to RV-5; the owner has not read
-  the clauses.
+  which are new. The auditor (Claude Fable 5.2, `high`) read it while
+  the proof ran, and its findings came after the bodies: no
+  contradiction, no sequence of calls that lets a request for messages
+  out without a summary that says the room is open, or more than was
+  meant. Answered in the shell: a summary of another room than the
+  preview's is no answer, a permit is one HTTP request without the SDK's
+  retries, the join is of the room that was read, and a preview ends
+  once the account is in the room. Left as weak spots of the statements
+  ([TODO.md](../TODO.md), "Tie a preview's answer to its request"): an
+  answer is tied to a request by its shape alone, which the one caller
+  cannot get wrong, since it holds one request at a time and hands each
+  answer over once; and that loading again failed is kept by the shell,
+  since the state after it is the state before. Taken as readings
+  (section 143): a refused summary on a reload keeps the page, and an
+  encrypted edit of a clear message is not applied. The prover changed
+  no specification function, `requires`, `ensures` or public signature,
+  checked by a comparison of the file with the frozen one, and found no
+  statement false or unprovable, and no gap. The component is on the
+  high-stakes list, for RV-1 to RV-5; the owner has not read the
+  clauses.
 
 - **Upgrade breakage**: none yet.
 

@@ -967,6 +967,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             target,
             selected,
             link,
+            preview,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -975,6 +976,17 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("state", state.clone())
                 .attr_opt("target", target.clone())
                 .attr_opt("selected", selected.clone());
+            if let Some(preview) = preview {
+                panel = panel.child(
+                    Node::new("note", preview.says.clone())
+                        .attr_opt("asking", preview.asking.clone())
+                        .attr_opt("failed", preview.failed.clone())
+                        .flag("older", preview.older)
+                        .attr_opt("way-in", preview.way_in.clone())
+                        .flag("joining", preview.joining)
+                        .attr_opt("members", preview.members.map(|n| n.to_string())),
+                );
+            }
             for row in rows {
                 let mut article = Node::new("article", row.reference.clone())
                     .with_ref(row.reference.clone())

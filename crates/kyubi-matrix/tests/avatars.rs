@@ -172,6 +172,23 @@ async fn an_avatar_of_a_joined_room_comes_from_the_authenticated_endpoint() {
     assert_eq!(asked(&server).await, [path]);
 }
 
+/// A room the account is not in and reads all the same (D730): what loads
+/// everywhere loads there too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_avatar_of_a_previewed_room_loads_where_all_do() {
+    let server = MatrixMockServer::new().await;
+    media(&server).await;
+    let client = client(&server, vec![MatrixVersion::V1_11]).await;
+    let unknown = room_id!("!unknown:example.org");
+    let uri = mxc_uri!("mxc://other.example.net/face");
+    assert!(
+        load(&client, unknown, uri, settings("all", true))
+            .await
+            .is_some()
+    );
+    assert_eq!(asked(&server).await.len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_avatar_asks_the_homeserver_for_nothing() {
     let server = MatrixMockServer::new().await;
@@ -197,7 +214,7 @@ async fn a_held_avatar_asks_the_homeserver_for_nothing() {
         (
             room_id!("!unknown:example.org"),
             other,
-            settings("all", true),
+            settings("joined", true),
         ),
     ] {
         assert_eq!(load(&client, room, uri, settings).await, None);

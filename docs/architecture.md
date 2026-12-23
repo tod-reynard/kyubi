@@ -10580,12 +10580,11 @@ to one shows nothing, whatever a client does.
   are left to look through; a request failed. Except in the first, the
   way in stays offered. *Load again* that fails keeps the messages on
   screen and says so (**proposed**).
-- **What it draws.** Messages, stickers, polls and what else a timeline
-  draws as a message, with the latest edit by the sender applied.
-  Deleted messages, the messages of people the account ignores, and
-  changes of membership or of the room are left out, and so are
-  reactions (**proposed**). An encrypted message says that it cannot be
-  read before joining.
+- **What it draws.** Messages, stickers, polls and encrypted messages,
+  with the latest edit by the sender applied. Deleted messages, the
+  messages of people the account ignores, and changes of membership or
+  of the room are left out, and so are reactions (**proposed**). An
+  encrypted message says that it cannot be read before joining.
 - **It does not follow the room** (**proposed**). It shows what was
   there when it was loaded; *Load again* fetches the newest. No
   homeserver that was tried sends updates for a room that nobody of the
@@ -10626,7 +10625,13 @@ asks.
 - **Not the SDK's own preview call.** matrix-sdk 0.20.1's
   `Client::get_room_preview` falls back to the public directory and to
   the room's whole state and member list. Kyubi asks for the summary
-  alone.
+  alone. On a homeserver that does not offer Matrix 1.15 the SDK sends
+  that one request on the path MSC3266 had before.
+- **One room.** A preview stays with the room its first summary named. A
+  later summary that names another one, since an alias was moved, is no
+  answer, and *Join* joins the room that was read, by its ID.
+- **One permit, one request.** The SDK's retries are off: a request that
+  fails is told, and *Load again* is the user's.
 - **No sign of the reader in the room.** No receipt, no typing notice,
   no membership and no presence. The homeserver learns what the account
   reads. Where the summary or older messages are not on it, it asks the

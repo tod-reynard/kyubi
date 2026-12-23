@@ -2413,6 +2413,49 @@ A snapshot gives the page as `invitation` and the question as `leaving`,
 with the names of its warnings; of the inviter's name and reason, which
 other people wrote, it says only that there is one and how long it is.
 
+#### Reading a room before joining
+
+**Built on 2026-12-23** ([D730, D731](architecture.md#decision-records);
+the core's rules are
+[verification.md §143](verification.md#143-previews-of-rooms-not-joined)).
+
+`preview::Open` shows the latest messages of a room the account is not
+in, where the room lets anyone read them. It is offered wherever such a
+room is named, as a button "Preview" and by key: the question before a
+link's room is joined, the dialog that joins a room by its address, and
+an invitation's page and menu, but for one to a direct chat, which
+nobody can read beforehand. In a space's browser the button is "Read
+messages", in the summary and in the question before a join. Nothing is
+asked of the homeserver before the button or the key is pressed, and a
+notice says that it is asked.
+
+The preview is an event panel (D68) in the context
+`EventPanel previewing`: `j`, `k` and the other moves, selecting,
+copying, links, spoilers and media work as they do there. Its head names
+the room, its topic, how many are in it, who may join and the account
+that reads, and says why there is nothing to read where there is nothing
+(D730). Older messages come only on the user's word, never by scrolling.
+A failed reload keeps the messages and is told in the status line.
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `p` | a link's question, the invitation's page | preview the room (`preview::Open`) | yes |
+| `shift-p` | a space's browser | preview the selected room, or the one asked about | yes |
+| `space i p` | the invitation's page, the navigator | preview the invited room | yes |
+| `alt-p` | the dialog that joins a room | preview the address's room | no |
+| `a`, `secondary-enter` | the preview | join, or accept the invitation, or go to the room where the account is in it by now (`preview::Join`) | yes |
+| `r`, `f5` | the preview | load the newest messages again (`preview::Reload`) | yes |
+| `shift-o` | the preview | load older messages (`preview::LoadOlder`) | yes |
+
+`enter` alone does not join. *Join* is offered where the room is public
+or lets members of its spaces in. Once the account is in the room, its
+timeline takes the preview's place if the user is still there; otherwise
+the preview offers "Go to the room". A closed preview that is opened
+again asks anew, and none comes back after a restart (D268). A snapshot
+is the event panel's, `opened_from` `preview`, with `preview`: what the
+panel says, the request under way, the one that failed, and what *Join*
+would do.
+
 #### SpaceBrowser
 
 Context `SpaceBrowser`, inside `Navigation`, with
@@ -2444,6 +2487,7 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 | `right` / `left` | show the selected subspace's children in place (`spaces::Expand`, built 2026-12-05), paged through the panel's account under the core's `descendant_permit`; or stop showing them (`spaces::Collapse`), which on a child shown in place collapses its parent and selects it. Rows shown in place carry their depth (`aria_level`, the snapshot's `depth`) and a subspace whether it is expanded; "browse as" drops every expansion | yes |
 | `a` / `shift-a` | browse the space as the next / previous account of the rail (`spaces::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
 | `p` | show a summary of the selected child through the panel's account (`spaces::Preview`): the room summary endpoint for a room the account has not joined, its own store for one it has | yes |
+| `shift-p` | [read the messages](#reading-a-room-before-joining) of the selected child, or of the one asked about, without joining it (`preview::Open`) | yes |
 | `escape` | while the summary shows: close it (`spaces::ClosePreview`); moving the selection closes it too | yes |
 | `shift-l` | ask to leave the space through the panel's account (`spaces::Leave`): the question lists the space and the rooms and subspaces under it the account has joined, the space last and alone chosen, each marked where the account is its last owner | yes |
 | `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
@@ -3567,11 +3611,14 @@ panel does: the rows arrive whole when it opens and as diffs after that,
 each carried out by the core's `list_call` (a diff that does not fit
 asks for the timeline again), the panel opens scrolled to the event's
 row, and older rows are asked for when the core's `PageWatch` says so,
-with the first row on screen and the event's place (TL-11 to TL-13).
-Newer rows than the context brought are not asked for: the core has no
-rule for when. A row the key pool decrypted carries the shared-key
-badge, and one it hides the trust notice, read from the account's seat
-as on the timeline (D46), and the snapshot's rows carry `pool`.
+with the first row on screen and the event's place (TL-11 to TL-13). A
+preview of a room the account is not in is this panel too, without an
+event to open at
+([Reading a room before joining](#reading-a-room-before-joining)). Newer
+rows than the context brought are not asked for: the core has no rule
+for when. A row the key pool decrypted carries the shared-key badge, and
+one it hides the trust notice, read from the account's seat as on the
+timeline (D46), and the snapshot's rows carry `pool`.
 
 *Built (2026-12-13, M6 task 11B):* the panel's selection moves by key,
 as a timeline panel's does (D25), in context `EventPanel && !Input`:

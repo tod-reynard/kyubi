@@ -65,6 +65,10 @@ account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
 account.person_asked info profile:boolean,mutual:boolean,devices:boolean
 account.person_answered info what:string,outcome:string
+account.room_preview_opened info outcome:string
+account.room_preview_asked info what:string
+account.room_preview_answered info what:string,outcome:string
+account.room_preview_joined info ok:boolean
 account.search_run info scope:string,looked:number,found:number,unreadable:number
 account.search_older info pages:number,brought:boolean,ok:boolean
 account.search_failed warn stage:string

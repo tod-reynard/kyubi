@@ -303,7 +303,7 @@ fn an_invited_room_is_read_and_then_accepted(cx: &mut TestAppContext) {
 
     press(cx, "p");
     let asked = opening(&inbox);
-    assert!(asked.1 == PreviewOf::Room(INVITED));
+    assert_eq!(asked.1, PreviewOf::Room(INVITED));
     assert!(focused(&workspace, cx).is_none(), "nothing opens yet");
     // A second press does not ask twice.
     press(cx, "p");
@@ -358,7 +358,7 @@ fn a_links_room_is_read_and_then_joined(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, ".link.preview");
     let (_, of, done) = opening(&inbox);
-    assert!(of == PreviewOf::Link(HREF.to_owned()));
+    assert_eq!(of, PreviewOf::Link(HREF.to_owned()));
     done.send(Err(PreviewError::NoSuchRoom))
         .expect("waited for");
     cx.run_until_parked();
@@ -476,12 +476,12 @@ fn a_room_of_a_space_is_previewed(cx: &mut TestAppContext) {
     take(&inbox);
     press(cx, "shift-p");
     let asked = opening(&inbox);
-    assert!(
-        asked.1
-            == PreviewOf::Child {
-                browser: browser::BROWSER,
-                room: far
-            }
+    assert_eq!(
+        asked.1,
+        PreviewOf::Child {
+            browser: browser::BROWSER,
+            room: far
+        }
     );
     found(&workspace, cx, asked, far);
     assert!(focused(&workspace, cx).is_some());
@@ -538,7 +538,7 @@ fn an_empty_preview_says_why(cx: &mut TestAppContext) {
     });
     press(cx, "p");
     let asked = opening(&inbox);
-    assert!(asked.1 == href);
+    assert_eq!(asked.1, href);
     let number = found(&workspace, cx, asked, FAR);
     let mut words = std::collections::BTreeSet::new();
     for says in [

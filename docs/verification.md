@@ -34135,8 +34135,9 @@ events that come are drawn and with which text, and which of the reasons
 for an empty panel is the one: `kyubi-core::room_preview`, specified on
 2026-12-23 by the verus-specifier, and again the same day after the
 verus-auditor's findings. Proved the same day, all of RV-1 to RV-13,
-against the second freeze, which was not audited again (ledger entry
-"Previews of rooms not joined, verified").
+against the second freeze; the audit of that one came after the bodies,
+and the ledger entry "Previews of rooms not joined, verified" says what
+became of its findings.
 
 *Sketch (as specified):*
 
@@ -34380,6 +34381,15 @@ first four are the decisions of the audit.
   offers older ones is `older_left`'s to say.
 - **`older_left` reads neither what is under way nor `joined`**, so the
   offer does not blink while older messages come.
+- **A summary that is refused on a reload** keeps the page that is held,
+  as any failure does, though a homeserver may refuse it because the
+  room was closed. The panel says that loading again failed. Only a
+  summary that comes and says "closed" ends the preview.
+- **An encrypted edit of a clear message** is not applied, since the two
+  are not of one class as far as anyone outside the room can see. The
+  message is drawn with its own text.
+- **An alias of a room the account is in** is asked about once: which
+  room it is, is not known before its summary.
 
 **Not proved.**
 
@@ -34387,8 +34397,9 @@ first four are the decisions of the audit.
   that `Open`, `Reload` and `Older` are the user's acts alone, and that
   the room a number stands for is the one the user chose.
 - That an answer is what became of the request under way: that `open` is
-  the summary's `world_readable`, and that each permit gets one answer.
-  A second answer that comes late could be taken for the next one's.
+  the summary's `world_readable`, that the summary is of the preview's
+  room and not of another, and that each permit gets one answer. A
+  second answer that comes late could be taken for the next one's.
 - That the shell keeps `page_room()` events of a page and no more, and
   counts `events` and `rows` rightly. If it does not, RV-1 to RV-5 hold
   all the same, but for how soon requests stop before the fifth and
