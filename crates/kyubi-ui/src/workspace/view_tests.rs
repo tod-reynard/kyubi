@@ -851,7 +851,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
             model.tab_rooms_for = Some(tab);
         }
         ws.open_view(crate::views::ViewKind::Navigator, window, cx);
-        ws.nav.selection = 1;
+        ws.set_nav_selection(1);
         let panel = ws.layout.focused_panel().raw();
         ws.host_request(HostRequest::ReportRoom, panel, window, cx)
             .map(|()| panel)

@@ -2405,13 +2405,14 @@ in that account alone. Leaving a space opens the leave question of its
 | `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
 
 `enter` alone neither joins nor leaves, so a key pressed a moment too
-long on the navigator does not answer an invitation. When another entry
-has moved under the navigator's selection since the user chose, an
-answer is refused once and says so. The palette offers each action where
-it would do something, and the room's [menu](#context-menus) lists them.
-A snapshot gives the page as `invitation` and the question as `leaving`,
-with the names of its warnings; of the inviter's name and reason, which
-other people wrote, it says only that there is one and how long it is.
+long on the navigator does not answer an invitation. The selection stays
+on its room when the list changes, and when the room has left the list,
+so that the selection is on its neighbour, an answer is refused once and
+says so. The palette offers each action where it would do something, and
+the room's [menu](#context-menus) lists them. A snapshot gives the page
+as `invitation` and the question as `leaving`, with the names of its
+warnings; of the inviter's name and reason, which other people wrote, it
+says only that there is one and how long it is.
 
 #### SpaceBrowser
 

@@ -430,15 +430,17 @@ impl Workspace {
             return;
         };
         // A leave is asked about by name first. Any other ask goes out at
-        // once, so it has to be about the entry the user chose.
+        // once, so it has to be about the room the user chose: not about its
+        // neighbour, where that room has left the list meanwhile (D791).
         let selected = matches!(
             self.panel_kind(self.layout.focused_panel()),
             PanelKind::View(ViewKind::Navigator)
         );
-        if selected && ask != MembershipAsk::Leave && std::mem::take(&mut self.navigator.strayed) {
+        if selected && ask != MembershipAsk::Leave && self.navigator.strayed {
+            self.choose_nav_selected();
             self.status = Some(StatusLine::refused(
-                "Refused: the list has moved under the selection. Check which room is selected, \
-                 and ask again",
+                "Refused: the room you selected has left the list. Check which room is selected \
+                 now, and ask again",
             ));
             cx.notify();
             return;

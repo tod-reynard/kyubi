@@ -410,26 +410,33 @@ fn an_answer_is_for_the_account_that_was_asked(cx: &mut TestAppContext) {
     assert_eq!(order(&ws, cx), ("name", true, String::new()));
 }
 
-/// B391: an order that arrives is no choice of the user's. Where another
-/// entry had moved under the selection, that is still noted, so that an
-/// answer to an invitation is refused once.
+/// B391: an order that arrives is no choice of the user's. Where the room
+/// they selected has left the list, that is still noted, so that an answer
+/// to an invitation is refused once.
 #[gpui::test]
 fn an_order_that_arrives_chooses_no_entry(cx: &mut TestAppContext) {
     let (ws, _, cx) = keeping(cx, false);
+    let strayed = |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).navigator.strayed);
     cx.dispatch_action(nav::SelectNext);
-    for strayed in [false, true] {
+    for left in [false, true] {
+        if left {
+            ws.update(cx, |ws, cx| {
+                let at = ws.nav.selection;
+                let row = ws.nav_rows().remove(at).room;
+                ws.accounts[0].tab_rooms.retain(|entry| entry.room != row);
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
         for (own, applies) in [(Some("name"), "name"), (None, "recent")] {
-            ws.update(cx, |ws, _| ws.navigator.strayed = strayed);
             let before = selected(&ws, cx);
             report(&ws, cx, &[(WORK, own, applies)]);
             assert_eq!(order(&ws, cx).0, applies);
             assert_eq!(selected(&ws, cx), before);
-            let noted = cx.update(|_, cx| ws.read(cx).navigator.strayed);
-            assert_eq!(noted, strayed);
+            assert_eq!(strayed(cx), left);
         }
     }
     // The user's own press on the button chooses no entry either.
-    ws.update(cx, |ws, _| ws.navigator.strayed = true);
     cx.dispatch_action(nav::NextSort);
-    assert!(cx.update(|_, cx| ws.read(cx).navigator.strayed));
+    assert!(strayed(cx));
 }

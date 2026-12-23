@@ -5515,7 +5515,6 @@ impl Workspace {
             }
             event => Some(event),
         };
-        let place = this.nav_place();
         if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
             let acct = account.acct.to_string();
             this.features
@@ -5558,7 +5557,7 @@ impl Workspace {
                 this.lists.rebuilt(account, room);
             }
             if index == this.nav.account {
-                this.note_strayed(place);
+                this.follow_nav_selection();
             }
             this.settle_reveal(cx);
             this.settle_arrival(cx);

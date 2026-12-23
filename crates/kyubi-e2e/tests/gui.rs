@@ -821,88 +821,18 @@ fn editor_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
         .find(|m| m["kind"] == "settings" && m["account"] == account)
 }
 
-/// The panel number of every timeline panel of `account`, with its room
-/// name where it is known.
-fn timelines_of(snapshot: &Value, account: &str) -> Vec<(u64, Option<String>)> {
-    panels(snapshot)
-        .into_iter()
-        .filter_map(|p| {
-            let m = p.get("model")?;
-            (m["kind"] == "timeline" && m["account"] == account).then_some(())?;
-            let room = m["room_name"].as_str().filter(|r| !r.is_empty());
-            Some((p["id"].as_u64()?, room.map(str::to_owned)))
-        })
-        .collect()
-}
-
-/// The timeline panels of `account` with a known room that `before` did not
-/// hold: a new panel, or one whose room changed. A panel that only gained
-/// its room's name since is not among them.
-fn added_timelines(
-    snapshot: &Value,
-    account: &str,
-    before: &[(u64, Option<String>)],
-) -> Vec<(u64, String)> {
-    timelines_of(snapshot, account)
-        .into_iter()
-        .filter_map(|(id, room)| {
-            let room = room?;
-            let was = before.iter().find(|(b, _)| *b == id);
-            match was {
-                None => Some((id, room)),
-                Some((_, Some(old))) if *old != room => Some((id, room)),
-                Some(_) => None,
-            }
-        })
-        .collect()
-}
-
 /// Browses `n` on the navigator's rail, waits until its pinned tab lists
-/// `name`, moves the selection onto it and opens it with `open`.
-///
-/// The navigator's selection is a place in its list, not a room, so a
-/// room list that reorders between the selection and the open opens
-/// another room (gui-windows, run 49392378059, 2026-12-14; TODO.md, the
-/// item on the navigator's selection when its list reorders). A timeline
-/// panel of another room that the open adds is closed, and the room is
-/// selected and opened again.
-#[expect(
-    clippy::panic,
-    reason = "a test helper that fails the test with the rooms it opened instead"
-)]
+/// `name`, moves the selection onto it and opens it with `open`. A list that
+/// reorders in between takes the selection with the room (D824).
 fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
     let account = format!("acct:{n}");
-    let mut instead = Vec::new();
-    for _ in 0..5 {
-        let before = timelines_of(&ctl.snapshot(), &account);
-        select_in_navigator(ctl, n, name);
-        ctl.act(open, None);
-        let wrong = ctl.until(
-            &format!("a timeline panel the open of {name} added"),
-            Duration::from_secs(60),
-            |s| {
-                let added = added_timelines(s, &account, &before);
-                if added.iter().any(|(_, room)| room == name) {
-                    return Some(None);
-                }
-                if let Some(other) = added.into_iter().next() {
-                    return Some(Some(other));
-                }
-                // An open of a room a panel shows already adds none.
-                before
-                    .iter()
-                    .any(|(_, room)| room.as_deref() == Some(name))
-                    .then_some(None)
-            },
-        );
-        let Some((panel, room)) = wrong else {
-            return;
-        };
-        instead.push(room);
-        ctl.act("tab_group::ActivatePanel", Some(json!({ "panel": panel })));
-        ctl.act("tab_group::Close", None);
-    }
-    panic!("each open of {name} opened another room: {instead:?}");
+    select_in_navigator(ctl, n, name);
+    ctl.act(open, None);
+    ctl.until(
+        &format!("a timeline panel of {name}"),
+        Duration::from_secs(60),
+        |s| timeline_in(s, &account, name).map(|_| ()),
+    );
 }
 
 /// Browses account `n` in the navigator and selects `name` in the pinned

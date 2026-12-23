@@ -3721,11 +3721,12 @@ found is answered under I or V, which would have come before it.
   selection and a key, judged by "the room acted on is the room last
   chosen".
 - **Regression test**:
-  `an_answer_never_goes_to_an_invitation_that_moved_in`, for the answers
-  alone.
+  `an_answer_goes_to_the_invitation_selected_or_to_none`, first for the
+  answers alone under another name, and
+  `the_selection_follows_its_room`.
 - **Fixed by**: this entry's commit, for accepting, declining and
-  withdrawing, which are refused then. That the selection follows its
-  room is open ([TODO.md](../TODO.md)).
+  withdrawing, which were refused then; on 2026-12-23 for everything,
+  when the selection began to follow its room (D791, D824).
 
 ### B222. 2026-12-22, an accepted invitation is told as refused
 

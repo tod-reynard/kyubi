@@ -16597,28 +16597,25 @@ D824 leaves to this section which row is the nearest. The readings of
 say these:
 
 - **`before` and `selected` belong together**: the rows as they were
-  when the selection was last chosen by the user or last answered here.
-  Both are kept when the answer is `None`, and both replaced otherwise.
+  when the user last chose the selection, or when the answer was last a
+  row of the same room, and its place there. They stay when the answer
+  is `None`, and when it is a row of another room (NV-11, NV-12), so
+  that the room has its selection back when a later batch lists it again
+  ([D791](architecture.md#decision-records)).
 - **`before` and `now` are of one account, one tab and one text in the
   filter.** Where one of these changes the selection starts at the first
-  row, as it does today, and nothing is asked. For a tab whose rooms are
-  not here yet `before` is then empty and `selected` 0, and the first
-  rows that come select the first (NV-12).
-- **`now` is empty while a part of the tree is being replaced.** The
-  tree is made of two lists that come in separate events, the tab's
-  rooms and all the account's rooms, and of the spaces' children. A
-  child that the second list does not hold has no row (RT-5). So while
-  the second list is empty for a moment and the first is not, the tree
-  has rows and lacks the selected child; asked with these rows, the
-  selection would go to a subspace and stay there. The caller passes no
-  rows, or does not ask, while the account's rooms are empty. A list cut
-  short in another way is taken as it is.
+  row, and nothing is asked. For a tab whose rooms are not here yet
+  `before` is then empty and `selected` 0, and the first rows that come
+  select the first (NV-12).
+- **The tree is made of lists that come in separate events**: the tab's
+  rooms, all the account's rooms, and the spaces' children. A child that
+  one of them lacks for a moment has no row (RT-5), and the selection is
+  on its neighbour until the next event.
 - **An act on the selected row may meet another room than the user
   chose**, after NV-11 or NV-12, and after nothing else: the answer's
   room is then not the room that was selected. An answer to an
-  invitation is sent at once, without a question, so the refusal that
-  [ui-and-keyboard.md](ui-and-keyboard.md) promises "when another entry
-  has moved under the navigator's selection" still has these cases.
+  invitation is sent at once, without a question, so the shell refuses
+  it once then ([ui-and-keyboard.md](ui-and-keyboard.md)).
 
 How the lists arrive, as read on 2026-12-23: a change of the SDK's
 filter gives one `Reset` with the whole list (matrix-sdk-ui 0.20.1,

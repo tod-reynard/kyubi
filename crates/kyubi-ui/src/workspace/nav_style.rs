@@ -32,7 +32,6 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::Workspace;
-use super::navigator::Place;
 use super::rich_rows::spoiler_free;
 use super::status::StatusLine;
 use crate::settings::SettingsGlobal;
@@ -87,8 +86,6 @@ const OVERRULED: &str = "is saved, but a policy or a narrower setting still deci
 struct ShownOrder {
     sort: RoomSort,
     own: bool,
-    /// The selected entry.
-    place: Option<Place>,
 }
 
 /// What the sort button says: the order now, and the one it goes on to.
@@ -361,15 +358,13 @@ impl Workspace {
         }
     }
 
-    /// The order on screen, whether it is the space's own, and the selected
-    /// entry, for [`Self::order_changed`]. `None` where a step of account
+    /// The order on screen and whether it is the space's own, for [`Self::order_changed`]. `None` where a step of account
     /// `index`'s orders cannot change what is shown.
     fn shown_order(&self, index: usize) -> Option<ShownOrder> {
         let on_space = matches!(self.nav.tab, Tab::Space(_));
         (index == self.nav.account && on_space).then(|| ShownOrder {
             sort: self.nav_style().sort,
             own: self.nav_order_is_own(),
-            place: self.nav_selected().map(|row| (row.room, row.parent)),
         })
     }
 
@@ -383,38 +378,9 @@ impl Workspace {
         if sort == before.sort && self.nav_order_is_own() == before.own {
             return;
         }
-        if sort != before.sort
-            && let Some(place) = before.place
-        {
-            self.keep_selected(place);
-        }
+        self.follow_nav_selection();
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// Where the list has the entry at a place, or else its room.
-    fn nav_row_of(&self, (room, parent): Place) -> Option<usize> {
-        let rows = self.nav_rows();
-        rows.iter()
-            .position(|row| row.room == room && row.parent == parent)
-            .or_else(|| rows.iter().position(|row| row.room == room))
-    }
-
-    /// Keeps the entry at `place` selected where the list now has it. This is
-    /// no choice of an entry: whether another one had moved under the
-    /// selection stays as it was noted, so that an answer to an invitation
-    /// is still refused once (`membership.rs`).
-    fn keep_selected(&mut self, place: Place) {
-        if let Some(at) = self.nav_row_of(place) {
-            self.nav.selection = at;
-        }
-        self.note_strayed(Some(place));
-    }
-
-    fn scroll_to_selected(&self) {
-        self.navigator
-            .scroll
-            .scroll_to_item(self.nav.selection, gpui::ScrollStrategy::Nearest);
     }
 
     /// `navigator::ToggleRows`.
@@ -480,10 +446,6 @@ impl Workspace {
             self.refuse_style("Refused: there are no settings to write", cx);
             return;
         }
-        let selected = self
-            .nav_rows()
-            .get(self.nav.selection)
-            .map(|row| (row.room, row.parent));
         let written = cx.update_global::<SettingsGlobal, _>(|settings, _| {
             settings.0.write(&Edit {
                 target: match scope {
@@ -507,15 +469,10 @@ impl Workspace {
         if !wanted(&self.nav_style()) {
             self.status = Some(format!("{key} {OVERRULED}").into());
         }
-        match selected {
-            Some(place) => {
-                self.keep_selected(place);
-                self.scroll_to_selected();
-                self.data_revision += 1;
-                cx.notify();
-            }
-            None => self.select_nav_row(0, cx),
-        }
+        self.follow_nav_selection();
+        self.scroll_to_selected();
+        self.data_revision += 1;
+        cx.notify();
     }
 
     fn refuse_style(&mut self, why: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {

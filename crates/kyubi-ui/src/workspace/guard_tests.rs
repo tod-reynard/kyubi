@@ -433,7 +433,7 @@ fn a_preview_never_takes_the_focus_of_the_last(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert_eq!(reading(&workspace, cx), Some(1));
     assert_eq!(actors[0].take(), ["read 1"]);
-    workspace.update(cx, |ws, _| ws.nav.selection += 1);
+    workspace.update(cx, |ws, _| ws.set_nav_selection(ws.nav.selection + 1));
     run(cx, navigator::Preview);
     assert_eq!(open(&workspace, cx), [(2, true)]);
     assert_eq!(reading(&workspace, cx), None);

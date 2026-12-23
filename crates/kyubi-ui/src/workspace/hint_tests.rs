@@ -133,7 +133,7 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Strin
 fn kept(workspace: &Entity<Workspace>, room: u64, cx: &mut VisualTestContext) -> u64 {
     run(cx, actions::OpenNavigator);
     workspace.update(cx, |ws, cx| {
-        ws.nav.selection = usize::from(room == 2);
+        ws.set_nav_selection(usize::from(room == 2));
         cx.notify();
     });
     cx.run_until_parked();

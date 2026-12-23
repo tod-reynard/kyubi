@@ -573,52 +573,50 @@ fn an_invitation_that_changes_is_followed(cx: &mut TestAppContext) {
     assert_eq!(focused(&workspace, cx).0.expect("the page").kind, "invited");
 }
 
-/// An answer to an invitation goes to the one the user selected: when
-/// another takes its place in the list, the answer is refused once and
-/// says why. A list that starts again with the same rooms refuses nothing.
+/// An answer to an invitation goes to the one the user selected, wherever
+/// the list has it by then. When it has left the list, the answer is refused
+/// once and says why (D791). A list that starts again refuses nothing.
 #[gpui::test]
-fn an_answer_never_goes_to_an_invitation_that_moved_in(cx: &mut TestAppContext) {
+fn an_answer_goes_to_the_invitation_selected_or_to_none(cx: &mut TestAppContext) {
     const NEW: RoomKey = RoomKey(9);
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
-    let before = vec![
-        entry(HOME, Membership::Joined),
-        entry(INVITED, Membership::Invited),
-    ];
-    list(&workspace, cx, before.clone());
+    let invited = |room| entry(room, Membership::Invited);
+    let home = || entry(HOME, Membership::Joined);
+    let refuse = |ask: ChangeMembership, cx: &mut VisualTestContext| {
+        ask.done
+            .send(Err(MembershipError::Refused))
+            .expect("it waits");
+        cx.run_until_parked();
+    };
+    list(&workspace, cx, vec![home(), invited(INVITED)]);
     select(&workspace, cx, INVITED);
     drop(take(&inbox));
     list(&workspace, cx, Vec::new());
-    list(&workspace, cx, before);
+    list(&workspace, cx, vec![home(), invited(INVITED)]);
     press(cx, "space i a");
     let ask = change(&inbox);
     assert_eq!(ask.room, INVITED, "the same list again changes nothing");
-    ask.done
-        .send(Err(MembershipError::Refused))
-        .expect("it waits");
-    cx.run_until_parked();
+    refuse(ask, cx);
+
+    // Another invitation above it, and its own room at the top.
+    for rooms in [
+        vec![home(), invited(NEW), invited(INVITED)],
+        vec![invited(INVITED), home(), invited(NEW)],
+    ] {
+        list(&workspace, cx, rooms);
+        press(cx, "space i a");
+        let ask = change(&inbox);
+        assert_eq!(ask.room, INVITED);
+        refuse(ask, cx);
+    }
 
     for keys in ["space i a", "space i d"] {
-        list(
-            &workspace,
-            cx,
-            vec![
-                entry(HOME, Membership::Joined),
-                entry(INVITED, Membership::Invited),
-            ],
-        );
+        list(&workspace, cx, vec![invited(NEW), invited(INVITED)]);
         select(&workspace, cx, INVITED);
-        list(
-            &workspace,
-            cx,
-            vec![
-                entry(HOME, Membership::Joined),
-                entry(NEW, Membership::Invited),
-                entry(INVITED, Membership::Invited),
-            ],
-        );
+        list(&workspace, cx, vec![invited(NEW)]);
         press(cx, keys);
         assert!(unchanged(&inbox), "{keys} answers no other invitation");
-        assert!(status(&workspace, cx).is_some_and(|s| s.contains("moved under the selection")));
+        assert!(status(&workspace, cx).is_some_and(|s| s.contains("has left the list")));
     }
     // Asked again, it is about the room the user now sees selected.
     press(cx, "space i d");

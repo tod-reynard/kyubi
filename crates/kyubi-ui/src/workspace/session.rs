@@ -1571,6 +1571,7 @@ impl Workspace {
                 }
             }
             self.navigator.fold_too(a, &fold);
+            self.follow_nav_selection();
             if !waiting.is_empty() {
                 self.session.nav_folds.insert(a, waiting);
             }

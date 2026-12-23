@@ -10586,3 +10586,26 @@ a named mutex exists on Windows only, and a socket says who answers, not
 who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
+
+### D791. How the navigator's selection follows its room (proposed)
+
+D824 has the selection stay on its room. `follow_selection` (component
+22, NV-8 to NV-12) says where that is after a change, and the shell asks
+it after every event of the browsed account, every change of the folds
+or the order, and before each frame.
+
+- **The nearest row is the closest one above** that is left, else the
+  closest below. Folding a subspace takes every row between it and the
+  selection away, so the selection goes to the subspace, as in a file
+  tree.
+- **What the user chose is kept until they choose again.** The tree is
+  drawn from three lists that come one after the other, so a room that
+  moves in it can be in none for a moment. The selection waits on the
+  neighbour and goes back when the room is listed again.
+- **An answer to an invitation is still refused once while the selection
+  is on a neighbour** (D280), and only then. It is sent without a
+  question, and an invitation that is withdrawn as the key goes down
+  would otherwise accept the one above it.
+- **The list scrolls with the selection only while the navigator has the
+  focus and the row was in view.** Under a pointer no row moves away
+  because another room got a message.

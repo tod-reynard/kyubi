@@ -27,7 +27,7 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
-use kyubi_core::navigator::Step;
+use kyubi_core::navigator::{Row, Step, follow_selection};
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
 use kyubi_core::room_tree;
@@ -56,9 +56,24 @@ pub(super) struct NavRow {
     pub(super) parent: Option<RoomKey>,
 }
 
-/// An entry of the tree, wherever it stands: its room, and the subspace it
-/// is under.
-pub(super) type Place = (RoomKey, Option<RoomKey>);
+impl NavRow {
+    /// The row as the core's `follow_selection` takes it: its room, and the
+    /// subspace it is under.
+    fn place(&self) -> Row {
+        Row {
+            room: self.room.0,
+            parent: self.parent.map(|parent| parent.0),
+        }
+    }
+}
+
+/// The rows as they were when the selection was last on what the user chose,
+/// and its place among them.
+#[derive(Default)]
+struct Chosen {
+    rows: Vec<Row>,
+    at: usize,
+}
 
 /// How a room of the navigator is opened (D99).
 #[derive(Clone, Copy)]
@@ -86,6 +101,8 @@ pub(super) struct NavUi {
     pub(super) filter: Option<Filter>,
     /// The tree's scroll position.
     pub(super) scroll: UniformListScrollHandle,
+    /// How many rows the tree had when it was last drawn.
+    pub(super) drawn_rows: usize,
     /// The room `navigator::RevealFocused` selects once the browsed tab's
     /// rooms are here.
     reveal: Option<RoomKey>,
@@ -95,11 +112,11 @@ pub(super) struct NavUi {
     pub(super) dialogs: u64,
     /// What a dialog created or joined, until the navigator shows it.
     pub(super) arriving: Option<super::create_join::Arriving>,
-    /// The entry that was selected when the rows went away, as they do for
-    /// a moment when the account's list starts again.
-    held: Option<Place>,
-    /// Whether another entry has come to stand where the selection is since
-    /// the user last chose one: the selection is a place in the list.
+    /// What the user chose, which the selection follows when the rows change
+    /// (D824).
+    chosen: Chosen,
+    /// Whether that room has left the list, and the selection stands on the
+    /// row nearest to where it was: a room the user did not choose.
     pub(super) strayed: bool,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
@@ -284,33 +301,74 @@ impl Workspace {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 
-    /// The selected entry, or the one that was before the rows went away.
-    pub(super) fn nav_place(&self) -> Option<Place> {
-        self.nav_selected()
-            .map(|row| (row.room, row.parent))
-            .or(self.navigator.held)
+    /// Puts the selection where the core says after the rows changed, by the
+    /// list, the folds, the order or the filter's text (D824, NV-8 to NV-12):
+    /// on the room it was on, or on the nearest row when that room has left.
+    ///
+    /// What the user chose is kept until its room is listed again or they
+    /// choose anew. The tree is made of lists that come one after the other,
+    /// so a room that moves in it may be in none of them for a moment.
+    ///
+    /// Gives how many rows there are now.
+    pub(super) fn follow_nav_selection(&mut self) -> usize {
+        let now: Vec<Row> = self.nav_rows().iter().map(NavRow::place).collect();
+        let count = now.len();
+        let chosen = &self.navigator.chosen;
+        // No rows: a tab whose rooms are not here.
+        let Some(at) = follow_selection(&chosen.rows, chosen.at, &now) else {
+            return count;
+        };
+        let was = std::mem::replace(&mut self.nav.selection, at);
+        let same = match (chosen.rows.get(chosen.at), now.get(at)) {
+            (Some(chosen), Some(now)) => chosen.room == now.room,
+            _ => true,
+        };
+        self.navigator.strayed = !same;
+        // Only while the keys move the selection does the list scroll with
+        // it: it stays put under a pointer.
+        let focused = self.panel_kind(self.layout.focused_panel());
+        if was != at && focused == PanelKind::View(ViewKind::Navigator) && self.nav_row_drawn(was) {
+            self.scroll_to_selected();
+        }
+        if same {
+            self.navigator.chosen = Chosen { rows: now, at };
+        }
+        count
     }
 
-    /// Notes, after the browsed account's list changed, whether the
-    /// selection stands on another entry than `before`. An answer to an
-    /// invitation is not sent then (`membership.rs`).
-    pub(super) fn note_strayed(&mut self, before: Option<Place>) {
-        match self.nav_selected() {
-            None => self.navigator.held = before,
-            Some(row) => {
-                self.navigator.held = None;
-                if before.is_some_and(|before| before != (row.room, row.parent)) {
-                    self.navigator.strayed = true;
-                }
-            }
-        }
+    /// Whether the last frame drew the row then at `at`, as far as is known.
+    fn nav_row_drawn(&self, at: usize) -> bool {
+        let list = self.navigator.scroll.0.borrow();
+        let Some(size) = list.last_item_size else {
+            return true;
+        };
+        let rows = self.navigator.drawn_rows.max(1);
+        #[expect(clippy::cast_precision_loss, reason = "a list of rows is short")]
+        let (at, rows) = (at as f32, rows as f32);
+        let row = size.contents.height / rows;
+        let top = row * at + list.base_handle.offset().y;
+        top + row > gpui::px(0.) && top < size.item.height
+    }
+
+    /// Scrolls the list to the selected row, where it is not in view.
+    pub(super) fn scroll_to_selected(&self) {
+        self.navigator
+            .scroll
+            .scroll_to_item(self.nav.selection, ScrollStrategy::Nearest);
     }
 
     /// Selects the place at `at`, as the user or a change of tab does.
     pub(super) fn set_nav_selection(&mut self, at: usize) {
         self.nav.selection = at;
-        self.navigator.held = None;
+        let rows = self.nav_rows().iter().map(NavRow::place).collect();
+        self.navigator.chosen = Chosen { rows, at };
         self.navigator.strayed = false;
+    }
+
+    /// Takes the selected row as the user's choice, as anything they do with
+    /// it is.
+    pub(super) fn choose_nav_selected(&mut self) {
+        self.set_nav_selection(self.nav.selection);
     }
 
     /// The browsed account's entry of a room the navigator lists.
@@ -323,8 +381,10 @@ impl Workspace {
             .find(|e| e.room == room)
     }
 
-    /// Makes the filter field when a navigator is first drawn.
+    /// Puts the selection where the rows about to be drawn have it, and makes
+    /// the filter field when a navigator is first drawn.
     pub(super) fn reconcile_navigator(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.navigator.drawn_rows = self.follow_nav_selection();
         if std::mem::take(&mut self.navigator.refocus)
             && self.panel_kind(self.layout.focused_panel()) == PanelKind::View(ViewKind::Navigator)
         {
@@ -427,9 +487,7 @@ impl Workspace {
     /// Selects the row at `at` and scrolls to it.
     pub(super) fn select_nav_row(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         self.set_nav_selection(at);
-        self.navigator
-            .scroll
-            .scroll_to_item(at, ScrollStrategy::Nearest);
+        self.scroll_to_selected();
         self.data_revision += 1;
         cx.notify();
     }
@@ -473,6 +531,7 @@ impl Workspace {
             cx.notify();
             return;
         };
+        self.choose_nav_selected();
         if row.space {
             self.set_fold(row.room, row.open, cx);
             return;
@@ -538,6 +597,7 @@ impl Workspace {
             cx.notify();
             return;
         };
+        self.choose_nav_selected();
         self.set_fold(row.room, row.open, cx);
     }
 
@@ -549,6 +609,7 @@ impl Workspace {
         if folded {
             folds.push(space.0);
         }
+        self.follow_nav_selection();
         self.status = None;
         self.data_revision += 1;
         self.open_state_changed(cx);
@@ -559,7 +620,10 @@ impl Workspace {
     /// selected room.
     pub(super) fn expand_entry(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         match self.nav_selected() {
-            Some(row) if row.space => self.set_fold(row.room, false, cx),
+            Some(row) if row.space => {
+                self.choose_nav_selected();
+                self.set_fold(row.room, false, cx);
+            }
             _ => self.open_selected_room(OpenRoom::Read, window, cx),
         }
     }
@@ -573,6 +637,7 @@ impl Workspace {
             return;
         };
         if row.open {
+            self.choose_nav_selected();
             self.set_fold(row.room, true, cx);
             return;
         }
@@ -628,6 +693,7 @@ impl Workspace {
         ));
         let folded = self.navigator.folded.entry(account).or_default();
         *folded = room_tree::opened_for(folded, room.0, &model.space_children);
+        self.follow_nav_selection();
         self.open_state_changed(cx);
         if self.nav.tab != tab {
             self.browse_tab(tab, cx);

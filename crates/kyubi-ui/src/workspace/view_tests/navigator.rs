@@ -11,7 +11,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::room_tree::SpaceChildren;
@@ -282,6 +282,119 @@ fn a_spaces_rooms_are_a_tree_that_folds(cx: &mut TestAppContext) {
         status.as_deref(),
         Some("Refused: the selected entry is no space")
     );
+}
+
+/// Changes the lists of account 0 the navigator draws, and draws it.
+fn change(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    how: impl FnOnce(&mut crate::accounts::AccountModel),
+) {
+    workspace.update(cx, |ws, cx| {
+        how(&mut ws.accounts[0]);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+/// The name of the selected row, with its indentation.
+fn selected(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    let (rows, at) = tree(workspace, cx);
+    rows[at.expect("a selected row")].clone()
+}
+
+/// The selection is on a room, not on a place in the list (D824): it goes
+/// with the room, to the subspace that hides it, and to the row above when
+/// the room leaves. It is back on the room once that is listed again, as a
+/// room is that moves in the tree by two events.
+#[gpui::test]
+fn the_selection_follows_its_room(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    for _ in 0..3 {
+        cx.dispatch_action(nav::SelectNext);
+    }
+    assert_eq!(selected(&workspace, cx), "  sketches");
+
+    change(&workspace, cx, |model| {
+        model.rooms.push_front(entry(3, "news", false));
+        model.tab_rooms.push_front(entry(3, "news", false));
+    });
+    assert_eq!(selected(&workspace, cx), "  sketches");
+    assert_eq!(tree(&workspace, cx).1, Some(4));
+
+    // Folded and unfolded with the pointer, which chooses no row.
+    let fold = |folded, cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| ws.set_fold(RoomKey(11), folded, cx));
+        cx.run_until_parked();
+    };
+    fold(true, cx);
+    assert_eq!(selected(&workspace, cx), "> design");
+    fold(false, cx);
+    assert_eq!(selected(&workspace, cx), "  sketches");
+
+    // Out of the subspace, and then among the space's own rooms.
+    change(&workspace, cx, |model| {
+        model.space_children[1].children = vec![21];
+    });
+    assert_eq!(selected(&workspace, cx), "  reviews");
+    assert!(cx.update(|_, cx| workspace.read(cx).navigator.strayed));
+    change(&workspace, cx, |model| {
+        model.tab_rooms.push_front(entry(22, "sketches", false));
+    });
+    assert_eq!(selected(&workspace, cx), "sketches");
+    assert!(!cx.update(|_, cx| workspace.read(cx).navigator.strayed));
+
+    // Gone for good: a move goes on from the row above, and is a choice.
+    change(&workspace, cx, |model| {
+        model.tab_rooms.remove(0);
+    });
+    cx.dispatch_action(nav::SelectNext);
+    let chosen = selected(&workspace, cx);
+    change(&workspace, cx, |model| {
+        model.tab_rooms.push_front(entry(22, "sketches", false));
+    });
+    assert_eq!(selected(&workspace, cx), chosen);
+}
+
+/// A list longer than its panel scrolls with the selection while the keys
+/// are the navigator's, and stays where it is while they are not.
+#[gpui::test]
+fn the_list_scrolls_with_the_selection_under_the_keys_alone(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let many = || (100..200).map(|key| entry(key, "room", false));
+    let to_the_end = |model: &mut crate::accounts::AccountModel| {
+        let first = model.tab_rooms.remove(0);
+        model.tab_rooms.push_back(first);
+    };
+    change(&workspace, cx, |model| {
+        model.rooms = many().collect();
+        model.tab_rooms = many().collect();
+    });
+    let top = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let list = workspace.read(cx).navigator.scroll.0.borrow();
+            -list.base_handle.offset().y
+        })
+    };
+    workspace.update(cx, |ws, cx| ws.select_nav_row(0, cx));
+    cx.run_until_parked();
+    assert_eq!(top(cx), px(0.));
+    change(&workspace, cx, to_the_end);
+    assert_eq!(tree(&workspace, cx).1, Some(99));
+    assert!(top(cx) > px(999.), "the selected row is in view");
+
+    workspace.update(cx, |ws, cx| ws.select_nav_row(0, cx));
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(top(cx), px(0.));
+    change(&workspace, cx, to_the_end);
+    assert_eq!(tree(&workspace, cx).1, Some(99));
+    assert_eq!(top(cx), px(0.), "no room moves away from under the pointer");
 }
 
 /// Every row of the tree has a chevron column, a room's empty, so every
