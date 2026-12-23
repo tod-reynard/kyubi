@@ -656,14 +656,15 @@ pub fn route(
         require_tor: settings.require_tor && !tor,
         tor_operating_system: tor && operating_system,
         proxy_revocation: proxy && revocation,
-        ipv4_only_revocation: false,
+        ipv4_only_revocation: direct && settings.ipv4_only && revocation,
         direct_udp: direct && udp && !third_party,
         onboarding_destination: onboarding && (other_homeserver || third_party),
         onboarding_udp: onboarding && udp,
     };
     if denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
         || denial.require_tor || denial.tor_operating_system || denial.proxy_revocation
-        || denial.direct_udp || denial.onboarding_destination || denial.onboarding_udp {
+        || denial.ipv4_only_revocation || denial.direct_udp || denial.onboarding_destination
+        || denial.onboarding_udp {
         return Err(denial);
     }
     let route = match policy {

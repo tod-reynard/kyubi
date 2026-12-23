@@ -56,7 +56,9 @@ use super::{EgressPermit, Route, Slot};
 use super::{PermitFacts, permit_safe};
 #[cfg(verus_only)]
 use crate::network::{UrlModel, dotted_onion, http, https, onion_host, same_folded, same_host};
-use crate::network::{UrlParts, eq_folded, is_http, is_https, is_onion, is_same_host, utf8};
+use crate::network::{
+    UrlParts, eq_folded, is_dotted_onion, is_http, is_https, is_onion, is_same_host, utf8,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -303,7 +305,7 @@ pub fn redirect_hop(
 {
     let facts = permit.facts();
     let on_isolated_slot = matches!(facts.route, Route::Tor(Slot::PerDestination));
-    let (unsplit, downgrade, off_onion, other_host) = match from {
+    let (unsplit, downgrade, off_onion, other_host, onion_trailing_dot) = match from {
         Some(current) => match to {
             Some(next) => {
                 let current_scheme = utf8(current.scheme.as_str());
@@ -316,11 +318,12 @@ pub fn redirect_hop(
                     is_http(current_scheme) && is_onion(current_host) && is_http(next_scheme)
                         && !is_same_host(current_host, next_host),
                     on_isolated_slot && !eq_folded(current_host, next_host),
+                    is_dotted_onion(current_host) || is_dotted_onion(next_host),
                 )
             },
-            None => (true, false, false, false),
+            None => (true, false, false, false, false),
         },
-        None => (true, false, false, false),
+        None => (true, false, false, false, false),
     };
     let too_many = chain_len > MAX_REDIRECT_HOPS;
     proof {
@@ -332,17 +335,22 @@ pub fn redirect_hop(
                 current@.scheme,
                 https(),
             );
+            crate::network::lemma_dotted_onion(current@.host);
+        }
+        if let Some(next) = to {
+            crate::network::lemma_dotted_onion(next@.host);
         }
     }
     HopAnswer {
-        follow: !(unsplit || downgrade || off_onion || other_host || too_many),
+        follow: !(unsplit || downgrade || off_onion || other_host || too_many
+            || onion_trailing_dot),
         refusals: HopRefusals {
             unsplit,
             downgrade,
             off_onion,
             other_host,
             too_many,
-            onion_trailing_dot: false,
+            onion_trailing_dot,
         },
     }
 }

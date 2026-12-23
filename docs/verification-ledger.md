@@ -60612,3 +60612,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   each host, since the module does not see `dotted_onion`'s body. The
   record that answers Q386 did not exist when this was written; the code
   depends on it.
+
+### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), verified
+
+- **Component and properties**: NP-10, EG-28 and EG-29 of
+  [13. Network decisions](verification.md#13-network-decisions), with
+  NP-1, EG-9, EG-15 and EG-25 as they amend them, against the spec
+  frozen in `020dea71` (the entry of this day with the same name).
+  Proved: the contracts of `is_dotted_onion`, `policy_check`,
+  `redirect_hop` and `route`, the four functions that were open. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: a small change of three bodies and one new body of one line;
+  `git diff --stat` gives 28 lines added and 16 removed in `network.rs`,
+  `egress.rs` and `egress/redirect.rs`. Of the added ones 4 are proof,
+  two calls of `lemma_dotted_onion` in `redirect_hop`.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI. The proof went through at
+  the first run; no run failed. The two calls of the lemma were taken
+  from the specifier's note and not tried without. The modules
+  `network`, `egress` and `egress::redirect`: 285 verified, 0 errors.
+  The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,133 verified, 0 errors, 6 min. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core were not compiled; none of them builds a value of
+  the changed types by its fields.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The verus-auditor (Claude Fable 5.2) read the
+  frozen spec beside the proof (D89), checked its rules on values, and
+  had no finding against it. The component is on the high-stakes list;
+  the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry of the frozen spec, without the
+  four bodies.
+
+- **Notes**: the shell asks all three functions already and follows
+  their answers (`kyubi_matrix::account`, `kyubi_net::redirect`), read
+  in the source, so the three rules hold in a build from this commit on.
+  `kyubi_net::HopRefused` does not name the new flag, so a hop refused
+  by it alone is reported without a reason (`TODO.md`).
