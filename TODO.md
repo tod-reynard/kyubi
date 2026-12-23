@@ -1517,21 +1517,6 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)). Done when it has
       run with each survivor fixed or explained.
 
-- [ ] An independent look at the tests of the four repaired
-      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
-      SR-25 and SR-26;
-      [verification.md](docs/verification.md#property-tests-in-the-shell),
-      rows "Sending-account checks", "Network decisions", "Verification
-      actions" and "Settings resolver"). The tests exist since
-      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
-      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
-      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
-      mutants of the bodies and callers each failed one. Their author
-      had read the specification, which
-      [D77](docs/architecture.md#decision-records) does not want. Done
-      when someone in neither Verus role has checked their expected
-      values against the design documents alone.
-
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of
@@ -2147,6 +2132,8 @@ What M6 built is under Done. What is left of the rules in
       Changing the protocol's doc moves its pinned schema snapshot and
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
+
+      Done 2026-12-23, by an agent that read neither the specification nor its proofs (`tests/examples.rs`): the examples of a `default` profile with `extends`, one that no file declares, a profile that extends it, a set in another order in a narrower layer, and a sync merge of such a set, asked of the core since sync has no caller. Only Q368's parts are left.
 
 - [ ] A malformed media preview setting never reaches kyubi (bug B270).
       matrix-sdk 0.20.1 drops an account-data event it cannot
@@ -10130,6 +10117,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
       errors, and the erasure build. The independent test is open under
       *Verified core*.
+
+- [x] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26). Done 2026-12-23 by an agent of neither Verus
+      role, from the design documents without the specification
+      ([D77](docs/architecture.md#decision-records)): no expected value
+      departs from the design. `kyubi-net`'s `tests/gates.rs` took the
+      moment an opening becomes void from the core's own answer, and
+      never tried a helper that ended without an exit code; it reads it
+      from the event now and tries both. `own_accounts.rs` has IDs that
+      begin or end like one of the user's. The comments say which values
+      the design leaves open. A space layer deeper in its chain, which
+      `stack.rs` does not try, is in `random_stacks.rs`.
 
 - [x] The screen-capture notices
       ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
