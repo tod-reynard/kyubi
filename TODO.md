@@ -1367,6 +1367,23 @@ What M6 built is under Done. What is left of the rules in
       passes on the proved bodies, fails on the frozen spec's stubs and
       that row says so, and each surviving mutant is fixed or explained.
 
+- [ ] Animated pictures, component 145 (AM-1 to AM-9;
+      [verification.md §145](docs/verification.md#145-animated-pictures),
+      [D750, D751](docs/architecture.md#decision-records)): whether a
+      picture plays, holds its frame or stands still, what a press of
+      its badge does, which are tried and carry a badge, how long a
+      frame lasts and how many play at once. Specified by the
+      verus-specifier and frozen, not proved, on 2026-12-23 (ledger
+      entry "Animated pictures"). *Left:* the audit
+      ([D89](docs/architecture.md#decision-records)), the bodies and
+      their proof, the independent property test
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77) and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the
+      module verifies, the test passes on the proved bodies, fails on
+      the frozen spec's stubs and that row says so, and each surviving
+      mutant is fixed or explained.
+
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
       [D123, D124, D130](docs/architecture.md#decision-records)): the

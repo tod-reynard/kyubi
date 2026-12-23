@@ -109,7 +109,10 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]).
+//! ([`command_search`]). For animated pictures: whether one plays, holds its
+//! frame or stands still, what a press of its badge does, which are tried and
+//! which carry a badge, how long a frame lasts, and how many play at once
+//! ([`animation`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -144,6 +147,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod animation;
 
 pub mod announce;
 

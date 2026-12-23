@@ -8175,3 +8175,50 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// Animated pictures (AM-1 to AM-9): a setting, facts of yes and no, and a
+// declared type, which name nothing.
+debug_variants!(crate::animation::AnimatedImages {
+    Always,
+    Hover,
+    Never
+});
+debug_variants!(crate::animation::Motion {
+    Plays,
+    Holds,
+    Still
+});
+debug_variants!(crate::animation::ImageKind {
+    Gif,
+    Apng,
+    Png,
+    WebP,
+    Jpeg,
+    Other
+});
+
+impl fmt::Debug for crate::animation::PlayFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlayFacts")
+            .field("viewer", &self.viewer)
+            .field("setting", &self.setting)
+            .field("pressed", &self.pressed)
+            .field("pointed", &self.pointed)
+            .field("selected", &self.selected)
+            .field("active", &self.active)
+            .field("covered", &self.covered)
+            .field("reduced_motion", &self.reduced_motion)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::animation::MoveFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MoveFacts")
+            .field("stated", &self.stated)
+            .field("learned", &self.learned)
+            .field("small", &self.small)
+            .field("kind", &self.kind)
+            .finish()
+    }
+}

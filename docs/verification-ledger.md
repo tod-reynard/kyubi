@@ -58061,3 +58061,168 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Animated pictures, not verified
+
+- **Component and properties**:
+  [145. Animated pictures](verification.md#145-animated-pictures), a new
+  component, AM-1 to AM-9, in a new module, `kyubi-core::animation`
+  (`motion`, `press`, `worth_trying`, `shows_badge`, `frame_time`,
+  `cost`, `admitted`, `animated_images`, and the types they take), from
+  [D750 and D751](architecture.md#decision-records). Specified and
+  frozen with stub bodies, in the commit that adds this entry. Not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D750 and D751
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8; the agent definition names Opus 5.5 at `high`. No switch of
+  model; no subagent was started. Prover: not yet.
+
+- **Size**: `animation.rs`, 605 lines, 426 without blank and comment
+  lines: three enums, two structs, ten closed specification functions,
+  twelve lemmas with empty bodies and eight exec functions, each a stub.
+
+- **Effort**: one session, one draft; Verus ran in the container, not on
+  CI. The module alone: 17 verified, 8 errors, 1.7 s. The gate on the
+  frozen text (the whole crate, `--no-cheating`): 8,128 verified, 8
+  errors, the postconditions of the eight stubs, 7 min 23 s with `vstd`
+  built first. The twelve lemmas, which speak of the specification
+  functions alone, went through with their empty bodies. Clippy with all
+  targets, rustdoc, verusfmt and the API scan are clean.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: AM-1: the last three clauses of `motion`,
+  `lemma_am1_the_viewer_asks_nothing_else` and
+  `lemma_am2_nothing_moves_unasked`. AM-2: the same clauses,
+  `lemma_am2_nothing_moves_unasked`, `lemma_am2_out_of_sight_it_stops`,
+  `lemma_am2_keys_and_pointer_alike` and `lemma_am2_hover_in_values`.
+  AM-3: the last four clauses of `press`, and
+  `lemma_am3_a_press_turns_it`. AM-4: the last four clauses of
+  `worth_trying`, and `lemma_am4_tried_in_values`. AM-5: the last three
+  clauses of `shows_badge`, `lemma_am5_a_badge_can_be_pressed` and
+  `lemma_am5_badges_in_values`. AM-6: the last five clauses of
+  `frame_time`, and `lemma_am6_frame_times_in_values`. AM-7: the last
+  two clauses of `cost`, the last three of `admitted`,
+  `lemma_am7_limits_in_values` and `lemma_am7_fewer_refuse_nothing`.
+  AM-8: the last three clauses of `animated_images`. AM-9: the
+  signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each once, in a copy of the module outside the tree with
+  bodies written for that and not kept, which verified unchanged (28
+  verified): Verus refused all 45. Misreadings, applied to the body and
+  to the specification function its contract names together, with what
+  refused them beside or instead of the literal clauses:
+  - (1) AM-1, the viewer obeys `never`:
+    `lemma_am1_the_viewer_asks_nothing_else`;
+  - (2) AM-1, the viewer plays although the system asks for less motion:
+    `lemma_am2_nothing_moves_unasked`;
+  - (3) AM-1, the viewer stops in a window that is not active: the lemma
+    of (1), and `lemma_am3_a_press_turns_it`;
+  - (4) AM-1, AM-2, a pause leaves the still picture:
+    `lemma_am2_hover_in_values`, `lemma_am3_a_press_turns_it`;
+  - (5) AM-2, a picture the pointer left holds its frame:
+    `lemma_am2_hover_in_values`;
+  - (6) AM-2, out of sight a picture is its still picture:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (7) AM-1, AM-2, the wish for less motion beats a press:
+    `lemma_am2_keys_and_pointer_alike`;
+  - (8) AM-2, `never` beats a press: the same;
+  - (9) AM-2, the selection does not count: the same;
+  - (10) AM-2, a press plays out of sight too:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (11) AM-2, a pause ends when the pointer comes back:
+    `lemma_am2_keys_and_pointer_alike`;
+  - (12) AM-2, a window that is not active counts as in sight:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (13) AM-3, AM-5, a picture at its end counts as moving:
+    `lemma_am3_a_press_turns_it`, `lemma_am5_badges_in_values`;
+  - (14) AM-3, AM-5, one that holds its frame counts as moving: the
+    same;
+  - (15) AM-4, what is said beats what was learned:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (16) AM-4, a JPEG said to move is tried:
+    `lemma_am4_tried_in_values`;
+  - (17) AM-4, a GIF is tried also when said to stand still: the same;
+  - (18) AM-4, a sticker is tried also when said to stand still: the
+    same;
+  - (19) AM-4, any PNG is tried: the same;
+  - (20) AM-4, a WebP is tried only when said to move: the same;
+  - (21) AM-5, a WebP nobody spoke of has a badge:
+    `lemma_am5_badges_in_values`;
+  - (22) AM-5, a GIF that proved to stand still keeps its badge: the
+    same;
+  - (23) AM-5, a JPEG said to move has a badge:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (24) AM-5, a GIF said to stand still has a badge: the same;
+  - (25) AM-6, less than 10 lasts 100, and 10 does not:
+    `lemma_am6_frame_times_in_values`;
+  - (26) AM-6, everything under 20 lasts 100: the same;
+  - (27) AM-6, 11 to 19 last what they say: the same;
+  - (28) AM-7, each side has its own limit:
+    `lemma_am7_limits_in_values`;
+  - (29) AM-7, a 65th plays: the same;
+  - (30) AM-7, the new one is not counted: the same;
+  - (31) AM-7, one picture is counted and not three: the same;
+  - (32) AM-7, three bytes a pixel: the same;
+  - (33) AM-7, 256 million bytes: the literal clause on a refusal alone;
+  - (34) AM-8, the account's setting beats the room's: the literal
+    clause on the room alone;
+  - (35) AM-8, `never` wins wherever it is set: the same;
+  - (36) AM-8, the default is `always`: the literal clause on it alone.
+
+  Slips, the body alone, each refused in its function:
+  - (37) `motion` forgets `covered`;
+  - (38) `motion` asks for the pointer and the selection both;
+  - (39) `press` forgets `ended`;
+  - (40) `worth_trying` takes an APNG for a PNG;
+  - (41) `shows_badge` forgets what was learned;
+  - (42) `frame_time` lets 11 to 19 last what they say;
+  - (43) `cost` is 0 where a `u64` does not hold it;
+  - (44) `admitted` admits a picture without pixels;
+  - (45) `animated_images` forgets the account's.
+
+- **Second check**: the row "Animated pictures" of
+  *Property tests in the shell*: not built. It is part of the `TODO.md`
+  item "Animated pictures, component 145", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D750 and D751,
+  sentence by sentence; the shape of the functions and most of the rules
+  are the session's that wrote them. The readings are listed in section
+  145. Three things differ from that session's plan, each because the
+  decisions ask for it. `shows_badge` is told `ended`, since a
+  picture at its last frame does not play. `ImageKind` has a
+  `Jpeg`, which D751 never tries, and which among other types would
+  have been tried once its event said that it moves. It has an
+  `Apng` too, so that the shell does not have to turn a type into a
+  statement of the event. The clause of `cost` for a sum past a
+  `u64` is the specifier's. Read for the assumptions: Matrix 1.18
+  on `is_animated`, and how `image` 0.25.10 gives a frame's delay.
+  The shell held nothing that decides any of this yet, so there was
+  no code to compare with. Not on the high-stakes list: when a file
+  is fetched is `media_loads`' to allow, and `worth_trying` only
+  takes away from that. The verus-auditor (D89) has not read it,
+  nor has the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  does with the answers (section 145, *Not proved*).
+
+- **Notes**: until the bodies are written no picture moves, none is
+  tried and none has a badge. Bodies with one `nonlinear_arith` fact
+  each in `cost` and `admitted` were enough in the specifier's copy.
