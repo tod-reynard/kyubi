@@ -110,7 +110,10 @@
 //! listed and in which order, what an image of one is for, what a custom emoji
 //! is called, and when a room's packs are asked for again ([`image_packs`]).
 //! For the command palette: which commands it lists for what is typed, and in
-//! which order ([`command_search`]).
+//! which order ([`command_search`]). For the feature modules' switches: whether
+//! a module without one or with one runs, whether what it shows in a room is
+//! offered there, and that an event of a module that is not active leaves a
+//! trace ([`switch`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -279,6 +282,8 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
+
+pub mod switch;
 
 pub mod switcher;
 

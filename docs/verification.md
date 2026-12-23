@@ -131,6 +131,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [117. Notification levels](#117-notification-levels)
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
+  - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -240,6 +241,7 @@ attempt, successful or not, is recorded in
 | 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-7 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms ([D500 to D502](architecture.md#decision-records)); verified 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); specified 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -585,6 +587,7 @@ existing one:
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D650](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -33520,6 +33523,106 @@ nothing, is not the core's to see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 133. What a feature switch turns off
+
+**Purpose.** A feature module may have a switch, its `features.<id>`
+setting. Kyubi's basic parts, spaces first, have none
+([D650](architecture.md#decision-records)). Whether a switch lets its
+module run, which of the module's parts it takes away in a room, and
+what is left of the events it no longer draws are choices over plain
+data (D15): `kyubi-core::switch`. The gate itself is component 8's, the
+fallback's table component 31's.
+
+**Status.** Specified with stub bodies on 2026-12-23 (ledger entry "What
+a feature switch turns off, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub fn switch_value(has_switch: bool, read: FlagRead) -> bool;
+pub fn offered_in_room(account_level: Option<Resolution>, room: Option<Resolution>) -> bool;
+pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> UnsupportedEvents;
+```
+
+**The callers**, planned for the same change:
+
+- `kyubi-ui`'s `features.rs` asks `switch_value` for each module, for an
+  account (`flags_for`) and for a room (`room_flags`), and gives the
+  answer to `resolve` as its `flag`.
+- `kyubi-ui`'s `workspace/pins.rs` asks `offered_in_room` whether the
+  list of pinned messages is offered. The room's resolution is `None`
+  until its facts and settings arrive (GT-9), and while nothing watches
+  the room (GT-14).
+- `kyubi-feature-api`'s `dispatch.rs` (`choose`, `parse_failed`) gives
+  `fallback_row` the answer of `fallback_setting`.
+
+**Properties.**
+
+- SW-1. The switch. A module without a switch is on, whatever a read
+  gave: its key is no setting, and a value left in a file has no effect.
+  A module with one is on exactly when the setting was read as the
+  boolean `true`; not read, or not a boolean, is off, as GT-8 has it.
+  Second statements: the clauses of `switch_value` for a module without
+  a switch and for one with; and, over the gate,
+  `lemma_sw1_only_a_switch_turns_a_module_off`.
+- SW-2. The offer. With a resolution for the room, what a module shows
+  there is offered exactly when the module is active there or its reason
+  is `Room`. Without one, exactly when the account-level resolution is
+  there and active. With neither it is not offered. Second statements:
+  the clauses of `offered_in_room`, one for each case; and
+  `lemma_sw2_pinned_messages_by_example`.
+- SW-3. The offer against the gate. For a resolution that `resolve` gave
+  the room, it is offered exactly when every check but the room
+  predicate passes, whatever the account's resolution is. So a room
+  whose switch is off never offers it. Where the room's switch is the
+  account's, the answer from the account's resolution, before the room's
+  arrives, is the same. It relates SW-2 to the gate's own checks, and so
+  is a second statement itself:
+  `lemma_sw3_every_check_but_the_room_predicate`, by
+  `lemma_gt4_the_room_check_is_last` of `gate`.
+- SW-4. The setting of a fallback row. For an event whose module is not
+  active, `hide` counts as `stub`. Any other setting, and the setting
+  for any other reason, stays. Second statements: the clauses of
+  `fallback_setting`, one an answer, each exactly when.
+- SW-5. A trace is left. With that setting, `fallback_row` gives an
+  event whose module is not active the hidden row only when it is an
+  edit of another event, which has no row of its own under any setting
+  (RN-5). A message-like event that replaces no other is never hidden,
+  and is a stub under `hide`. An event Kyubi does not know is still
+  hidden under `hide`. It relates SW-4 to the fallback's table, and so
+  is a second statement itself:
+  `lemma_sw5_an_inactive_modules_event_leaves_a_trace` and
+  `lemma_sw5_hide_still_hides_the_unknown`.
+- SW-6. Totality. No function has a precondition or panics. The
+  signatures carry it.
+
+**Readings chosen**, where D650 leaves room:
+
+- *The room's resolution decides alone when there is one.* A room whose
+  switch is on offers the list although the account's switch is off.
+- *Until a room's resolution arrives the account's stands in for it.* A
+  room whose own switch is off may offer the list for that moment, and
+  for as long as nothing watches the room.
+- *An event whose renderer could not parse it is hidden under `hide`*,
+  though Kyubi knows its kind. D650 changes the setting for an inactive
+  module only.
+- *A row the key pool shows counts as one with no renderer* (`choose`
+  asks so), so `hide` hides it, whether its module is active or not.
+
+**Not proved.**
+
+- That the shell says truly whether a module has a switch, and asks
+  `switch_value` also where it has no read for the module.
+- That the shell gives `offered_in_room` the two resolutions in their
+  places: they have one type, so a call that exchanges them compiles.
+  The second check is to use pairs that differ.
+- That the reason given to `fallback_setting` is the one the row went to
+  the fallback for.
+- That a list already open closes when its room's answer turns to no:
+  the shell asks again after each resolution and closes it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -33744,6 +33847,7 @@ island lands.
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is specified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
