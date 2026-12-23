@@ -128,6 +128,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [118. Image packs](#118-image-packs)
+  - [122. The palette's order](#122-the-palettes-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -234,6 +235,7 @@ attempt, successful or not, is recorded in
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -576,6 +578,7 @@ existing one:
 | Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -32577,6 +32580,149 @@ entries, and an order without ties.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 122. The palette's order
+
+**Purpose.** Typing in the command palette narrows the list of commands.
+It matched the letters of one string for each command, so `logs` listed
+"Open accounts" before "Open the log" (bug B550). Since
+[D550](architecture.md#decision-records), whose choices here are
+proposed, it matches words first and scattered letters only where no
+word fits. Which commands a query lists and in which order is a choice
+over plain data, so under D15 the core makes it:
+`kyubi-core::command_search::command_order`, specified on 2026-12-23 by
+the verus-specifier, amended the same day after its audit (D89), and not
+yet proved. What scattered letters find, and how well, is component 15's
+(KT-9 to KT-11).
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Command {
+    pub title: Vec<Vec<u32>>,
+    pub hidden: Vec<Vec<u32>>,
+    pub text: Vec<u32>,
+}
+pub fn command_order(terms: &[Vec<u32>], typed: &[u32], commands: &[Command]) -> (r: Vec<usize>)
+    ensures spec_order(terms@, typed@, commands@, r@), /* and the clauses below */;
+```
+
+**The caller** is `kyubi-ui`'s palette (`palette.rs`, `refilter`), in
+the same feature, which asks at each change of the query with every
+command it offers, about 200. It cuts what is typed and each title and
+finding word into words, and folds the case of all of them alike (EX-3).
+`terms` are the words of what is typed, `typed` all of it without the
+spaces at its ends, `title` the title's words in their order, `hidden`
+the words that find the command and are not seen as its title (its own
+in the table, its group's and its action's name without the module
+before it, so that `work` does not find every `workspace::`), and `text`
+the one string that `rank` matched until now. An answer is a list of
+indices into the commands as they were passed. For a query with `::` in
+it, which is an action's name, it passes no terms, so that PA-6 looks
+for the whole of it in the texts, which hold the full name.
+
+**Properties.**
+
+- PA-1. How a term fits a word. In one of three ways, the best first:
+  the word starts with it, the whole word or not; it is the word with
+  `s` or `es` after it, for a word of three code points or more; it has
+  two code points or more and stands inside the word, in one piece.
+  Otherwise it does not fit, and an empty term fits no word. Second
+  statement: `lemma_pa2_a_grade_way_by_way`, whose cases compare term
+  and word code point by code point.
+
+- PA-2. The grade of a term on a command is that of its best word:
+
+  | | starts the word | plural | inside |
+  |---|---|---|---|
+  | in the title | 5 | 4 | 1 |
+  | in a hidden word | 3 | 2 | 0 |
+
+  Second statement: the same lemma, which gives the grade as the first
+  case that holds, where the specification function takes the greatest
+  over the words.
+
+- PA-3. What is listed. A command fits when there is a term and each has
+  a grade above 0 on it. Where some command fits, the answer holds
+  exactly those that do, each once. Second statements: the clause of
+  `command_order` for terms that find a command, in words of its own
+  (`spec_all_find`); that every index is a command's and no two are
+  equal; and "Close this group", left out in
+  `lemma_pa4_the_report_in_values`.
+
+- PA-4. The order. A command's grade is the sum over the terms, and the
+  higher stands first. Second statements: the clause for a single term,
+  by which a title that has a word it starts, or its singular, comes
+  before every command found by a hidden word or inside a word;
+  `lemma_pa4_the_report_in_values`, the owner's report; and
+  `lemma_pa5_two_terms_in_values`, where neither the best grade nor the
+  product of the grades gives the order.
+
+- PA-5. Equal sums. First the commands whose title begins with the
+  terms: its first word starts with the first, the next with the second,
+  and so on in the order typed. Then those whose title has them so
+  further on; then the lower index. Second statements: the clause by
+  which a title that begins with the terms, one or more, comes before
+  every other command (`spec_begins`);
+  `lemma_pa5_the_title_that_begins_so_in_values`, `close`; and
+  `lemma_pa5_two_terms_in_values`, nine commands of two sums, with two
+  titles that begin with the phrase, one that has it further on, and one
+  that has it in hidden words, which is none.
+
+- PA-6. The last resort. Where no command fits, or there are no terms,
+  the answer is that of `keys::rank` for `typed` over the commands'
+  texts. Second statements: `lemma_pa6_the_last_resort_is_rank`, by
+  which it is any list that meets `rank`'s contract; the clause for
+  terms that find no command; and the clause that nothing typed lists
+  every command by index.
+
+- PA-7. One answer, always given. The arguments leave no choice:
+  `lemma_pa7_the_order_is_the_only_one`. The function has no
+  precondition and never panics, also for sums beyond a `usize`.
+
+**Readings chosen**, where D550 is silent:
+
+- **An empty term fits nothing.** The shell gives none. With one among
+  the terms no command fits, so the list goes by `typed`, which still
+  finds something.
+- **"What is seen comes first" holds for each term, not for the
+  command.** With one term it is the order of the list. With several the
+  grades add up, so a command that has two terms at the start of hidden
+  words (3 + 3) stands level with a title that has one at the start of a
+  word and the other inside one (5 + 1), and ahead of a title that has
+  the plural of one and the other inside a word (4 + 1).
+- **The length for a plural is the word's, that for inside the term's.**
+  `ups` does not find "up", and one letter finds the starts of words
+  alone. Only `s` and `es` make a plural: `entries` does not find
+  "entry".
+- **Each term is graded by itself.** Two terms may fit one word, and a
+  term typed twice counts twice.
+- **A phrase takes the starts of words only**, the whole word included,
+  also where it begins the title: a term that is a plural or stands
+  inside a word makes none, and neither do hidden words. So `logs` puts
+  "Log out" and "Open the log" by index. "Open the log" is no phrase for
+  `open log`, since "the" stands between.
+- **The sum comes first, the phrase after it**, and the two never
+  disagree: each term of a phrase starts a word of the title, so its sum
+  is the highest there is, 5 for each term.
+- **`terms` and `typed` are taken as given.** Where some command fits,
+  `typed` decides nothing; where none does, `terms` decide nothing. That
+  they come from one query is the shell's to see to.
+- **A whole word is worth no more than a start**, so where neither title
+  begins with it `log` puts "Clear the login" and "Open the log" by
+  index.
+- **"Letters" are code points.** No accents are taken off and no
+  characters are put together.
+
+**Not proved.** That the shell cuts and folds the terms, the titles and
+the hidden words alike, puts the group and the action's name among the
+hidden words and not in the title, leaves the module out, passes no
+terms for a query with `::`, and passes the commands in the table's
+order. Nor what a word is: whether the shell cuts `OpenLog` in an
+action's name into two words, or leaves one whose second part finds
+nothing, is not the core's to see.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -32797,6 +32943,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
+| The palette's order | `kyubi-ui` | Not built ([TODO.md](../TODO.md), "The second check of the palette's order"): `src/command_search_tests.rs`, owed by neither Verus role and by an agent that has not read `command_search`'s specification functions ([D77](architecture.md#decision-records)), written from D550 and the prose of PA-1 to PA-7: the owner's report (`logs`) and the design's examples (`close`, `in`, `log open`, `space`, `opnlog`, `%`, nothing typed) by hand; random commands of short words over a few letters, `e` and `s` among them, with none to three terms, against a list made with the standard library's string search and stable sort; an empty term and empty words; and where no command fits, against `kyubi_core::keys::rank` asked itself |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

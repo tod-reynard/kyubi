@@ -104,6 +104,8 @@
 //! and whom a word or a pattern names ([`command`]). For image packs: which are
 //! listed and in which order, what an image of one is for, what a custom emoji
 //! is called, and when a room's packs are asked for again ([`image_packs`]).
+//! For the command palette: which commands it lists for what is typed, and in
+//! which order ([`command_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -152,6 +154,8 @@ pub mod broadcast_queue;
 pub mod capture;
 
 pub mod command;
+
+pub mod command_search;
 
 pub mod completion;
 

@@ -5614,6 +5614,28 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] The second check of the palette's order, component 122
+      ([verification.md §122](docs/verification.md#122-the-palettes-order),
+      [D550](docs/architecture.md#decision-records)), by neither Verus
+      role and by an agent that has not read
+      `kyubi-core::command_search`'s specification functions (D77), in
+      `crates/kyubi-ui/src/command_search_tests.rs`. What it covers is
+      in verification.md, *Property tests in the shell*, "The palette's
+      order". Done when it stands, fails on the frozen spec's stub and
+      passes on the proved body.
+
+- [ ] Prove and use the palette's order, component 122 (PA-1 to PA-7).
+      The spec of `kyubi-core::command_search::command_order` was frozen
+      on 2026-12-23, and again after its audit
+      ([D89](docs/architecture.md#decision-records)), with a stub that
+      lists nothing (ledger entry "The palette's order, not verified"),
+      and `kyubi-ui`'s palette still asks `rank`. Intended outcome:
+      `logs` lists "Open the log" first and nothing that has no word for
+      it. Done when the body and the six lemmas are proved, the palette
+      asks the function, and the mutation pass
+      ([D84](docs/architecture.md#decision-records)) has run with each
+      survivor fixed or explained.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is

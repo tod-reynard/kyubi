@@ -7528,6 +7528,18 @@ impl fmt::Debug for crate::message_text::MatrixName {
     }
 }
 
+// A command's title may name an account, a room or a space: counts and lengths
+// are printed.
+impl fmt::Debug for crate::command_search::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("title_words", &self.title.len())
+            .field("hidden_words", &self.hidden.len())
+            .field("text_len", &self.text.len())
+            .finish()
+    }
+}
+
 // Moderation (MO-1 to MO-23): interned keys, power levels and answers. A
 // level says nothing of who holds it. The names of permissions hold types of
 // events, which a room may choose, so lengths and counts are printed (D30).
