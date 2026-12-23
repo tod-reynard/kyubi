@@ -199,8 +199,8 @@ its condition hold ([the initial set](#the-initial-set)).
   [network]
   require_tor = false
 
-  [window]
-  default_profile = "default"
+  [application]
+  start_profile = "last"
   ```
 
 ### profile
@@ -551,23 +551,28 @@ general values.
 
 #### How a window picks its profile
 
-1. `kyubi --profile <name>` on the command line, for the first window.
-2. Otherwise, the profile saved with the window's layout, when the
-   window is restored.
-3. Otherwise, the application setting `window.default_profile`.
-4. Otherwise, `default`.
+A window shows one active profile's workspace
+([D240](architecture.md#decision-records)), and a profile's accounts
+connect only while it is active
+([D134](architecture.md#decision-records)). At launch (**proposed**,
+D241):
 
-The `kyubi` binary and `kyubi-ui` read these four inputs; `kyubi-core`
-picks the profile from them. A new window opened from an existing one
-inherits that window's profile. A window shows only its profile's
-accounts ([D37](architecture.md#decision-records)). The action
-`profile::Switch { name }` changes the active window's profile; panels
-bound to accounts of the old profile close, and every other panel
-re-resolves its subscriptions, of which only results whose profile
-layers differ change (property 10 under
-[properties](#properties-verificationmd-proves)). An account names no
-default profile of its own (Q5): the profile it belongs to is its
-profile.
+1. `kyubi --profile <name>` on the command line. A name that is no
+   profile is refused before anything starts.
+2. Otherwise `application.start_profile`: `last` (the default), `ask`,
+   or a profile's name.
+3. `last` is the profile last shown, kept sealed with the windows'
+   layouts. With no record of one, `default`.
+
+`ask`, a name that is no profile and a last profile that is gone show
+the list of profiles, with nothing connected. `kyubi-core` decides from
+these inputs; a profile is never activated in the place of another.
+
+`profile::Switch { name }` shows another profile in the window,
+activating it first if it is not active, and leaves the one it switches
+from running. `profile::Unload { name }` disconnects an active profile.
+An account names no default profile of its own (Q5): the profile it
+belongs to is its profile.
 
 ## Condition blocks
 
@@ -1110,14 +1115,15 @@ security-ordered, with the safe end first.
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
 | `keyboard.focus_enters_docks` | **`true`**, `false` | profile | replace | whether a directional focus move that finds no tab group in its own region crosses into the adjacent one (the centre to the dock on that side, a dock to the centre); `false` keeps focus at the region's edge, and docks are then reached by their own keys ([ui-and-keyboard.md](ui-and-keyboard.md#directional-focus), [D17](architecture.md#decision-records)). `kyubi-core`'s `focus_move` takes the resolved value as its `enters_docks` input ([verification.md](verification.md)) |
 | `ui.focus_composer_on_open` | **`true`**, `false` | profile | replace | |
-| `network.require_tor` | **`false`**, `true` | profile | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch. A [derived policy value](#derived-policy-values) pins `true` on Tails and Whonix. A profile can require Tor for its own accounts and never take back the application's requirement ([D145](architecture.md#decision-records)). Read for each account in its own context, when kyubi starts; turned on later it ends every connection without Tor at once, and turned off it waits for a restart ([privacy-and-security.md](privacy-and-security.md#network-policies)) |
+| `network.require_tor` | **`false`**, `true` | profile | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch. A [derived policy value](#derived-policy-values) pins `true` on Tails and Whonix. A profile can require Tor for its own accounts and never take back the application's requirement ([D145](architecture.md#decision-records)). Read for each account in its own context, when kyubi starts; turned on later it ends every connection without Tor at once, and turned off it waits until the profile is activated again ([privacy-and-security.md](privacy-and-security.md#network-policies)) |
 | `network.default_policy` | **`direct`**, `tor`, `tor-external`, `proxy` | profile | replace | preselected in the form for a new account (read since 2026-12-22), except on Tails and Whonix, where onboarding preselects `tor-external` |
 | `network.tor.bridges` | list of bridge lines, default empty | application | replace | restricted; read when kyubi starts (since 2026-12-22) |
 | `network.tor.transports` | map: transport name to executable path, default empty | application | replace | not built; restricted; kyubi bundles none ([D41](architecture.md#decision-records)) |
 | `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection: accounts use the system's Tor there (`tor-external`), never a second one of kyubi's |
 | `network.tor.dormant_when_idle` | **`true`**, `false` | application | replace | |
 | `privacy.device_name` | device display name the user types, default none | account | replace | [D23](architecture.md#decision-records): with no value, kyubi sends no `initial_device_display_name` at password or SSO login, gives dehydrated devices no name, and clears a name an OAuth authorization server derived where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A typed name is set only after the spec's warning that device names are public; the verified generator offers a neutral name for users who want one. No default names kyubi. Registered 2026-12-12 as a string, empty (the default) for none, with no bound on its length ([Q261](open-questions.md#for-the-user)); nothing reads it yet ([TODO.md](../TODO.md), the device rename) |
-| `privacy.timing.startup_delay_max_secs` | seconds, bounded, default 30 | application | replace | D11. Also bounds each Tor account's gate delay after a helper restart (TM-10, proposed; [Q120](open-questions.md#for-the-user)). Registered 2026-12-07 as a `u32`, whose range is its only bound so far; read once at start for the restore of the registry's accounts |
+| `privacy.timing.startup_delay_max_secs` | seconds, bounded, default 30 | application | replace | D11. Also bounds each Tor account's gate delay after a helper restart (TM-10, proposed; [Q120](open-questions.md#for-the-user)). Registered 2026-12-07 as a `u32`, whose range is its only bound so far; read when a profile is activated or disconnected |
+| `privacy.timing.within_profile` | **`false`**, `true` | account | replace | [D134](architecture.md#decision-records): the account starts and stops after its own random delay, instead of together with its profile. Read when the profile is activated or disconnected |
 | `privacy.url_previews.server` | **`false`**, `true` | room | replace | ordered; never requested in encrypted rooms |
 | `privacy.url_previews.client_fetch` | **`false`**, `true` | account | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Fetches only when the sender asks for a preview in the composer, and the result is bundled with the message, so recipients never fetch |
 | `privacy.url_previews.render_bundled` | **`true`**, `false` | room | replace | images follow `privacy.media.autoload` |
@@ -1196,7 +1202,8 @@ security-ordered, with the safe end first.
 | `threads.tab_replaces` | **`true`**, `false` | profile | replace | with `threads.open_in = "tab"`: whether a thread takes the place of its timeline's earlier thread tab (`true`) or opens as another tab ([D60](architecture.md#decision-records); the core's `open_thread_tab`, LT-43) |
 | `threads.subscriptions` | **`true`**, `false` | account | replace | use thread subscriptions (MSC4306, MSC4308) where the homeserver advertises `org.matrix.msc4306`; on by default ([D49](architecture.md#decision-records)). Read when an account's client is built, so a change applies at its next start ([features-and-mscs.md](features-and-mscs.md#threads)) |
 | `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
-| `window.default_profile` | profile name | application | replace | |
+| `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
+| `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
 

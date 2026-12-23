@@ -34,6 +34,7 @@ use super::Workspace;
 use super::focused_row::{MessagePanel, PanelRow};
 use super::media::file_of;
 use super::send_as::PendingSend;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::switcher::{Destination, How};
 use crate::edit_source::{hides_behind, starting_draft};
@@ -276,7 +277,7 @@ impl Workspace {
             if settled.await.is_err() {
                 return;
             }
-            let _closed = this.update_in(cx, |this, window, cx| {
+            let _closed = this.in_place(cx, |this, window, cx| {
                 // The task this runs in: it is over when this returns.
                 let _done = this.forwards.waiting.take();
                 this.status = None;
@@ -430,7 +431,7 @@ impl Workspace {
         }
         let task = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
-            let _closed = this.update_in(cx, |this, window, cx| {
+            let _closed = this.in_place(cx, |this, window, cx| {
                 this.fetched_to_forward(to, caption, answer, window, cx);
             });
         });

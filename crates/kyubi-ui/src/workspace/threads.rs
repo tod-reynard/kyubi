@@ -58,6 +58,7 @@ use super::composer_marks::new_composer;
 use super::focused_row::Shows;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, move_in, row_readers};
@@ -1571,7 +1572,7 @@ impl Workspace {
                 });
                 return;
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 if confirmed {
                     this.threads.confirmed_roots.insert((account, room, thread));
                 }
@@ -1919,7 +1920,7 @@ impl Workspace {
         self.threads.panels.entry(panel.raw()).or_default().sending = true;
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let sent = SentReply {
                     body,
                     send_confirmed: confirmed,

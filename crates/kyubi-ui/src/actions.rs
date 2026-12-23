@@ -170,6 +170,87 @@ pub mod appearance {
     }
 }
 
+/// The profiles' actions (D240): which one the window shows, and which are
+/// connected.
+pub mod profile {
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    gpui::actions!(
+        profile,
+        [
+            /// Open the profile switcher: every profile, to show, connect or disconnect one.
+            OpenSwitcher,
+            /// Show the next connected profile.
+            Next,
+            /// Show the previous connected profile.
+            Previous,
+            /// Disconnect the profile selected in the switcher.
+            UnloadSelected,
+            /// Rename the profile selected in the switcher.
+            RenameSelected,
+        ]
+    );
+
+    /// Show a profile, connecting its accounts if it is not connected.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Switch {
+        /// The profile's name, as its settings directory has it.
+        pub name: String,
+    }
+
+    /// Disconnect a profile: its accounts stop and its stores close. While
+    /// one of them is still sending, the first asks and the second does it.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Unload {
+        /// The profile's name; none for the one shown.
+        #[serde(default)]
+        pub name: Option<String>,
+    }
+
+    /// Make a new profile and show it; with no label, ask for one.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Create {
+        /// What to call it.
+        #[serde(default)]
+        pub label: Option<String>,
+    }
+
+    /// Move an account to another profile: it stops, and connects there. With
+    /// neither `to` nor `new`, ask for the profile.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct MoveAccount {
+        /// The account's number, from 1; none for the one selected in the
+        /// account manager, or else the one browsed.
+        #[serde(default)]
+        pub account: Option<usize>,
+        /// The name of the profile it goes to.
+        #[serde(default)]
+        pub to: Option<String>,
+        /// What to call the profile made for it, instead of `to`.
+        #[serde(default)]
+        pub new: Option<String>,
+    }
+
+    /// Change what a profile is called; its name on disk stays. With no
+    /// label, ask for one.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Rename {
+        /// The profile's name; none for the one shown.
+        #[serde(default)]
+        pub name: Option<String>,
+        /// What to call it from now on.
+        #[serde(default)]
+        pub label: Option<String>,
+    }
+}
+
 /// The palette's own actions. A module of their own, because `palette::Close`
 /// and `tab_group::Close` would otherwise be two structs named `Close`.
 pub mod palette {

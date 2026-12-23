@@ -67,6 +67,7 @@ use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review}
 use super::key_tip::Words;
 use super::previews::in_words;
 use super::send_as::PendingSend;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace};
@@ -318,7 +319,7 @@ impl Workspace {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let _opened = this.update_in(cx, |_, window, cx| {
+            let _opened = this.in_place(cx, |_, window, cx| {
                 Self::attach_path(panel, path, window, cx);
             });
         })
@@ -342,7 +343,7 @@ impl Workspace {
         });
         cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
-            let _opened = this.update_in(cx, |this, window, cx| {
+            let _opened = this.in_place(cx, |this, window, cx| {
                 if let Ok((bytes, name)) = read {
                     this.open_review(panel, bytes, name, window, cx);
                 } else {
@@ -483,7 +484,7 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await.unwrap_or(Err(PrepareError::Gone));
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.prepared(panel, run, &handle, answer, window, cx);
             });
         })

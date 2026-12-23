@@ -41,6 +41,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::messages_at::MessagesAt;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
@@ -264,7 +265,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let outcome = outcome.unwrap_or(Err(SendError::Gone));
                 this.sent(panel, pending, outcome, window, cx);
             });

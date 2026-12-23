@@ -31,8 +31,10 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Global, SharedString, SystemNotificationResponse, WindowId};
+use gpui::{App, Entity, Global, SharedString, SystemNotificationResponse, WeakEntity, WindowId};
 use kyubi_core::notify::{Delivery as CoreDelivery, body_as_markup, delivery_for, delivery_of};
+
+use crate::workspace::Workspace;
 
 /// The notification actions (D25).
 pub mod actions {
@@ -196,20 +198,32 @@ pub(crate) fn body_text(body: String) -> SharedString {
     }
 }
 
-/// Which window posted each notification still known, by its tag.
+/// Which window, and which workspace of it, posted each notification still
+/// known, by its tag.
 #[derive(Default)]
-pub(crate) struct Routes(HashMap<SharedString, (WindowId, u64)>);
+pub(crate) struct Routes(HashMap<SharedString, (WindowId, WeakEntity<Workspace>, u64)>);
 
 impl Global for Routes {}
 
-/// The tag of notification `id` of the window numbered `window`.
-pub(crate) fn tag(window: u64, id: u64) -> SharedString {
-    SharedString::from(format!("{window}.{id}"))
+/// The tag of notification `id` of profile number `profile` in the window
+/// numbered `window`. Two profiles may each tell of one event, which has one
+/// number.
+pub(crate) fn tag(window: u64, profile: u32, id: u64) -> SharedString {
+    SharedString::from(format!("{window}.{profile}.{id}"))
 }
 
-/// Notes that `window` posted notification `id` under `tag`.
-pub(crate) fn route(tag: SharedString, window: WindowId, id: u64, cx: &mut App) {
-    cx.default_global::<Routes>().0.insert(tag, (window, id));
+/// Notes that `workspace`, in `window`, posted notification `id` under
+/// `tag`.
+pub(crate) fn route(
+    tag: SharedString,
+    window: WindowId,
+    workspace: &Entity<Workspace>,
+    id: u64,
+    cx: &mut App,
+) {
+    cx.default_global::<Routes>()
+        .0
+        .insert(tag, (window, workspace.downgrade(), id));
 }
 
 /// Whether this process's notifications reach the operating system.
@@ -342,12 +356,13 @@ pub fn init(cx: &mut App, delivery: Delivery) {
     }
 }
 
-/// Carries an activated notification to the window that posted it, as
+/// Carries an activated notification to the workspace that posted it, whose
+/// profile the window shows first (D240), and otherwise as
 /// [`actions::Open`]: the only way a notification moves focus.
 fn activated(response: &SystemNotificationResponse, cx: &mut App) {
-    let Some((window, id)) = cx
+    let Some((window, workspace, id)) = cx
         .try_global::<Routes>()
-        .and_then(|routes| routes.0.get(&response.tag).copied())
+        .and_then(|routes| routes.0.get(&response.tag).cloned())
     else {
         return;
     };
@@ -355,6 +370,17 @@ fn activated(response: &SystemNotificationResponse, cx: &mut App) {
         return;
     };
     let _dispatched = handle.update(cx, |_, window, cx| {
+        // A profile disconnected since has no workspace any more.
+        let Some(workspace) = workspace.upgrade() else {
+            return;
+        };
+        let stage = workspace.read(cx).stage();
+        if let Some(stage) = stage {
+            let _gone = stage.update(cx, |stage, cx| {
+                stage.open_notified(&workspace, id, window, cx);
+            });
+            return;
+        }
         window.dispatch_action(Box::new(actions::Open { id: Some(id) }), cx);
     });
 }

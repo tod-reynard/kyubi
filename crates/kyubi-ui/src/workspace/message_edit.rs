@@ -44,6 +44,7 @@ use super::messages_at::MessagesAt;
 use super::read_only::REFUSED;
 use super::row_actions::provenance;
 use super::send_as::{PendingSend, SEND_WAITS, hold_in};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::unsent::NO_ROW;
 use crate::accounts::{Reader, Text, composer};
@@ -747,7 +748,7 @@ impl Workspace {
         self.keep_preview(panel, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(SendError::Gone));
-            let _updated = this.update_in(cx, |this, window, cx| match change {
+            let _updated = this.in_place(cx, |this, window, cx| match change {
                 Change::Edit { .. } => this.edit_answered(number, change, outcome, window, cx),
                 Change::Delete { .. } => {
                     this.deletion_answered(at, row, change, outcome, window, cx);

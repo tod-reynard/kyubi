@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The account manager the UI adds accounts through: it runs the login on
-//! kyubi's tokio runtime and hands back a started actor's [`AccountHandle`](super::actor::AccountHandle)
-//! and event stream, so no view awaits a tokio future or holds a client
+//! kyubi's tokio runtime and hands back a started actor's
+//! [`AccountHandle`] and event stream, so no view awaits a tokio future or
+//! holds a client
 //! ([architecture.md](../../../docs/architecture.md#runtimes-and-threads)).
 //!
 //! What the manager is given, it does not choose: the secret store, the
@@ -15,26 +16,29 @@
 //! and [`Manager::delete`] carries out a removal's storage steps
 //! ([`super::removal`]).
 //!
-//! At application start [`Manager::restore_listing`] lists the registry's
-//! accounts, before any key is read, then reads their keys and starts
-//! each where the core says
+//! When a profile is activated (D134), [`Manager::activate`] lists the
+//! registry's accounts of that profile, before any key is read, then reads
+//! their keys and starts each where the core says
 //! ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#restoring-at-startup)):
-//! `at_restore` gives each its first state (AS-9), and one
-//! `startup_schedule` call over one OS seed for each account that starts
-//! gives each its delay (D11, TM-1 to TM-5). The shell only waits.
+//! `at_restore` gives each its first state (AS-9), and `own_delay` its delay
+//! from an OS seed of its own, none unless its setting asks for one (PF-9).
+//! The shell only waits. No account of another profile is read, listed or
+//! started. [`Manager::deactivate`] answers once every actor of a profile
+//! has ended, and only then can the profile be activated again.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::account_state::BridgeReport;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
+use kyubi_core::profiles::{Exit, own_delay};
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalTicket, Removals,
 };
-use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_net::SocksSlots;
 use matrix_sdk::ruma::UserId;
 use tokio::sync::{mpsc, oneshot};
@@ -42,8 +46,8 @@ use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
 use super::actor::{
-    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Halt, Pending, SessionWriter,
-    StateCell, Waited,
+    self, AccountEvent, AccountHandle, AccountState, ActorHandle, Command, FactsTimer, Halt,
+    Pending, SessionWriter, StateCell, Waited,
 };
 use super::adding::tor_required;
 pub use super::adding::{
@@ -111,20 +115,23 @@ impl Default for ClientSettings {
     }
 }
 
-/// What the restore at application start is given.
+/// What the activation of a profile is given.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreInputs {
     /// The resolved `privacy.timing.startup_delay_max_secs`: the longest
-    /// delay before an account starts (D11).
+    /// delay before an account of [`Self::spread`] starts.
     pub max_secs: u32,
     /// Each account's client settings, resolved in its own context. An
     /// account missing here is built with its profile's
     /// ([`Manager::with_profile`]).
     pub accounts: HashMap<AcctId, ClientSettings>,
+    /// The accounts whose resolved `privacy.timing.within_profile` is on
+    /// (D134): each waits a random delay of its own before it starts. Every
+    /// other account starts at once.
+    pub spread: HashSet<AcctId>,
 }
 
-/// An account of the registry as the restore lists it, in the registry's
-/// `order`.
+/// An account of an activated profile, in the registry's `order`.
 pub struct Restored {
     /// The account's `acct-id`.
     pub acct: AcctId,
@@ -139,8 +146,8 @@ pub struct Restored {
     pub events: mpsc::UnboundedReceiver<AccountEvent>,
     /// The state the core gave it from its registry entry (AS-9).
     pub state: AccountState,
-    /// How long after the schedule's start it starts, in seconds, for an
-    /// account the schedule holds (TM-1).
+    /// How long after its profile's activation it starts, in seconds, for
+    /// an account that starts (PF-9).
     pub wait: Option<u32>,
     /// The homeserver it is on, as the registry holds it.
     pub homeserver: String,
@@ -164,7 +171,7 @@ impl std::fmt::Debug for Restored {
 
 /// An account of the registry as the restore lists it first, from its
 /// registry entry alone, before any of its keys is read, in the registry's
-/// `order` ([`Manager::restore_listing_with`]).
+/// `order` ([`Manager::activate_with`]).
 pub struct Listed {
     /// The account's `acct-id`.
     pub acct: AcctId,
@@ -209,10 +216,26 @@ pub struct KeysRead {
     pub wait: Option<u32>,
 }
 
-/// A restore's two answers: the registry's accounts, before any key is
+/// The host and port of a proxy, which are what a server sees of it; the
+/// whole text where it has none.
+fn proxy_endpoint(url: &str) -> String {
+    matrix_sdk::reqwest::Url::parse(url)
+        .ok()
+        .and_then(|url| {
+            let host = url.host_str()?.to_ascii_lowercase();
+            Some(match url.port_or_known_default() {
+                Some(port) => format!("{host}:{port}"),
+                None => host,
+            })
+        })
+        .unwrap_or_else(|| url.to_owned())
+}
+
+/// An activation's two answers: the profile's accounts, before any key is
 /// read, and then what reading their keys gave. Neither is sent when the
-/// registry cannot be read, or on a second restore: the channels close,
-/// so that no caller takes that for an empty registry.
+/// registry cannot be read, or for a profile that is active already: the
+/// channels close, so that no caller takes that for a profile without
+/// accounts.
 pub struct Listing {
     /// The accounts, before any key is read.
     pub rows: oneshot::Receiver<Vec<Listed>>,
@@ -237,8 +260,10 @@ pub struct Manager {
     config: PathBuf,
     /// The one removal run of the process (ST-13).
     removals: Mutex<Removals>,
-    /// What the restore at start is given, until it runs: it runs once.
-    restore: Mutex<Option<RestoreInputs>>,
+    /// The profiles whose accounts run, or ran and have not all answered
+    /// their stop: none of them is activated a second time, which would
+    /// open an account's stores twice.
+    active: Arc<Mutex<HashSet<String>>>,
     /// The one writer of the windows' saved layouts (D110).
     windows: Arc<WindowsWriter>,
 }
@@ -253,8 +278,11 @@ pub(super) struct Shared {
     pub(super) env: Environment,
     pub(super) book: Arc<AccountBook>,
     pub(super) known_servers: Option<KnownServerHook>,
+    /// Each profile's client settings, for a login into it. They are read
+    /// anew when the window activates a profile or starts a login.
     profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
-    /// By profile, the signal that `network.require_tor` came on for it.
+    /// By profile, the signal that `network.require_tor` came on for it
+    /// since it was last activated.
     tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     pub(super) detect_environment: bool,
     pub(super) key_pool: KeyPool,
@@ -263,6 +291,11 @@ pub(super) struct Shared {
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
     pub(super) own_users: OwnUsers,
+    /// The accounts that still wait for their start delay: nothing of them
+    /// has been built.
+    waiting: Arc<Mutex<HashSet<AcctId>>>,
+    /// Whether kyubi is quitting: no account starts from then on.
+    closing: Arc<AtomicBool>,
     /// The Tor helper of the `tor` accounts, when kyubi has one.
     pub(super) tor: Option<TorService>,
     /// How long a server may take over the browser's answer:
@@ -271,6 +304,10 @@ pub(super) struct Shared {
 }
 
 impl Shared {
+    fn waiting(&self) -> MutexGuard<'_, HashSet<AcctId>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The client settings of an account of `profile` that has none of its
     /// own: the profile's, or the defaults, which refuse an account without
     /// Tor, for a profile the manager was not told of.
@@ -283,8 +320,8 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// The signal that `network.require_tor` came on for `profile` in this
-    /// run.
+    /// The signal that `network.require_tor` came on for `profile`
+    /// since it was last activated.
     pub(super) fn tor_required(&self, profile: &str) -> Halt {
         self.tor_required
             .lock()
@@ -325,7 +362,7 @@ impl Manager {
             runtime,
             config,
             removals: Mutex::new(Removals::idle()),
-            restore: Mutex::new(None),
+            active: Arc::default(),
             windows: Arc::default(),
             shared: Shared {
                 store,
@@ -342,6 +379,8 @@ impl Manager {
                 room_settings: None,
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
+                waiting: Arc::default(),
+                closing: Arc::default(),
                 tor: None,
                 answer_limit: super::adding::ANSWER_LIMIT,
             },
@@ -350,18 +389,24 @@ impl Manager {
 
     /// Gives the manager the client settings of `profile`, resolved for the
     /// profile: a login into it takes them, and so does a restored account
-    /// of it that [`RestoreInputs`] does not name. They are read when the
-    /// manager is built, so a change takes effect when kyubi next starts,
-    /// but for `network.require_tor` turned on ([`Self::require_tor`]).
-    /// An account of a profile the manager was never told of gets
+    /// of it that [`RestoreInputs`] does not name. A client keeps what it
+    /// was built with, so a change takes effect when the account next
+    /// starts, but for `network.require_tor` turned on
+    /// ([`Self::require_tor`]). An account of a profile the manager was never
+    /// told of gets
     /// [`ClientSettings::default`], which refuses it unless it uses Tor.
-    #[must_use]
-    pub fn with_profile(self, profile: &str, settings: ClientSettings) -> Self {
+    pub fn set_profile(&self, profile: &str, settings: ClientSettings) {
         self.shared
             .profiles
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(profile.to_owned(), settings);
+    }
+
+    /// [`Self::set_profile`], for a manager that is being built.
+    #[must_use]
+    pub fn with_profile(self, profile: &str, settings: ClientSettings) -> Self {
+        self.set_profile(profile, settings);
         self
     }
 
@@ -369,8 +414,9 @@ impl Manager {
     /// a login into it is refused unless it uses Tor (NP-4), one under way
     /// ends where it stands, and an account that was just logged in stops
     /// before its sync starts. The accounts that run already are stopped
-    /// through their handles. There is no way back in the run, since
-    /// turning the setting off takes effect when kyubi next starts.
+    /// through their handles. There is no way back until the
+    /// profile is activated again, which is when turning the setting off takes
+    /// effect.
     pub fn require_tor(&self, profile: &str) {
         if let Some(settings) = self
             .shared
@@ -436,25 +482,53 @@ impl Manager {
         self
     }
 
-    /// Gives the restore at application start its inputs; until then
-    /// [`Self::restore_listing`] lists nothing.
-    #[must_use]
-    pub fn with_restore(self, inputs: RestoreInputs) -> Self {
-        *self.restore.lock().unwrap_or_else(PoisonError::into_inner) = Some(inputs);
-        self
+    /// Where servers see each profile's accounts come from, by the network
+    /// policy the registry has for each: two accounts with one proxy have
+    /// its number in common, however they sign in to it. Empty when the
+    /// registry cannot be read.
+    pub fn exits(&self) -> BTreeMap<String, Vec<Exit>> {
+        let Ok(registry) = self.shared.book.registry() else {
+            return BTreeMap::new();
+        };
+        let mut proxies: Vec<String> = Vec::new();
+        let mut exits: BTreeMap<String, Vec<Exit>> = BTreeMap::new();
+        for entry in &registry.accounts {
+            let exit = match &entry.network {
+                NetworkPolicy::Direct => Exit::Direct,
+                NetworkPolicy::Tor | NetworkPolicy::TorExternal { .. } => Exit::Isolated,
+                NetworkPolicy::Proxy { url } => {
+                    let endpoint = proxy_endpoint(url);
+                    let at = proxies
+                        .iter()
+                        .position(|known| *known == endpoint)
+                        .unwrap_or_else(|| {
+                            proxies.push(endpoint);
+                            proxies.len() - 1
+                        });
+                    Exit::Proxy(u32::try_from(at).unwrap_or(u32::MAX))
+                }
+            };
+            exits.entry(entry.profile.clone()).or_default().push(exit);
+        }
+        exits
     }
 
-    /// Restores the registry's accounts, once per process, with the OS
-    /// random source's seeds; see [`Self::restore_listing_with`].
-    pub fn restore_listing(&self) -> Listing {
-        self.restore_listing_with(Box::new(crate::storage::keys::random_seed))
+    /// Activates `profile` (D134) with the OS random source's seeds; see
+    /// [`Self::activate_with`].
+    pub fn activate(&self, profile: &str, inputs: RestoreInputs) -> Listing {
+        self.activate_with(profile, inputs, Box::new(crate::storage::keys::random_seed))
     }
 
-    /// Restores the registry's accounts as [`Self::restore_listing_with`]
-    /// does, and answers the list once every key was read: each account
-    /// with what reading its keys gave.
-    pub fn restore_with(&self, seeds: Seeds) -> oneshot::Receiver<Vec<Restored>> {
-        let Listing { rows, read } = self.restore_listing_with(seeds);
+    /// Activates `profile` as [`Self::activate_with`] does, and answers the
+    /// list once every key was read: each account with what reading its keys
+    /// gave.
+    pub fn restore_with(
+        &self,
+        profile: &str,
+        inputs: RestoreInputs,
+        seeds: Seeds,
+    ) -> oneshot::Receiver<Vec<Restored>> {
+        let Listing { rows, read } = self.activate_with(profile, inputs, seeds);
         let (tx, rx) = oneshot::channel();
         self.runtime.spawn(async move {
             // No answer is no listing: the channel closes unanswered.
@@ -484,39 +558,188 @@ impl Manager {
         rx
     }
 
-    /// Restores the registry's accounts (accounts-and-crypto.md, Restoring
-    /// at startup): lists every entry in `order` from the registry alone,
-    /// with its handle and events, before any key is read, so that what
-    /// needs only the accounts' places (a window's saved layout, D110)
-    /// waits on no secret store; then reads the keys of each enabled entry,
-    /// gives each account the state the core gives it (AS-9), as its first
-    /// event too, and answers what the reads gave. Every account the core
-    /// put in `Starting` gets two seeds from `seeds`, one for its start
-    /// delay and one for its server-facts timer, and one
-    /// `startup_schedule` call over the first ones gives each its delay
-    /// (D11). Each account then waits its delay, counted from the
-    /// schedule's start, before anything of it is built: its connect gate
-    /// is asked (AS-11), its client built from the store's `/versions`
-    /// answer, so without the network too (Q71), its session restored and
-    /// its actor started. A registry that cannot be read, a second call and
-    /// a call before [`Self::with_restore`] give no answer at all: both
-    /// channels close, so that no caller takes that for an empty registry.
-    pub fn restore_listing_with(&self, seeds: Seeds) -> Listing {
+    /// Activates `profile` (accounts-and-crypto.md, Restoring at startup):
+    /// lists the registry's entries of that profile in `order` from the
+    /// registry alone, with their handles and events, before any key is
+    /// read, so that what needs only the accounts' places (a window's saved
+    /// layout, D110) waits on no secret store; then reads the keys of each
+    /// enabled entry, gives each account the state the core gives it (AS-9),
+    /// as its first event too, and answers what the reads gave. Every
+    /// account the core put in `Starting` gets two seeds from `seeds`, one
+    /// for its start delay and one for its server-facts timer, and
+    /// `own_delay` gives it its delay: none unless [`RestoreInputs::spread`]
+    /// names it (PF-9). Each account then waits its delay, counted from one
+    /// moment for all, before anything of it is built: its connect gate is
+    /// asked (AS-11), its client built from the store's `/versions` answer,
+    /// so without the network too (Q71), its session restored and its actor
+    /// started. No entry of another profile is listed, and none of their
+    /// keys read. A registry that cannot be read, and a profile that is
+    /// active or whose accounts have not all stopped, give no answer at all:
+    /// both channels close, so that no caller takes that for a profile
+    /// without accounts.
+    pub fn activate_with(&self, profile: &str, inputs: RestoreInputs, seeds: Seeds) -> Listing {
         let (rows_tx, rows) = oneshot::channel();
         let (read_tx, read) = oneshot::channel();
-        let inputs = self
-            .restore
+        let fresh = self
+            .active
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(inputs) = inputs {
+            .insert(profile.to_owned());
+        if fresh {
+            // Its settings were read for this, so an earlier signal is old.
+            self.shared
+                .tor_required
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(profile);
             let shared = self.shared.clone();
-            self.runtime
-                .spawn(restore_all(shared, inputs, seeds, rows_tx, read_tx));
+            let profile = profile.to_owned();
+            self.runtime.spawn(restore_all(
+                shared, profile, None, inputs, seeds, rows_tx, read_tx,
+            ));
         } else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "no_inputs");
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "active");
         }
         Listing { rows, read }
+    }
+
+    /// Starts one account that [`Self::move_account`] put in `profile`, which
+    /// is active and so does not list it by itself, as
+    /// [`Self::activate_with`] starts a profile's own. An inactive profile
+    /// gives no answer: its next activation lists the account.
+    pub fn start_moved(
+        &self,
+        acct: AcctId,
+        profile: &str,
+        inputs: RestoreInputs,
+        seeds: Seeds,
+    ) -> Listing {
+        let (rows_tx, rows) = oneshot::channel();
+        let (read_tx, read) = oneshot::channel();
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(profile);
+        if active {
+            self.runtime.spawn(restore_all(
+                self.shared.clone(),
+                profile.to_owned(),
+                Some(acct),
+                inputs,
+                seeds,
+                rows_tx,
+                read_tx,
+            ));
+        } else {
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "inactive");
+        }
+        Listing { rows, read }
+    }
+
+    /// Puts the account of `handle` in `profile` (D242): stops its actor and
+    /// waits for it to end, so that nothing of it runs in its old profile,
+    /// then writes the registry. What was kept in memory of the account in
+    /// its old profile (its place among the profile's own users and in its
+    /// key pool, and set-aside copies of the windows' layouts) is forgotten.
+    /// Answers whether the registry was written; if not, the account stays
+    /// where it was, stopped.
+    pub fn move_account(
+        &self,
+        handle: Arc<dyn AccountHandle>,
+        profile: &str,
+    ) -> oneshot::Receiver<bool> {
+        let (done, moved) = oneshot::channel();
+        let shared = self.shared.clone();
+        let windows = Arc::clone(&self.windows);
+        let profile = profile.to_owned();
+        self.runtime.spawn(async move {
+            let acct = handle.acct();
+            let (stop, stopped) = oneshot::channel();
+            let _sent = handle.command(Command::Stop { done: stop });
+            // A gone actor drops the question, which means the same.
+            let _answered_or_gone = stopped.await;
+            let book = Arc::clone(&shared.book);
+            let to = profile.clone();
+            let written = tokio::task::spawn_blocking(move || book.set_profile(acct, &to))
+                .await
+                .is_ok_and(|written| matches!(written, Ok(true)));
+            if written {
+                shared.key_pool.forget(acct);
+                shared.own_users.forget(acct);
+                if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
+                    let mut accounts = registry.accounts.into_iter();
+                    accounts.find(|entry| entry.acct == acct)
+                }) {
+                    shared.key_pool.register(acct, &profile, entry.order);
+                }
+                windows.push(Op::ClearRejected);
+                let book = Arc::clone(&shared.book);
+                drop(tokio::task::spawn_blocking(move || windows.drain(&book)));
+            }
+            tracing::info!(name: log_events::ACCOUNT_MOVED, ok = written);
+            let _heard = done.send(written);
+        });
+        moved
+    }
+
+    /// Disconnects `profile` (D134): asks each of `accounts`, the profile's
+    /// own, to stop, one that `inputs` spreads after its own random delay
+    /// and the others at once, and answers once the last has ended, so the
+    /// profile's stores are closed. One that still waits for its start delay
+    /// is stopped at once, and so never starts. With all ended, the
+    /// profile's stores are closed and it may be activated again. An
+    /// account whose actor has already gone has ended. The caller holds no
+    /// other account of the profile: one it left out would run on.
+    pub fn deactivate(
+        &self,
+        profile: &str,
+        accounts: Vec<Arc<dyn AccountHandle>>,
+        inputs: &RestoreInputs,
+        mut seeds: Seeds,
+    ) -> oneshot::Receiver<()> {
+        let (done, ended) = oneshot::channel();
+        let active = Arc::clone(&self.active);
+        let profile = profile.to_owned();
+        let count = accounts.len();
+        let stops: Vec<_> = accounts
+            .into_iter()
+            .map(|account| {
+                let spread = inputs.spread.contains(&account.acct())
+                    && !self.shared.waiting().contains(&account.acct());
+                // An account that is to wait and has no seed to wait by
+                // stops at once: nothing may keep it connected.
+                let wait = match seeds() {
+                    Ok(seed) => own_delay(spread, seed, inputs.max_secs),
+                    Err(_) => 0,
+                };
+                async move {
+                    if wait > 0 {
+                        tokio::time::sleep(Duration::from_secs(u64::from(wait))).await;
+                    }
+                    let (done, stopped) = oneshot::channel();
+                    let _sent = account.command(Command::Stop { done });
+                    // A gone actor drops the question, which means the same.
+                    let _answered_or_gone = stopped.await;
+                }
+            })
+            .collect();
+        self.runtime.spawn(async move {
+            futures_util::future::join_all(stops).await;
+            active
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&profile);
+            tracing::info!(name: log_events::PROFILE_STOPPED, accounts = count);
+            let _heard = done.send(());
+        });
+        ended
+    }
+
+    /// Kyubi is quitting: an account that has not started yet, such as one
+    /// that waits for its start delay, does not start any more.
+    pub fn close(&self) {
+        self.shared.closing.store(true, Ordering::SeqCst);
     }
 
     /// Names `<config>`, whose `accounts/<acct-id>/` a removal's
@@ -718,7 +941,7 @@ impl Manager {
     }
 }
 
-/// An account the schedule holds, until its delay ends.
+/// An account that starts, until its delay ends.
 struct Start {
     entry: RegistryEntry,
     key: StoreKey,
@@ -727,11 +950,6 @@ struct Start {
     state: StateCell,
     /// The account's server-facts timer, with its own seed.
     facts_timer: FactsTimer,
-}
-
-/// The core's name for an account.
-fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
-    kyubi_core::key_pool::AcctId::new(acct.as_u128())
 }
 
 /// The user ID a stored session is for.
@@ -763,6 +981,8 @@ async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSes
 
 async fn restore_all(
     shared: Shared,
+    profile: String,
+    only: Option<AcctId>,
     inputs: RestoreInputs,
     mut seeds: Seeds,
     rows_tx: oneshot::Sender<Vec<Listed>>,
@@ -775,6 +995,8 @@ async fn restore_all(
         return;
     };
     let mut entries = registry.accounts;
+    // An inactive profile's accounts are not even prepared (D134).
+    entries.retain(|entry| entry.profile == profile && only.is_none_or(|acct| entry.acct == acct));
     entries.sort_by_key(|entry| entry.order);
     // The accounts are listed from the registry alone, before any key is
     // read: a secret store that waits (a locked keyring) holds back only
@@ -802,8 +1024,7 @@ async fn restore_all(
         tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "listing");
     }
     let mut read: Vec<KeysRead> = Vec::new();
-    let mut starts: HashMap<AcctId, Start> = HashMap::new();
-    let mut draws: Vec<Draw> = Vec::new();
+    let mut starts: Vec<(Start, u32)> = Vec::new();
     for (entry, pending) in prepared {
         // A paused account's keys are not read (AS-9).
         let keys = if entry.enabled {
@@ -849,12 +1070,13 @@ async fn restore_all(
             let _stepped = state.stopped();
             continue;
         };
-        draws.push(Draw {
-            account: core_acct(entry.acct),
-            seed,
-        });
-        starts.insert(
-            entry.acct,
+        // The account's own delay, which no other account's setting or seed
+        // enters (PF-9).
+        let wait = own_delay(inputs.spread.contains(&entry.acct), seed, inputs.max_secs);
+        if let Some(keys) = read.last_mut() {
+            keys.wait = Some(wait);
+        }
+        starts.push((
             Start {
                 entry,
                 key,
@@ -863,35 +1085,29 @@ async fn restore_all(
                 state,
                 facts_timer: FactsTimer::with_seed(timer_seed),
             },
-        );
+            wait,
+        ));
     }
-    // One call for every account that starts: each delay is its own seed's,
-    // within the bounds (TM-1, TM-2, TM-4). Each wait counts from here.
-    let steps = startup_schedule(&draws, inputs.max_secs);
+    // Each wait counts from here.
     let begun = tokio::time::Instant::now();
-    for step in &steps {
-        let acct = AcctId::from_u128(step.account.raw());
-        if let Some(keys) = read.iter_mut().find(|r| r.acct == acct) {
-            keys.wait = Some(step.wait);
-        }
-    }
     tracing::info!(
         name: log_events::ACCOUNT_RESTORE_LISTED,
         accounts = read.len(),
-        starting = steps.len()
+        starting = starts.len()
     );
+    // Before the answer, after which the profile may be disconnected.
+    shared
+        .waiting()
+        .extend(starts.iter().map(|(start, _)| start.entry.acct));
     let _answered = read_tx.send(read);
-    for step in steps {
-        let acct = AcctId::from_u128(step.account.raw());
-        let Some(start) = starts.remove(&acct) else {
-            continue;
-        };
+    for (start, wait) in starts {
+        let acct = start.entry.acct;
         let settings = inputs
             .accounts
             .get(&acct)
             .copied()
             .unwrap_or_else(|| shared.profile_settings(&start.entry.profile));
-        let at = begun + Duration::from_secs(u64::from(step.wait));
+        let at = begun + Duration::from_secs(u64::from(wait));
         let span = tracing::span!(
             tracing::Level::INFO,
             log_events::ACCOUNT_SPAN,
@@ -917,7 +1133,13 @@ async fn start_restored(
         state,
         facts_timer,
     } = start;
-    if pending.hold(&state, tokio::time::sleep_until(at)).await.0 == Waited::Stopped {
+    let waited = pending.hold(&state, tokio::time::sleep_until(at)).await.0;
+    shared.waiting().remove(&entry.acct);
+    if waited == Waited::Stopped {
+        return;
+    }
+    if shared.closing.load(Ordering::SeqCst) {
+        let _stepped = state.stopped();
         return;
     }
     // A `tor-external` account's slots are made for it here and kept in

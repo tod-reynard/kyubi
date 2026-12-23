@@ -297,6 +297,13 @@ pub struct Snapshot {
     /// each way.
     #[serde(default)]
     pub notifications: NotificationsSnapshot,
+    /// Every profile there is, `default` first; the regions, panels and
+    /// accounts above are those of the one that is `shown` (protocol 49).
+    #[serde(default)]
+    pub profiles: Vec<ProfileSnapshot>,
+    /// The profile switcher, while it is open (protocol 49).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switcher: Option<SwitcherSnapshot>,
     /// The media viewer, while it is open: `kyubi.media_viewer` (D301,
     /// protocol 40).
     #[serde(default)]
@@ -378,6 +385,38 @@ pub struct BroadcastRunSnapshot {
     pub sending: usize,
     /// Those not begun.
     pub waiting: usize,
+}
+
+/// One profile (D134).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ProfileSnapshot {
+    /// Its number for as long as kyubi runs, which accessibility IDs use.
+    #[serde(rename = "ref")]
+    pub reference: u32,
+    /// What it is called, or a length marker.
+    pub label: String,
+    /// `shown`, `background`, `stopping` or `inactive`.
+    pub state: String,
+    /// How many accounts it has, whether they run or not.
+    pub accounts: usize,
+    /// How many mentions wait in it, while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<u64>,
+    /// Whether it is not active and connecting it would show a server an
+    /// address that an active profile's accounts already use.
+    pub shares_address: bool,
+}
+
+/// The profile switcher.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SwitcherSnapshot {
+    /// What it asks for: `profile`, or the name of a new one (`new_label`)
+    /// or of one there is (`label`), or where an account moves to
+    /// (`move_to`, and `new_for` for the name of a new one).
+    pub asking: String,
+    /// The number of the profile selected in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<u32>,
 }
 
 /// The open media viewer (D301).

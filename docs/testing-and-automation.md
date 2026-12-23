@@ -3022,6 +3022,16 @@ AccessKit tree.
   during the session, get aliases numbered in discovery order that hold
   only for that automation session.
 
+- **Profiles** (built 2026-12-22, protocol 49). `profiles` lists every
+  profile there is by its number in this process, with what it is
+  called, redacted like any name, its state (`shown`, `background`,
+  `stopping`, `inactive`), how many accounts it has, its unread mentions
+  while it is active, and whether connecting it would show an address
+  that an active profile already uses. `switcher` says what the open
+  profile switcher asks for and which profile is selected in it. The
+  rest of the snapshot is the workspace shown
+  ([D240](architecture.md#decision-records)).
+
 - **Text truncation** at about 100 characters with an explicit marker,
   as egui_mcp does.
 

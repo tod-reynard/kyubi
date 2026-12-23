@@ -45111,6 +45111,131 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands the stubs activate no profile and
   refuse every step.
 
+### 2026-12-22, Profiles, verified
+
+- **Component and properties**:
+  [92. Profiles](verification.md#92-profiles), PF-1 to PF-16, against
+  the spec frozen in `80b78d09` and amended in `f8527afc` (the entry
+  above). Proved: the whole contracts of the 15 exec functions, 14 of
+  them stubs before, and the 15 lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above; the amendment
+    by the session that builds the switcher. The audit (D89):
+    `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of that
+    session (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `profiles.rs` grows from 1,334 to 2,569 lines, 2,103 of them
+  neither blank nor comment. New private items: 13 exec functions, two
+  specification functions (`spec_trimmed`, `spec_stands_before`) and 26
+  lemmas. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, about 16:40 to 17:45 UTC. Verus ran in the
+  cloud container, not on CI: on a harness of the module with the two
+  items it reads (`layout`'s `ProfileRef`, `timing`'s `delay_in`), 6 to
+  15 s a run, and in the crate. Six drafts failed on the harness and the
+  seventh verified:
+  - the table's functions and lemmas: the type invariant was not read in
+    `phase`, the set after `unload`'s push needed
+    `lemma_seq_contains_after_push`, and the other bodies were stubs
+    still;
+  - all bodies: missing facts about the last profile left after an
+    `unload`, an index triggered through `reverse` alone, no witness for
+    the quit's step at 0, and three lemmas over a list without its last
+    item that lacked the tie between the two lists;
+  - the lemmas in values: labels written as `seq!` literals are arrays
+    and no chain of `push`, so the lemma that unfolds one character did
+    not apply;
+  - three more, with one to four errors each: what the walk's ghost
+    lists are was not in `neighbour`'s loop invariant, and once it was,
+    with a quantifier over every place, the loop met the resource limit;
+    `lemma_pf6_the_others_keep_their_order` needed its two directions in
+    a lemma of their own; and `5 % (10 - 0 + 1)` had no value until
+    `5 % 11` was asserted.
+
+  A trim on the harness took 57 hints out of 205. Its result then failed
+  the gate in the crate, 5,640 verified and 1 error, in
+  `lemma_pf8_neighbours_in_values`: the four calls the trim had taken
+  from it were put back. `lemma_pf13_the_first_free_name_in_values` cost
+  4 to 17 million rlimit units by the solver's seed, and at most 2.6
+  after `lemma_first_free_is` took the place of unfolding by fuel. The
+  module verified in the crate with four seeds, the costliest function,
+  `neighbour`, at 3.2 to 4.4 million of the 30 allowed. The gate on the
+  final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,642 verified, 0 errors, 4 min 11 s with the build.
+  `scripts/verus-api-check.py`: 491 files, 0 findings. The plain build
+  passes, and clippy of `kyubi-core` with all targets and rustdoc are
+  clean with warnings denied. verusfmt is not in the container, so the
+  formatting is by hand. Its release, fetched later that day, could not
+  read a match arm of `kept` with several ranges; the arm became a
+  `matches!` in a guard, the file was formatted, and Verus accepted it
+  on CI (run 51147681066).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: run by the prover at the request of the session that
+  launched it, against [D84](architecture.md#decision-records), which
+  leaves them to an independent pass; that pass is still due. All 23
+  planned ones were run, some in several readings, and two for what the
+  audit found: (24) the walk of `neighbour` starts at the last place of
+  a shown profile the list holds twice; (25) a quit's total of 0. That
+  is 36 runs, 31 of misreadings and 5 of slips, and Verus rejected all.
+  Of (5) only "the first of the list" was run, not "the one activated
+  most recently", which needs a table of another shape. Most fail a
+  frozen clause or a frozen lemma in values. In seven the failure named
+  stood in a private item, or could have been a lost proof and no false
+  clause, so for each a lemma was proved on the mutant that gives a
+  value the frozen text excludes: (9) in the order of showing and
+  without going round, (12), (15) for a run as several `-` and for no
+  trim after the cut, (24) and (25). (24) answers `c` for the list
+  `a, d, a, c`, where `lemma_pf8_neighbours_in_values` has `d`; (25)
+  puts seeds 0 and 1 at one instant, where the clause on two steps has
+  them 1 ms apart. The slips (21) and (23) fail in an invariant and in a
+  private contract; what they break in the frozen contracts was read and
+  not proved.
+
+- **Second check**: the row "Profiles" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  built the same day.
+
+- **Human help**: none. The specifier's notes named the list to build
+  and assign in place of `push` on a field, and the unfolding of a stem
+  a prefix at a time. Its trial proofs were not read.
+
+- **Unsupported features met**: none beyond the entry above. `?` on an
+  `Option`, `vec!` of literals, `Vec::extend_from_slice`,
+  `slice_subrange` and `char as u8` verify.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature: a
+  diff against `f8527afc` takes away the stubs' lines alone. It found no
+  statement false and noticed no slip or misreading that the spec lets
+  through. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what the shell supplies and must do
+  (verification.md).
+
+- **Notes**: a private `broadcast` lemma that unfolds one `push`
+  (`lemma_dashed_push`) computes a recursive function over a literal
+  label once the label is asserted equal to a chain of `push`. A trim on
+  a harness outside the crate has to be gated in the crate, where a
+  lemma near its limit of instantiations behaves otherwise.
+
 ### 2026-12-22, Message search, not verified
 
 - **Component and properties**:

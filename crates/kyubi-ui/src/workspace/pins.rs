@@ -43,6 +43,7 @@ use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply,
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
 use super::row_actions::Act;
+use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::live_region;
@@ -284,7 +285,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.

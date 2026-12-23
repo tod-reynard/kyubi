@@ -54,6 +54,7 @@ use kyubi_matrix::account::search::{
 };
 
 use super::key_tip::Words;
+use super::staged::InPlace as _;
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
@@ -429,6 +430,12 @@ impl Workspace {
         }
     }
 
+    /// Forgets the searches of account `index`, which left the window, with
+    /// the messages they found.
+    pub(super) fn forget_search_account(&mut self, index: usize) {
+        self.search.panels.retain(|_, s| s.account != index);
+    }
+
     /// Forgets the state of every search panel `keep` does not hold, and
     /// ends its search.
     pub(super) fn end_searches(&mut self, keep: impl Fn(u64) -> bool) {
@@ -709,7 +716,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let place = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 // The user went elsewhere while the answer was under way.
                 if this.layout.focused_panel() != panel
                     || !matches!(this.panel_kind(panel), PanelKind::Search(of, _) if of == account)

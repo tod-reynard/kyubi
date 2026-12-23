@@ -22,6 +22,7 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder as _, Limits};
 use kyubi_core::layout::PanelId;
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
@@ -130,7 +131,7 @@ impl Workspace {
         });
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
-            let _opened = this.update_in(cx, |this, window, cx| match made {
+            let _opened = this.in_place(cx, |this, window, cx| match made {
                 Some(bytes) => this.open_review(panel, bytes, String::new(), window, cx),
                 None => {
                     this.say_attaching(

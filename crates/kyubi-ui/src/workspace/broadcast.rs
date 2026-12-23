@@ -61,6 +61,7 @@ use kyubi_settings::store::Context as SettingsContext;
 use super::broadcast_tree::{
     AccountRooms, Entry, Kind, Leaf, Panels, Shown, TargetKey, Tree, acct_ref, index, key,
 };
+use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
 use super::{PanelKind, Workspace, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
@@ -945,7 +946,7 @@ impl Workspace {
                 flow.pending += 1;
                 cx.spawn_in(window, async move |this, cx| {
                     let rooms = answer.await.unwrap_or_default();
-                    let _gone = this.update_in(cx, |this, window, cx| {
+                    let _gone = this.in_place(cx, |this, window, cx| {
                         this.rooms_told(id, round, account, rooms, window, cx);
                     });
                 })
@@ -963,7 +964,7 @@ impl Workspace {
                 flow.pending += 1;
                 cx.spawn_in(window, async move |this, cx| {
                     let places = answer.await.unwrap_or_default();
-                    let _gone = this.update_in(cx, |this, window, cx| {
+                    let _gone = this.in_place(cx, |this, window, cx| {
                         this.quiet_told(id, round, account, &places, window, cx);
                     });
                 })
@@ -979,7 +980,7 @@ impl Workspace {
         let wait = cx.background_executor().timer(ANSWER_WAIT);
         cx.spawn_in(window, async move |this, cx| {
             wait.await;
-            let _gone = this.update_in(cx, |this, window, cx| {
+            let _gone = this.in_place(cx, |this, window, cx| {
                 if let Some(flow) = this.flow_in(id, round)
                     && flow.pending > 0
                 {

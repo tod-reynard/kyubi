@@ -200,7 +200,7 @@ impl Workspace {
                 Reader::Eye => self
                     .accounts
                     .iter()
-                    .find(|a| a.acct == by)
+                    .find(|a| !a.removed && a.acct == by)
                     .and_then(|a| a.drawn_id())
                     .map(str::to_owned),
                 Reader::Tree => None,

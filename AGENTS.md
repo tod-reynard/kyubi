@@ -162,11 +162,13 @@ weekly, arti monthly). Treat recall as stale:
   Keep `.await`, tasks, timeouts and library calls in async code; logic
   between awaits is a synchronous `(input, state) -> (state, actions)`
   step. A decision inside an `async fn` is a defect.
-- **Accounts are not linked by timing**
-  ([D11](docs/architecture.md#decision-records), proposed). Never fan
-  out to multiple accounts simultaneously; deliberate multi-account
-  actions take per-account jitter from the core's schedule. A
-  broadcast's sends are excepted (D132): its text already links them.
+- **Profiles keep accounts apart**
+  ([D134](docs/architecture.md#decision-records)). Only an activated
+  profile's accounts connect. Nothing reaches the accounts of two
+  profiles, and an event that moves several at once without the user
+  (resume, network change, quit) takes random delays from the core's
+  schedule. Within a profile, start and stop delays are the profile's or
+  account's setting; other fan-outs keep the core's gaps (D11).
 - **Room keys never move between own accounts**
   ([D46](docs/architecture.md#decision-records)). Local key pooling
   decrypts through the holding account's own client within one profile

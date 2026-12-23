@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement, Pixels,
-    Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*,
-    relative, rems,
+    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, WindowAppearance, div,
+    prelude::*, relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{
@@ -26,8 +26,8 @@ use kyubi_core::composer::{
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, CentreAnswer, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId,
-    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
-    SidebarAnswer, SidebarEdit, Visibility,
+    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, SidebarAnswer,
+    SidebarEdit, Visibility,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
@@ -68,6 +68,7 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
+pub(crate) use avatars::initials;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -114,6 +115,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 pub(crate) mod key_tip;
+pub(crate) use key_tip::plain_tip;
 pub(crate) mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -179,6 +181,7 @@ mod select_tests;
 mod send_as;
 mod session;
 mod session_file;
+pub(crate) use session_file::{LastShown, Windows};
 mod session_plan;
 #[cfg(test)]
 mod session_tests;
@@ -189,6 +192,10 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+#[cfg(test)]
+mod stage_tests;
+mod staged;
+pub(crate) use staged::Seat;
 mod start;
 mod status;
 pub(crate) mod status_bar;
@@ -272,6 +279,8 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// The notice of a window that opens on settings that could not all be read
 /// (D147).
+const CAPTURE_UNREAD: &str =
+    "The screen-capture setting could not be read; the window stays hidden from capture";
 const UNREAD_SETTINGS: &str =
     "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
 
@@ -561,6 +570,17 @@ pub struct Workspace {
     /// The accounts whose room settings the window said could not be read
     /// (`room_settings.rs`, D146).
     lost_rooms: std::collections::BTreeSet<String>,
+    /// The stage that holds this workspace among the other profiles'
+    /// (D240); none in a test of one alone.
+    stage: Option<WeakEntity<crate::stage::Stage>>,
+    /// Its profile's number, which a notification's tag names.
+    profile_number: u32,
+    /// Whether it is what the window shows while no profile is active.
+    resting: bool,
+    /// Whether it is the workspace the window shows.
+    shown: bool,
+    /// Whether the profile switcher is open over it.
+    covered: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -568,12 +588,38 @@ impl Workspace {
     /// The `classic` layout preset, loaded by the core (`layouts.rs`): the
     /// navigator in the left dock and the start panel in the centre.
     pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        // The default profile, as `session::SessionUi::profile_ref` interns
-        // it; a restored layout takes the profile its file names, through
-        // the core's checked loader (`session.rs`). TODO (TODO.md, "The
+        let mut this = Self::seated(Seat::alone(), window, cx);
+        // It saves its layout when the window is closed by its frame or the
+        // system: it is gone before kyubi quits then. The stage sees to the
+        // workspaces it holds.
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let _saved = closing.update(cx, |this, cx| {
+                this.see_window(window, cx);
+                this.save_now(cx)
+            });
+            true
+        });
+        this.come_forward(window, cx);
+        this.apply_capture(window, cx);
+        this
+    }
+
+    /// A workspace in its `seat`, behind whatever the window shows until it
+    /// comes forward.
+    pub(crate) fn seated(seat: Seat, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+        let mut session = session::SessionUi::default();
+        session.profile = seat.profile;
+        session.windows = seat.windows;
+        // A restored layout takes the profile its file names, through the
+        // core's checked loader (`session.rs`). TODO (TODO.md, "The
         // owner's answers to Q145 and Q195 in the core and the shell"): the
         // edits here do not ask about the profile yet (LT-48).
-        let profile = ProfileRef::new(0);
+        let own = session.profile.clone();
+        let profile = session.profile_ref(
+            own.as_deref()
+                .unwrap_or(kyubi_core::settings::DEFAULT_PROFILE),
+        );
         // The preset is well formed (`layouts_tests`); should it ever not
         // load, the window starts with the start panel alone and says so.
         let (layout, status) = match layouts::classic(profile) {
@@ -596,18 +642,8 @@ impl Workspace {
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
         let keystrokes = held_keys::listen(&held_keys, window, cx);
-        // The layout is saved when kyubi quits, as at every edit (D110),
-        // and when the window is closed by its frame or the system: the
-        // workspace is gone before kyubi quits then.
+        // The layout is saved when kyubi quits, as at every edit (D110).
         let quit = cx.on_app_quit(|this: &mut Self, cx| this.save_at_quit(cx));
-        let closing = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |window, cx| {
-            let _saved = closing.update(cx, |this, cx| {
-                this.see_window(window, cx);
-                this.save_now(cx)
-            });
-            true
-        });
         // The window's size, place and state are saved as the layout is
         // (D121): a move, a resize, a maximize or a restore schedules a
         // save, which reads them once they have settled.
@@ -705,18 +741,19 @@ impl Workspace {
             inbox: inbox::InboxUi::default(),
             title: None,
             window: window.window_handle().window_id(),
-            session: session::SessionUi::default(),
+            session,
             lost_rooms: std::collections::BTreeSet::new(),
+            stage: seat.stage,
+            profile_number: seat.number,
+            resting: seat.resting,
+            shown: false,
+            covered: false,
             _subscriptions: vec![
                 appearance, activation, contrast, dnd_end, tor, keystrokes, quit, moved, settings,
             ],
         };
-        threads::register_host(window, cx.entity().downgrade(), cx);
-        this.apply_appearance(window, cx);
-        this.apply_capture(window, cx);
         this.say_unread_settings(cx);
         this.say_lost_rooms(cx);
-        this.sync_focus(window, cx);
         this
     }
 
@@ -741,23 +778,15 @@ impl Workspace {
                 .any(|id| !matches!(id, kyubi_settings::store::FileId::Rooms(_)))
         });
         if lost {
-            // Beside what the screen-capture setting had to say, never over
-            // it. The line is cut at the window's width, so a failure comes
-            // first and the long notice of a hidden window last.
-            self.notice = Some(StatusLine::failed(match self.notice.take() {
-                None => UNREAD_SETTINGS.to_owned(),
-                Some(said) if *said == *capture::NOTICE => format!("{UNREAD_SETTINGS} {said}"),
-                Some(said) => format!("{said}. {UNREAD_SETTINGS}"),
-            }));
+            // What the screen-capture setting has to say joins it
+            // (`apply_capture`).
+            self.notice = Some(StatusLine::failed(UNREAD_SETTINGS));
         }
     }
 
-    /// Applies `privacy.screen_capture.exclude` for the window's profile
-    /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
-    /// failed read keeps the window hidden), `capture::apply` carries it
-    /// out. A failed read says so; the first window hidden in this process
-    /// shows the notice.
-    fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+    /// What reading `privacy.screen_capture.exclude` for the window's profile
+    /// gives.
+    fn capture_read(&self, cx: &gpui::App) -> CaptureRead {
         let read = cx.try_global::<SettingsGlobal>().map(|settings| {
             settings
                 .0
@@ -766,23 +795,49 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
         });
-        let read = match read {
+        match read {
             Some(Ok(group)) => CaptureRead::Value(group.exclude),
-            Some(Err(_)) => {
-                self.notice = Some(StatusLine::failed(
-                    "The screen-capture setting could not be read; the window stays hidden from capture",
-                ));
-                CaptureRead::Failed
-            }
+            Some(Err(_)) => CaptureRead::Failed,
             None => CaptureRead::Absent {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
-        };
+        }
+    }
+
+    /// Puts `text`, which says that something failed, in front of the notice
+    /// that stands, if one does.
+    fn also_notice(&mut self, text: &str) {
+        self.notice = Some(StatusLine::failed(match self.notice.take() {
+            None => text.to_owned(),
+            Some(said) if said.contains(text) => said.to_string(),
+            Some(said) => format!("{text}. {}", &*said),
+        }));
+    }
+
+    /// Applies `privacy.screen_capture.exclude` for the window's profile
+    /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
+    /// failed read keeps the window hidden), `capture::apply` carries it
+    /// out. A failed read says so; the first window hidden in this process
+    /// shows the notice. The window's capture is that of the workspace it
+    /// shows, so one behind another changes nothing (D240).
+    pub(crate) fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        if !self.shown {
+            return;
+        }
+        let read = self.capture_read(cx);
+        if matches!(read, CaptureRead::Failed) {
+            self.also_notice(CAPTURE_UNREAD);
+        }
         let exclude = kyubi_core::capture::capture_exclusion(read);
         match capture::apply(window, exclude) {
             Ok(Capture::Excluded) => {
                 if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    self.notice = Some(capture::NOTICE.into());
+                    // The line is cut at the window's width, so what failed
+                    // comes first and this long notice last.
+                    self.notice = Some(match self.notice.take() {
+                        None => capture::NOTICE.into(),
+                        Some(said) => format!("{said} {}", capture::NOTICE).into(),
+                    });
                 }
             }
             Ok(Capture::Shown | Capture::Unsupported) => {}
@@ -790,9 +845,7 @@ impl Workspace {
             // window of a view test would open with this message.
             Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
             Err(_) => {
-                self.notice = Some(StatusLine::failed(
-                    "The window could not be hidden from screen capture",
-                ));
+                self.also_notice("The window could not be hidden from screen capture");
             }
         }
         cx.notify();
@@ -808,7 +861,12 @@ impl Workspace {
     /// components' theme and the emoji face are one per process, so of two
     /// windows the last one to apply its own wins
     /// ([Q424](../../../docs/open-questions.md)).
+    ///
+    /// A workspace behind another takes them when it comes forward (D240).
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.shown {
+            return;
+        }
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
             WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
@@ -1006,8 +1064,9 @@ impl Workspace {
         let _runs = self.log_in(login.into(), None, window, cx);
     }
 
-    /// Lists the registry's accounts once, when the main window opens: the
-    /// account manager restores them (accounts-and-crypto.md, Restoring at
+    /// Lists the profile's accounts once, when the profile was activated
+    /// (D134) and this workspace made for it: `listing` is the account
+    /// manager's, which restores them (accounts-and-crypto.md, Restoring at
     /// startup) in the registry's `order`, so an account keeps its place on
     /// the rail and its `acct:<n>` from one start to the next while none is
     /// removed. The accounts are listed from the registry before any of
@@ -1018,21 +1077,29 @@ impl Workspace {
     /// account's actor starts after its own delay, and its handle takes
     /// commands from the start. The listing counts as a login in flight
     /// until the keys were read. `read` is the windows' saved layouts as a
-    /// start read them before the window opened (D121); without it they
-    /// are read beside the listing.
+    /// start read them before the window opened (D121), or as the stage
+    /// holds them since.
     pub(crate) fn restore_accounts(
         &mut self,
+        listing: kyubi_matrix::account::manager::Listing,
+        read: kyubi_matrix::account::manager::WindowsRead,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) {
+            self.watch_tor(&manager, cx);
+        }
+        self.take_listing(listing, Some(read), cx);
+    }
+
+    /// Lists the accounts of `listing` after those there are. With `read`,
+    /// the saved layout is restored in the turn they are listed; without it,
+    /// the layout stays as it is.
+    pub(crate) fn take_listing(
+        &mut self,
+        listing: kyubi_matrix::account::manager::Listing,
         read: Option<kyubi_matrix::account::manager::WindowsRead>,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
-            return;
-        };
-        self.watch_tor(&manager, cx);
-        let listing = manager.restore_listing();
-        // Read beside the listing, unless read already, so the window's
-        // layout is restored in the turn the accounts are known (D110).
-        let layouts = read.is_none().then(|| manager.load_window_layouts());
         let window = self.window;
         self.pending_logins += 1;
         cx.notify();
@@ -1040,14 +1107,8 @@ impl Workspace {
             // No answer is no listing, not an empty registry: nothing of
             // the saved layout is restored or saved in this run.
             let rows = listing.rows.await.ok();
-            let failed = kyubi_matrix::account::manager::WindowsRead::Failed;
-            let read = match (read, layouts) {
-                (Some(read), _) => read,
-                (None, Some(layouts)) => layouts.await.unwrap_or(failed),
-                (None, None) => failed,
-            };
-            let read = rows.is_some().then_some(read);
             let listed = rows.is_some();
+            let layout = read.map(|read| listed.then_some(read));
             let drained = this.update(cx, |this, cx| {
                 this.data_revision += 1;
                 cx.notify();
@@ -1077,8 +1138,19 @@ impl Workspace {
             };
             // The accounts are known: the saved layout can name them, and
             // is restored before anything else runs on this thread (D110).
-            let _restored = session::in_window(&this, window, cx, |this, window, cx| {
-                this.layout_read(read, window, cx)
+            if let Some(read) = layout {
+                let _restored = session::in_window(&this, window, cx, |this, window, cx| {
+                    this.layout_read(read, window, cx)
+                });
+            }
+            // The one browsed may have moved away or been removed.
+            let _browsed = this.update(cx, |this, cx| {
+                let gone = |i: usize| this.accounts.get(i).is_some_and(|a| a.removed);
+                if gone(this.nav.account)
+                    && let Some(&first) = this.live_accounts().first()
+                {
+                    this.browse_account(first, cx);
+                }
             });
             let mut places = Vec::with_capacity(drained.len());
             for (index, acct, events) in drained {
@@ -1157,6 +1229,8 @@ impl Workspace {
             tab_rooms_for: None,
         });
         self.refresh_markers(cx);
+        self.say_lost_rooms(cx);
+        self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
             self.features
@@ -1790,8 +1864,17 @@ impl Workspace {
         }
     }
 
-    /// Reads again what the window takes from the settings, after a write.
+    /// Reads again what the window takes from the settings, after a write,
+    /// and has the other profiles' workspaces do the same.
     fn settings_written(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(stage) = self.stage.clone() {
+            // Not now: the stage reads this workspace, which is being
+            // updated.
+            let this = cx.entity();
+            window.defer(cx, move |_, cx| {
+                let _gone = stage.update(cx, |stage, cx| stage.settings_written(&this, cx));
+            });
+        }
         self.refresh_markers(cx);
         self.notifications_settings_changed(cx);
         self.refresh_features(cx);
@@ -1814,7 +1897,8 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some()
+        if !self.has_the_window()
+            || self.palette.is_some()
             || self.menu.is_some()
             || self.quiet.dialog.is_some()
             || self.focus_broadcast(window, cx)
@@ -3246,6 +3330,9 @@ fn window_units(window: &Window) -> (u32, u32) {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.resting {
+            return self.render_resting(window, cx);
+        }
         self.frames = self.frames.wrapping_add(1);
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
@@ -3858,7 +3945,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
                 this.open_palette_with(None, Listing::Places, w, cx);
             }))
-            .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
+                // The stage stops each profile at its own moment (D240).
+                if this.stage.is_some() {
+                    cx.propagate();
+                } else {
+                    cx.quit();
+                }
+            }))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);
             }))
@@ -4729,6 +4823,7 @@ impl Render for Workspace {
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
             .children(self.render_broadcast(window, cx))
+            .into_any_element()
     }
 }
 
@@ -4754,7 +4849,7 @@ const TOR_REQUIRED: &str =
     "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
 
 async fn drain_events(
-    this: &gpui::WeakEntity<Workspace>,
+    this: &WeakEntity<Workspace>,
     cx: &mut gpui::AsyncApp,
     index: usize,
     mut events: kyubi_matrix::account::actor::Events,
@@ -4777,6 +4872,12 @@ impl Workspace {
         event: kyubi_matrix::account::actor::AccountEvent,
         cx: &mut Context<'_, Self>,
     ) {
+        // An account that moves to another profile leaves its slot before
+        // its actor has ended, and what the actor still says is about lists
+        // that are gone (B194).
+        if self.accounts.get(index).is_none_or(|a| a.removed) {
+            return;
+        }
         let this = self;
         // The announcer hears what failed to send, read against the rows
         // held before the event, and a lost Tor connection (`announcer.rs`).

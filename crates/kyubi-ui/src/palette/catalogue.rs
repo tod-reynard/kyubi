@@ -163,6 +163,26 @@ pub(crate) const ROWS: &[Row] = &[
         "new address alias start chat",
     ),
     found_by(
+        GO,
+        ANYWHERE,
+        "profile::OpenSwitcher",
+        "Switch profile",
+        "profiles identity connect",
+    ),
+    each(GO, ANYWHERE, "profile::Switch", switch_profiles),
+    one(
+        GO,
+        ANYWHERE,
+        "profile::Next",
+        "Go to the next connected profile",
+    ),
+    one(
+        GO,
+        ANYWHERE,
+        "profile::Previous",
+        "Go to the previous connected profile",
+    ),
+    found_by(
         APP,
         ANYWHERE,
         "workspace::OpenAccountManager",
@@ -175,6 +195,28 @@ pub(crate) const ROWS: &[Row] = &[
         "account_manager::Add",
         "Add an account",
         "log in login sign in",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "profile::Create",
+        "Create a profile",
+        "new add identity separate accounts",
+    ),
+    one(APP, ANYWHERE, "profile::Rename", "Rename this profile"),
+    found_by(
+        APP,
+        ANYWHERE,
+        "profile::MoveAccount",
+        "Move the account to another profile",
+        "separate identity transfer",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "profile::Unload",
+        "Disconnect this profile",
+        "unload stop offline lock close",
     ),
     found_by(
         APP,
@@ -1181,6 +1223,19 @@ fn inbox_filters(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))
     .collect()
+}
+
+fn switch_profiles(offer: &Offer) -> Vec<Filled> {
+    let others = offer.profiles.iter();
+    others
+        .map(|(name, title)| {
+            let name = name.clone();
+            filled(
+                actions::profile::Switch { name },
+                format!("Switch to the profile {title}"),
+            )
+        })
+        .collect()
 }
 
 /// The contrast that is not in use, and the system's.

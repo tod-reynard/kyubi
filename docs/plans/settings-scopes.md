@@ -6,9 +6,9 @@ Q421 answered; the details those records list as proposed are proposed.
 Researched the same day at master ce5895f. Nothing of it is built. It
 covers where a setting may be set and where the values of a single room
 are stored. The settings editor's look, search and widgets are separate
-work. "D134" below is the draft record that makes profiles the boundary
-between accounts that must not be linked; it is not in the decision
-records yet.
+work. D134, which makes profiles the boundary between accounts that must
+not be linked, was a draft when this was written and is accepted since
+2026-12-22.
 
 Terms follow the [glossary](../architecture.md#glossary): **scope**,
 **max scope**, **profile**, **context**, **untrusted layer**. This plan
@@ -91,7 +91,7 @@ could take effect. `application` is only for a setting that
 - configures something the process has one of (its log, its Tor helper,
   its state key, an external program), or
 - must hold across profiles to do its job (the delays between profiles
-  of the draft D134, which profile starts).
+  of D134, which profile starts).
 
 Nothing is `application` because only one value has been needed so far.
 
@@ -110,7 +110,7 @@ Nothing is `application` because only one value has been needed so far.
 | `log.filter` | stays | One log per process |
 | `network.tor.detect_environment` | stays | A fact about the machine, read before any account |
 | `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once |
-| `privacy.timing.startup_delay_max_secs` | stays | Under the draft D134 it bounds the delays between profiles, which no profile may lower |
+| `privacy.timing.startup_delay_max_secs` | stays | Under D134 it bounds the delays between profiles, which no profile may lower |
 | `window.default_profile` | stays | Chooses the profile; D134 replaces it with `application.start_profile` |
 
 That is 42 raised now, one later and five left.

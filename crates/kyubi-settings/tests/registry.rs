@@ -5,7 +5,7 @@
 //! metadata rules of configuration.md that the derive cannot check from the
 //! attributes alone.
 
-use kyubi_settings::groups::{Attachments, JpegQuality, MaxDimension, Timeline, Window};
+use kyubi_settings::groups::{Application, Attachments, JpegQuality, MaxDimension, Timeline};
 use kyubi_settings::{
     MergeKind, Registry, SafeOrderDecl, Scope, Setting, SettingMeta, Storage, SyncMode, Tag,
 };
@@ -33,7 +33,7 @@ fn inventory_collects_every_first_setting() {
         "keymap.preset",
         "keyboard.hint_alphabet",
         "accounts.marker_tag",
-        "window.default_profile",
+        "application.start_profile",
         "composer.confirm_send",
         "composer.send_key",
         "composer.spellcheck.languages",
@@ -56,6 +56,8 @@ fn inventory_collects_every_first_setting() {
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.timing.within_profile",
+        "profile.label",
         "privacy.typing.send",
         "encryption.backup_download",
         "encryption.receive_from",
@@ -125,7 +127,7 @@ fn defaults_are_the_documented_ones() {
         ("keymap.preset", json!("kyubi")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
-        ("window.default_profile", json!("default")),
+        ("application.start_profile", json!("last")),
         ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
         ("composer.spellcheck.languages", json!([])),
@@ -150,6 +152,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.clipboard.secret_clear_secs", json!(45)),
         ("privacy.clipboard.mark_messages", json!(false)),
         ("privacy.timing.startup_delay_max_secs", json!(30)),
+        ("privacy.timing.within_profile", json!(false)),
+        ("profile.label", json!("")),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
         // D135: decrypt from any device, with a warning shield.
@@ -204,7 +208,7 @@ fn documented_scopes_and_merge_kinds() {
     let mut expected = [
         "log.filter",
         "keymap.preset",
-        "window.default_profile",
+        "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",
         "privacy.attachments.ffmpeg_path",
@@ -220,11 +224,17 @@ fn documented_scopes_and_merge_kinds() {
         "appearance.emoji",
         "appearance.identity_colours.account_rail_avatar",
         "network.require_tor",
+        "profile.label",
         "privacy.clipboard.secret_clear_secs",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
     assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
+    // D134: a profile or one account turns the delays on.
+    assert_eq!(
+        meta("privacy.timing.within_profile").max_scope,
+        Scope::Account
+    );
     // privacy-and-security.md, Clipboard: marking is the safe end of
     // `mark_messages`, which a room may set.
     assert_eq!(
@@ -583,8 +593,8 @@ fn from_values_reads_typed_values_and_keeps_defaults() {
     assert!(timeline.event_visibility.is_empty());
 
     let err =
-        Window::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
-    assert_eq!(err.key, Some("window.default_profile"));
+        Application::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
+    assert_eq!(err.key, Some("application.start_profile"));
 }
 
 #[test]

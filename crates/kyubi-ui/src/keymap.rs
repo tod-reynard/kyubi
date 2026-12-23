@@ -249,6 +249,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
@@ -279,6 +280,24 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        // The profile switcher, in text too, on the chord other apps with
+        // several workspaces use for it (D134). The brackets some of them
+        // step with need AltGr on many layouts.
+        all(
+            "secondary-shift-s",
+            actions::profile::OpenSwitcher,
+            "Workspace",
+        ),
+        all(
+            "secondary-shift-pagedown",
+            actions::profile::Next,
+            "Workspace",
+        ),
+        all(
+            "secondary-shift-pageup",
+            actions::profile::Previous,
+            "Workspace",
+        ),
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
@@ -373,6 +392,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // layouts"), so `space w s` is not bound.
         vim("space w o", actions::OpenLayout { name: None }, WS),
         vim("space w r", actions::ResetLayout, WS),
+        vim("space w p", actions::profile::OpenSwitcher, WS),
+        vim("space w ]", actions::profile::Next, WS),
+        vim("space w [", actions::profile::Previous, WS),
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
@@ -478,6 +500,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
+        all("f2", actions::profile::RenameSelected, SWITCH),
         all("shift-enter", actions::switcher::OpenTab, SWITCHER),
         all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
         all(
@@ -1137,6 +1161,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", add::Submit, ADD_PASSWORD),
             bare("r", manager::RenameDevice, AM),
             bare("shift-d", manager::RemoveAccount, AM),
+            bare("m", actions::profile::MoveAccount::default(), AM),
             bare("shift-f", manager::ForgetAccount, AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),

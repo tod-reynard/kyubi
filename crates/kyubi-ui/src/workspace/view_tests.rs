@@ -1243,7 +1243,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         workspace.update(cx, |ws, cx| {
             let facts = facts(event);
             let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
-            let posted = ws.notifier.post(1, 0, &facts, &quiet, &label, cx);
+            let posted = ws.notifier.post((1, 0), 0, &facts, &quiet, &label, cx);
             posted.is_some_and(|posted| posted.is_ok())
         })
     };

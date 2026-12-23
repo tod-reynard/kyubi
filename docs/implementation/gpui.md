@@ -76,10 +76,11 @@ package, or a `git+` source, is a defect.
 
 Two calls changed shape with 0.3.0 and kyubi depends on both:
 `App::open_window` returns a `Task` whose build closure is `'static`, so
-`kyubi_ui::open_main_window` returns a task too and the binary's start
-continues when it resolves; and `Window::is_action_available_in` takes
-`cx` and counts app-wide action handlers, which the automation
-endpoint's `do --panel` check inherits.
+`kyubi_ui::open_main_window` returns a task too (of a `MainWindow`,
+whose `Stage` holds the active profiles' workspaces, D240) and the
+binary's start continues when it resolves; and
+`Window::is_action_available_in` takes `cx` and counts app-wide action
+handlers, which the automation endpoint's `do --panel` check inherits.
 
 ## Crate placement
 

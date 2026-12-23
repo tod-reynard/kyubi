@@ -969,6 +969,62 @@ impl Settings {
         self.own_writes.remove(&id);
     }
 
+    /// The accounts recorded from the account registry, by their `acct-id`,
+    /// in its order.
+    pub fn accounts(&self) -> impl Iterator<Item = (&str, &AccountInfo)> {
+        self.accounts
+            .iter()
+            .map(|(acct, info)| (acct.as_str(), info))
+    }
+
+    /// The names of the profiles there are (D241): `default`, every profile
+    /// an account belongs to, and every profile with a settings directory;
+    /// `default` first, the others by name.
+    pub fn profiles(&self) -> Vec<String> {
+        let mut names: BTreeSet<&str> = self
+            .accounts
+            .values()
+            .map(|info| info.profile.as_str())
+            .collect();
+        names.extend(self.files.keys().filter_map(|id| match id {
+            FileId::Profile(name) => Some(name.as_str()),
+            _ => None,
+        }));
+        names.remove(core::DEFAULT_PROFILE);
+        std::iter::once(core::DEFAULT_PROFILE)
+            .chain(names)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The name of everything in the profiles' settings directory, whatever
+    /// it is and whether or not a profile may have it: a new profile takes
+    /// none of them. Nothing when the directory cannot be listed, as where
+    /// there is none.
+    pub fn profile_entries(&self) -> Vec<String> {
+        std::fs::read_dir(self.options.config.join("profiles"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// What profile `name`'s own file calls it (`profile.label`, D241), if it
+    /// says. What another profile's file or the application's says is not its
+    /// name, so nothing is inherited.
+    pub fn profile_label(&self, name: &str) -> Option<&str> {
+        self.files
+            .get(&FileId::Profile(name.to_owned()))?
+            .read
+            .sections
+            .get(&Section::top())?
+            .get("profile.label")?
+            .as_str()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+    }
+
     /// Every file section that sets `key`: the "also set in" line.
     pub fn occurrences(&self, key: &str) -> Vec<(FileId, Section)> {
         let mut out = Vec::new();

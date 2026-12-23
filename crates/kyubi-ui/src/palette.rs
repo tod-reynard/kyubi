@@ -252,6 +252,9 @@ pub struct Offer {
     pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
+    /// The profiles the window does not show, by name and by what they are
+    /// called.
+    pub profiles: Vec<(String, String)>,
     /// The places it lists; empty for the actions and the reactions.
     pub(crate) places: Places,
     /// The accounts of the navigator's rail.

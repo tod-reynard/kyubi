@@ -480,21 +480,21 @@ pub struct AccountMarkers {
     pub marker_tag: MarkerTag,
 }
 
-/// A profile name: a lowercase letter or digit, then up to 31 lowercase
-/// letters, digits, `_` or `-`.
+/// Which profile kyubi connects when it starts: `last`, `ask`, or a
+/// profile's name, which has the same form (D241).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ProfileName(pub String);
+pub struct StartProfile(pub String);
 
-impl Default for ProfileName {
+impl Default for StartProfile {
     fn default() -> Self {
-        Self("default".to_owned())
+        Self("last".to_owned())
     }
 }
 
-impl JsonSchema for ProfileName {
+impl JsonSchema for StartProfile {
     fn schema_name() -> Cow<'static, str> {
-        "ProfileName".into()
+        "StartProfile".into()
     }
 
     fn inline_schema() -> bool {
@@ -506,15 +506,48 @@ impl JsonSchema for ProfileName {
     }
 }
 
-/// # Windows
+/// # Starting kyubi
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "window", order = 300)]
-pub struct Window {
-    /// # Profile of new windows
-    /// The profile a new window opens with, unless `kyubi --profile` names
-    /// one or the window is restored with its own.
-    #[setting(max_scope = "application", keywords = ["profile"])]
-    pub default_profile: ProfileName,
+#[setting(group = "application", order = 300)]
+pub struct Application {
+    /// # Profile to start with
+    /// The profile whose accounts connect when kyubi starts. `last` is the
+    /// profile you used last. `ask` connects nothing and shows your
+    /// profiles. Anything else is the name of a profile.
+    /// `kyubi --profile` overrides this for one run.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "start", "launch", "last", "ask"])]
+    pub start_profile: StartProfile,
+}
+
+/// What a profile is called: up to 64 characters of any text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProfileLabel(pub String);
+
+impl JsonSchema for ProfileLabel {
+    fn schema_name() -> Cow<'static, str> {
+        "ProfileLabel".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "maxLength": 64 })
+    }
+}
+
+/// # This profile
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "profile", order = 90)]
+pub struct Profile {
+    /// # Profile label
+    /// What the profile is called in the window. Empty shows the name of
+    /// its settings folder. The label is kept in plain text, as every
+    /// setting is.
+    #[setting(max_scope = "profile", keywords = ["profile", "name", "rename", "title"])]
+    pub label: ProfileLabel,
 }
 
 /// The order the navigator lists rooms in.
@@ -1153,23 +1186,31 @@ impl Default for Clipboard {
 }
 
 /// # Connection timing
-/// Delays that keep your accounts from acting at the same moment, so a
-/// server cannot link them by when they connect.
+/// Accounts that nobody may link belong in different profiles: only the
+/// profiles you connect are online. These delays also keep the accounts
+/// inside one profile from starting and stopping at the same moment.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.timing", order = 640)]
 pub struct Timing {
-    /// # Longest start delay
-    /// The longest wait, in seconds, before an account starts when kyubi
-    /// starts. Each account waits its own random time up to this. 0 starts
-    /// every account at once.
+    /// # Delay each account in a profile
+    /// Whether an account waits its own random time before it connects when
+    /// its profile is connected, and before it stops when the profile is
+    /// disconnected. Off, the accounts of a profile start and stop together.
+    #[setting(max_scope = "account", safe = true, tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts", "profile"])]
+    pub within_profile: bool,
+    /// # Longest delay
+    /// The longest random wait, in seconds, of an account that waits before
+    /// it starts or stops. 0 is no wait.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
     pub startup_delay_max_secs: u32,
 }
 
 impl Default for Timing {
-    /// 30 seconds (D11).
+    /// No delays within a profile (D134); 30 seconds where they are on
+    /// (D11).
     fn default() -> Self {
         Self {
+            within_profile: false,
             startup_delay_max_secs: 30,
         }
     }

@@ -36,7 +36,9 @@
 //! and restored when the account answers. What the file names that the
 //! account no longer has is dropped then.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -54,11 +56,10 @@ use kyubi_matrix::log_events;
 use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
-use super::layouts::{self, Preset};
+use super::layouts::Preset;
 use super::session_file::{
-    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, OtherWindows, PanelFile,
-    PanelPath, ParseError, RegionName, RoleFile, Unparsed, WindowFile, WindowsFile,
-    unavailable_facts,
+    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
+    RegionName, RoleFile, WindowFile, Windows, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
@@ -120,8 +121,10 @@ pub(super) struct SessionUi {
     /// by context key, written back with it: a panel shown again takes
     /// them from its placeholder.
     extras: HashMap<u64, Extra>,
-    /// The file's entries of other profiles, written back unchanged.
-    others: OtherWindows,
+    /// The file as this process holds it, shared by the workspaces of every
+    /// active profile (D240): a save puts this one's entry in it and writes
+    /// it whole.
+    pub(super) windows: Rc<RefCell<Windows>>,
     /// The accounts asked which rooms they still have, whose answer has
     /// not come.
     asking: HashSet<usize>,
@@ -253,12 +256,6 @@ impl Restored {
     }
 }
 
-/// A profile switch that was refused, with nothing changed: the window's
-/// entry could not be written, or the other profile's entry is not of the
-/// file's form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SwitchRefused;
-
 /// What one account's answer did, in counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct FoundCounts {
@@ -291,7 +288,8 @@ pub(super) fn in_window<R>(
     let handle = cx.update(|app| app.windows().into_iter().find(|w| w.window_id() == window))?;
     handle
         .update(cx, |_, window, app| {
-            this.update(app, |ws, cx| f(ws, window, cx)).ok()
+            this.update(app, |ws, cx| ws.keeping_focus(window, cx, f))
+                .ok()
         })
         .ok()
         .flatten()
@@ -519,7 +517,10 @@ impl Workspace {
     /// The window moved, was resized, or changed state (D121): a save is
     /// due, which reads the window's geometry when it is made.
     pub(super) fn window_bounds_changed(&mut self, cx: &mut Context<'_, Self>) {
-        self.save_soon(cx);
+        // The window's place is the shown workspace's (D240).
+        if self.shown {
+            self.save_soon(cx);
+        }
     }
 
     /// The window opened, `tracks` whether it keeps its geometry (it was
@@ -533,7 +534,10 @@ impl Workspace {
     /// Reads the window's geometry for the next save (D121): kept only
     /// while the window tracks it and is shown, so that a minimized window
     /// saves the state it had before ([`session_plan::window_seen`]).
-    pub(super) fn see_window(&mut self, window: &Window, cx: &App) {
+    pub(crate) fn see_window(&mut self, window: &Window, cx: &App) {
+        if !self.shown {
+            return;
+        }
         let (seen, visible) = window_geometry::read(window, cx);
         self.window_seen(seen, visible);
     }
@@ -552,6 +556,9 @@ impl Workspace {
     /// Reads the window's geometry from outside its window, as the save
     /// at quit must; nothing when the window is gone.
     pub(super) fn see_window_from_app(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.shown {
+            return;
+        }
         let window = self.window;
         let Some(handle) = cx.windows().into_iter().find(|w| w.window_id() == window) else {
             return;
@@ -962,13 +969,15 @@ impl Workspace {
     }
 
     /// The plaintext a save writes now: this window's entry, in its
-    /// profile's place, with the other profiles' entries as they were
-    /// read (D118).
+    /// profile's place, with the other profiles' entries as they were read
+    /// or last saved (D118).
     pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
         let (file, panels, unnamed) = self.session_file()?;
         tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
         let window = file.windows.first()?;
-        session_file::write_profile(window, &self.session.others).ok()
+        let mut windows = self.session.windows.borrow_mut();
+        windows.put(window).ok()?;
+        windows.bytes().ok()
     }
 
     /// Saves the layout: asks the actors for the names it lacks, then
@@ -990,96 +999,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// Switches the window to profile `profile`, none being the default,
-    /// once the actors named what this window's entry lacks: this window's
-    /// entry is saved, and `profile`'s is restored into the window (D118;
-    /// `switch_profile_now`). Nothing in kyubi calls it yet: whether a
-    /// switch replaces the window's workspace or opens another window is
-    /// [Q347](../../../../docs/open-questions.md#for-the-user).
-    pub fn switch_profile(&mut self, profile: Option<String>, cx: &mut Context<'_, Self>) {
-        let pending = self.ask_names();
-        let window = self.window;
-        cx.spawn(async move |this, cx| {
-            let answers = names_of(pending).await;
-            let _switched = in_window(&this, window, cx, |this, window, cx| {
-                this.take_names(answers);
-                this.switch_profile_now(profile, window, cx)
-            });
-        })
-        .detach();
-    }
-
-    /// Switches the window to profile `profile` with the names at hand:
-    /// this window's entry goes among the file's entries in its profile's
-    /// place, `profile`'s entry is taken out of them and restored as a
-    /// start restores it, its accounts asked, and the file saved with both
-    /// (D118). A profile with no entry starts from the default layout.
-    /// What the window kept of its own profile's entry is not carried into
-    /// the other's. As at a start, a restore that is not as written, or a
-    /// later entry of `profile` left out, has the file set aside before the
-    /// first save, so the copy keeps what the save drops. Answers the
-    /// restore, if there was an entry to restore.
-    ///
-    /// # Errors
-    ///
-    /// [`SwitchRefused`], with nothing changed, when the core refuses to
-    /// describe this window or `profile`'s entry is not of the form.
-    pub(super) fn switch_profile_now(
-        &mut self,
-        profile: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Result<Option<Restored>, SwitchRefused> {
-        let (file, ..) = self.session_file().ok_or(SwitchRefused)?;
-        let own = file.windows.first().ok_or(SwitchRefused)?;
-        let all = self
-            .session
-            .others
-            .joined(own)
-            .map_err(|_unwritten: ParseError| SwitchRefused)?;
-        let (next, others) = OtherWindows::split(all, profile.as_deref())
-            .map_err(|_unparsed: Unparsed| SwitchRefused)?;
-        let duplicates = others.duplicates();
-        self.session.others = others;
-        self.session.profile = profile;
-        // The new profile's own settings, before anything of it is drawn:
-        // whether capture may see the window first (D42).
-        self.apply_capture(window, cx);
-        self.apply_appearance(window, cx);
-        // The window stays where it is, and a shown window's geometry is
-        // the other profile's from now on; a window that does not track
-        // its geometry writes back the other profile's as it was read
-        // (D121).
-        if !self.session.tracks_window {
-            self.session.geometry = next.as_ref().and_then(|w| w.window.clone());
-        }
-        // The fields one profile's panels kept are not the other's, though
-        // a view of one context per kind has the same key in both.
-        self.session.extras.clear();
-        let restored = if let Some(file) = next {
-            Some(self.restore_window(&file, window, cx))
-        } else {
-            let name = self.session.profile.clone();
-            let at = self
-                .session
-                .profile_ref(name.as_deref().unwrap_or(DEFAULT_PROFILE));
-            let layout = layouts::classic(at)
-                .unwrap_or_else(|_err| Layout::single(ViewKind::Start.key(), at));
-            self.replace_layout(layout, window, cx);
-            self.session.kept.clear();
-            self.session.nav_folds.clear();
-            self.session.browse = None;
-            None
-        };
-        self.ask_finds(None, cx);
-        if restored.is_none_or(Restored::as_written) && duplicates == 0 {
-            drop(self.save_now(cx));
-        } else {
-            self.set_aside_then_save("not_as_written", cx);
-        }
-        Ok(restored)
     }
 
     /// Asks each actor for the names a save lacks, and answers the
@@ -1121,13 +1040,14 @@ impl Workspace {
     /// manager's writer, after every write asked before it: at an edit's
     /// save, when the window closes, and at quit. Answers whether it is
     /// written, or none when nothing was asked.
-    pub(super) fn save_now(&mut self, cx: &App) -> Option<oneshot::Receiver<bool>> {
+    pub(crate) fn save_now(&mut self, cx: &App) -> Option<oneshot::Receiver<bool>> {
         self.session.timer = None;
         if self.session.saving != Saving::On {
             return None;
         }
-        let manager = manager(cx)?;
+        // The stage's other workspaces read it from memory, written or not.
         let bytes = self.session_bytes()?;
+        let manager = manager(cx)?;
         Some(manager.save_window_layouts(bytes))
     }
 
@@ -1165,24 +1085,22 @@ impl Workspace {
             Some(WindowsRead::SetAside) => SavingEvent::SetAsideAtRead,
             Some(WindowsRead::Failed) => SavingEvent::ReadFailed,
             Some(WindowsRead::Read(bytes)) => {
+                // The stage read the file for all of its workspaces, and may
+                // hold newer entries of the others' by now.
+                if self.stage.is_none() {
+                    *self.session.windows.borrow_mut() = Windows::parse(&bytes);
+                }
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
-                    Err(unparsed) => {
-                        self.session.others = unparsed.others;
-                        SavingEvent::Unparsed
-                    }
+                    Err(_unparsed) => SavingEvent::Unparsed,
                     // No entry of this profile: it starts from the default
                     // layout, and its first save adds its entry.
-                    Ok((None, others)) => {
-                        self.session.others = others;
-                        SavingEvent::Nothing
-                    }
+                    Ok((None, _others)) => SavingEvent::Nothing,
                     Ok((Some(file), others)) => {
                         // A later entry of the profile is not written back,
                         // so the file is set aside first, with it.
                         let duplicates = others.duplicates();
-                        self.session.others = others;
                         let done = self.restore_window(&file, window, cx);
                         restored = Some(done);
                         SavingEvent::Restored {

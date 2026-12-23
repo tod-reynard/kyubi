@@ -156,8 +156,8 @@ and presence. It can also serve false data, such as forged device lists.
   `client_uri` names kyubi's project host, and kyubi's privacy defaults
   and request patterns can single it out among SDK clients
   ([Fingerprinting](#fingerprinting)). An operator who serves two of the
-  user's accounts can link them through timing; D11 reduces this but
-  cannot remove it.
+  user's accounts can link them through timing; keeping them in separate
+  profiles (D134) reduces this but cannot remove it.
 
 **Other homeservers and federation.** Remote servers in shared rooms see
 the user's ID, profile, membership, the metadata of every event, device
@@ -175,13 +175,14 @@ tag;
   receipts, typing and presence are off by default.
 - Does not defend: anything visible in room state or event metadata.
   Several local accounts that act in the same room at the same moment
-  can be linked by colluding servers (D11 reduces this). The timing of
-  fetches through the homeserver: a sender on a server they control can
-  post a unique `mxc://` URI and learn when the user's homeserver first
-  fetched it, which with `privacy.media.autoload = joined` is when the
-  user first rendered it. On a single-user homeserver that is the user's
-  read time (inferred; row 3). Joins, room previews and profile lookups
-  that the homeserver makes on the user's behalf tell remote servers the
+  can be linked by colluding servers (accounts in separate profiles are
+  kept apart in time, D134). The timing of fetches through the
+  homeserver: a sender on a server they control can post a unique
+  `mxc://` URI and learn when the user's homeserver first fetched it,
+  which with `privacy.media.autoload = joined` is when the user first
+  rendered it. On a single-user homeserver that is the user's read time
+  (inferred; row 3). Joins, room previews and profile lookups that the
+  homeserver makes on the user's behalf tell remote servers the
   homeserver and the time (row 29).
 
 **Room and space admins, who control room state.** They set the room
@@ -386,12 +387,13 @@ setting comes to resolve to `true` while kyubi runs, every account of
 the profile that the core's answer rules out is stopped at once, in the
 middle of a request if need be, a login under way ends, and the status
 line says so ([D322](architecture.md#decision-records), bug B266).
-Turning it off takes effect when kyubi is restarted, which the settings
-editor says. Since 2026-12-22 the form for a new account offers `tor`
-and `tor-external` ([D310](architecture.md#decision-records)), and with
-the setting on it offers nothing else. On Tails and Whonix, where the
-derived value turns the setting on, it offers `tor-external` alone.
-Neither system has been tested.
+Turning it off takes effect when the profile is activated again, or
+kyubi restarted, which is what the settings editor says. Since
+2026-12-22 the form for a new account offers `tor` and `tor-external`
+([D310](architecture.md#decision-records)), and with the setting on it
+offers nothing else. On Tails and Whonix, where the derived value turns
+the setting on, it offers `tor-external` alone. Neither system has been
+tested.
 
 **Onboarding.** Onboarding asks for the policy of each new account. The
 preselected answer is `network.default_policy` (profile scope, default
@@ -1029,14 +1031,16 @@ enough to prove.
   would carry the second host's request on the first host's circuit.
   `isolate_every_stream()` is not used: its docs warn about cost and say
   it adds no privacy.
-- Circuits do not stop timing correlation. D11 (proposed) makes accounts
-  start syncing after independent random delays
-  (`privacy.timing.startup_delay_max_secs`, default 30), each computed
-  in `kyubi-core` from a random seed the shell supplies. Receipts and
-  typing go only from the focused panel's account. No action fans out to
-  several accounts at once unless the user asks, and then with jitter.
-  These rules apply under every network policy, because colluding
-  homeservers can correlate without Tor.
+- Circuits do not stop timing correlation. Accounts that must not be
+  linked belong in separate profiles (D134): only an activated profile's
+  accounts connect. Within a profile, an account starts after an
+  independent random delay only where `privacy.timing.within_profile` is
+  on (up to `privacy.timing.startup_delay_max_secs`, default 30), each
+  computed in `kyubi-core` from a random seed the shell supplies.
+  Receipts and typing go only from the focused panel's account. No
+  action fans out to several accounts at once unless the user asks, and
+  then with jitter. These rules apply under every network policy,
+  because colluding homeservers can correlate without Tor.
 - The same holds for every event that would bring all accounts back at
   once, not only for startup and user actions (**proposed**): a helper
   restart ([Restart](#restart)), resume from sleep, and a change of
@@ -2637,11 +2641,12 @@ spec's warning that device names are public.
   partial at best.
 - **Receipts and typing** go only from the focused panel's account
   (D11).
-- **Startup.** Each account starts syncing after its own random delay,
-  computed in `kyubi-core` from a seed the shell supplies (D11,
-  `privacy.timing.startup_delay_max_secs`), built 2026-12-07 for the
-  accounts restored at application start. `SyncService`'s offline mode,
-  which brings every account back within about a second, is not used
+- **Startup.** The accounts of one profile start, and no other's (D134).
+  They start together, unless `privacy.timing.within_profile` gives an
+  account its own random delay, computed in `kyubi-core` from a seed the
+  shell supplies (`privacy.timing.startup_delay_max_secs`).
+  `SyncService`'s offline mode, which brings every account back within
+  about a second, is not used
   ([Q72](open-questions.md#settled-by-a-test-or-prototype)).
 - **Daily rhythm**, when the user is active, is out of scope. D11's
   jitter does not hide it.
@@ -2682,7 +2687,9 @@ apart:
   pool and TLS session cache
   ([Per-account isolation](#per-account-isolation)), so no session
   ticket is shared.
-- **Timing.** D11: independent start delays and no fan-out.
+- **Timing.** D134: accounts in separate profiles connect only when each
+  profile is activated, and nothing reaches two profiles at once. Within
+  one profile the accounts start together unless their delays are on.
 - **The browser login hop.** Two accounts logged in through the same
   browser share its cookies with an authorization server they both use,
   and on `direct` they share its fingerprint and address. In Tor
@@ -3116,7 +3123,7 @@ everything below, and nothing on this list is shared between accounts
 | Keys | Its own random store key, and its session in the keyring under its `acct-id` (D14) |
 | Media | Its own cache under `<data>/accounts/<acct-id>/media/`, and its own GPUI `ImageCache` entity. Cache keys are (account, mxc). No image is shared across accounts, even when two accounts see the same `mxc://` URI |
 | Logs | A per-account tracing span keyed by `acct-id`, whose fields appear in every JSON Lines record inside it (D22). Log files, if enabled, are separate per account and encrypted at rest (D74) |
-| Timing | An independent random start delay; receipts and typing only from the focused account; no fan-out (D11, proposed) |
+| Timing | Separate profiles connect separately (D134); within one, an independent random start delay where it is turned on; receipts and typing only from the focused account; no fan-out (D11, proposed) |
 | Keys between accounts | Never copied, locally or over Matrix. Within one profile, an account that cannot decrypt an event has another signed-in account decrypt it in that account's own client, and shows the result with a shared-key badge (D46, `key_pool.enabled`, on by default; [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Each account's store and backup hold only its own keys. Accounts in different profiles never pool. Replying to, quoting or reacting to a pooled message asks first, because it can link the accounts |
 | Sending | The composer header always shows which account sends ([architecture.md](architecture.md#data-flow)), so a message is not sent from the wrong identity |
 
@@ -3855,6 +3862,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: OAuth client metadata | The minimum the server accepts: no `client_name`, never `logo_uri`, `tos_uri` and `policy_uri` only if a server requires one. Byte-identical across installs (P) | n/a | n/a | D23 (field list P) |
 | Fixed: kyubi's own protocol identifiers | None by default: no kyubi-specific event type, account-data type or unstable identifier. A feature that needs one, such as settings sync ([Q18](open-questions.md#for-the-user)), is off and says so when turned on | n/a | n/a | D23 |
 | `privacy.timing.startup_delay_max_secs` | `30` | application | replace | D11 (P) |
+| `privacy.timing.within_profile` | `false` | account | replace | D134 (D) |
 | `privacy.url_previews.server` | `false`; never requested in encrypted rooms whatever the value | room | replace\* | P |
 | `privacy.url_previews.client_fetch` | `false`; not in the first release | account | tighten-only\* | P |
 | `privacy.url_previews.render_bundled` | `true`; images follow `privacy.media.autoload` | room | replace | P |
@@ -3995,9 +4003,9 @@ a guarantee above.
       when turned on. Local file, keyring and log names may say `kyubi`.
 - [ ] Call `set_presence(Offline, …)` before the first sync, not after.
 - [ ] Never request `/preview_url` in an encrypted room.
-- [ ] Do not fan an action out to several accounts at once, including at
-      startup (D11), after a Tor helper restart, on resume from sleep
-      and on a network change.
+- [ ] Reach the accounts of one profile only (D134), and do not fan an
+      action out to several accounts at once (D11), after a Tor helper
+      restart, on resume from sleep and on a network change.
 - [ ] Every client sets `redirect::Policy::custom` that asks
       `kyubi-core`. reqwest's default follows 10 hops and an `https` to
       `http` downgrade; a custom policy replaces the hop limit, so the

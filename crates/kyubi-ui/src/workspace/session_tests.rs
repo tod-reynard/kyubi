@@ -59,6 +59,7 @@ use super::session_file::{
     WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
+use super::stage_tests::{Config, connect, show, staged};
 use super::view_tests::workspace_of;
 use super::window_geometry;
 use super::window_place::Rect;
@@ -303,7 +304,10 @@ fn what_this_build_does_not_read_is_written_back() {
     let poll = &group.panels[0];
     assert_eq!(poll.rest.0.len(), 2);
     assert!(!format!("{poll:?}").contains("hs.test"));
-    let written = session_file::write_profile(&first, &others).expect("written");
+    assert_eq!(others.duplicates(), 0);
+    let mut held = session_file::Windows::parse(bytes);
+    held.put(&first).expect("put back");
+    let written = held.bytes().expect("written");
     let value: serde_json::Value = serde_json::from_slice(&written).expect("json");
     let entry = &value["windows"][0]["regions"]["centre"]["root"]["tabs"]["panels"][0];
     assert_eq!(entry["board"], "!p:hs.test");
@@ -2176,62 +2180,53 @@ fn each_profile_keeps_its_own_entry(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }
 
-/// What a profile switcher needs (Q347 decides what calls it): a switch
-/// saves this window's entry and restores the other profile's into the
-/// window; a profile with no entry starts from the default layout; and
-/// switching back restores the first entry as it was saved (D118).
+/// A switch of profile saves the entry of the one left and shows the other
+/// as its own entry has it; a profile with no entry starts from the default
+/// layout; and the one left is shown again as it was (D118, D240).
 #[gpui::test]
 fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext) {
     let bytes = windows_bytes(vec![
         entry_of(None, "log"),
         entry_of(Some("work"), "features"),
     ]);
-    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
-    workspace.update_in(cx, |ws, window_, cx| {
-        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
-        // An edit in the default profile's window.
+    let config = Config::new(&[("work", "{}"), ("home", "{}")]);
+    let (stage, cx) = staged(cx, &config, Some(WindowsRead::Read(bytes.into())));
+    let (default, _) = connect(&stage, cx, "default", vec![quiet(AcctId::new_random())]);
+    default.update_in(cx, |ws, window_, cx| {
+        // An edit in the default profile's workspace.
         let from = ws.layout.focused_panel();
         ws.edit(window_, cx, |l| {
             l.open(from, ViewKind::AccountManager.facts(), OpenKind::Target)
         });
     });
-    let before = shown(&workspace, cx);
+    let before = shown(&default, cx);
     assert!(before.contains(&("account_manager", false)));
 
-    let switched = workspace.update_in(cx, |ws, window_, cx| {
-        ws.switch_profile_now(Some("work".to_owned()), window_, cx)
-    });
-    assert!(switched.is_ok_and(|r| r.is_some_and(Restored::as_written)));
-    let now = shown(&workspace, cx);
+    let (work, restored) = connect(&stage, cx, "work", vec![quiet(AcctId::new_random())]);
+    assert!(restored.is_some_and(Restored::as_written));
+    let now = shown(&work, cx);
     assert!(now.contains(&("features", false)) && !now.contains(&("log", false)));
-    let entries = saved_entries(&workspace, cx);
+    let entries = saved_entries(&work, cx);
     assert_eq!(entries.len(), 2);
-    let default = entry_named(&entries, None).expect("the default's entry");
+    let left = entry_named(&entries, None).expect("the default's entry");
     assert!(
-        holds(default, "log") && holds(default, "account_manager"),
+        holds(left, "log") && holds(left, "account_manager"),
         "saved"
     );
 
     // A profile with no entry.
-    let switched = workspace.update_in(cx, |ws, window_, cx| {
-        ws.switch_profile_now(Some("home".to_owned()), window_, cx)
-    });
-    assert_eq!(switched, Ok(None));
-    let now = shown(&workspace, cx);
+    let (home, restored) = connect(&stage, cx, "home", vec![quiet(AcctId::new_random())]);
+    assert_eq!(restored, None);
+    let now = shown(&home, cx);
     assert!(!now.contains(&("features", false)) && now.contains(&("navigator", false)));
-    assert_eq!(saved_entries(&workspace, cx).len(), 3);
+    assert_eq!(saved_entries(&home, cx).len(), 3);
 
     // Back to the default profile, as it was left.
-    let switched = workspace.update_in(cx, |ws, window_, cx| {
-        ws.switch_profile_now(None, window_, cx)
-    });
-    assert!(switched.is_ok_and(|r| r.is_some()));
-    assert_eq!(shown(&workspace, cx), before);
-    assert_eq!(
-        workspace.update(cx, |ws, _| ws.session.profile.clone()),
-        None
-    );
-    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    assert_eq!(show(&stage, cx, "default"), default);
+    assert_eq!(shown(&default, cx), before);
+    for ws in [&default, &work, &home] {
+        ws.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    }
 }
 
 /// A window reads its own profile's settings (D145): the theme mode, the
@@ -2242,38 +2237,18 @@ fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext
 fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     use crate::settings_editor::Subject;
     use kyubi_core::appearance::ThemeMode;
-    use kyubi_settings::store::{Options, Settings};
 
-    let dir = std::env::temp_dir().join(format!("kyubi-own-profile-{}", std::process::id()));
-    let _clean = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("profiles/work")).expect("the config directory");
-    for (file, text) in [
-        (
-            "settings.jsonc",
-            r#"{ "appearance.mode": "light", "appearance.identity_colours.tab_name": false }"#,
-        ),
-        (
-            "profiles/work/settings.jsonc",
-            r#"{ "appearance.mode": "dark", "appearance.identity_colours.tab_avatar": false }"#,
-        ),
-    ] {
-        std::fs::write(dir.join(file), text).expect("the settings file");
-    }
-    let settings = Settings::load(Options {
-        config: dir.clone(),
-        machine_policy: None,
-        env: kyubi_core::network::EnvFindings {
-            whonix_workstation_file: false,
-            whonix_marker_file: false,
-            tails_version_file: false,
-            tor_socks_vars: false,
-        },
-        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
-    })
-    .expect("the settings load");
-    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
-    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let config = Config::new(&[(
+        "work",
+        r#"{ "appearance.mode": "dark", "appearance.identity_colours.tab_avatar": false }"#,
+    )]);
+    config.write(
+        "settings.jsonc",
+        r#"{ "appearance.mode": "light", "appearance.identity_colours.tab_name": false }"#,
+    );
+    let (stage, cx) = staged(cx, &config, None);
     let read = |cx: &mut VisualTestContext| {
+        let workspace = stage.read_with(cx, |stage, _| stage.workspace().clone());
         workspace.update(cx, |ws, cx| {
             let Ok(Subject::Window { profile }) = ws.subject(SettingsOf::Window, cx) else {
                 panic!("the window's editor is for the window");
@@ -2288,20 +2263,12 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
         })
     };
     let default = ("default".to_owned(), ThemeMode::Light, false, true);
+    let _shown = show(&stage, cx, "default");
     assert_eq!(read(cx), default);
-    let switch = |cx: &mut VisualTestContext, profile: Option<&str>| {
-        let _restored = workspace
-            .update_in(cx, |ws, window_, cx| {
-                ws.switch_profile_now(profile.map(str::to_owned), window_, cx)
-            })
-            .expect("the window switches");
-    };
-    switch(cx, Some("work"));
+    let _shown = show(&stage, cx, "work");
     assert_eq!(read(cx), ("work".to_owned(), ThemeMode::Dark, false, false));
-    switch(cx, None);
+    let _shown = show(&stage, cx, "default");
     assert_eq!(read(cx), default);
-    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
-    let _removed = std::fs::remove_dir_all(&dir);
 }
 
 /// A timeline's member list shown is saved with its panel and shown again
@@ -2682,41 +2649,46 @@ fn an_unparsed_entry_keeps_the_other_profiles_entries(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }
 
-/// A switch sets the file aside before its save as a start does: when a
-/// later entry of the profile switched to is left out, and when that
-/// profile's entry does not load as written (with no manager here the
-/// set-aside fails, and saving stops, which is how the test sees it was
-/// asked). A switch that loses nothing sets nothing aside (D118).
+/// A profile that is connected later sets the file aside before its first
+/// save as the one at launch does, when its own entry does not load as
+/// written (with no manager here the set-aside fails, and saving stops,
+/// which is how the test sees it was asked), or when a later entry of that
+/// profile is left out. One that loses nothing sets nothing aside (D118).
 #[gpui::test]
 fn a_switch_sets_aside_what_its_save_would_lose(cx: &mut TestAppContext) {
     let a = AcctId::new_random();
+    let config = Config::new(&[("work", "{}")]);
+    // Whether saving went on in the profile of the launch, what the other
+    // restored, and whether saving went on there.
     let switch = |cx: &mut TestAppContext, windows: Vec<WindowFile>| {
-        let bytes = windows_bytes(windows);
-        let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
-        workspace.update_in(cx, |ws, window_, cx| {
-            let restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
-            assert!(restored.is_some_and(Restored::as_written));
-            assert_eq!(ws.session.saving, Saving::On);
-            let switched = ws
-                .switch_profile_now(Some("work".to_owned()), window_, cx)
-                .expect("switched")
-                .expect("restored");
-            let saving = ws.session.saving;
-            ws.session.saving = Saving::Off;
-            (switched, saving)
-        })
+        let read = WindowsRead::Read(windows_bytes(windows).into());
+        let (stage, cx) = staged(cx, &config, Some(read));
+        let (default, restored) = connect(&stage, cx, "default", vec![quiet(a)]);
+        assert!(restored.is_some_and(Restored::as_written));
+        let first = default.read_with(cx, |ws, _| ws.session.saving);
+        // The account is at home in the default profile.
+        let (work, restored) = connect(&stage, cx, "work", vec![quiet(a)]);
+        let saving = work.update(cx, |ws, _| {
+            std::mem::replace(&mut ws.session.saving, Saving::Off)
+        });
+        default.update(cx, |ws, _| ws.session.saving = Saving::Off);
+        (first, restored.expect("restored"), saving)
     };
 
     // Nothing lost.
-    let (restored, saving) = switch(
+    let (first, restored, saving) = switch(
         cx,
         vec![entry_of(None, "log"), entry_of(Some("work"), "features")],
     );
     assert!(restored.as_written());
-    assert_eq!(saving, Saving::On, "nothing set aside");
+    assert_eq!(
+        (first, saving),
+        (Saving::On, Saving::On),
+        "nothing set aside"
+    );
 
     // A later entry of the profile switched to.
-    let (restored, saving) = switch(
+    let (first, restored, saving) = switch(
         cx,
         vec![
             entry_of(None, "log"),
@@ -2725,6 +2697,7 @@ fn a_switch_sets_aside_what_its_save_would_lose(cx: &mut TestAppContext) {
         ],
     );
     assert!(restored.as_written(), "the first loaded");
+    assert_eq!(first, Saving::On, "the default's save keeps both");
     assert_eq!(saving, Saving::Off, "a set-aside was asked");
 
     // A panel of an account at home in another profile is dropped.
@@ -2735,8 +2708,9 @@ fn a_switch_sets_aside_what_its_save_would_lose(cx: &mut TestAppContext) {
             with_room("timeline", &a.to_string(), "!r:hs.test"),
         ]])
     };
-    let (restored, saving) = switch(cx, vec![entry_of(None, "log"), work]);
+    let (first, restored, saving) = switch(cx, vec![entry_of(None, "log"), work]);
     assert!(!restored.as_written());
+    assert_eq!(first, Saving::On);
     assert_eq!(saving, Saving::Off, "a set-aside was asked");
 }
 
@@ -2750,12 +2724,12 @@ fn a_switch_carries_no_unread_fields_across(cx: &mut TestAppContext) {
         ..panel("log")
     }]]);
     let bytes = windows_bytes(vec![default, entry_of(Some("work"), "log")]);
-    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
-    workspace.update_in(cx, |ws, window_, cx| {
-        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
-        let switched = ws.switch_profile_now(Some("work".to_owned()), window_, cx);
-        assert!(switched.is_ok_and(|r| r.is_some_and(Restored::as_written)));
-    });
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, Some(WindowsRead::Read(bytes.into())));
+    let (first, _) = connect(&stage, cx, "default", vec![quiet(AcctId::new_random())]);
+    let (workspace, restored) = connect(&stage, cx, "work", Vec::new());
+    assert!(restored.is_some_and(Restored::as_written));
+    first.update(cx, |ws, _| ws.session.saving = Saving::Off);
     let entries = saved_entries(&workspace, cx);
     let log = |profile: Option<&str>| {
         entry_named(&entries, profile)
@@ -3020,7 +2994,7 @@ fn an_old_file_without_the_window_still_loads(cx: &mut TestAppContext) {
     let text = String::from_utf8(bytes.clone()).expect("utf-8");
     assert!(!text.contains("\"window\""), "no geometry in the old form");
     let read = WindowsRead::Read(bytes.clone().into());
-    assert_eq!(window_geometry::saved(&read), None);
+    assert_eq!(window_geometry::saved(&read, None), None);
     let (workspace, cx) = workspace_of(cx, vec![]);
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.window_opened(None, true);
@@ -3048,11 +3022,9 @@ fn the_windows_state_and_bounds_are_saved_per_profile(cx: &mut TestAppContext) {
         ..entry_of(Some("work"), "features")
     };
     let bytes = windows_bytes(vec![entry_of(None, "log"), work.clone()]);
-    let (workspace, cx) = workspace_of(cx, vec![]);
-    workspace.update_in(cx, |ws, window_, cx| {
-        ws.window_opened(None, true);
-        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
-    });
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, Some(WindowsRead::Read(bytes.into())));
+    let (workspace, _) = connect(&stage, cx, "default", Vec::new());
     let maximized = geometry(WindowStateFile::Maximized, 100, 50, 1000, 700);
     workspace.update(cx, |ws, _| {
         let seen = window_bounds(WindowStateFile::Maximized, 100, 50, 1000, 700);
@@ -3091,16 +3063,23 @@ fn the_windows_state_and_bounds_are_saved_per_profile(cx: &mut TestAppContext) {
     assert_eq!(saved_geometry(&workspace, cx, None), Some(full.clone()));
 
     // A switch: the window stays, and its geometry is the other
-    // profile's from now on.
-    let switched = workspace.update_in(cx, |ws, window_, cx| {
-        ws.switch_profile_now(Some("work".to_owned()), window_, cx)
+    // profile's from now on. The one left keeps the window as the switch
+    // found it.
+    let (second, restored) = connect(&stage, cx, "work", Vec::new());
+    assert!(restored.is_some());
+    second.update(cx, |ws, _| {
+        let seen = window_bounds(WindowStateFile::FullScreen, 120, 60, 1000, 700);
+        ws.window_seen(
+            window_geometry::geometry_of(seen, Some(DISPLAY.to_owned())),
+            true,
+        );
     });
-    assert!(switched.is_ok_and(|r| r.is_some()));
-    assert_eq!(
-        saved_geometry(&workspace, cx, Some("work")),
-        Some(full.clone())
+    assert_eq!(saved_geometry(&second, cx, Some("work")), Some(full));
+    assert_ne!(
+        saved_geometry(&second, cx, None),
+        saved_geometry(&second, cx, Some("work"))
     );
-    assert_eq!(saved_geometry(&workspace, cx, None), Some(full.clone()));
+    second.update(cx, |ws, _| ws.session.saving = Saving::Off);
 
     // A start reads its own profile's geometry alone.
     let both = windows_bytes(vec![
@@ -3111,7 +3090,7 @@ fn the_windows_state_and_bounds_are_saved_per_profile(cx: &mut TestAppContext) {
         work,
     ]);
     assert_eq!(
-        window_geometry::saved(&WindowsRead::Read(both.into())),
+        window_geometry::saved(&WindowsRead::Read(both.into()), None),
         Some(maximized)
     );
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
@@ -3212,11 +3191,13 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
     };
 
     // An automation window.
-    let opening = cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Background));
-    let (window, workspace) = cx
+    let opening =
+        cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Background, None));
+    let (window, stage) = cx
         .foreground_executor()
         .block_test(opening)
         .expect("a window");
+    let workspace = stage.read_with(cx, |stage, _| stage.workspace().clone());
     cx.run_until_parked();
     assert_eq!(
         bounds_now(cx, window),
@@ -3238,11 +3219,12 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
     cx.run_until_parked();
 
     // A shown window.
-    let opening = cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Shown));
-    let (window, workspace) = cx
+    let opening = cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Shown, None));
+    let (window, stage) = cx
         .foreground_executor()
         .block_test(opening)
         .expect("a window");
+    let workspace = stage.read_with(cx, |stage, _| stage.workspace().clone());
     cx.run_until_parked();
     assert_eq!(
         bounds_now(cx, window),

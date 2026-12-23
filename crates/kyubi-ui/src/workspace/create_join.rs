@@ -43,6 +43,7 @@ use kyubi_matrix::account::new_room::{
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::staged::InPlace as _;
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
 use crate::scroll::scrolled;
@@ -474,7 +475,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome: Option<CreateOutcome> = answer.await.ok();
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
                     Some(Ok(room)) => {
                         let space = kind == NewRoomKind::Space;
@@ -522,7 +523,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome: Option<LinkOutcome> = answer.await.ok();
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
                     Some(Ok(LinkTarget::Room { room, event })) => {
                         let arriving = Arriving::new(account, room, false);

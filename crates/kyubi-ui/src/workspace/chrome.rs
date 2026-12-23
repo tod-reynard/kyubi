@@ -43,6 +43,39 @@ const BAR_FIELD: f32 = 360.;
 /// The height of a tab bar.
 const TAB_BAR: f32 = 32.;
 
+/// A dot that says a profile in the background has unread mentions. An
+/// element of its own, because it reads the other workspaces, which it can
+/// only once this one's `render` is over.
+#[derive(gpui::IntoElement)]
+struct ElsewhereDot {
+    stage: gpui::WeakEntity<crate::stage::Stage>,
+    tokens: crate::theme::Tokens,
+}
+
+impl gpui::RenderOnce for ElsewhereDot {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl gpui::IntoElement {
+        let elsewhere = self
+            .stage
+            .upgrade()
+            .is_some_and(|stage| stage.read(cx).mentions_elsewhere(cx));
+        div().when(elsewhere, |d| {
+            d.child(
+                div()
+                    .id("bar-profile-elsewhere")
+                    .debug_selector(|| "bar-profile-elsewhere".to_owned())
+                    .role(Role::Status)
+                    .aria_label("Another profile has unread mentions")
+                    .absolute()
+                    .top(scaled(-2.))
+                    .right(scaled(-2.))
+                    .size(scaled(7.))
+                    .rounded_full()
+                    .bg(self.tokens.highlight_badge),
+            )
+        })
+    }
+}
+
 impl Workspace {
     /// A button that is an icon alone: `label` is what a screen reader and
     /// its tooltip say, `on` whether what it toggles is on, if it toggles.
@@ -109,8 +142,13 @@ impl Workspace {
     /// buttons ([`window_buttons`]) in gpui-component's `TitleBar`, which
     /// moves the window. The field lies over the bar, centred on the window whatever stands at either end.
     pub(super) fn render_window_bar(&self, window: &Window, cx: &App) -> AnyElement {
+        let resting = self.resting;
         let t = &self.tokens;
+        // With no profile connected there is nothing for these to act on.
         let dock = |region: Region, side: Side, which: Icon, label: &'static str| {
+            if resting {
+                return None;
+            }
             let shown = self.layout.dock_visibility(region) != Visibility::Hidden;
             let has_panels = self.layout.root(region).is_some();
             has_panels.then(|| {
@@ -220,7 +258,8 @@ impl Workspace {
                             .text_size(scaled(13.5))
                             .font_weight(FontWeight::BOLD)
                             .child("Kyubi"),
-                    ),
+                    )
+                    .children(self.profile_chip(cx)),
             )
             .child(
                 div()
@@ -236,14 +275,16 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
-                            .child(self.icon_button(
-                                "kyubi.bar.settings".to_owned(),
-                                Icon::Settings,
-                                "Settings",
-                                false,
-                                None,
-                                Box::new(actions::OpenSettings),
-                            ))
+                            .children((!resting).then(|| {
+                                self.icon_button(
+                                    "kyubi.bar.settings".to_owned(),
+                                    Icon::Settings,
+                                    "Settings",
+                                    false,
+                                    None,
+                                    Box::new(actions::OpenSettings),
+                                )
+                            }))
                             .children(dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"))
                             .children(dock(
                                 Region::Bottom,
@@ -270,10 +311,67 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
-                    .child(search)
+                    .children((!resting).then_some(search))
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.)),
             )
             .into_any_element()
+    }
+
+    /// The profile the window shows, by its square and its label: a click
+    /// opens the switcher under it. A dot on the square says that a profile
+    /// in the background has unread mentions. None in a window without a
+    /// stage, or with no profile connected.
+    fn profile_chip(&self, cx: &App) -> Option<AnyElement> {
+        let stage = self.stage.clone().filter(|_| !self.resting)?;
+        let t = self.tokens.clone();
+        let name = self.window_profile().to_owned();
+        let title = crate::stage::title(&name, cx);
+        let action = || Box::new(actions::profile::OpenSwitcher);
+        let tip = self.key_tip(Words::say("Switch profile"), None, action());
+        let open = a11y::click_handler(None, action());
+        let behind = stage.clone();
+        Some(
+            div()
+                .id("bar-profile")
+                .role(Role::Button)
+                .aria_label(format!("Profile {title}"))
+                .debug_selector(|| "bar-profile".to_owned())
+                .pressable("kyubi.bar.profile", move |event, window, cx| {
+                    let shut = behind.upgrade();
+                    if !shut.is_some_and(|stage| stage.read(cx).pressed_shut()) {
+                        open(event, window, cx);
+                    }
+                })
+                .menu_of(Subject::Profile { name: None })
+                .tooltip(tip)
+                .occlude()
+                .cursor_pointer()
+                .h(scaled(25.))
+                .min_w_0()
+                .max_w(scaled(140.))
+                .px(scaled(5.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(6.))
+                .rounded(RADIUS_CONTROL)
+                .hover(|d| d.bg(t.hover))
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .child(crate::stage::mark(&t, &name, &title, 18.))
+                        .child(ElsewhereDot { stage, tokens: t }),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(scaled(12.5))
+                        .child(crate::emoji::text(title)),
+                )
+                .into_any_element(),
+        )
     }
 
     /// A panel's accessible title, which says when it is a preview: the

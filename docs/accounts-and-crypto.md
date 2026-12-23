@@ -536,29 +536,33 @@ before the account exists are the egress decision's onboarding stage
    ([privacy-and-security.md](privacy-and-security.md)).
 7. **Encryption setup**
    ([Encryption per account](#encryption-per-account)).
-8. **Start the actor.** A newly added account starts at once. The random
-   start delay applies at application startup, when several accounts
-   would otherwise come online together ([D11][dr]).
+8. **Start the actor.** A newly added account starts at once. A random
+   start delay applies when its profile is activated, and only where
+   `privacy.timing.within_profile` is on for it ([D134][dr]).
 
 Two registry entries may hold the same user ID only if the user logs in
 twice on purpose. The add-account view warns when the user ID is already
 present, or may be where an account's user ID cannot be read (AA-6,
 built 2026-12-22)
 ([The same user ID logged in twice](#the-same-user-id-logged-in-twice)).
+It looks at the accounts of the window's own profile only: what another
+profile holds is not told here (D134).
 
 ### Restoring at startup
 
 **Status: built 2026-12-07 ([D73][dr], proposed;
 `kyubi_matrix::account::manager::Manager::restore_listing`).** For each
-enabled registry entry, in random order and after an independent random
-delay ([D11][dr]). `kyubi-core` computes the order and every delay from
-two inputs: a random seed for each account, which `kyubi-matrix` draws
-from the OS, and `privacy.timing.startup_delay_max_secs` (default 30),
-which `kyubi` resolves at start. This paragraph said one seed for all
-accounts until 2026-12-05; a seed for each account is how
-`startup_schedule` was verified
-([verification.md](verification.md#11-timing-schedule), readings of
-2026-12-05). The shell only waits ([D15][dr],
+enabled registry entry of a profile, when the profile is activated
+([D134][dr]; one profile at application start), at once or, where
+`privacy.timing.within_profile` is on for the account, after an
+independent random delay ([D11][dr]). `kyubi-core` computes the order
+and every delay from two inputs: a random seed for each account, which
+`kyubi-matrix` draws from the OS, and
+`privacy.timing.startup_delay_max_secs` (default 30), which `kyubi`
+resolves at start. This paragraph said one seed for all accounts until
+2026-12-05; a seed for each account is how `startup_schedule` was
+verified ([verification.md](verification.md#11-timing-schedule),
+readings of 2026-12-05). The shell only waits ([D15][dr],
 [Timing linkage](#timing-linkage-d11)). Tested in the live window since
 2026-12-14 (M6 17A): the T1b test
 `with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync`
@@ -2367,14 +2371,22 @@ ID do not cross-verify, and the pair's profiles are not asked.
 
 ## Timing linkage (D11)
 
-**Status: proposed ([D11][dr]).** Accounts that act together can be
-linked by colluding homeservers, even when Tor keeps their circuits
-apart ([research/tor-privacy.md §2.5](research/tor-privacy.md)). The
+**Status: [D134][dr] is accepted, [D11][dr] proposed.** Accounts that
+must not be linked go in separate profiles: only an activated profile's
+accounts connect, and what moves several profiles at once without the
+user is spread by random delays. Within one profile kyubi makes no such
+promise, and a profile or an account may turn its own start and stop
+delays on (`privacy.timing.within_profile`). Accounts that act together
+can be linked by colluding homeservers, even when Tor keeps their
+circuits apart
+([research/tor-privacy.md §2.5](research/tor-privacy.md)). The
 mitigations in this document:
 
 | Activity | Mitigation |
 |---|---|
-| Application start | Each account's actor starts after an independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30), in random order. |
+| Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
+| Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
+| Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
 | Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |

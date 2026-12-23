@@ -11,9 +11,9 @@
 //! an account the core would refuse now
 //! (`kyubi_matrix::account::may_stay_connected`) is told to stop, as a
 //! removal tells it: its sync ends, its actor ends, and nothing of it is
-//! sent any more. It stays listed, stopped, until kyubi is restarted. The
-//! account manager hears of each profile's setting too, which ends a login
-//! under way.
+//! sent any more. It stays listed, stopped, until its profile is
+//! activated again. The account manager hears of each profile's setting
+//! too, which ends a login under way.
 //!
 //! Every such account stops in the same turn, an exception to D11 (D322).
 

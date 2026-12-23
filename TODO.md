@@ -688,33 +688,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them. Done when a view test opens a thread from a new-tab panel
       and the start panel lists what the new-tab panel lists.
 
-- [ ] A profile switcher in the title bar
-      ([Q347](docs/open-questions.md#for-the-user),
-      [D37, D79](docs/architecture.md#decision-records)). Asked for by
-      the owner on 2026-12-18: between the app's name and the palette,
-      showing the window's profile on a colour drawn from its name,
-      switching to another profile
-      ([plan](docs/plans/profile-switcher.md), Q356, Q357), with unique
-      profile names and each profile's layout saved. Waits on Q347 (what
-      switching does to the window and whether hidden profiles keep
-      running). Done when the switcher has its action, key and palette
-      entry, a view test switches profile and back with each layout
-      restored, and the switcher's colour comes from the shared palette
-      (see the theme palette item under Design language). Since
-      2026-12-20 (D118, 5db513b8f) each profile has its own entry in
-      `session/windows.enc`, and `Workspace::switch_profile` saves the
-      window's entry and restores another profile's; the switcher calls
-      it once Q347 says a switch replaces the window's workspace. The
-      D118 review (2026-12-20) left three things for the switch to do
-      before the switcher calls it: a switch asks every account at home
-      in the profile switched to at once, so their answers, and the
-      timelines and member lists (`GET /rooms/{id}/members`) they open,
-      come in the same instant (D11); it must space them with the core's
-      `fan_out_schedule` as `timeline_list.rs` does. A switch leaves
-      `nav.account`, the rail and the per-context state of the old
-      profile (D37). And `others` is a snapshot per window: with a
-      second window, the merge of the entries belongs in the account
-      manager's one writer, not in each window.
+- [ ] Deleting a profile ([D134](docs/architecture.md#decision-records),
+      [plan](docs/plans/profile-switcher.md)). *Problem:* a profile can
+      be made and renamed but not deleted, so one made by mistake stays
+      in the switcher. *Intended outcome:* `profile::Delete`, in the
+      chip's menu and the palette, deletes the settings directory and
+      the saved layout of a profile without accounts, after a question;
+      it refuses while an account belongs to it and offers to move them
+      (`profile::MoveAccount`), and never deletes `default`. *Done when*
+      a view test does each and a new profile of the same name starts
+      empty.
+
+- [ ] The first wait of a profile's accounts on Kyubi's own Tor
+      ([D134, D312](docs/architecture.md#decision-records)). *Problem:*
+      the accounts of a profile start at once when it is activated,
+      unless `privacy.timing.within_profile` is on, but one that uses
+      `tor` also waits a random time, up to
+      `privacy.timing.startup_delay_max_secs`, at its gate once Tor is
+      ready. *Intended outcome:* that wait goes for the accounts without
+      the setting when the user's own act started them, and stays when
+      Tor's coming up would open the gates of two profiles at once, and
+      after every outage. *Done when* a test with the stand-in for
+      `kyubi-tor` shows each of the three.
+
+- [ ] A second window on another profile
+      ([D240](docs/architecture.md#decision-records), Q424). *Problem:*
+      one window shows one profile at a time, so two profiles cannot be
+      watched side by side. *Intended outcome:* `workspace::NewWindow`
+      opens the list of profiles in a second window, and choosing one
+      there activates it in that window. *Done when* a view test holds
+      two windows of two profiles, each saved to its own entry, and
+      closing one leaves the other running.
 
 - [ ] The source panel's encrypted event in its snapshot
       ([D136](docs/architecture.md#decision-records)). *Problem:* the
@@ -10453,22 +10457,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Done when:* a view test opens it from a room with three images
       and a file, finds all four, and opens one in the viewer.
 
-- [ ] Hidden profiles and per-profile layouts
+- [ ] An off-switch for the saved layout
       ([plan](docs/plans/profile-switcher.md),
-      [Q347, Q357](docs/open-questions.md#for-the-user)). *Problem:*
-      every account starts at launch whatever its profile, and layouts
-      are saved per window, so a profile switch would keep nothing.
-      *Intended outcome:* as Q347 is answered: layouts saved per profile
-      and sealed (D32) with an off-switch, and a profile-scope choice of
-      what a hidden profile's accounts do, starting and stopping them
-      through the core's startup schedule (D11, D73). *Done when:* a
-      view test switches profile and back with each layout restored, and
-      a harness test hides a `stop` profile and finds its accounts
-      stopped and restarted on the schedule. Layouts are saved per
-      profile since 2026-12-20 (D118, 5db513b8f; tested by
-      `session_tests::a_profile_switch_saves_one_entry_and_restores_another`).
-      What remains: the off-switch, and what a hidden profile's accounts
-      do.
+      [D118](docs/architecture.md#decision-records)). *Problem:* each
+      profile's layout is saved, sealed, with no way to ask for none.
+      *Intended outcome:* a profile-scope setting that keeps nothing of
+      the layout and removes the entry already saved. *Done when* a
+      profile with it off starts from `classic` after a restart and its
+      entry is gone from `session/windows.enc`.
 
 - [ ] A removed account named in another profile's saved layout
       ([D118](docs/architecture.md#decision-records)). *Problem:* since
@@ -10552,6 +10548,30 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Checked:* Verus; the mock homeserver tests in
       `crates/kyubi-matrix/tests/notify.rs`; bursts sent to the running
       app on a local tuwunel.
+
+- [x] The profiles' property test (PF-1 to PF-15, component 92;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)).
+      Done 2026-12-22: `kyubi-ui`'s `profiles_tests.rs`, written from
+      D134, D240, D241 and configuration.md without the specification.
+      Its 13 tests pass on the proved bodies; on the frozen spec's stubs
+      12 fail, and the one that only bounds a delay passes.
+
+- [x] A profile switcher in the title bar
+      ([D134, D240, D241, D242](docs/architecture.md#decision-records),
+      [plan](docs/plans/profile-switcher.md)). Done 2026-12-22. Launch
+      activates one profile (`--profile`, `application.start_profile`,
+      or the one last shown); the chip in the title bar opens the
+      switcher, which shows, makes, renames and disconnects profiles; an
+      account moves to another profile without a new login. Each has its
+      action, key and palette entry (`kyubi-ui`
+      `workspace/palette_tests.rs`). Evidence: `kyubi-matrix`'s
+      `restore::an_inactive_profiles_account_connects_nowhere`,
+      `only_the_activated_profiles_accounts_are_read_and_started` and
+      `a_moved_account_starts_in_its_new_profile_alone`; the tests of
+      `workspace::stage_tests`; the rules proved as component 92; and a
+      live run with two accounts in two profiles on the seeded
+      homeserver, on Linux. Not looked at yet: the live app on Windows
+      and macOS.
 
 - [x] The form for a new account asks how it connects, and logs in
       through the browser

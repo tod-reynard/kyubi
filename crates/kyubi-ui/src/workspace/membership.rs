@@ -36,6 +36,7 @@ use kyubi_matrix::account::rows::{Membership, RoomKey};
 use kyubi_matrix::account::spaces::space_reply;
 
 use super::create_join::Arriving;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::views::ViewKind;
@@ -548,7 +549,7 @@ impl Workspace {
         self.data_revision += 1;
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.membership.pending.remove(&at);
                 this.membership_changed(at, ask, outcome.ok(), window, cx);
                 this.data_revision += 1;

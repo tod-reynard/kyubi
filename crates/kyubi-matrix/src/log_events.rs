@@ -83,6 +83,9 @@ pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
 /// A removal began (ST-13 to ST-17); `kind` is `remove` or
 /// `forget_locally`, `keep_settings` the user's choice.
 pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
+/// An account was put in another profile (D242), or its move failed and it
+/// stays where it was.
+pub const ACCOUNT_MOVED: &str = "account.moved";
 /// A step of a removal was reported done; `step` names it, `ok` says
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
@@ -107,8 +110,12 @@ pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`.
+/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`; `active`
+/// is a profile that was already active.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
+/// A profile was disconnected and its last account has ended (D134);
+/// `accounts` counts them.
+pub const PROFILE_STOPPED: &str = "profile.stopped";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
@@ -508,6 +515,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_MOVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_REMOVAL_BEGAN,
         level: "info",
         fields: &[("kind", "string"), ("keep_settings", "boolean")],
@@ -545,6 +557,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RESTORE_LISTED,
         level: "info",
         fields: &[("accounts", "number"), ("starting", "number")],
+    },
+    EventDecl {
+        name: PROFILE_STOPPED,
+        level: "info",
+        fields: &[("accounts", "number")],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,

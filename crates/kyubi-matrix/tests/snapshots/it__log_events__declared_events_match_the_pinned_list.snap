@@ -24,6 +24,7 @@ account.backup_changed info state:string
 account.device_changed info state:string
 account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
+account.moved info ok:boolean
 account.removal_began info kind:string,keep_settings:boolean
 account.removal_step info step:string,ok:boolean,next:string
 account.add_failed warn step:string,failure:string,left:string
@@ -31,6 +32,7 @@ account.add_undone info signed_out:boolean,undone:boolean
 account.session_unsaved warn 
 account.identity_failed warn 
 account.restore_listed info accounts:number,starting:number
+profile.stopped info accounts:number
 account.restore_failed warn step:string
 account.invite_sent info history:boolean,ok:boolean
 account.command_failed warn command:string

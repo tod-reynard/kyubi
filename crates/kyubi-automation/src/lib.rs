@@ -34,17 +34,17 @@ use kyubi_automation_proto::{
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
-    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
+    RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap};
-use kyubi_ui::{ActionAnswer, Workspace};
+use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -75,7 +75,7 @@ fn build_id() -> String {
 
 type Job = (Request, oneshot::Sender<Reply>);
 
-/// Starts the endpoint for `window`'s `workspace`, with its discovery file
+/// Starts the endpoint for `window`'s `stage`, with its discovery file
 /// under `data_root`.
 ///
 /// # Errors
@@ -88,7 +88,7 @@ pub fn start(
     data_root: &Path,
     tokio: &tokio::runtime::Handle,
     window: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    stage: Entity<Stage>,
     reveal: RevealInputs,
     cx: &mut App,
 ) -> anyhow::Result<()> {
@@ -110,14 +110,14 @@ pub fn start(
     let screenshots = dir.join("screenshots");
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some((request, reply)) = jobs_rx.recv().await {
-            let response = handle(request, window, &workspace, &screenshots, &reveal, cx).await;
+            let response = handle(request, window, &stage, &screenshots, &reveal, cx).await;
             // Where the app stood when it answered, on every reply from
             // the main thread (testing-and-automation.md, Subcommands).
             let at = cx.update(|cx| {
-                let ws = workspace.read(cx);
+                let stage = stage.read(cx);
                 Stamp {
-                    revision: ws.revision(),
-                    frame: ws.frames(),
+                    revision: stage.revision(cx),
+                    frame: stage.frames(cx),
                 }
             });
             let _sent = reply.send(Reply {
@@ -450,13 +450,13 @@ async fn write_reply(
 async fn handle(
     request: Request,
     window: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
+    stage: &Entity<Stage>,
     screenshots: &Path,
     reveal: &RevealInputs,
     cx: &mut AsyncApp,
 ) -> Response {
-    let withheld = sends_input(&request) && cx.update(|cx| withhold_copies(reveal, workspace, cx));
-    let response = answer(request, window, workspace, screenshots, reveal, cx).await;
+    let withheld = sends_input(&request) && cx.update(|cx| withhold_copies(reveal, stage, cx));
+    let response = answer(request, window, stage, screenshots, reveal, cx).await;
     if withheld {
         cx.update(|cx| end_input(window, cx));
     }
@@ -482,8 +482,8 @@ fn sends_input(request: &Request) -> bool {
 
 /// Withholds copies unless the core lets this session show its text in
 /// clear; says whether it did.
-fn withhold_copies(reveal: &RevealInputs, workspace: &Entity<Workspace>, cx: &mut App) -> bool {
-    let homeservers = workspace.read(cx).account_homeservers();
+fn withhold_copies(reveal: &RevealInputs, stage: &Entity<Stage>, cx: &mut App) -> bool {
+    let homeservers = stage.read(cx).account_homeservers(cx);
     let clear = permit(reveal, &homeservers, Reveal::SnapshotText);
     let withhold = !text_in_clear(clear.as_ref());
     if withhold {
@@ -513,7 +513,7 @@ fn end_input(window: AnyWindowHandle, cx: &mut App) {
 async fn answer(
     request: Request,
     window: AnyWindowHandle,
-    workspace: &Entity<Workspace>,
+    stage: &Entity<Stage>,
     screenshots: &Path,
     reveal: &RevealInputs,
     cx: &mut AsyncApp,
@@ -596,7 +596,8 @@ async fn answer(
                 let action = cx
                     .build_action(&action, args)
                     .map_err(|e| error(ErrorCode::UnknownAction, &e.to_string()))?;
-                let revision = workspace.read(cx).revision();
+                let revision = stage.read(cx).revision(cx);
+                let workspace = stage.read(cx).workspace().clone();
                 let handle = match panel {
                     None => None,
                     Some(id) => {
@@ -615,7 +616,7 @@ async fn answer(
                         window.draw(cx).clear(cx);
                         // What the status line holds is an earlier
                         // action's, or the window's own (AG-9).
-                        workspace.update(cx, |ws, _| ws.before_action());
+                        stage.update(cx, |stage, cx| stage.before_action(cx));
                         match handle {
                             None => {
                                 window.dispatch_action(action, cx);
@@ -656,11 +657,13 @@ async fn answer(
                     // taken for this one's. The core drops the answer of an
                     // action that moved the edit revision (AG-11; Q331).
                     let (answer, text) = cx.update(|cx| {
-                        let ws = workspace.read(cx);
-                        let ActionAnswer { answer, text } = ws.action_answer();
-                        let clear = permit(reveal, &ws.account_homeservers(), Reveal::StatusText);
+                        let stage = stage.read(cx);
+                        let ActionAnswer { answer, text } =
+                            stage.workspace().read(cx).action_answer();
+                        let homeservers = stage.account_homeservers(cx);
+                        let clear = permit(reveal, &homeservers, Reveal::StatusText);
                         (
-                            after_edits(answer, before, ws.revision()),
+                            after_edits(answer, before, stage.revision(cx)),
                             answer_text(text, clear.as_ref()),
                         )
                     });
@@ -669,7 +672,7 @@ async fn answer(
                         DoAnswer::Refused => error(ErrorCode::Refused, &text),
                         DoAnswer::Failed => error(ErrorCode::Failed, &text),
                         DoAnswer::Dispatched => {
-                            let after = cx.update(|cx| workspace.read(cx).revision());
+                            let after = cx.update(|cx| stage.read(cx).revision(cx));
                             Response::Dispatched {
                                 revision_changed: after != before,
                             }
@@ -692,9 +695,9 @@ async fn answer(
             });
             match sent {
                 Ok(Ok(())) => {
-                    let before = cx.update(|cx| workspace.read(cx).revision());
+                    let before = cx.update(|cx| stage.read(cx).revision(cx));
                     settle(window, cx).await;
-                    let after = cx.update(|cx| workspace.read(cx).revision());
+                    let after = cx.update(|cx| stage.read(cx).revision(cx));
                     Response::Dispatched {
                         revision_changed: after != before,
                     }
@@ -704,9 +707,12 @@ async fn answer(
             }
         }
         Request::Snapshot { unredacted } => cx.update(|cx| {
-            let ws = workspace.read(cx);
             let clear = if unredacted {
-                let asked = permit(reveal, &ws.account_homeservers(), Reveal::SnapshotText);
+                let asked = permit(
+                    reveal,
+                    &stage.read(cx).account_homeservers(cx),
+                    Reveal::SnapshotText,
+                );
                 if asked.is_none() {
                     return error(
                         ErrorCode::NotFixtureSession,
@@ -717,10 +723,13 @@ async fn answer(
             } else {
                 None
             };
-            Response::Snapshot(Box::new(convert(&ws.snapshot(cx), clear.as_ref())))
+            let stage = stage.read(cx);
+            let mut snapshot = convert(&stage.workspace().read(cx).snapshot(cx), clear.as_ref());
+            add_profiles(&mut snapshot, stage, clear.as_ref(), cx);
+            Response::Snapshot(Box::new(snapshot))
         }),
         Request::Type { text } => {
-            let before = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            let before = cx.update(|cx| stage.read(cx).busy_and_data_revision(cx).1);
             let sent = cx.update(|cx| {
                 window.update(cx, |_, window, cx| {
                     window.draw(cx).clear(cx);
@@ -733,17 +742,20 @@ async fn answer(
                 return error(ErrorCode::Failed, "the window is gone");
             }
             settle(window, cx).await;
-            let after = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            let after = cx.update(|cx| stage.read(cx).busy_and_data_revision(cx).1);
             Response::Dispatched {
                 revision_changed: after != before,
             }
         }
         Request::Logs { since, show } => cx.update(|cx| {
-            let ws = workspace.read(cx);
             let clear = if show.is_empty() {
                 None
             } else {
-                let asked = permit(reveal, &ws.account_homeservers(), Reveal::LogField);
+                let asked = permit(
+                    reveal,
+                    &stage.read(cx).account_homeservers(cx),
+                    Reveal::LogField,
+                );
                 if asked.is_none() {
                     return error(
                         ErrorCode::NotFixtureSession,
@@ -777,11 +789,11 @@ async fn answer(
             // Observed after a frame, so a settled answer means the frame
             // after the last change has been drawn (Waiting for idle).
             let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
-            let ws = workspace.read(cx);
-            let (busy, data_revision) = ws.busy_and_data_revision();
+            let stage = stage.read(cx);
+            let (busy, data_revision) = stage.busy_and_data_revision(cx);
             Response::Idle {
                 busy,
-                revision: ws.revision(),
+                revision: stage.revision(cx),
                 data_revision,
             }
         }),
@@ -790,7 +802,7 @@ async fn answer(
             let pixels = cx.update(|cx| {
                 permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::Pixels,
                 )
             });
@@ -842,7 +854,7 @@ async fn answer(
             Response::Session {
                 fixture: permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::OsTree,
                 )
                 .is_some_and(|permit| permit.reveals(Reveal::OsTree)),
@@ -852,7 +864,7 @@ async fn answer(
             let clear = if unredacted {
                 let asked = permit(
                     reveal,
-                    &workspace.read(cx).account_homeservers(),
+                    &stage.read(cx).account_homeservers(cx),
                     Reveal::SnapshotText,
                 );
                 if asked.is_none() {
@@ -1111,6 +1123,34 @@ fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
     }
 }
 
+/// Adds what the stage knows to the shown workspace's snapshot: the
+/// profiles there are and the switcher. The revisions and what is in flight
+/// are the stage's, as `idle` and every reply count them.
+fn add_profiles(snapshot: &mut Snapshot, stage: &Stage, clear: Option<&RevealPermit>, cx: &App) {
+    let (busy, data_revision) = stage.busy_and_data_revision(cx);
+    snapshot.revision = stage.revision(cx);
+    snapshot.data_revision = data_revision;
+    snapshot.busy = busy;
+    snapshot.profiles = stage
+        .rows(cx)
+        .iter()
+        .map(|row| ProfileSnapshot {
+            reference: row.number,
+            label: shown(&row.title, clear),
+            state: row.state.name().to_owned(),
+            accounts: row.accounts,
+            mentions: row.mentions,
+            shares_address: row.shares_address_with.is_some(),
+        })
+        .collect();
+    snapshot.switcher = stage
+        .switcher(cx)
+        .map(|(asking, selected)| SwitcherSnapshot {
+            asking: asking.to_owned(),
+            selected,
+        });
+}
+
 fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
     Snapshot {
         appearance: snap.appearance.to_owned(),
@@ -1183,6 +1223,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     selected: d.selected,
                 }),
         },
+        profiles: Vec::new(),
+        switcher: None,
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
             row: format!("msg:{}", v.row),
@@ -2186,7 +2228,7 @@ mod do_tests {
     use kyubi_core::action_answer::DoAnswer;
     use kyubi_core::dirs::RootSource;
     use kyubi_core::network::UrlParts;
-    use kyubi_ui::Workspace;
+    use kyubi_ui::Stage;
     use kyubi_ui::accounts::CopySource;
     use kyubi_ui::actions::FocusNext;
 
@@ -2225,13 +2267,13 @@ mod do_tests {
         clippy::default_trait_access,
         reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
     )]
-    fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
+    fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Stage>) {
         cx.update(|cx| {
             kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
         });
         let opening =
-            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
-        let (window, workspace) = cx
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown, None));
+        let (window, stage) = cx
             .foreground_executor()
             .block_test(opening)
             .expect("a window");
@@ -2250,19 +2292,23 @@ mod do_tests {
             });
         });
         cx.run_until_parked();
-        (window, workspace)
+        (window, stage)
     }
 
     /// The raw ID of a panel of the preset, as `do --panel` names it.
-    fn drawn(cx: &TestAppContext, workspace: &Entity<Workspace>) -> u64 {
+    fn drawn(cx: &TestAppContext, stage: &Entity<Stage>) -> u64 {
         (0..8)
-            .find(|id| workspace.read_with(cx, |ws, _| ws.panel_focus_handle(*id).is_some()))
+            .find(|id| {
+                stage.read_with(cx, |stage, cx| {
+                    stage.workspace().read(cx).panel_focus_handle(*id).is_some()
+                })
+            })
             .expect("a drawn panel")
     }
 
     /// What the line would answer now, without a `do` that passes it.
-    fn line(cx: &TestAppContext, workspace: &Entity<Workspace>) -> (DoAnswer, String) {
-        let now = workspace.read_with(cx, |ws, _| ws.action_answer());
+    fn line(cx: &TestAppContext, stage: &Entity<Stage>) -> (DoAnswer, String) {
+        let now = stage.read_with(cx, |stage, cx| stage.workspace().read(cx).action_answer());
         (now.answer, now.text)
     }
 
@@ -2270,11 +2316,11 @@ mod do_tests {
     fn dispatch(
         cx: &mut TestAppContext,
         window: AnyWindowHandle,
-        workspace: &Entity<Workspace>,
+        stage: &Entity<Stage>,
         action: &str,
         panel: Option<u64>,
     ) -> Response {
-        dispatch_in(cx, window, workspace, action, panel, RootSource::Flag)
+        dispatch_in(cx, window, stage, action, panel, RootSource::Flag)
     }
 
     /// [`dispatch`] in a session whose root came from `root`: a fixture
@@ -2282,7 +2328,7 @@ mod do_tests {
     fn dispatch_in(
         cx: &mut TestAppContext,
         window: AnyWindowHandle,
-        workspace: &Entity<Workspace>,
+        stage: &Entity<Stage>,
         action: &str,
         panel: Option<u64>,
         root: RootSource,
@@ -2292,7 +2338,7 @@ mod do_tests {
             args: serde_json::Value::Null,
             panel,
         };
-        let workspace = workspace.clone();
+        let stage = stage.clone();
         let mut app = cx.to_async();
         let task = cx.foreground_executor().spawn(async move {
             let reveal = RevealInputs {
@@ -2304,7 +2350,7 @@ mod do_tests {
                 }],
             };
             let screenshots = std::path::Path::new("unused");
-            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+            handle(request, window, &stage, screenshots, &reveal, &mut app).await
         });
         cx.run_until_parked();
         // `settle` waits a millisecond for the tasks the action started.
@@ -2319,11 +2365,11 @@ mod do_tests {
     /// still in the status line.
     #[gpui::test]
     fn do_answers_refused_only_for_its_own_action(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let drawn = drawn(cx, &workspace);
+        let (window, stage) = open(cx);
+        let drawn = drawn(cx, &stage);
         for panel in [None, None, Some(drawn), Some(drawn)] {
             let Response::Error { code, message } =
-                dispatch(cx, window, &workspace, "timeline::CopySource", panel)
+                dispatch(cx, window, &stage, "timeline::CopySource", panel)
             else {
                 panic!("a source copied with nothing selected");
             };
@@ -2331,13 +2377,13 @@ mod do_tests {
             assert_eq!(message, NO_SOURCE);
         }
         for quiet in ["do_tests::Quiet", "palette::Open"] {
-            let answer = dispatch(cx, window, &workspace, quiet, None);
+            let answer = dispatch(cx, window, &stage, quiet, None);
             assert!(
                 matches!(answer, Response::Dispatched { .. }),
                 "{quiet} is dispatched, whatever was refused before"
             );
             assert_eq!(
-                line(cx, &workspace),
+                line(cx, &stage),
                 (DoAnswer::Dispatched, NO_SOURCE.to_owned()),
                 "{quiet} leaves the text in the line, passed"
             );
@@ -2370,15 +2416,15 @@ mod do_tests {
     /// behind the wait would answer `Refused` for the first.
     #[gpui::test]
     fn a_result_that_lands_after_the_read_answers_no_do(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let answer = dispatch(cx, window, &workspace, "do_tests::RefusedLater", None);
+        let (window, stage) = open(cx);
+        let answer = dispatch(cx, window, &stage, "do_tests::RefusedLater", None);
         assert!(matches!(answer, Response::Dispatched { .. }));
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "the refusal landed before the reply, and no `do` has passed it"
         );
-        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", None);
+        let answer = dispatch(cx, window, &stage, "do_tests::Quiet", None);
         assert!(matches!(answer, Response::Dispatched { .. }));
     }
 
@@ -2387,9 +2433,9 @@ mod do_tests {
     /// every path (gpui 0.3.0), and the dispatch bubbles up to them.
     #[gpui::test]
     fn an_app_wide_action_aimed_at_a_panel_is_dispatched(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let panel = Some(drawn(cx, &workspace));
-        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", panel);
+        let (window, stage) = open(cx);
+        let panel = Some(drawn(cx, &stage));
+        let answer = dispatch(cx, window, &stage, "do_tests::Quiet", panel);
         assert!(matches!(answer, Response::Dispatched { .. }));
     }
 
@@ -2398,16 +2444,16 @@ mod do_tests {
     /// the line is passed as any later `do` would have passed it.
     #[gpui::test]
     fn a_request_refused_after_the_mark_passes_the_line(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
+        let (window, stage) = open(cx);
         cx.update(|cx| then(window, CopySource.boxed_clone(), cx));
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "a refusal no `do` dispatched"
         );
-        let panel = Some(drawn(cx, &workspace));
+        let panel = Some(drawn(cx, &stage));
         let Response::Error { code, message } =
-            dispatch(cx, window, &workspace, "do_tests::Unhandled", panel)
+            dispatch(cx, window, &stage, "do_tests::Unhandled", panel)
         else {
             panic!("an action without a handler was dispatched");
         };
@@ -2417,7 +2463,7 @@ mod do_tests {
             "neither the panel's dispatch path nor the app handles the action"
         );
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Dispatched, NO_SOURCE.to_owned())
         );
     }
@@ -2427,9 +2473,9 @@ mod do_tests {
     /// dispatched. The refusal alone is what the line would answer.
     #[gpui::test]
     fn an_action_that_moved_the_revision_answers_dispatched(cx: &mut TestAppContext) {
-        let (window, workspace) = open(cx);
-        let before = workspace.read_with(cx, |ws, _| ws.revision());
-        let answer = dispatch(cx, window, &workspace, "do_tests::MovesThenRefused", None);
+        let (window, stage) = open(cx);
+        let before = stage.read_with(cx, Stage::revision);
+        let answer = dispatch(cx, window, &stage, "do_tests::MovesThenRefused", None);
         assert!(
             matches!(
                 answer,
@@ -2439,9 +2485,9 @@ mod do_tests {
             ),
             "moved, and not answered as refused"
         );
-        assert_ne!(workspace.read_with(cx, |ws, _| ws.revision()), before);
+        assert_ne!(stage.read_with(cx, Stage::revision), before);
         assert_eq!(
-            line(cx, &workspace),
+            line(cx, &stage),
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "the text came after the move"
         );
@@ -2504,7 +2550,7 @@ mod copy_tests {
 
     struct Probe {
         window: AnyWindowHandle,
-        workspace: gpui::Entity<kyubi_ui::Workspace>,
+        stage: gpui::Entity<kyubi_ui::Stage>,
         taken: Rc<Taking>,
         outcomes: Outcomes,
     }
@@ -2518,8 +2564,8 @@ mod copy_tests {
             kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
         });
         let opening =
-            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
-        let (window, workspace) = cx
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown, None));
+        let (window, stage) = cx
             .foreground_executor()
             .block_test(opening)
             .expect("a window");
@@ -2544,7 +2590,7 @@ mod copy_tests {
         cx.run_until_parked();
         Probe {
             window: window.into(),
-            workspace,
+            stage,
             taken,
             outcomes,
         }
@@ -2556,11 +2602,11 @@ mod copy_tests {
         request: Request,
         reveal: RevealInputs,
     ) -> Response {
-        let (window, workspace) = (probe.window, probe.workspace.clone());
+        let (window, stage) = (probe.window, probe.stage.clone());
         let mut app = cx.to_async();
         let task = cx.foreground_executor().spawn(async move {
             let screenshots = std::path::Path::new("unused");
-            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+            handle(request, window, &stage, screenshots, &reveal, &mut app).await
         });
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(5));
@@ -2673,9 +2719,9 @@ mod copy_tests {
             };
             assert!(matches!(code, ErrorCode::Refused), "{message}");
             assert_eq!(message, STATUS_WITHHELD);
-            let shown = probe
-                .workspace
-                .read_with(cx, |workspace, _| workspace.action_answer().text);
+            let shown = probe.stage.read_with(cx, |stage, cx| {
+                stage.workspace().read(cx).action_answer().text
+            });
             assert_eq!(
                 shown,
                 "Log records not copied: automation may not copy from real accounts"

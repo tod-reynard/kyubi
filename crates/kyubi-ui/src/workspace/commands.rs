@@ -28,6 +28,7 @@ use crate::actions::{self, RegionArg, Towards, appearance};
 use crate::logs::FilterReloadGlobal;
 use crate::palette::{Listing, Offer};
 use crate::settings::SettingsGlobal;
+use crate::stage::{ProfileRow, ProfileState};
 use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
@@ -48,6 +49,12 @@ impl Workspace {
             .enumerate()
             .filter(|(_, a)| !a.removed)
             .map(|(i, a)| (i + 1, Text::new(|reader| a.name(reader).to_owned())))
+            .collect();
+        let profiles = self.listed_profiles(cx);
+        let profiles = profiles
+            .into_iter()
+            .filter(|row| row.state != ProfileState::Shown)
+            .map(|row| (row.name, row.title))
             .collect();
         let panel = self.layout.focused_panel();
         // The account `verification::Open` finds without being told.
@@ -90,6 +97,7 @@ impl Workspace {
             tokens: self.tokens.clone(),
             query: query.map(str::to_owned),
             listing,
+            profiles,
             places: match listing {
                 Listing::Places => self.places(),
                 Listing::Forward => self.rooms_to_forward_to(),
@@ -173,6 +181,14 @@ impl Workspace {
         root.is_some_and(|root| holds(&self.layout, root, self.layout.focus(), axis, false))
     }
 
+    /// The profiles there are, as the window's stage lists them; none in a
+    /// workspace without one.
+    fn listed_profiles(&self, cx: &App) -> Vec<ProfileRow> {
+        self.stage()
+            .and_then(|stage| stage.upgrade())
+            .map_or_default(|stage| stage.read(cx).list(cx))
+    }
+
     /// The actions that would be refused, or would do nothing, if they ran
     /// now, for want of what is named with each. The palette leaves them
     /// out; their keys still say why.
@@ -194,6 +210,25 @@ impl Workspace {
             }
         };
 
+        let connected = self
+            .listed_profiles(cx)
+            .iter()
+            .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
+            .count();
+        needs(
+            self.stage().is_some(),
+            &[
+                "profile::OpenSwitcher",
+                "profile::Create",
+                "profile::Rename",
+                "profile::Unload",
+            ],
+        );
+        needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        needs(
+            self.stage().is_some() && self.account_to_move(None).is_some(),
+            &["profile::MoveAccount"],
+        );
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
         needs(self.broadcast_run().is_some(), &["broadcast::Stop"]);
         needs(
@@ -203,7 +238,7 @@ impl Workspace {
         needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
         needs(
-            !super::room_settings::lost(cx).is_empty(),
+            !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();

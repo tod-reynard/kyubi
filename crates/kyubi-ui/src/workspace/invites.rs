@@ -49,6 +49,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
@@ -292,7 +293,7 @@ impl Workspace {
         self.notice = Some("Sending the invite…".into());
         cx.spawn_in(window, async move |this, cx| {
             let outcome: Result<CryptoOutcome, _> = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.invites.pending = this.invites.pending.saturating_sub(1);
                 let close = match outcome {
                     Ok(Ok(())) => {
