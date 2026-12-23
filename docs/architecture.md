@@ -5143,6 +5143,47 @@ away.
   endpoint. The snapshot's rows still stand in the order the table is
   sorted by, which tells little.
 
+### D157. The log's rows are chosen as files in a file list are (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that a click with `ctrl` (`cmd` on macOS)
+add or remove one row of the log viewer, beside the click with `shift`
+that D155 has, so that records that do not stand together can be copied
+at once. This amends what D155 says of a range under another order.
+
+- **The clicks.** A click chooses its row alone. With `ctrl` it adds the
+  row to the chosen ones, or takes it off, and changes no other row.
+  With `shift` it chooses the rows from the one the cursor is on, which
+  is the one clicked last or the one the keys moved to, to this one in
+  place of all others; a second click with `shift` draws that range anew
+  from the same start. With `ctrl` and `shift` the range is chosen
+  beside the rows chosen already. This is what the file lists of Windows
+  and most of Linux do; the Finder adds the range without `ctrl` as well
+  (**proposed**).
+- **The keys**, as in the member list (D473). `x` (`log::Mark`) marks
+  the selected row, and once something is marked the arrows, `j` and `k`
+  move without changing what is chosen; `x` then adds the row they are
+  on or takes it off. `v` opens a range beside the marked rows, a second
+  `v` drops it, and `x` keeps it. `u` (`log::ClearMarks`) goes back to
+  the one row the keys are on (**proposed**).
+- **What a copy takes**: the chosen rows, in the table's order. With
+  none chosen, which a click with `ctrl` on the only one gives, it is
+  refused.
+- **Under a new listing** the chosen records stay chosen, whatever the
+  table is sorted by, and no record joins them by itself. One the filter
+  or the ring drops is no longer chosen, so nothing is copied that the
+  table does not list. A range whose start is dropped, or whose table is
+  sorted anew, ends with its rows chosen as marked ones. (D155 kept the
+  range's last row alone.) Where the row the keys are on is dropped,
+  they go on from the first chosen row left, so a screen reader always
+  has a row to say while any is chosen.
+- **Following.** The newest record is followed only while it is the one
+  row chosen by itself.
+
+The decision is the core's (`kyubi-core::log_select`, component 59 of
+[verification.md](verification.md)).
+
+Reason: the owner's request, and the habit every file list has taught.
+
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the

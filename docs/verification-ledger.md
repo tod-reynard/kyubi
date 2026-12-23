@@ -56340,3 +56340,93 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   question for each return on `lemma_a_question_uses_up_the_return`.
   `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
   `f8d2c23d` with what is owed added.
+
+### 2026-12-23, The log table's selection, not verified
+
+- **Component and properties**:
+  [59. The log table's selection](verification.md#59-the-log-tables-selection),
+  LS-1 to LS-11, in a new module, `kyubi-core::log_select`. Attempted:
+  all eleven, specified and frozen with a stub body. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, in the specifier's role, by
+  the session that also writes the shell code, at a reasoning-effort
+  setting of 8. Prover: not yet, frozen spec only.
+
+- **Size**: `log_select.rs`, about 500 lines formatted: two structs and
+  an enum, 15 closed specification functions, two exec functions with
+  stub bodies and seven lemmas with empty bodies.
+
+- **Effort**: one session, three runs of Verus on this module alone in a
+  cloud container (`cargo verus focus`): the first refused `Set::new`,
+  which gives an `Option` in this `vstd`; the last gives 5 verified and
+  4 errors, each a postcondition of the stub or of an empty lemma
+  (`lemma_ls_clicks_in_values`, `lemma_ls_keys_in_values`,
+  `lemma_ls9_a_range_ends_with_its_rows`).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as listed in section 59.
+
+- **Mutants**: planned; the mutation pass runs them (D84). Misreadings,
+  the body and the specification function together:
+  - (1) LS-2, `ctrl` also takes the others off: the literal clause and
+    `lemma_ls_clicks_in_values`;
+  - (2) LS-2, `ctrl` only ever adds: the same, and
+    `lemma_ls2_twice_is_nothing`;
+  - (3) LS-3, the range starts at the row clicked before, not at the
+    first one's: `lemma_ls3_a_range_is_drawn_anew` and the values
+    (`shift` on 3 after `shift` on 0);
+  - (4) LS-3, `shift` keeps the other rows: the values (5 is lost);
+  - (5) LS-4, `ctrl` and `shift` replace them: the literal clause and
+    the values;
+  - (6) LS-5, a move under marks chooses the new row alone, or adds it:
+    `lemma_ls_keys_in_values`;
+  - (7) LS-5, a range drawn back leaves the rows it covered: the same (6
+    is dropped);
+  - (8) LS-6, the first mark takes the cursor's row off: the same;
+  - (9) LS-9, a range that ends leaves its last row alone, as D155 had
+    it: the literal clause and `lemma_ls9_a_range_ends_with_its_rows`.
+  - (10) LS-10, a range open on the newest record still follows:
+    `lemma_ls10_what_follows` and the literal clause.
+
+  Slips, the body alone: (11) the range leaves out its last row; (12) a
+  range drawn upwards is empty; (13) `Clear` keeps the marks; (14) `All`
+  on an empty table answers a cursor.
+
+- **Second check**: the row "The log table's selection" of
+  *Property tests in the shell*: planned, a `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by its author against D157 and what the
+  shell's range did before. The stub, which answers no rows, fails LS-8
+  and `spec_after`. Audited the same day by the verus-auditor (Claude
+  Fable 5.2, a subagent) at the first frozen text, with five probe
+  lemmas of its own, all proved. It found no rule wrong, one gap and two
+  doubts:
+  - when the panel follows the newest record was in D157 and nowhere in
+    the contract, so a shell could let a record join an open range by
+    itself: LS-10 and `follows` were added for it;
+  - choosing every row leaves a range open from the first: kept, as
+    under D155, and now among the readings;
+  - a range starts at the cursor's row and not at the row clicked last
+    once the keys have moved among marked rows: kept, and D157 and
+    ui-and-keyboard.md now say so.
+
+  LS-11 (`rests`) was added the same day, when the shell's tests showed
+  a listing that drops the cursor's row but keeps chosen ones: the keys
+  had no row to go on from, and a screen reader nothing to say. It was
+  audited on its own.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 59 lists under *Not proved*.

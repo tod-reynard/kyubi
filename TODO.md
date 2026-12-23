@@ -1422,6 +1422,19 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)). Done when it has
       run and what survives has gone to the verus-specifier.
 
+- [ ] The second check of the log table's selection
+      ([D77](docs/architecture.md#decision-records),
+      [verification.md, 59](docs/verification.md#59-the-log-tables-selection)).
+      *Problem:* the view tests of `view_tests/log_view.rs` were written
+      by the specification's author, so nobody else has checked LS-1 to
+      LS-11 against D157; and the mutation pass (D84) has not run over
+      them. *Intended outcome:* a property test in `kyubi-ui`, written
+      from D157 by an agent that has not read the specification
+      functions: random runs of clicks, keys and listings against sets
+      of record numbers kept with the standard library; and the pass's
+      kills written down. *Done when:* the test is in CI and the pass is
+      in the verification ledger.
+
 - [ ] The second checks of the log table's order and of LR-13
       ([verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in
