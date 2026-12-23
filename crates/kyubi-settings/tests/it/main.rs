@@ -13,6 +13,8 @@ mod yaml;
 mod yaml_d40;
 
 // The files directly under tests/, in the same binary.
+#[path = "../accounts.rs"]
+mod accounts;
 #[path = "../check.rs"]
 mod check;
 #[path = "../convert.rs"]
@@ -35,6 +37,8 @@ mod schema;
 mod shape;
 #[path = "../stack.rs"]
 mod stack;
+#[path = "../text.rs"]
+mod text;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../unread_any_value.rs"]

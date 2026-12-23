@@ -31,6 +31,7 @@ mod logs;
 mod room_settings;
 #[cfg(all(test, feature = "automation"))]
 mod start_rules_tests;
+mod vault;
 mod wakes;
 
 use std::collections::BTreeMap;
@@ -1136,6 +1137,12 @@ impl Start {
             harness.as_deref(),
             &stored,
         )?;
+        // After the gate, since this moves the accounts' old plain settings
+        // files into their sealed place (D620). Until now each account had
+        // its safest settings, which nothing above reads.
+        settings
+            .open_accounts(Arc::new(vault::BookVault(Arc::clone(&accounts.book))))
+            .map_err(|e| format!("the accounts' settings could not be read: {e}"))?;
         let detect_environment = resolved_detect_environment(&settings)?;
         let by_profile = profile_settings(&settings)?;
         let tor = tor_service(&settings, &dirs, runtime.clone())?;
@@ -1676,7 +1683,9 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("kyubi-own-network-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let plain = kyubi_matrix::storage::AcctId::new_random().to_string();
         let default = kyubi_core::settings::DEFAULT_PROFILE;
@@ -1821,7 +1830,8 @@ mod tests {
             },
             new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
         })
-        .expect("the config loads");
+        .expect("the config loads")
+        .with_memory_accounts();
         assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
         let _removed = std::fs::remove_dir_all(&dir);
     }
@@ -1877,7 +1887,9 @@ mod tests {
         use kyubi_settings::write::{Edit, Target};
 
         let dir = std::env::temp_dir().join(format!("kyubi-receive-from-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let other = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&strict, &other] {
@@ -1979,7 +1991,9 @@ mod tests {
             op: EditOp::Set(serde_json::Value::Bool(value)),
         };
         let dir = std::env::temp_dir().join(format!("kyubi-threading-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let subscribed = kyubi_matrix::storage::AcctId::new_random().to_string();
         let unthreaded = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&subscribed, &unthreaded] {

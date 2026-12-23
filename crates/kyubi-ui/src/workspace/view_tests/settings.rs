@@ -34,6 +34,7 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// The window's settings editor over an empty configuration, with the

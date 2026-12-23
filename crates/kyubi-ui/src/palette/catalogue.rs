@@ -250,7 +250,6 @@ pub(crate) const ROWS: &[Row] = &[
         "smaller text font size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
-    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     found_by(
         APP,
         ANYWHERE,
@@ -270,6 +269,13 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::OpenInbox",
         "Open the inbox",
         "notifications notification center unread mentions missed catch up",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::ToggleInbox",
+        "Show or hide the inbox",
+        "notifications notification center toggle",
     ),
     found_by(
         GO,
@@ -333,6 +339,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "workspace::ToggleLog",
+        "Show or hide the log",
+    ),
+    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     one(APP, ANYWHERE, "features::Open", "See which features are on"),
     one(
         APP,
@@ -1117,6 +1130,12 @@ pub(crate) const ROWS: &[Row] = &[
         ANYWHERE,
         "workspace::DiscardUnreadRoomSettings",
         "Discard unread room settings",
+    ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadAccountSettings",
+        "Discard unread account settings",
     ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),
