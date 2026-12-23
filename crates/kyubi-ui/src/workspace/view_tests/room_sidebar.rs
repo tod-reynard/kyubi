@@ -9,7 +9,7 @@
 //! do. The threads module's own actions are `kyubi-feature-threads`', so its
 //! requests are made as its handlers make them.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use eyeball_im::VectorDiff;
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
@@ -61,7 +61,8 @@ impl AccountHandle for Listening {
             Command::Threads(ThreadCommand::MarkRead { .. }) => "read",
             _ => return Ok(()),
         };
-        self.heard.lock().expect("not poisoned").push(said);
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.push(said);
         Ok(())
     }
 
@@ -258,7 +259,7 @@ fn one_list_stands_beside_the_messages(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_list_comes_and_goes_beside_the_composer(cx: &mut TestAppContext) {
     let (workspace, panel, _heard, cx) = room(cx, 1000.);
-    workspace.update_in(cx, |ws, window, cx| ws.focus_composer(window, cx));
+    workspace.update_in(cx, Workspace::focus_composer);
     let writing = |cx: &mut VisualTestContext| {
         workspace.update_in(cx, |ws, window, cx| ws.composer_has_keys(panel, window, cx))
     };
@@ -496,7 +497,7 @@ fn a_listed_thread_has_a_menu(cx: &mut TestAppContext) {
         thread: 7,
     };
     let items = workspace.update_in(cx, |ws, window, cx| ws.menu_entries(&gone, window, cx));
-    assert!(items.is_empty());
+    assert_eq!(items.len(), 0);
 }
 
 /// While the module is off its list is not drawn and has no keys; it comes

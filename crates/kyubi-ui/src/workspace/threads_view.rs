@@ -270,14 +270,11 @@ impl Workspace {
     /// None for any other panel.
     pub(super) fn thread_head(&self, panel: PanelId, cx: &App) -> Option<Head> {
         let p = panel.raw();
-        match self.panel_kind(panel) {
-            PanelKind::Thread(account, room, thread) => {
-                self.one_threads_head(p, account, room, thread, cx)
-            }
-            _ => {
-                let (account, room) = self.thread_list_of(panel)?;
-                self.thread_lists_head(p, account, room, cx)
-            }
+        if let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) {
+            self.one_threads_head(p, account, room, thread, cx)
+        } else {
+            let (account, room) = self.thread_list_of(panel)?;
+            self.thread_lists_head(p, account, room, cx)
         }
     }
 
