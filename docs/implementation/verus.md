@@ -1408,8 +1408,6 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
-### Findings of 2026-12-23
-
 Found by the verus-specifier's run on component 120 and on D530's
 amendment of component 2, at the pinned release; both are in their
 ledger entries.
