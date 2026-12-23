@@ -10411,13 +10411,18 @@ D682 replace the plan where they differ from it.
   not done and left, and why it waits. A line of several people or rooms
   unfolds into one line for each, with what came of it.
 - **What has ended stays** until the user clears it, fifty at most, the
-  oldest going first (**proposed**). It is in memory only.
+  oldest going first (**proposed**). It is in memory only. A task that
+  was cut off (D682) is not among the fifty: it stays until it is gone
+  on with or cleared.
 - **The button** is a toggle, as the inbox's and the log's are (D436).
   It counts what goes on, and says when something ended with a part not
-  done, until the view has been on screen.
+  done or that it was cut off, until the view has been on screen. A task
+  the user cancelled is not counted: they were there.
 - **Nothing is said of progress to a screen reader.** The end of a
-  listed task is said once, politely. The number done is in the line for
-  whoever goes there.
+  listed task is said once, politely, except that something the user
+  only waited for, such as an image, says nothing when all is well
+  (**proposed**, [Q970](open-questions.md#for-the-user)). The
+  number done is in the line for whoever goes there.
 - **What the server or the SDK does not tell is not made up.** An image
   or a download has no percentage, since matrix-sdk 0.20.1 gives the
   bytes of a download only when all are there. Such a line shows how
@@ -10445,12 +10450,17 @@ in the panel they were typed in, which had to stay open.
   a pause of the server's (D470): the room may have changed meanwhile.
   The list never grows.
 - **When the homeserver asks for a pause**, the task waits as long as it
-  asks, a minute at most, and the view counts down. The pause holds for
+  asks, and the view counts down. Where the server names no time it is
+  five seconds. A step that was put off five times in a row, or for
+  longer than an hour, counts as not done, and the next one still waits,
+  an hour at most (**proposed**; until now a pause of more than a minute
+  gave the step up and the next was sent at once). The pause holds for
   all bulk work of that account, and resuming a paused task does not cut
   it short.
 - **One bulk request at a time for an account.** Two bulk commands of
   one account take turns, request by request, and two accounts do not
-  wait for each other. A paused task holds up nothing.
+  wait for each other. A paused task holds up nothing, except that a
+  paused message to several rooms is still the profile's one (D132).
 - **The question goes, the work stays.** The question that was agreed to
   shows the progress as before. It can be sent to the background, and
   closing its panel or starting another command does that by itself.
@@ -10459,10 +10469,14 @@ in the panel they were typed in, which had to stay open.
 - **A message to several rooms** keeps its own queue (D132, component
   49) and its rules for a room's queue (D231, D234). It is paused there:
   accounts finish the sends on their way and begin no other. A pause
-  does not stop the send queues, so ordinary messages go on.
+  does not stop the send queues, so ordinary messages go on. Only
+  what failed is offered to be sent again there, never a message
+  that may still go out by itself (D231).
 - **Trying again** asks again about those that were not done, in the
   same question the command first had. What the rules refused is left
-  out.
+  out. A step that turns out to need a question of its own, because the
+  room changed meanwhile, is not done, and trying again asks that
+  question.
 
 Reason: honest controls. A cancel that claimed to stop what the server
 has already been asked for would be believed.
@@ -10473,7 +10487,8 @@ has already been asked for would be believed.
   pause, a sign-out or its removal, ends its tasks there and then
   (D233). What was not begun is not done, what was on its way is not
   known, and the task says that it was cut off. Nothing of it is sent
-  when the account starts again.
+  when the account starts again. A message to several rooms goes on for
+  its other accounts.
 - **After a restart** (**proposed**) the view lists the commands on
   people and rooms that had not ended, paused ones too, as cut off. "Go
   on" asks about those left in the command's own question, which reads
