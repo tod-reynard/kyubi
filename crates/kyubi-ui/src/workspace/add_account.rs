@@ -592,14 +592,14 @@ fn failed_status(failed: &AddFailed) -> StatusLine {
     match failed.failure() {
         AddFailure::Stopped => "Login stopped".into(),
         AddFailure::NeedsOAuth => "The form asks about OAuth before it goes on".into(),
-        AddFailure::TorDown => "Login failed: Tor did not connect".into(),
-        AddFailure::OtherUser => {
-            "Login refused: the homeserver logged in another user than the one entered".into()
-        }
-        AddFailure::NotKept => {
-            "The homeserver accepted the login, but the account could not be set up here".into()
-        }
-        _ => format!("Login failed: {}", failed.error).into(),
+        AddFailure::TorDown => StatusLine::failed("Login failed: Tor did not connect"),
+        AddFailure::OtherUser => StatusLine::failed(
+            "Login refused: the homeserver logged in another user than the one entered",
+        ),
+        AddFailure::NotKept => StatusLine::failed(
+            "The homeserver accepted the login, but the account could not be set up here",
+        ),
+        _ => StatusLine::failed(format!("Login failed: {}", failed.error)),
     }
 }
 
