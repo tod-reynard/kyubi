@@ -108,7 +108,7 @@ pub enum WindowNotice {
     /// The window is hidden from capture, why, and which setting shows it:
     /// the notice D42 asks for the first time a window is hidden.
     FirstHidden,
-    /// The window could not be hidden from capture.
+    /// The window could not be hidden from capture, and may be open to it.
     HideFailed,
     /// The window could not be shown in captures, and may still be hidden
     /// from them.

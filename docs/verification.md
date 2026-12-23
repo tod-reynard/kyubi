@@ -15935,11 +15935,16 @@ when no settings store exists. It applies the answer to the window with
 - `Failed` is also the outcome where the value in force is the safest
   one standing in for a value that could not be read
   ([D147](architecture.md#decision-records), proposed). SC-1 answers the
-  same as for the `true` that stands there. The shell passes
-  `Value(true)` today, so after a damaged settings file the first-hidden
-  notice names a setting that could not be read, which is B60 again.
+  same as for the `true` that stands there. The value in force stands in
+  exactly when the layer it came from, the winner of the resolver's own
+  report (SR-8), is one that could not be read. A lost file that a
+  narrower one overrides is no failed read of this setting.
 - It keeps `first_hidden_shown` for the process, starting at `false`,
-  and stores the one answered.
+  and stores the one answered. The notice speaks of the window, and the
+  status line belongs to a profile's workspace: where the first-hidden
+  notice still stands in the line of a workspace that leaves the window,
+  the shell takes it out and stores `false`, so the next hidden window
+  gets it (added after the audit, bug B471).
 - It shows both notices where both fields say something, the failed read
   first, and takes what an earlier answer said out of the status line,
   since `also_notice` keeps the text that stands there: otherwise the
@@ -15957,7 +15962,8 @@ when no settings store exists. It applies the answer to the window with
   setting's description to say.
 - `HideFailed` and `ShowFailed` do not say how the window stood before
   the call, which the shell does not know: after a failed call to hide
-  it may still be hidden from an earlier one.
+  it may still be hidden from an earlier one. The words are "may be open
+  to it" and "may still be hidden from it".
 - A failed call is said every time, and beside a failed read. What it
   should lead to is [Q390](open-questions.md#for-the-user) (b).
 - The notice counts as shown once it is answered, also where a refusal
