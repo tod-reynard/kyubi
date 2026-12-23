@@ -7576,6 +7576,10 @@ frames asked at once (bug B55).
 `fan_out_schedule` stays for an action whose accounts are known
 beforehand.
 
+Built on 2026-12-23 (`kyubi-ui`'s `workspace/page_turns.rs`). The first
+screen of a timeline that opens is not among these requests: its actor
+loads it at once (bug B472, open).
+
 Reason: the frame is GPUI's unit and says nothing about what the user
 did, and only something that remembers the turns can keep a distance
 between them.

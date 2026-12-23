@@ -708,7 +708,7 @@ expression: schema
             "type": "string"
           },
           "label": {
-            "description": "The panel's accessible label, or a length marker for a timeline's\nroom name.",
+            "description": "The panel's accessible label: the view's title, or a length marker\nwhen it names an account, a room or a person (protocol 61).",
             "type": "string"
           },
           "preview": {
@@ -3324,7 +3324,7 @@ expression: schema
             ]
           },
           "problem": {
-            "description": "What is wrong with it so far, if anything.",
+            "description": "What is wrong with it so far, if anything, or a length marker: it\ncan repeat a word that was typed (protocol 61).",
             "type": [
               "string",
               "null"

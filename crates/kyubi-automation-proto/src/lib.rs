@@ -2170,7 +2170,8 @@ pub struct CommandSnapshot {
     pub usage: String,
     /// The piece of the usage line the caret stands in, if any.
     pub here: Option<String>,
-    /// What is wrong with it so far, if anything.
+    /// What is wrong with it so far, if anything, or a length marker: it
+    /// can repeat a word that was typed (protocol 61).
     pub problem: Option<String>,
 }
 
@@ -2332,8 +2333,8 @@ pub struct PanelSnapshot {
     pub id: u64,
     /// The view kind, such as `start`, `room_list` or `log`.
     pub view: String,
-    /// The panel's accessible label, or a length marker for a timeline's
-    /// room name.
+    /// The panel's accessible label: the view's title, or a length marker
+    /// when it names an account, a room or a person (protocol 61).
     pub label: String,
     /// Whether the panel is a preview, which the next preview replaces
     /// unless it is kept.

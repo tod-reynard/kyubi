@@ -25,6 +25,7 @@ use kyubi_matrix::account::rows::{
     Membership, RoomActivity, RoomEntry, RoomKey, RowKey, TimelineRow,
 };
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
+use kyubi_matrix::key_pool::FAN_OUT_MAX_GAP_MS;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
@@ -32,7 +33,6 @@ use tokio::sync::oneshot;
 use super::super::inbox::InboxSnap;
 use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
-use super::super::timeline_list::FAN_OUT_MAX_GAP_MS;
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
 use super::{model, workspace_in, workspace_of};

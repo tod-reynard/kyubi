@@ -28,3 +28,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macr
 [target.'cfg(windows)'.dependencies]
 kyubi-platform.workspace = true
 widestring.workspace = true
+
+[dev-dependencies]
+# The settings store of the planted-data test (`planted_tests`).
+kyubi-settings.workspace = true
