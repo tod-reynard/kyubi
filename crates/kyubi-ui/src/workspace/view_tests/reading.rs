@@ -16,13 +16,16 @@ use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::{ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{
+    QuoteShown, QuoteText, ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow,
+};
 use kyubi_matrix::account::unread::{ReadUpTo, ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::{PanelKind, Workspace};
 use super::{feed, message_row, workspace};
+use crate::a11y::Pressables;
 use crate::accounts;
 use crate::actions;
 use crate::snapshot::ModelSnap;
@@ -686,12 +689,44 @@ fn the_composer_keeps_the_keys(cx: &mut TestAppContext) {
 fn reply(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.reply = Some(Arc::new(ReplyPreview {
-        sender: None,
+        shown: QuoteShown::Own,
         sender_name: "Hana".to_owned(),
-        face: kyubi_matrix::account::avatars::Face::default(),
-        body: Some("where is the kettle?".to_owned()),
+        text: Some(QuoteText::Said("where is the kettle?".into())),
+        ..ReplyPreview::default()
     }));
     row
+}
+
+/// A quote leads to its message also before that is loaded and where it
+/// could not be, beside *Try again*, but not to one this account can't see.
+#[gpui::test]
+fn only_a_message_this_account_can_see_is_led_to(cx: &mut TestAppContext) {
+    let shown = [
+        QuoteShown::Own,
+        QuoteShown::Loading,
+        QuoteShown::Failed,
+        QuoteShown::Refused,
+    ];
+    let rows = shown.iter().zip(1..).map(|(shown, key)| {
+        let mut row = reply(key);
+        row.reply = Some(Arc::new(ReplyPreview {
+            shown: *shown,
+            ..ReplyPreview::default()
+        }));
+        row
+    });
+    let (workspace, cx, _fake) = room_with(cx, rows.collect(), 1, Some(4));
+    let panel = focused(&workspace, cx).raw();
+    let drawn: Vec<String> = cx.update(|window, cx| {
+        let drawn = Pressables::drawn(window, cx);
+        drawn.iter().map(|d| d.id.to_string()).collect()
+    });
+    let quotes: Vec<&str> = drawn
+        .iter()
+        .filter_map(|id| id.strip_prefix(&format!("kyubi.panel.timeline.{panel}.row.")))
+        .filter(|id| id.contains("quote"))
+        .collect();
+    assert_eq!(quotes, ["1.quote", "2.quote", "3.quote", "3.quote.retry"]);
 }
 
 /// A click on the quote over a reply goes to the message it answers, and
