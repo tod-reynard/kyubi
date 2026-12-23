@@ -757,6 +757,46 @@ def test_additions() -> None:
         merge_records.tidy = real
 
 
+def test_protocol() -> None:
+    """The automation protocol's number, which many features raise (D226)."""
+    real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
+    crate, snapshot = sorted(merge_records.PROTOCOL)
+
+    def merged(path: str, ours: str, base: str, theirs: str, **options: str) -> str:
+        try:
+            return merge_records.merge(path, *(side.encode() for side in (ours, base, theirs)), **options).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    try:
+        for path, line in ((crate, "/// The version.\npub const PROTOCOL_VERSION: u32 = {};\n\nfn f() {{}}\n"),
+                           (snapshot, '{{\n  "protocol_version": {},\n  "schema": 1\n}}\n')):
+            def number(landed: int, base: int, new: int) -> str:
+                """The same whether the feature is merged into master or
+                master into the feature's branch."""
+                sides = [line.format(n) for n in (landed, base, new)]
+                there = merged(path, *sides)
+                expect("the number is the same in a landing and in a branch",
+                       merged(path, *reversed(sides), landed="theirs"), there)
+                return there
+
+            expect("a higher number stays", number(46, 45, 47), line.format(47))
+            expect("a lower one becomes the next after the landed one", number(48, 45, 46), line.format(49))
+            expect("a number one side lowered is a conflict", number(44, 45, 46), "unsettled")
+        text = '{{\n  "protocol_version": 45,\n  "schema": {}\n}}\n'
+        expect("a schema both sides changed at one place is a conflict",
+               merged(snapshot, *(text.format(n) for n in (2, 1, 3))), "unsettled")
+        expect("a number elsewhere is one",
+               merged("crates/a/src/lib.rs", *(f"pub const PROTOCOL_VERSION: u32 = {n};\n" for n in (2, 1, 3))), "unsettled")
+        same = Path(__file__).resolve().parent.parent
+        expect("the files are where the rule looks", [(same / path).is_file() for path in (crate, snapshot)], [True, True])
+        expect("and hold one such line each",
+               [len(re.findall(rf"(?m)^{merge_records.VERSION.pattern}", (same / path).read_text(encoding="utf-8")))
+                for path in (crate, snapshot)], [1, 1])
+    finally:
+        merge_records.tidy = real
+
+
 def test_removals() -> None:
     """Neighbouring entries of which each side took out others (D224)."""
 
@@ -1003,7 +1043,7 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_batch_of_others, test_leases,
-                                   test_last_day, test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_last_day, test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

@@ -160,7 +160,7 @@ checks (D25), are in
   `just land-test` tests it and the next two.
 - `just merge-records` settles, in a merge that stopped, the conflicts
   of the records, a few lists and Rust code where both sides only added
-  something (D221, D223, D224).
+  something (D221, D223, D224, D226).
 - `just app-install` installs the app CI built from master for this
   user; `--wait` waits for the build, `--rollback` returns to the
   version before

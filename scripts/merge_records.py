@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Merge the project's records when both sides only added to them (D221 to D225; `just merge-records`).
+"""Merge the project's records when both sides only added to them (D221 to D226; `just merge-records`).
 
     git merge origin/master    (stops on a conflict)
     just merge-records         (settles what it can, and stages it)
@@ -31,6 +31,10 @@ import. Each addition stands there without the other, so one after the other
 does too, and CI compiles and tests the result like any landing. rustfmt puts
 it in order.
 
+The automation protocol's number, in its crate and in its schema's snapshot:
+both sides raised it, and the side that lands second gets one that is higher
+than the landed one (D226). The schema's test judges the result.
+
 Everything else stays a conflict: a number taken twice, code that either side
 changed, words that either took out, any other file.
 scripts/land.py uses the same function for a landing. Standard library and git
@@ -59,6 +63,12 @@ RECORDS = {
     "docs/verification.md",
 }
 LISTS = {"docs/implementation/verus.md", "docs/ui-and-keyboard.md"}
+# Where the automation protocol's number stands, and the lines that hold it.
+PROTOCOL = {
+    "crates/kyubi-automation-proto/src/lib.rs",
+    "crates/kyubi-automation-proto/tests/it/snapshots/it__the_protocol_schema_is_pinned_with_its_version.snap",
+}
+VERSION = re.compile(r'(pub const PROTOCOL_VERSION: u32 = |  "protocol_version": )(\d+)([;,])\n')
 # This checkout, whose pins and settings the formatters use.
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -301,17 +311,35 @@ def rows(ours: str, base: str, theirs: str) -> str:
     return "".join(out)
 
 
-def merge(path: str, ours: bytes, base: bytes, theirs: bytes) -> bytes:
+def raised(landed: re.Match[str], base: re.Match[str], new: re.Match[str]) -> str:
+    """The line of a number that both sides raised, for the side that lands
+    second: its own number if that is higher than the landed one, else the
+    next."""
+    if len({side.group(1, 3) for side in (landed, base, new)}) != 1:
+        raise Unsettled("lines both sides changed")
+    first, before, second = (int(side[2]) for side in (landed, base, new))
+    if not (first > before and second > before):
+        raise Unsettled("a number one side lowered")
+    return f"{new[1]}{max(second, first + 1)}{new[3]}\n"
+
+
+def merge(path: str, ours: bytes, base: bytes, theirs: bytes, landed: str = "ours") -> bytes:
     """The three versions of a file merged; Unsettled where that takes a
-    decision."""
+    decision. `landed` is the side that is on master or lands first."""
     kind = Path(path).suffix
-    if path not in RECORDS | LISTS and kind != ".rs":
+    if path not in RECORDS | LISTS | PROTOCOL and kind != ".rs":
         raise Unsettled("no record")
     reworded = False
 
     def settle(hunk: re.Match[str]) -> str:
         nonlocal reworded
         mine, before, other = hunk.group(1, 2, 3)
+        if path in PROTOCOL:
+            numbers = [VERSION.fullmatch(side) for side in (mine, before, other)]
+            if all(numbers):
+                return raised(*(numbers if landed == "ours" else reversed(numbers)))
+            if kind != ".rs":
+                raise Unsettled("a schema both sides changed at one place")
         sides = [side.splitlines() for side in (mine, before, other)]
 
         def all_lines(shape: re.Pattern[str]) -> bool:
@@ -351,7 +379,8 @@ def main() -> int:
             continue
         try:
             versions = [git("show", f":{stage}:{path}") for stage in (2, 1, 3)]
-            merged = merge(path, *versions)
+            # What is merged into a feature's branch is master, or lands first.
+            merged = merge(path, *versions, landed="theirs")
         except (Unsettled, subprocess.CalledProcessError) as why:
             left.append(path)
             print(f"merge-records: {path} is yours to settle: {why}")

@@ -6076,6 +6076,26 @@ first cell changed. Words may have been taken out: the other side did
 not touch that row. A row that both sides changed follows
 [D223](#decision-records), so it merges only if both added words.
 
+### D226. A landing raises the automation protocol's number (accepted)
+
+Most features add a field to what `kyubi-ctl` reads and raise
+`PROTOCOL_VERSION`, so two of them conflict on that one line and on its
+copy in the schema's snapshot, though the schemas merge. On 2026-12-23
+seven of the features that waited raised it, and only one of them fitted
+in each landing.
+
+`scripts/merge_records.py` settles that line, in those two files alone,
+if both sides raised the number: the feature that lands second keeps its
+own number if it is higher than the landed one, and otherwise gets the
+next. The higher of the two is not enough, since two schemas would then
+share it. The test that pins the schema still judges the result.
+
+Two limits. If both sides took the same number, git sees no conflict and
+keeps it, as before this rule. And a field's comment that says since
+which protocol it is there keeps the number its author expected, which
+may be lower than the one it landed with; the snapshot's history has the
+true one.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction
