@@ -8,6 +8,8 @@
 //! a chord bound in the whole workspace holds in the composer, and each
 //! preset's rows are free of duplicates in the startup check.
 
+use std::collections::BTreeMap;
+
 use gpui::{Action as _, App, OperatingSystem, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
@@ -436,6 +438,17 @@ fn winner(cx: &App, stack: &[&str], keys: &str) -> Option<Box<dyn gpui::Action>>
     bindings.first().map(|b| b.action().boxed_clone())
 }
 
+/// Whether a row bound under `context` holds in `stack`.
+fn holds(context: &str, stack: &[&str]) -> bool {
+    let stack: Vec<_> = stack
+        .iter()
+        .map(|c| gpui::KeyContext::parse(c).expect("a context"))
+        .collect();
+    gpui::KeyBindingContextPredicate::parse(context)
+        .expect("a predicate")
+        .eval(&stack)
+}
+
 /// Whether `keys` in `stack` runs `action`.
 fn runs(cx: &App, stack: &[&str], keys: &str, action: &dyn gpui::Action) -> bool {
     winner(cx, stack, keys).is_some_and(|a| a.partial_eq(action))
@@ -506,23 +519,14 @@ fn the_message_keys_rest_while_something_waits() {
         .partition(|d| d.context.starts_with("MediaViewer"));
     assert_eq!(viewer.len(), 3 + 1 + 1);
     assert_eq!(rows.len(), 3 + 9 + 2 + 1);
-    let bound = |context: &str, panel: &[&str]| {
-        let stack: Vec<_> = panel
-            .iter()
-            .map(|c| gpui::KeyContext::parse(c).expect("a context"))
-            .collect();
-        gpui::KeyBindingContextPredicate::parse(context)
-            .expect("a predicate")
-            .eval(&stack)
-    };
     for row in viewer {
         let picking = ["Workspace", "MediaViewer", "EmojiPicker", "Input"];
-        assert!(bound(row.context, &["Workspace", "MediaViewer"]));
-        assert!(!bound(row.context, &picking), "{}", row.keystrokes);
+        assert!(holds(row.context, &["Workspace", "MediaViewer"]));
+        assert!(!holds(row.context, &picking), "{}", row.keystrokes);
     }
     for row in rows {
         assert!(
-            bound(row.context, &["Workspace", "Timeline"]),
+            holds(row.context, &["Workspace", "Timeline"]),
             "{}",
             row.keystrokes
         );
@@ -535,7 +539,7 @@ fn the_message_keys_rest_while_something_waits() {
             &["Workspace", "Timeline dialog_open"],
             &["Workspace", "ThreadPanel"],
         ] {
-            assert!(!bound(row.context, panel), "{}: {panel:?}", row.keystrokes);
+            assert!(!holds(row.context, panel), "{}: {panel:?}", row.keystrokes);
         }
     }
 }
@@ -614,4 +618,88 @@ fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {
         };
         assert_eq!(bare, expected, "{preset:?}");
     }
+}
+
+/// At one place in a panel a key does one thing: no two rows of a preset
+/// that name different actions meet on the same keys at the same depth.
+/// There the later row wins and the earlier one is dead without a word
+/// (B386: `u` in the members no longer opened a profile).
+#[test]
+fn no_key_means_two_things_in_one_panel() {
+    let panels = [
+        "Timeline",
+        "ThreadPanel",
+        "EventPanel",
+        "Navigation Navigator",
+        "Navigation ThreadList",
+        "Navigation MessageSearch",
+        "Navigation RoomInfo",
+        "Navigation Members",
+        "Navigation Members members_marked",
+        "Navigation Members members_banned",
+        "Navigation Members members_marked members_banned",
+        "Navigation Members chat_asking",
+        "Navigation Person",
+        "Navigation Person chat_asking",
+        "Navigation Person block_asking",
+        "Manage",
+        "Acting",
+    ];
+    // While somebody is marked, `u` takes the marks off, and where who is
+    // banned is listed, `shift-u` lifts a ban: the narrower row is meant.
+    let meant = [
+        ("members_marked", "u", "members::ClearMarks"),
+        ("members_banned", "shift-u", "members::Unban"),
+    ];
+    let mut twice = Vec::new();
+    for preset in PRESETS {
+        for panel in panels {
+            let around = ["Workspace", "TabGroup"];
+            let inside = ["Workspace", "TabGroup", panel];
+            let mut keys: BTreeMap<&str, &str> = BTreeMap::new();
+            for row in defaults(preset) {
+                if !holds(row.context, &inside) || holds(row.context, &around) {
+                    continue;
+                }
+                let name = row.action.name();
+                if let Some(first) = keys.insert(row.keystrokes, name)
+                    && first != name
+                    && !meant.iter().any(|(state, keys, action)| {
+                        panel.contains(state) && *keys == row.keystrokes && *action == name
+                    })
+                {
+                    twice.push(format!(
+                        "{preset:?} {panel}: {} is {first} and {name}",
+                        row.keystrokes
+                    ));
+                }
+            }
+        }
+    }
+    assert!(twice.is_empty(), "{}", twice.join("\n"));
+}
+
+/// `u` and `shift-u` open a member's profile, except while somebody is
+/// marked and where the banned are listed (B386).
+#[gpui::test]
+fn the_profile_keys_work_among_the_members(cx: &mut TestAppContext) {
+    use crate::workspace::members_actions as members;
+    use crate::workspace::person_actions as person;
+    cx.update(|cx| {
+        cx.clear_key_bindings();
+        bind_preset(cx, KeymapPreset::Kyubi);
+        let plain = ["Workspace", "TabGroup", "Navigation Members"];
+        assert!(runs(cx, &plain, "u", &person::Open::default()));
+        assert!(runs(cx, &plain, "shift-u", &person::OpenRight::default()));
+        let marked = [
+            "Workspace",
+            "TabGroup",
+            "Navigation Members members_marked MembersSidebar",
+        ];
+        assert!(runs(cx, &marked, "u", &members::ClearMarks));
+        assert!(runs(cx, &marked, "shift-u", &person::OpenRight::default()));
+        let banned = ["Workspace", "TabGroup", "Navigation Members members_banned"];
+        assert!(runs(cx, &banned, "u", &person::Open::default()));
+        assert!(runs(cx, &banned, "shift-u", &members::Unban));
+    });
 }

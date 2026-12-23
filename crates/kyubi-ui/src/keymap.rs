@@ -944,10 +944,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("shift-delete", person::BlockDevice::default(), PERSON),
             all("enter", person::BlockHere, BLOCKING),
             bare("y", person::BlockHere, BLOCKING),
-            bare("a", person::BlockForAll, BLOCKING),
             all("alt-enter", person::BlockForAll, BLOCKING),
-            bare("o", person::BlockForOthers, BLOCKING),
+            bare("a", person::BlockForAll, BLOCKING),
             all("shift-enter", person::BlockForOthers, BLOCKING),
+            bare("o", person::BlockForOthers, BLOCKING),
             all("escape", person::CancelBlock, BLOCKING),
             bare("n", person::CancelBlock, BLOCKING),
         ]);
@@ -1152,16 +1152,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::acting_actions as moderate;
         use crate::workspace::members_actions as members;
         const MEMBERS: &str = "Members && !Input && !chat_asking";
+        // Elsewhere among the members `u` and `shift-u` open a profile.
+        const MARKED: &str = "Members && members_marked && !Input && !chat_asking";
+        const BANNED: &str = "Members && members_banned && !Input && !chat_asking";
         const ASKING: &str = "Acting && !Input";
         const FIELD: &str = "ActingField > Input";
         rows.extend([
             bare("x", members::Mark, MEMBERS),
             all("secondary-a", members::MarkAll, MEMBERS),
-            bare("u", members::ClearMarks, MEMBERS),
+            bare("u", members::ClearMarks, MARKED),
             bare("a", members::LetIn, MEMBERS),
             bare("shift-x", members::Remove, MEMBERS),
             bare("shift-b", members::Ban, MEMBERS),
-            bare("shift-u", members::Unban, MEMBERS),
+            bare("shift-u", members::Unban, BANNED),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
             bare("y", moderate::Confirm, ASKING),

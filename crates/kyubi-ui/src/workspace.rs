@@ -3124,10 +3124,7 @@ impl Workspace {
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
-                PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
-                    "Navigation Members chat_asking"
-                }
-                PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Members(..) => self.members_key_context(panel.raw()),
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",

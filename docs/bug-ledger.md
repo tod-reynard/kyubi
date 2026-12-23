@@ -8236,3 +8236,22 @@ found is answered under I or V, which would have come before it.
   and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
   `crates/kyubi/tests/faces.rs`, on Windows.
 - **Fixed by**: this entry's commit (D640).
+
+### B386. 2026-12-23, `u` among the members no longer opens a profile
+
+- **Found by**: looking at the app while building D444.
+- **Where**: `kyubi-ui`, unverified shell: the default key bindings.
+- **What goes wrong**: in the member list `u` took marks off that nobody
+  had set, and `shift-u` lifted a ban nobody had, instead of opening the
+  selected member's profile as the documents say. The palette and the
+  member's menu still opened it.
+- **Since**: e47a447b (D440), which bound both keys an hour after
+  afbfb788 (D473) had bound them in the same list. The later row of the
+  table wins, and the startup check compares contexts as texts, so two
+  contexts that hold in one place pass it.
+- **Would have caught it first**: a check that at one depth of each
+  panel's contexts no key names two actions.
+- **Regression test**:
+  `keymap::tests::no_key_means_two_things_in_one_panel`, which is that
+  check, and `the_profile_keys_work_among_the_members`.
+- **Fixed by**: this entry's commit.

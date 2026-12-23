@@ -3229,20 +3229,21 @@ them, which holds the requests to join. `x` (`members::Mark`), or
 `secondary` and a click, marks the selected member and goes to the next;
 a click with `shift` marks everyone from the selected member to there
 (`members::MarkTo`), and the member's menu has *Mark* too; `secondary-a`
-marks everyone listed under the filter; `u` (`members::ClearMarks`)
-takes the marks off. A right click on somebody without a mark also takes
-them off, so that the menu is about whom it was opened on. The acts take
-the marked members, or without marks the selected one: `a`
+marks everyone listed under the filter; while somebody is marked, `u`
+(`members::ClearMarks`) takes the marks off instead of opening a
+profile. A right click on somebody without a mark also takes them off,
+so that the menu is about whom it was opened on. The acts take the
+marked members, or without marks the selected one: `a`
 (`members::LetIn`: lets in who asked, invites who left), `shift-x`
-(`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
-(`SetRole`). They are in the member's menu and, while somebody is
-marked, on the bar under the list. A menu offers an act where the power
-levels let the account do it to this member. Since 2026-12-23
-*Change role* says the role and the power level somebody has now, and
-where the account may not change it, a line of the menu says it (D443).
-The members of a space are opened from its tab's menu
-(`timeline::OpenSpaceMembers`), and those of a selected room by
-`space o m` in the navigator.
+(`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`, among the banned; it
+opens a profile in a split elsewhere) and `shift-r` (`SetRole`). They
+are in the member's menu and, while somebody is marked, on the bar under
+the list. A menu offers an act where the power levels let the account do
+it to this member. Since 2026-12-23 *Change role* says the role and the
+power level somebody has now, and where the account may not change it, a
+line of the menu says it (D443). The members of a space are opened from
+its tab's menu (`timeline::OpenSpaceMembers`), and those of a selected
+room by `space o m` in the navigator.
 
 The question before an act is one for the window, drawn at the foot of
 the panel it was asked from, over the composer in a timeline
