@@ -21213,6 +21213,10 @@ older rows, with what matrix-sdk-ui's `paginate_backwards` returned
   any number of steps between two answers at most one asks, and a failed
   request is asked for again only by a later step that finds the panel
   near the start.
+  Since 2026-12-23 `PageWatch::waits` says whether a request is
+  outstanding (`waits == self@.outstanding`): a room that looks for
+  where its account stopped reading ([119](#119-reading-a-room)) has the
+  answer to a request that is out serve for its own.
 
 - TL-13. The start of the timeline. Once an answer says the start is
   reached, no step asks. `replaced`, which the shell calls when a batch
