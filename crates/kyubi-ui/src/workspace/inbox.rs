@@ -284,6 +284,9 @@ impl Default for InboxUi {
 /// The handlers of the inbox's actions.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::OpenInbox, w, cx| this.open_inbox(w, cx)))
+        .on_action(cx.listener(|this, _: &actions::ToggleInbox, w, cx| {
+            this.toggle_view(ViewKind::Notifications, w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::OpenNextUnread, w, cx| {
             this.open_next_unread(w, cx);
         }))

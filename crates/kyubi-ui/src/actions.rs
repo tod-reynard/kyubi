@@ -93,6 +93,8 @@ actions!(
         OpenSettings,
         /// Open the log viewer, or focus it if it is open.
         OpenLog,
+        /// Show the log viewer, or hide its dock while it is on screen there.
+        ToggleLog,
         /// Open a new tab: a list of the rooms and views, filtered as typed, whose choice opens in its place.
         NewTab,
         /// Replace the workspace with the `classic` layout, keeping the room being read.

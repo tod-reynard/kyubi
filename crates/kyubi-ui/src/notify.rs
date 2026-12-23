@@ -137,6 +137,8 @@ pub mod actions {
         [
             /// Open the inbox in the bottom dock, or focus it where it is.
             OpenInbox,
+            /// Show the inbox, or hide its dock while it is on screen there.
+            ToggleInbox,
             /// Open the next unread room of any account, mentions first.
             OpenNextUnread,
             /// Select the inbox's next row.

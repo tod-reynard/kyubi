@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::layout::OpenKind;
+use kyubi_core::layout::{Dest, OpenKind, Region, Visibility};
 use kyubi_matrix::account::actor::{AccountHandle, AccountState};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -22,7 +22,10 @@ use kyubi_settings::store::{Options, Settings};
 
 use super::{Joined, workspace_in};
 use crate::a11y::Pressables;
+use crate::actions::{OpenLog, ToggleLog};
+use crate::notify::actions::{OpenInbox, ToggleInbox};
 use crate::settings::SettingsGlobal;
+use crate::views::ViewKind;
 use crate::workspace::Workspace;
 use crate::workspace::status::StatusLine;
 use crate::workspace::status_bar::Lead;
@@ -253,6 +256,9 @@ fn the_parts_are_taken_away_one_by_one(cx: &mut TestAppContext) {
     toggle(cx, Part::Keys);
     toggle(cx, Part::Accounts);
     assert!(has(cx, "key.") && has(cx, "account."));
+    assert!(has(cx, "log"));
+    toggle(cx, Part::Log);
+    assert!(!has(cx, "log") && has(cx, "inbox"));
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
@@ -313,7 +319,7 @@ fn many_accounts_end_in_a_count(cx: &mut TestAppContext) {
     });
     assert_eq!(
         open,
-        crate::workspace::PanelKind::View(crate::views::ViewKind::AccountManager)
+        crate::workspace::PanelKind::View(ViewKind::AccountManager)
     );
     let _clean = std::fs::remove_dir_all(&dir);
 }
@@ -359,6 +365,124 @@ fn do_not_disturb_is_said_and_ended_in_the_bar(cx: &mut TestAppContext) {
     cx.run_until_parked();
     press(cx, "quiet");
     assert!(!buttons(cx).contains(&"quiet".to_owned()));
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The bottom dock's visibility, and the view on screen in it, if one is.
+fn below(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Visibility, Option<ViewKind>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let shown = [ViewKind::Notifications, ViewKind::Log]
+            .into_iter()
+            .find(|view| {
+                let panel = ws.layout.find(view.key());
+                panel.is_some_and(|p| ws.on_screen(p))
+            });
+        (ws.layout.dock_visibility(Region::Bottom), shown)
+    })
+}
+
+fn focused_region(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Region> {
+    cx.update(|_, cx| {
+        let layout = &workspace.read(cx).layout;
+        layout.region_of(layout.focus())
+    })
+}
+
+/// D436: a press on the inbox's or the log's button opens the bottom dock
+/// at that view, switches to it where the dock shows the other one, and
+/// hides the dock while the view is on screen, wherever the keyboard is.
+#[gpui::test]
+fn a_press_shows_a_view_and_puts_it_away(cx: &mut TestAppContext) {
+    let (ws, dir, cx) = window(cx, 1);
+    let (inbox, log) = (Some(ViewKind::Notifications), Some(ViewKind::Log));
+    press(cx, "inbox");
+    assert_eq!(below(&ws, cx), (Visibility::Shown, inbox));
+    press(cx, "log");
+    assert_eq!(below(&ws, cx), (Visibility::Shown, log), "it switches");
+    press(cx, "inbox");
+    assert_eq!(below(&ws, cx), (Visibility::Shown, inbox), "and back");
+    assert_eq!(focused_region(&ws, cx), Some(Region::Bottom));
+    press(cx, "inbox");
+    assert_eq!(below(&ws, cx), (Visibility::Hidden, None));
+    assert_eq!(focused_region(&ws, cx), Some(Region::Centre));
+
+    // The dock kept both tabs; the log's button brings its own.
+    press(cx, "log");
+    assert_eq!(below(&ws, cx), (Visibility::Shown, log));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.edit(window, cx, |l| l.focus_dock(Region::Centre));
+    });
+    press(cx, "log");
+    assert_eq!(
+        below(&ws, cx),
+        (Visibility::Hidden, None),
+        "it is hidden without the keyboard in it too"
+    );
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// D436: the dock the view is in is the one put away, a dock that hides
+/// itself is left and stays one, and in the centre a press only goes to the
+/// view. The actions do what the buttons do, and "open" never hides.
+#[gpui::test]
+fn a_view_is_put_away_where_it_is(cx: &mut TestAppContext) {
+    let (ws, dir, cx) = window(cx, 1);
+    // Wide enough that no shown dock yields to the centre.
+    cx.simulate_resize(size(px(2400.), px(1200.)));
+    cx.run_until_parked();
+    let act = |cx: &mut VisualTestContext, inbox: bool| {
+        if inbox {
+            cx.dispatch_action(ToggleInbox);
+        } else {
+            cx.dispatch_action(ToggleLog);
+        }
+        cx.run_until_parked();
+    };
+    let to = |cx: &mut VisualTestContext, view: ViewKind, region: Region| {
+        ws.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.find(view.key()).expect("it is open");
+            ws.edit(window, cx, |l| l.move_panel(panel, Dest::Region(region)));
+        });
+        cx.run_until_parked();
+    };
+    let dock = |cx: &mut VisualTestContext, region| {
+        cx.update(|_, cx| ws.read(cx).layout.dock_visibility(region))
+    };
+    act(cx, false);
+    act(cx, true);
+    to(cx, ViewKind::Notifications, Region::Right);
+    act(cx, true);
+    assert_eq!(dock(cx, Region::Right), Visibility::Hidden);
+    assert_eq!(dock(cx, Region::Bottom), Visibility::Shown, "not that one");
+
+    ws.update_in(cx, |ws, window, cx| {
+        ws.edit(window, cx, |l| {
+            l.set_dock_visibility(Region::Bottom, Visibility::AutoHide)
+        });
+    });
+    act(cx, false);
+    assert_eq!(below(&ws, cx), (Visibility::AutoHide, Some(ViewKind::Log)));
+    act(cx, false);
+    assert_eq!(below(&ws, cx), (Visibility::AutoHide, None), "it slid away");
+    assert_eq!(focused_region(&ws, cx), Some(Region::Centre));
+
+    act(cx, false);
+    to(cx, ViewKind::Log, Region::Centre);
+    for _ in 0..2 {
+        act(cx, false);
+        assert_eq!(focused_region(&ws, cx), Some(Region::Centre));
+        assert_eq!(below(&ws, cx).1, Some(ViewKind::Log), "it stays");
+    }
+
+    cx.dispatch_action(OpenInbox);
+    cx.dispatch_action(OpenInbox);
+    cx.dispatch_action(OpenLog);
+    cx.run_until_parked();
+    assert_eq!(dock(cx, Region::Right), Visibility::Shown);
     let _clean = std::fs::remove_dir_all(&dir);
 }
 

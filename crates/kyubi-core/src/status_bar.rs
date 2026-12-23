@@ -486,8 +486,17 @@ pub fn view_press(place: Option<ViewPlace>) -> (press: ViewPress)
         place is Some && place->0.region is Centre ==> press is Open,
         place is Some && place->0.visibility is Hidden ==> press is Open,
 {
-    let _ = place;
-    ViewPress::Open
+    let Some(at) = place else {
+        return ViewPress::Open;
+    };
+    if !at.on_screen || matches!(at.region, Region::Centre) {
+        return ViewPress::Open;
+    }
+    match at.visibility {
+        Visibility::Hidden => ViewPress::Open,
+        Visibility::Shown if !at.overlay => ViewPress::Hide(at.region),
+        Visibility::Shown | Visibility::AutoHide => ViewPress::Leave,
+    }
 }
 
 /// Every account has one of the three tones.
