@@ -77,7 +77,9 @@ for components 8 to 18 are **proposed**. A new decision gets its own
 module, or a fold into an existing one as verification.md proposes,
 never a helper in the shell crate that needed it. Kept sends (component
 99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, and completion (component 108) is `completion`'s.
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -238,6 +240,8 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`BQ-`** is the prefix of a broadcast's message in the send queue
+  (component 91).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of

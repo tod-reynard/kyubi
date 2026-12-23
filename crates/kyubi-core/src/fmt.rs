@@ -7811,3 +7811,94 @@ impl fmt::Debug for crate::saved_layouts::Named {
         }
     }
 }
+
+// A broadcast's message in the send queue (BQ-1 to BQ-8): flags and reasons,
+// never a transaction ID.
+debug_variants!(crate::broadcast_queue::Refusal { HeldUp, Stopped });
+debug_variants!(crate::broadcast_queue::Failure {
+    NotSent,
+    HeldUp,
+    Stopped,
+    Lost,
+    NoAnswer
+});
+debug_variants!(crate::broadcast_queue::Taken { Out, Gone, Refused });
+
+impl fmt::Debug for crate::broadcast_queue::Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting")
+            .field("own", &self.own)
+            .field("failed", &self.failed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Admission {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Take => f.write_str("Take"),
+            Self::StartAndTake => f.write_str("StartAndTake"),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent { own } => f.debug_struct("Sent").field("own", own).finish(),
+            Self::Cancelled { own } => f.debug_struct("Cancelled").field("own", own).finish(),
+            Self::Failed { own, enabled } => f
+                .debug_struct("Failed")
+                .field("own", own)
+                .field("enabled", enabled)
+                .finish(),
+            Self::Other => f.write_str("Other"),
+            Self::Lost => f.write_str("Lost"),
+            Self::Elapsed => f.write_str("Elapsed"),
+            Self::Stopping => f.write_str("Stopping"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Wait => f.write_str("Wait"),
+            Self::Ended(end) => f.debug_tuple("Ended").field(end).finish(),
+            Self::TakeOut(unsent) => f.debug_tuple("TakeOut").field(unsent).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Unsent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Unsent")
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::End {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent => f.write_str("Sent"),
+            Self::Cancelled => f.write_str("Cancelled"),
+            Self::Failed(removed) => f.debug_tuple("Failed").field(&removed.why()).finish(),
+            Self::StillQueued => f.write_str("StillQueued"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Removed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Removed").field(&self.why()).finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast_queue::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Settled")
+            .field("end", &self.end)
+            .field("restart", &self.restart)
+            .finish()
+    }
+}

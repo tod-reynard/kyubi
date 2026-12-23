@@ -54076,3 +54076,189 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the loop walks back from the last message and stops at the
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, A broadcast's message in the send queue, not verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  a new component, BQ-1 to BQ-8, in a new module,
+  `kyubi-core::broadcast_queue` (`admit`, `hear`, `look`,
+  `Unsent::settle`, `Removed::why`), for
+  [D231](architecture.md#decision-records) and, for an account that
+  stops, [D232](architecture.md#decision-records). Specified with stub
+  bodies, audited, revised and frozen in the commit that adds this
+  entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8, and the same again for the revision
+  after the audit. No switch of model; no subagent was started. The
+  audit was the verus-auditor's, `claude-fable-5-2`.
+
+- **Size**: `broadcast_queue.rs` 729 lines, 447 without blank and
+  comment lines (621 and 378 before the audit): nineteen specification
+  functions, seven lemmas with empty bodies, and five exec functions, of
+  which four are stubs and `Removed::why` reads its field. In `fmt.rs`
+  91 lines of `Debug`.
+
+- **Effort**: one session, and one for the revision. Verus was not run:
+  there is none in the container, and the session that asked for the
+  spec starts the run on CI. So it is not known yet that the
+  specification is well formed; the plain build does not check erased
+  code. `cargo check` and clippy of `kyubi-core` passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BQ-1: the four clauses of `admit`, one an
+  answer, and `lemma_bq1_admission_in_values`. BQ-2: the clauses of
+  `hear` that name the reports one by one. BQ-3: the clauses of `look`,
+  one an answer, and `lemma_bq3_a_look_in_values`. BQ-4: the clauses of
+  `settle` on the end and the reason, those of `hear` and `look` on a
+  step that ended, and `lemma_bq6_sends_in_values`. BQ-5: the clauses of
+  the three functions on `spec_stopped` and `restart`, the type
+  invariant of `Unsent`, and
+  `lemma_bq5_started_again_only_after_its_own_failure`. BQ-6: it is a
+  relation itself, `lemma_bq6_every_send_has_one_end`; in values
+  `lemma_bq6_sends_in_values`. BQ-7: `lemma_bq7_what_an_end_says_is_so`,
+  over a model of the message's place, and
+  `lemma_bq7_ways_of_a_message_in_values`, that the model holds the
+  cases it is there for. BQ-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. BQ-1, `again` also admits to a held-up queue: `admit`'s clause on
+     `HeldUp`, and BQ-1's lemma;
+  2. BQ-1, a held-up queue refuses only while it is stopped, or only the
+     first message counts: the same two;
+  3. BQ-1, any message that waits refuses (the letter of D231): the
+     clauses on `Take` and `StartAndTake`, and BQ-1's lemma;
+  4. BQ-1, a stopped queue is started without `again`: the clauses on
+     `Stopped` and `StartAndTake`;
+  5. BQ-2, another message's failure is waited through: `hear`'s clauses
+     on `Wait` and `HeldUp`;
+  6. BQ-2, another message's `Sent` or `Cancelled` ends this send:
+     `hear`'s clauses, and for `Sent` BQ-7's lemma;
+  7. BQ-3, a message the queue no longer holds was not sent: `look`'s
+     clause on `Sent`, and BQ-3's lemma;
+  8. BQ-3, another's failure comes before its own: the clauses on
+     `NotSent` and `HeldUp`, and the last value of BQ-3's lemma;
+  9. BQ-3, a stopped queue is waited for: the clauses on `Stopped` and
+     `Wait`;
+  10. BQ-4, a message the store refused to give back has failed:
+      `settle`'s clauses on `Failed` and `StillQueued`, and BQ-7's
+      lemma;
+  11. BQ-4, a message no longer in the queue has failed: `settle`'s
+      clauses, and BQ-7's lemma;
+  12. BQ-5, the queue is started after any end that found it stopped,
+      another's failure among them: `hear`'s and `look`'s clauses on
+      `spec_stopped`, the type invariant, and BQ-5's lemma;
+  13. BQ-5, it is started also when the message could not be taken out:
+      `settle`'s clause on `restart`, and BQ-5's lemma;
+  14. BQ-6, the end of the time only says that nothing was heard, and
+      the wait goes on: `hear`'s clauses, and BQ-6's lemma;
+  15. BQ-7, a cancelled message is told as sent: `hear`'s clauses, and
+      BQ-7's lemma;
+  16. BQ-2, a stop is like the end of the time, and the message is taken
+      out: `hear`'s clauses on `StillQueued` and `NoAnswer`, and BQ-6's
+      two lemmas;
+  17. BQ-2, a stop is waited through: `hear`'s clauses on `Wait` and
+      `StillQueued`, and BQ-6's lemma;
+  18. BQ-3, reports that wait to be read do not matter to a look, or
+      only where the queue still holds the message: `look`'s clauses,
+      and the last values of BQ-3's lemma;
+  19. BQ-5, the queue is started again also for an account that stops:
+      `settle`'s two clauses on `restart`, and BQ-5's lemma.
+
+  Slips, the body alone: (20) BQ-1, `enabled` and `again` exchanged;
+  (21) BQ-2, `own` not read for `Cancelled`; (22) BQ-3, the walk over
+  the queue stops at the message itself, so that a failure behind it is
+  not seen; (23) BQ-3, a failure of the message taken for another's;
+  (24) BQ-3, `pending` and `enabled` exchanged; (25) BQ-4, `Out` and
+  `Gone` exchanged; (26) BQ-4, the reason given is always `NotSent`;
+  (27) BQ-5, `stopped` set to `enabled`; (28) BQ-5, `running` negated;
+  (29) BQ-6, `Lost` answered with `Wait`; (30) BQ-7, `Refused` answered
+  with `Sent`; (31) BQ-8, the walk reads one place past the queue's end.
+
+- **Second check**: the row "A broadcast's message in the send queue" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role. The
+  present tests of `kyubi-matrix::account::broadcast` cover the
+  functions this replaces, against the real queue.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D231 and the two
+  guarantees of the `TODO.md` item, and against matrix-sdk 0.20.1's
+  `send_queue/mod.rs` and `upload.rs`. The specifier had read the
+  shell's four functions and their tests before writing, since the task
+  asked for a judgement on them; where the spec differs from them, in
+  when it is read whether a failure stopped the queue and in what a look
+  says of that, section 91 lists it as a reading. A script outside the
+  tree, not committed, held a transcription of the specification
+  functions against one of the literal clauses and of the lemmas of BQ-5
+  to BQ-7, over every queue of up to four messages and runs of up to
+  three steps: each answer's clause holds exactly where that answer is
+  given, and the lemmas hold. It was written anew for the revised
+  specification, with the same result, and shows that each end the model
+  of BQ-7 allows is reached. It is the specifier's own and no second
+  check. Not on the high-stakes list, like component 99: it does not
+  choose who sends what to whom. Not reviewed by a person.
+
+- **Audit (D89)**: the `verus-auditor` (`claude-fable-5-2`), on
+  2026-12-23, on the first form of the freeze, before any proof. Nothing
+  wrong and nothing that blocks the freeze; three places too weak and
+  one note.
+  1. Taken: a stopping account. Between the actor's `set_enabled(false)`
+     and the end of its tasks, a failure heard with the queue off had
+     the message taken out and the queue started again, against D232 and
+     D320. New: `Heard::Stopping`, which ends the send as `StillQueued`
+     with nothing taken out, and an argument `running` of `settle`,
+     without which nothing is restarted, for a stop between the failure
+     and the queue's answer. What the shell owes is in section 91
+     (*When the shell asks*, 6) and in the `TODO.md` item.
+  2. Taken: BQ-7's model said that a message taken out, or cancelled,
+     never reaches the room. matrix-sdk's `cancel_event` answers
+     `Ok(true)` also for a request on its way, and only notes a
+     redaction. New: the place `OnItsWay`; `spec_passes`, by which the
+     queue may send the message between what was met and its answer, so
+     that a look that held the message and the answer `Gone` no longer
+     contradict each other and the lemma is not empty there;
+     `lemma_bq7_ways_of_a_message_in_values`; and BQ-7's text, which now
+     says "in the room at most to be redacted".
+  3. Taken: after `Lagged` the receiver may still hold the message's own
+     failure or cancelling, and a look at a stopped queue gave `Stopped`
+     with no restart, where D231 wants `NotSent` and a restart. New: the
+     argument `pending` of `look`, which answers `Wait` while reports
+     are unread, and the shell's order (*When the shell asks*, 3). It
+     also narrows the assumption that a message no longer held was sent
+     to the case where no report is left to read.
+  4. Note, taken as a sentence in *Not proved*: one end is proved of
+     `spec_end` over a run, not of the functions, which a caller can ask
+     twice. No token was added: `hear` and `look` would have to consume
+     and give back one at every report, to guard what the shell's
+     `outcome(self)` has already.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 91 lists under *Not proved*.
+
+- **Notes**: for the prover. `admit` and `look` need one pass over the
+  queue that finds whether some message failed, whether the message is
+  there and whether it failed itself; the three are quantified over
+  places, so a loop carries them over its first `i`. `settle`'s last
+  clause needs `use_type_invariant`. BQ-6's lemma is an induction over
+  `more`, and one unfolding for a run with one step more. The lemmas in
+  values need the first message of a `seq!` named for the `exists` of
+  `spec_holds_own`. verusfmt was not at hand, so the file's layout
+  inside `verus!` is by hand.
