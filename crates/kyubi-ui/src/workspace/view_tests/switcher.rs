@@ -16,7 +16,7 @@ use gpui::{
 use kyubi_core::layout::{NodeView, OpenKind, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
-use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 
@@ -226,6 +226,44 @@ fn a_few_letters_go_to_a_room_of_another_account(cx: &mut TestAppContext) {
     );
     assert!(writing(&workspace, cx), "the room's composer has the keys");
     assert_eq!(take(&asked), [(1, 4)]);
+}
+
+/// How well a room fits decides first, a sign before its name aside, then
+/// which was written in last, whichever account it is of (D551); an alias
+/// typed in full finds its room before names that only have it inside.
+#[gpui::test]
+fn rooms_stand_by_fit_and_then_by_the_last_message(cx: &mut TestAppContext) {
+    let (workspace, _asked, cx) = at_home(cx, KeymapPreset::Kyubi);
+    workspace.update(cx, |ws, _| {
+        let rooms = [
+            (0, 20, "notes one", 3),
+            (0, 21, "old notes", 9),
+            (1, 22, "notes two", 5),
+            (1, 23, "#notes three", 7),
+            (1, 24, "implants", 8),
+        ];
+        for (account, key, name, at) in rooms {
+            let model = ws.accounts.get_mut(account).expect("an account");
+            model.rooms.push_back(room(key, name, "!r:example.org"));
+            let activity = RoomActivity {
+                at,
+                silenced: false,
+            };
+            ws.inbox
+                .heard_activity(account, vec![(RoomKey(key), activity)]);
+        }
+    });
+    press(cx, "secondary-k");
+    cx.simulate_input("notes");
+    cx.run_until_parked();
+    let names = listed(&workspace, cx).expect("it is open");
+    let expected = ["#notes three", "notes two", "notes one", "old notes"];
+    assert_eq!(names, expected);
+    press(cx, "secondary-a");
+    cx.simulate_input("plants");
+    cx.run_until_parked();
+    let names = listed(&workspace, cx).expect("it is open");
+    assert_eq!(names, ["garden", "implants"]);
 }
 
 /// With nothing typed the place left last is first, so that `secondary-k`

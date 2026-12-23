@@ -92,6 +92,7 @@ PanelSnap {
             invitation: None,
             leaving: None,
             members: None,
+            threads: None,
         },
     ),
 }

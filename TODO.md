@@ -763,15 +763,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `emoji::tests::the_newest_emoji_are_emoji` passes without the
       list.
 
-- [ ] Emoji in the composer
-      ([D133](docs/architecture.md#decision-records)). The composer is
-      gpui-component's `Input`, which lays out its own text with no face
-      overrides, so a heart typed with `U+FE0F` is drawn in Source Sans
-      3 there while it is drawn as emoji once sent. Done when the input
-      draws the core's emoji runs (an upstream option, or kyubi's own
-      text element) and a view test shows the heart's run in the emoji
-      face.
-
 - [ ] Decide on switchable icon themes
       ([D210](docs/architecture.md#decision-records)). The owner raised
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
@@ -795,17 +786,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       colour face and one with text presentation from the text face.
       Done when it runs in every `kyubi-ui` run on each OS.
 
-- [ ] Emoji where text is measured or typed
-      ([D133](docs/architecture.md#decision-records)). Since 2026-12-22
-      every site found that draws text a user or a server wrote takes
-      the chosen emoji face (B94, B165), and a view test covers a room's
-      timeline, header and replies. Two places remain. A composer and
-      the other input fields draw emoji in the system's face while they
-      are typed. A sender name's measured width (`head_line::Shaped`) is
-      shaped in the text face, so a name with emoji may be cut a little
-      early. Done when both use the chosen face, and a view test shows
-      an emoji run in each other kind of site: tabs, the member list,
-      the thread list, the pickers and invites.
+- [ ] View tests of emoji in every kind of site
+      ([D133, D640](docs/architecture.md#decision-records)). Every site
+      found draws emoji in the chosen face, the input fields and the
+      measured width of a sender's name included since 2026-12-23. View
+      tests cover a room's timeline, header and replies, the composer
+      and the command palette. Done when one shows an emoji run in each
+      other kind of site: tabs, the member list, the thread list, the
+      pickers and invites.
 
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
@@ -1360,6 +1348,24 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)) over the
       specifier's planned mutants. Done when it has run with each
       survivor fixed or explained.
+
+- [ ] The room's sidebar, component 128 (RB-1 to RB-7;
+      [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
+      [D610, D611, D613](docs/architecture.md#decision-records)):
+      whether a timeline panel's list of members or threads is drawn,
+      what its buttons and keys leave of it, and how wide a thread's new
+      split is. Specified by the verus-specifier and frozen on
+      2026-12-23, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and proved by the
+      verus-prover the same day (ledger entry "The room's sidebar,
+      verified"); RB-7 came and was audited the same day (ledger entry
+      "The width of a thread's split, verified"). *Left:* the
+      independent property test
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77) and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
@@ -5633,12 +5639,30 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::database`'s specification functions (D77), in
+      `kyubi-sqlite`, written from
+      [D630 and D631](docs/architecture.md#decision-records). What they
+      cover is in the row "Encrypted databases": each function over
+      every input, and moves of real files stopped after each step. Done
+      when those of the functions fail on the frozen spec's stub bodies,
+      and all pass on the proved ones.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
       mutation pass ([D84](docs/architecture.md#decision-records)) has
       run with each survivor fixed or explained. Its slips on the second
-      pass concern `keys::highest_first`, which `rank` shares.
+      pass concern `keys::highest_first`.
+
+- [ ] Mutate the spec of how well a text fits what is typed
+      ([§15](docs/verification.md#15-keyboard-tools), KT-23 to KT-27;
+      with it QS-2, QS-5, QS-6 and PA-6), ledger entry "How well a text
+      fits what is typed, not verified", which holds the plan. Done when
+      the mutation pass ([D84](docs/architecture.md#decision-records))
+      has run with each survivor fixed or explained.
 
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
@@ -9871,10 +9895,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       ([plan](docs/plans/on-device-data-security.md),
       [privacy-and-security.md](docs/privacy-and-security.md#at-rest),
       [D14, D22, D25, D32, D35, D74](docs/architecture.md#decision-records)).
-      *Problem:* Windows Credential Manager and unsandboxed Linux Secret
-      Service do not isolate keys per app; macOS uses the legacy Login
-      Keychain instead of Data Protection Keychain; the passphrase is
-      asked for only where no keyring opens (D392, 2026-12-23), so it
+      *Built 2026-12-23:* the encryption of the SQLite databases (D630,
+      D631, component 130). Of it, two things are left: less memory
+      while matrix-sdk compacts a large media database, which SQLite now
+      does in memory; and `on_connect` in matrix-sdk-sqlite and a
+      SQLite3MultipleCiphers feature in `libsqlite3-sys`, offered
+      upstream, which would replace the vendored crate. The rest is
+      open. *Problem:* Windows Credential Manager and unsandboxed Linux
+      Secret Service do not isolate keys per app; macOS uses the legacy
+      Login Keychain instead of Data Protection Keychain; the passphrase
+      is asked for only where no keyring opens (D392, 2026-12-23), so it
       cannot be chosen, changed or moved to or from a keyring, has no
       key files, no pause after wrong tries and no way to start afresh
       once it is forgotten but deleting the data by hand; there is no
@@ -10089,6 +10119,46 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Emoji in the composer and the other input fields (2026-12-23,
+      [D640](docs/architecture.md#decision-records), B641). They are
+      drawn in the face `appearance.emoji` names, with the caret, the
+      selection and the wrap by its widths, and a sender's name is
+      measured with it too. Evidence: `kyubi-ui`'s
+      `view_tests::typed_emoji::typed_emoji_are_laid_out_in_the_emoji_faces`
+      and `emoji::faces::tests`, and on Windows
+      `a_typed_emoji_is_drawn_from_the_setting_s_face` in
+      `crates/kyubi/tests/faces.rs`.
+
+- [x] One order for every list that searches names (B551, built
+      2026-12-23, [D551](docs/architecture.md#decision-records)). The
+      `@` menu, the room switcher, the navigator's filter, the pickers,
+      the emoji and the slash commands list an exact name first, then a
+      start, a later word, a part inside and letters close together;
+      equal people stand by who wrote last and equal rooms by their last
+      message. Evidence: `kyubi-ui`'s
+      `people_stand_by_fit_and_then_by_who_wrote_last`,
+      `rooms_stand_by_fit_and_then_by_the_last_message` and
+      `matching::tests`.
+
+- [x] The second check of how well a name fits what is typed
+      (2026-12-23, [D551](docs/architecture.md#decision-records), KT-23
+      to KT-27, QS-2, QS-5, QS-6). Evidence:
+      `crates/kyubi-ui/src/name_rank_tests.rs`, each step by hand and
+      4,000 random lists against D551's order written with the standard
+      library, which `switcher_order_tests` takes too. Its author had
+      read the specification, so it is only partly independent.
+
+- [x] The proof of how well a text fits what is typed (2026-12-23,
+      [D551](docs/architecture.md#decision-records),
+      [§15](docs/verification.md#15-keyboard-tools), KT-23 to KT-27;
+      with it QS-2, QS-5 and QS-6 of
+      [§104](docs/verification.md#104-the-quick-switchers-order) and
+      PA-6 of [§122](docs/verification.md#122-the-palettes-order)).
+      `rank`, `rank_named`, `switcher_order` and `command_order` have
+      their bodies. Evidence: `kyubi-core` verifies with 0 errors, and
+      `rank_named` over 5,000 names is measured in the ledger entry "How
+      well a text fits what is typed, verified".
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).

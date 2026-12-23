@@ -88,23 +88,24 @@ pub enum FocusBorder {
     Dim,
 }
 
-/// The face emoji are drawn in (D133, D212).
+/// The face emoji are drawn in (D133, D212): the system's, which is the
+/// default, and then the bundled sets by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmojiStyle {
     /// The system's emoji face, with Twemoji's flags where it has none.
     #[default]
     System,
-    /// Twemoji, bundled with Kyubi.
-    Twemoji,
-    /// OpenMoji, bundled with Kyubi.
-    #[serde(rename = "openmoji")]
-    OpenMoji,
-    /// Noto, Google's emoji, bundled with Kyubi without their shading.
-    Noto,
     /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
     /// with Kyubi.
     Blobmoji,
+    /// Noto, Google's emoji, bundled with Kyubi without their shading.
+    Noto,
+    /// OpenMoji, bundled with Kyubi.
+    #[serde(rename = "openmoji")]
+    OpenMoji,
+    /// Twemoji, bundled with Kyubi.
+    Twemoji,
 }
 
 /// The size everything in a window is drawn at, in percent: from 50 to 300,
@@ -182,9 +183,9 @@ impl IconStroke {
 }
 
 impl Default for IconStroke {
-    /// D210: a fifth thicker than Lucide draws its icons.
+    /// D601: as the icon set draws them.
     fn default() -> Self {
-        Self(120)
+        Self(100)
     }
 }
 
@@ -260,7 +261,7 @@ pub struct Appearance {
 
     /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
-    /// Twemoji, OpenMoji, Noto or Blobmoji.
+    /// Blobmoji, Noto, OpenMoji or Twemoji.
     #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
 
@@ -484,7 +485,8 @@ impl Default for IdentityColours {
     }
 }
 
-/// The default keymap's preset.
+/// The default keymap's preset: Kyubi's own, which is the default, and then
+/// the others by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
@@ -492,11 +494,11 @@ pub enum KeymapPreset {
     /// messages outside text.
     #[default]
     Kyubi,
+    /// Arrow keys and the usual shortcuts of desktop applications.
+    Standard,
     /// Modal keys in the style of vim: `j` and `k` move, `i` writes, and
     /// `ctrl-w` leads the panel keys.
     VimLike,
-    /// Arrow keys and the usual shortcuts of desktop applications.
-    Standard,
 }
 
 /// # Keymap

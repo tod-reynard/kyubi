@@ -26,6 +26,7 @@ use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -43,8 +44,9 @@ use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_tip;
-use super::questions::Answer;
+use super::questions::{Answer, module_action};
 use super::rich_rows::as_said;
+use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::PointedAt;
 use super::row_readers::{self, Group};
 use super::runs::{self, Run};
@@ -96,12 +98,9 @@ pub(super) const SENDER_AVATAR: f32 = head_line::LINE + ROW_GAP + TEXT * BODY_LI
 /// The width below which a selected message's buttons are icons alone.
 /// The row's marks beside them included.
 const ROW_BUTTONS: gpui::Rems = scaled(500.);
-/// The width from which a panel has room for its messages beside the
-/// members: the sidebar's own and some 300 units of messages.
-const BESIDE_MEMBERS: gpui::Rems = scaled(510.);
-/// The action that opens a room's thread list, which the threads module
-/// registers.
-pub(super) const OPEN_THREADS: &str = "threads::OpenList";
+/// The action that shows a room's threads at its timeline's side, which the
+/// threads module registers.
+pub(super) const SHOW_THREADS: &str = "threads::ToggleList";
 /// The action that opens the selected message's thread, the threads
 /// module's.
 const OPEN_THREAD: &str = "threads::Open";
@@ -263,49 +262,6 @@ impl ComposerPlace {
     }
 }
 
-/// `messages` with what stands `below` them, its dialogs and the composer,
-/// and the member `sidebar` at the right of both. Where the panel is too
-/// narrow for that, the sidebar lies over the messages' right part, and what
-/// is below them keeps its place.
-fn beside_messages(
-    messages: Div,
-    below: Div,
-    sidebar: Option<AnyElement>,
-    back: Hsla,
-) -> impl gpui::IntoElement {
-    container_query(move |size, window, _| {
-        let column = div().flex().flex_col().flex_1().min_w_0();
-        if size.width >= BESIDE_MEMBERS.to_pixels(window.rem_size()) {
-            return div()
-                .size_full()
-                .flex()
-                .flex_row()
-                .child(column.child(messages).child(below))
-                .children(sidebar);
-        }
-        let over = sidebar.map(|sidebar| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .max_w_full()
-                .occlude()
-                .overflow_hidden()
-                .shadow_lg()
-                .bg(back)
-                .child(sidebar)
-        });
-        let messages = column.min_h_0().relative().child(messages).children(over);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(messages)
-            .child(below)
-    })
-}
-
 /// Draws `words` a little after they are first asked for, so that what
 /// stands in a list for the moment it takes to fill is never seen. `id` is
 /// what they say it of.
@@ -377,7 +333,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.render_timeline_header(panel, account, room, model, &room_name))
+                .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
                 .child(self.render_invitation(p, account, room))
                 .into_any_element();
         }
@@ -429,16 +385,17 @@ impl Workspace {
             .flex_1()
             .w_full()
         });
-        let sidebar = self
-            .members_shown(p)
-            .then(|| self.render_member_sidebar(panel, account, room, cx));
+        let sidebar = self.sidebar_list(p).map(|list| match list {
+            SidebarList::Members => self.render_member_sidebar(panel, account, room, cx),
+            SidebarList::Threads => self.render_thread_sidebar(panel, account, room, cx),
+        });
         let messages = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .capture_any_mouse_down(Self::leaves_members(p, cx))
+            .capture_any_mouse_down(Self::leaves_sidebar(p, cx))
             .children(self.render_pinned(p, &room_name, cx))
             .child(
                 div()
@@ -470,7 +427,7 @@ impl Workspace {
             .flex_col()
             .min_w_0()
             .min_h_0()
-            .capture_any_mouse_down(Self::leaves_members(p, cx))
+            .capture_any_mouse_down(Self::leaves_sidebar(p, cx))
             .child(
                 // The dialogs, which the composer waits for.
                 // One taller than the panel scrolls, so its
@@ -524,26 +481,15 @@ impl Workspace {
                 }
                 this.attach_paths(panel, files.paths(), window, cx);
             }))
-            .child(self.render_timeline_header(panel, account, room, model, &room_name))
-            .child(div().flex_1().min_h_0().child(beside_messages(
-                messages,
-                below,
-                sidebar,
-                self.tokens.background,
-            )))
+            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
+            )
             .child(self.render_drop_hint(dropped))
             .into_any_element()
-    }
-
-    /// A press beside panel `p`'s member sidebar takes the keys back from it.
-    fn leaves_members(
-        p: u64,
-        cx: &Context<'_, Self>,
-    ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + use<> {
-        let me = cx.weak_entity();
-        move |_, _, cx| {
-            let _gone = me.update(cx, |this, _| this.activate_sidebar(p, false));
-        }
     }
 
     /// What stands in timeline panel `p` while it holds no row yet: a room
@@ -558,7 +504,17 @@ impl Workspace {
         {
             return None;
         }
-        let said = awaited(model.state, "Loading messages\u{2026}")?;
+        self.say_awaited(p, model.state, "Loading messages\u{2026}")
+    }
+
+    /// `loading`, or what the account waits for, in the middle of panel `p`.
+    pub(super) fn say_awaited(
+        &self,
+        p: u64,
+        state: AccountState,
+        loading: &'static str,
+    ) -> Option<AnyElement> {
+        let said = awaited(state, loading)?;
         let shown = div()
             .absolute()
             .inset_0()
@@ -619,6 +575,7 @@ impl Workspace {
         room: RoomKey,
         model: &AccountModel,
         room_name: &str,
+        cx: &App,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
@@ -657,7 +614,7 @@ impl Workspace {
                 action,
             )
         };
-        let shown = self.members_shown(p);
+        let shown = self.sidebar_on(p, SidebarList::Members);
         // Of a room the account is not in, its members and threads are not
         // to be had, and the invitation says nothing of its encryption.
         let joined = !self.not_joined_yet(account, room);
@@ -752,7 +709,7 @@ impl Workspace {
         if joined {
             for list in [
                 self.pins_button(p, account),
-                self.threads_button(p, account),
+                self.threads_button(p, account, cx),
             ]
             .into_iter()
             .flatten()
@@ -783,13 +740,13 @@ impl Workspace {
         if joined {
             buttons.push(
                 Rank::Often,
-                button(
+                keeps_keys(button(
                     "members",
                     Icon::Members,
                     "Members",
                     shown,
                     Box::new(super::members::actions::ToggleMembers),
-                )
+                ))
                 .aria_toggled(shown.into()),
             );
         }
@@ -940,7 +897,7 @@ impl Workspace {
     }
 
     /// Whether `panel` is its group's only one, so that no tab is drawn.
-    fn alone(&self, panel: PanelId) -> bool {
+    pub(super) fn alone(&self, panel: PanelId) -> bool {
         let group = self.layout.group_of(panel);
         matches!(
             group.and_then(|g| self.layout.node(g)),
@@ -948,37 +905,31 @@ impl Workspace {
         )
     }
 
-    /// The button that opens the room's thread list, where the threads
-    /// module is active for the account.
-    fn threads_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
-        (self.features.account_active(account, THREADS) == Some(true)).then(|| {
-            let t = &self.tokens;
-            div()
-                .id(SharedString::from(format!("timeline-threads-{p}")))
-                .role(Role::Button)
-                .aria_label("Threads")
-                .tooltip(self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
-                    cx.build_action(OPEN_THREADS, None).into_iter().collect()
-                }))
-                .pressable(
-                    format!("kyubi.panel.timeline.{p}.threads"),
-                    move |_, window, cx| {
-                        window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                        if let Ok(open) = cx.build_action(OPEN_THREADS, None) {
-                            window.dispatch_action(open, cx);
-                        }
-                    },
-                )
-                .cursor_pointer()
-                .flex_none()
-                .size(scaled(26.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(RADIUS_CONTROL)
-                .hover(|d| d.bg(t.hover))
-                .child(icon(Icon::Thread, 15.).text_color(t.text_muted))
-        })
+    /// The button that shows the room's threads at the timeline's side,
+    /// where the threads module is active for the account.
+    fn threads_button(&self, p: u64, account: usize, cx: &App) -> Option<Stateful<Div>> {
+        if self.features.account_active(account, THREADS) != Some(true) {
+            return None;
+        }
+        let action = module_action(SHOW_THREADS, cx)?;
+        let on = self.sidebar_on(p, SidebarList::Threads);
+        // The button's own action has no key from the messages, where the one
+        // that also takes the keys to the list does as much.
+        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+            [SHOW_THREADS, "threads::FocusList"]
+                .into_iter()
+                .filter_map(|name| module_action(name, cx))
+                .collect()
+        });
+        let button = self.icon_button_with(
+            room_sidebar::button_id(p, SidebarList::Threads),
+            Icon::Thread,
+            "Threads",
+            on,
+            Some(p),
+            action,
+        );
+        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -2365,7 +2316,7 @@ impl Workspace {
     /// no message, so the selection passes over it. Where another client
     /// left the account's read marker is not drawn: kyubi never moves the
     /// marker (D185, Q470).
-    fn render_divider_row(&self, divider: Divider) -> AnyElement {
+    pub(super) fn render_divider_row(&self, divider: Divider) -> AnyElement {
         let t = &self.tokens;
         let Some(text) = divider_text(divider) else {
             return div().into_any_element();

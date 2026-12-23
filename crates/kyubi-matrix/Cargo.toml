@@ -31,6 +31,7 @@ kyubi-core.workspace = true
 kyubi-media.workspace = true
 kyubi-net.workspace = true
 kyubi-platform.workspace = true
+kyubi-sqlite.workspace = true
 matrix-sdk.workspace = true
 matrix-sdk-base.workspace = true
 matrix-sdk-ui.workspace = true

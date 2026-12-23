@@ -15,6 +15,9 @@ accesskit.workspace = true
 anyhow.workspace = true
 emojis.workspace = true
 eyeball-im.workspace = true
+# The type GPUI's platform trait answers file prompts with
+# (`platform.rs`, D640).
+futures-channel.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 gpui-component.workspace = true
@@ -33,6 +36,8 @@ kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# As futures-channel.
+smallvec.workspace = true
 syntect.workspace = true
 thiserror.workspace = true
 # Channels alone: what a frame draws asks for its avatars through one.

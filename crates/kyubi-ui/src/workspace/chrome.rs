@@ -128,15 +128,29 @@ impl Workspace {
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let t = &self.tokens;
         let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        self.icon_button_with(accessibility_id, which, label, on, panel, action)
+            .tooltip(tip)
+    }
+
+    /// [`Self::icon_button`] without its tooltip, for one that names the key
+    /// of another action too.
+    pub(super) fn icon_button_with(
+        &self,
+        accessibility_id: String,
+        which: Icon,
+        label: &'static str,
+        on: bool,
+        panel: Option<u64>,
+        action: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let t = &self.tokens;
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
             .debug_selector(|| accessibility_id.clone())
             .pressable(accessibility_id, a11y::click_handler(panel, action))
-            .tooltip(tip)
             .cursor_pointer()
             .flex_none()
             .size(scaled(26.))
@@ -471,9 +485,15 @@ impl Workspace {
     }
 
     /// A panel's accessible title, which says when it is a preview: the
-    /// slant of its name alone does not (WCAG 2.2 SC 1.3.1).
+    /// slant of its name alone does not (WCAG 2.2 SC 1.3.1). A room's
+    /// threads are told apart in it, as they are on their tabs.
     pub(super) fn marked_title(&self, panel: PanelId) -> String {
-        let title = self.panel_title(panel);
+        let mut title = self.panel_title(panel);
+        if let PanelKind::Thread(account, room, thread) = self.panel_kind(panel)
+            && let Some(start) = self.thread_start(account, room, thread)
+        {
+            title = format!("{title}: {start}");
+        }
         if self.layout.is_preview(panel) {
             format!("{title}, preview")
         } else {
@@ -510,7 +530,11 @@ impl Workspace {
             PanelKind::Person(a, person) => self
                 .person_name(a, person)
                 .unwrap_or_else(|| "Profile".to_owned()),
-            PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),
+            PanelKind::Thread(a, r, thread) => match self.thread_start(a, r, thread) {
+                // The tabs of a room's threads are told apart.
+                Some(start) => format!("Thread · {start}"),
+                None => format!("Thread · {}", room(a, r)),
+            },
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
@@ -575,14 +599,42 @@ impl Workspace {
         })
     }
 
+    /// Whether `panel` draws a header of its own, or needs none: a room, a
+    /// list of rooms and the start panel (D205).
+    fn names_itself(&self, panel: PanelId) -> bool {
+        matches!(
+            self.panel_kind(panel),
+            PanelKind::Timeline(..) | PanelKind::View(ViewKind::Navigator | ViewKind::Start)
+        )
+    }
+
+    /// Whether `panel` has the header [`Self::render_view_header`] draws: a
+    /// view that is alone in a group of the centre, unless the group is
+    /// zoomed and says so in its tab bar.
+    pub(super) fn is_headed(&self, panel: PanelId) -> bool {
+        self.layout.group_of(panel).is_some_and(|group| {
+            self.alone(panel)
+                && !self.names_itself(panel)
+                && self.dock_of(group).is_none()
+                && self.layout.zoomed() != Some(group)
+        })
+    }
+
     /// The header of a view that is alone in its centre group, in place of a
     /// tab bar (D205): its name, slanted while it is a preview, and the
     /// buttons that keep and close it. Dragging it moves the panel (D100)
     /// and a double click keeps it (D99), as a room's header does.
-    fn render_view_header(&self, panel: PanelId) -> AnyElement {
+    ///
+    /// A thread view's says what its strip says under a tab bar, and has
+    /// its buttons (D612).
+    fn render_view_header(&self, panel: PanelId, cx: &App) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
         let preview = self.layout.is_preview(panel);
+        let (what, acts) = self
+            .thread_head(panel, cx)
+            .map_or_else(Default::default, |head| (Some(head.what), head.buttons));
+        let thread_view = what.is_some();
         let keep = actions::panel::KeepOpen { panel: Some(p) };
         let button = |name: &str, which, label, action| {
             self.icon_button(
@@ -617,7 +669,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.))
-            .children(self.tab_avatars(panel, false, t.background))
+            .children(self.tab_avatars(panel, thread_view, t.surface))
             .child(
                 div()
                     .id(SharedString::from(format!("header-{p}-title")))
@@ -628,11 +680,17 @@ impl Workspace {
                     .text_size(scaled(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(preview, gpui::Styled::italic)
-                    .child(id_text(
-                        self.tab_title(panel),
-                        self.panel_account_id(panel).as_slice(),
-                    )),
-            );
+                    .child(match self.panel_kind(panel) {
+                        // What it is under says which thread it is.
+                        PanelKind::Thread(..) => "Thread".into_any_element(),
+                        _ => id_text(
+                            self.tab_title(panel),
+                            self.panel_account_id(panel).as_slice(),
+                        )
+                        .into_any_element(),
+                    }),
+            )
+            .children(what);
         let close = Box::new(actions::panel::Close { panel: p });
         div()
             .flex_none()
@@ -647,6 +705,7 @@ impl Workspace {
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
+            .children(acts)
             .children(preview.then(|| button("keep", Icon::Keep, "Keep open", Box::new(keep))))
             .child(button("close", Icon::Close, "Close", close))
             .into_any_element()
@@ -671,25 +730,15 @@ impl Workspace {
         let t = &self.tokens;
         let count = panels.len();
         let dock = self.dock_of(id);
-        // A panel alone in a centre group has a header, a room and a list
-        // of rooms their own, and the start panel none (D205).
-        let own = |panel| {
-            matches!(
-                self.panel_kind(panel),
-                PanelKind::Timeline(..) | PanelKind::View(ViewKind::Navigator | ViewKind::Start)
-            )
-        };
-        let (drawn, headed) = match panels {
-            [only] if own(*only) => (false, None),
-            [only] => (dock.is_some(), dock.is_none().then_some(*only)),
-            _ => (count > 1, None),
+        let headed = match panels {
+            [only] if self.is_headed(*only) => Some(*only),
+            _ => None,
         };
         // A zoomed group says so in its bar, so it always has one.
         let zoomed = self.layout.zoomed() == Some(id);
-        let (drawn, headed) = if zoomed {
-            (true, None)
-        } else {
-            (drawn, headed)
+        let drawn = match panels {
+            [only] => zoomed || dock.is_some() && !self.names_itself(*only),
+            _ => zoomed || count > 1,
         };
         // Whether the group's rooms are seen through more than one account,
         // so that each tab names its account too.
@@ -852,7 +901,7 @@ impl Workspace {
             return div()
                 .flex_none()
                 .child(bar.flex_none())
-                .children(headed.map(|panel| self.render_view_header(panel)))
+                .children(headed.map(|panel| self.render_view_header(panel, cx)))
                 .into_any_element();
         }
         div()
