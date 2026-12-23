@@ -289,6 +289,12 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A room's image packs were read from the account's store; `packs` counts
+/// them.
+pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
+/// The homeserver was asked for the older-named image packs; `rooms` counts
+/// the rooms asked about and `ok` says whether it answered.
+pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// A message's file was fetched to be saved, or not; `outcome` is
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
@@ -918,6 +924,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS,
+        level: "debug",
+        fields: &[("packs", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS_ASKED,
+        level: "debug",
+        fields: &[("rooms", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_FILE,

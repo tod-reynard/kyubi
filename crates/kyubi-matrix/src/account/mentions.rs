@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Mentions in a draft, and what they are sent as
-//! ([D410](../../../../docs/architecture.md#decision-records)).
+//! ([D410](../../../../docs/architecture.md#decision-records)). A custom
+//! emoji is one unit of a draft too, and travels with them (D512).
 //!
 //! The UI names whom a draft mentions by the actor's keys; the user IDs, the
 //! room IDs and the links are made here. A link is written by the core
@@ -41,10 +42,13 @@ pub enum MentionTo {
     /// Nobody: the text goes out as it stands, whatever Markdown would make
     /// of it, such as the face `/shrug` puts behind a message.
     Nobody,
+    /// Nobody: it is the custom emoji whose picture has this `mxc://`
+    /// address, and its text is `:name:` (D512).
+    Emoji(String),
 }
 
 impl std::fmt::Debug for MentionTo {
-    /// A link names an identifier, so it is left out.
+    /// A link and an address name an identifier, so they are left out.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::User(key) => f.debug_tuple("User").field(key).finish(),
@@ -52,6 +56,7 @@ impl std::fmt::Debug for MentionTo {
             Self::Everyone => f.write_str("Everyone"),
             Self::Link(_) => f.write_str("Link(..)"),
             Self::Nobody => f.write_str("Nobody"),
+            Self::Emoji(_) => f.write_str("Emoji(..)"),
         }
     }
 }
@@ -194,6 +199,7 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
                 MatrixUri::parse_link(href).map(|_read| href.clone())
             }
             MentionTo::Nobody => None,
+            MentionTo::Emoji(uri) => core_ids::MxcUri::parse(uri).ok().map(|_read| uri.clone()),
         };
         resolved.named.push(Named {
             range: mention.range.clone(),

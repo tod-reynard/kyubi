@@ -50,6 +50,9 @@ use crate::storage::keys::random_seed;
 /// The longer side of the pixels the UI gets, at most: a preview is drawn at
 /// most 320 logical pixels a side, on a display scaled to 200 %.
 const SIDE: u32 = 640;
+/// The same for a small picture (D510): a custom emoji is drawn as high as a
+/// line of text, and a sticker in the picker not much higher.
+const SMALL_SIDE: u32 = 256;
 /// How many previews one account fetches at a time.
 const AT_A_TIME: usize = 4;
 /// How many kept previews one account reads and decodes at a time, so that
@@ -87,6 +90,9 @@ pub struct PreviewFiles {
     /// a local echo that names the SDK's copy of it. What another user's
     /// event says never makes it so.
     pub pending: bool,
+    /// Whether it is drawn small, as a custom emoji and a pack's pictures
+    /// are: the homeserver's small thumbnail is enough for it.
+    pub small: bool,
 }
 
 impl std::fmt::Debug for PreviewFiles {
@@ -97,6 +103,20 @@ impl std::fmt::Debug for PreviewFiles {
 }
 
 impl PreviewFiles {
+    /// The small picture at `image`, of which nothing else is known or
+    /// asked: a custom emoji, a reaction or a pack's picture. One address is
+    /// one preview wherever it is drawn.
+    pub(crate) fn small(image: OwnedMxcUri) -> Self {
+        Self {
+            image: MediaSource::Plain(image),
+            bytes: None,
+            thumbnail: None,
+            thumbnail_bytes: None,
+            pending: false,
+            small: true,
+        }
+    }
+
     /// Everything the event says of the files, as one string: what the
     /// interner tells two previews apart by.
     pub(crate) fn name(&self) -> String {
@@ -105,7 +125,8 @@ impl PreviewFiles {
             self.bytes,
             self.thumbnail,
             self.thumbnail_bytes,
-            self.pending
+            self.pending,
+            self.small
         ])
         .to_string()
     }
@@ -129,14 +150,18 @@ impl PreviewFiles {
     }
 
     /// The request for `file`. The homeserver's thumbnail is asked for at
-    /// one fixed size of the spec's recommended ones, so it says nothing of
-    /// the window. `None` for a thumbnail the event does not name, which
+    /// one of two fixed sizes of the spec's recommended ones, by what the
+    /// picture is, so it says nothing of the window. `None` for a thumbnail the event does not name, which
     /// the core never answers.
     fn request(&self, file: PreviewFile) -> Option<MediaRequestParameters> {
         let (source, format) = match file {
             PreviewFile::ServerThumbnail => (
                 self.image.clone(),
-                MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(800), uint!(600))),
+                MediaFormat::Thumbnail(if self.small {
+                    MediaThumbnailSettings::new(uint!(320), uint!(240))
+                } else {
+                    MediaThumbnailSettings::new(uint!(800), uint!(600))
+                }),
             ),
             PreviewFile::SenderThumbnail => (self.thumbnail.clone()?, MediaFormat::File),
             PreviewFile::Image => (self.image.clone(), MediaFormat::File),
@@ -352,6 +377,7 @@ impl Loader {
         if learnt.no_image && !want.clicked {
             return PreviewAnswer::Refused;
         }
+        let side = if files.small { SMALL_SIDE } else { SIDE };
         let fetch = preview_fetch(&files.facts(learnt, want.clicked));
         let file = match fetch {
             PreviewFetch::Fetch(file) => file,
@@ -361,7 +387,7 @@ impl Loader {
                     format: MediaFormat::File,
                 };
                 return self
-                    .stored(want, fetch, &request)
+                    .stored(want, fetch, &request, side)
                     .await
                     .unwrap_or(PreviewAnswer::Failed);
             }
@@ -375,7 +401,7 @@ impl Loader {
             return PreviewAnswer::Held;
         }
         let kept = kept_as(&request);
-        if let Some(answer) = self.stored(want, fetch, &kept).await {
+        if let Some(answer) = self.stored(want, fetch, &kept, side).await {
             return answer;
         }
         if !want.clicked {
@@ -387,7 +413,7 @@ impl Loader {
             return PreviewAnswer::Failed;
         };
         // The same image shown in another room may have come meanwhile.
-        if let Some(answer) = self.stored(want, fetch, &kept).await {
+        if let Some(answer) = self.stored(want, fetch, &kept, side).await {
             return answer;
         }
         let Some(rules) = self.gate.rules(Some(want.room)).await else {
@@ -409,7 +435,7 @@ impl Loader {
             Ok(Err(_)) | Err(_) => return PreviewAnswer::Failed,
         };
         let bytes = Arc::new(bytes);
-        let answer = self.made(want, fetch, &bytes).await;
+        let answer = self.made(want, fetch, &bytes, side).await;
         if matches!(answer, PreviewAnswer::Loaded(_)) {
             keep(&self.client, &kept, &bytes).await;
         }
@@ -417,16 +443,18 @@ impl Loader {
     }
 
     /// The answer made of the file the account's media store holds for
-    /// `request`, or `None` where it holds none.
+    /// `request`, at most `side` pixels a side, or `None` where it holds
+    /// none.
     async fn stored(
         &self,
         want: PreviewWant,
         fetch: PreviewFetch,
         request: &MediaRequestParameters,
+        side: u32,
     ) -> Option<PreviewAnswer> {
         let _turn = self.reads.acquire().await.ok()?;
         let bytes = Arc::new(cached(&self.client, request).await?);
-        Some(self.made(want, fetch, &bytes).await)
+        Some(self.made(want, fetch, &bytes, side).await)
     }
 
     /// The answer made of the bytes of `fetch`, or what the core says of one
@@ -436,9 +464,10 @@ impl Loader {
         want: PreviewWant,
         fetch: PreviewFetch,
         bytes: &Arc<Vec<u8>>,
+        side: u32,
     ) -> PreviewAnswer {
         if len(bytes) <= preview_limit(fetch, want.clicked) {
-            let answer = decoded(Arc::clone(bytes), SIDE).await;
+            let answer = decoded(Arc::clone(bytes), side).await;
             if answer == PreviewAnswer::Refused {
                 self.learn(want, |learnt| learnt.no_image = true);
             }

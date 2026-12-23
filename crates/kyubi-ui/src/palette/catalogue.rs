@@ -17,6 +17,7 @@
 //! layout's.
 
 use gpui::Action;
+use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
@@ -367,6 +368,13 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::PickEmoji",
         "Insert an emoji",
         "smiley symbol",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PickSticker",
+        "Send a sticker",
+        "stickers custom image pack",
     ),
     found_by(
         ROOM,
@@ -1671,9 +1679,8 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
     (1..)
         .zip(&offer.reactions)
         .map(|(nth, key)| {
-            // A custom reaction's key is an `mxc:` address, which says
-            // nothing to a reader and names a homeserver.
-            let title = if key.starts_with("mxc:") {
+            // A picture no pack names has no name to tell it by.
+            let title = if key == NO_NAME {
                 format!("Add or take back reaction {nth}")
             } else {
                 format!("Add or take back the reaction {key}")

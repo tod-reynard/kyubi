@@ -432,6 +432,7 @@ fn reacted_row(key: u64) -> TimelineRow {
         count,
         own,
         others: vec![person],
+        image: None,
     };
     row.reactions = vec![
         one(

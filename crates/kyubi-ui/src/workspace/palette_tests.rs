@@ -154,6 +154,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("emoji_picker::NextCategory", &[]),
     ("emoji_picker::PrevCategory", &[]),
     ("emoji_picker::NextTone", &[]),
+    ("emoji_picker::ToggleStickers", &[]),
     ("emoji_picker::Take", &[]),
     ("emoji_picker::Close", &[]),
     ("event::SelectNextRow", &[]),
@@ -545,6 +546,7 @@ fn window_at(
                     count: 1,
                     own: false,
                     others: Vec::new(),
+                    image: None,
                 });
             }
         }

@@ -142,8 +142,7 @@ pub closed spec fn spec_walked(seen: Seq<PackSeen>, list: Seq<usize>) -> bool {
 
 /// IP-1. Whether the pack of the entry `i` is in the list.
 pub open spec fn spec_is_listed(seen: Seq<PackSeen>, list: Seq<usize>, i: int) -> bool {
-    exists|k: int|
-        0 <= k < list.len() && spec_same_pack(seen[#[trigger] list[k] as int], seen[i])
+    exists|k: int| 0 <= k < list.len() && spec_same_pack(seen[#[trigger] list[k] as int], seen[i])
 }
 
 /// IP-1, in the terms of the entries: the list holds entries, one of every
@@ -191,8 +190,7 @@ pub open spec fn spec_best_of_pack(seen: Seq<PackSeen>, at: int) -> bool {
 pub open spec fn spec_listing(seen: Seq<PackSeen>, list: Seq<usize>) -> bool {
     &&& spec_each_once(seen, list)
     &&& spec_nearest_first(seen, list)
-    &&& forall|k: int|
-        0 <= k < list.len() ==> spec_best_of_pack(seen, #[trigger] list[k] as int)
+    &&& forall|k: int| 0 <= k < list.len() ==> spec_best_of_pack(seen, #[trigger] list[k] as int)
 }
 
 /// IP-4. What an image is for: what it says itself, or else what its pack
@@ -285,6 +283,245 @@ pub closed spec fn spec_packs_due(asked: Option<u64>, now: u64) -> bool {
     }
 }
 
+/// What [`spec_placed`] finds, in the terms of the entries: the pack's nearest
+/// entry, and of those as near the first.
+proof fn lemma_placed(seen: Seq<PackSeen>, pack: PackSeen)
+    ensures
+        match spec_placed(seen, pack) {
+            None => forall|j: int|
+                0 <= j < seen.len() ==> !spec_same_pack(#[trigger] seen[j], pack),
+            Some(at) => 0 <= at < seen.len() && spec_same_pack(seen[at], pack) && forall|j: int|
+                0 <= j < seen.len() && spec_same_pack(#[trigger] seen[j], pack) ==> seen[at].place
+                    < seen[j].place || (seen[at].place == seen[j].place && at <= j),
+        },
+    decreases seen.len(),
+{
+    if seen.len() > 0 {
+        let before = seen.drop_last();
+        lemma_placed(before, pack);
+        assert forall|j: int| 0 <= j < seen.len() - 1 implies seen[j] == before[j] by {}
+    }
+}
+
+/// What [`spec_shown`] finds, in the terms of the entries: one of the pack
+/// that is [`spec_best_of_pack`].
+proof fn lemma_shown(seen: Seq<PackSeen>, pack: PackSeen)
+    ensures
+        match spec_shown(seen, pack) {
+            None => forall|j: int|
+                0 <= j < seen.len() ==> !spec_same_pack(#[trigger] seen[j], pack),
+            Some(at) => 0 <= at < seen.len() && spec_same_pack(seen[at], pack) && spec_best_of_pack(
+                seen,
+                at,
+            ),
+        },
+    decreases seen.len(),
+{
+    if seen.len() > 0 {
+        let before = seen.drop_last();
+        lemma_shown(before, pack);
+        assert forall|j: int| 0 <= j < seen.len() - 1 implies seen[j] == before[j] by {}
+    }
+}
+
+/// Two entries of one pack have one place and are listed by one entry.
+proof fn lemma_one_pack(seen: Seq<PackSeen>, a: PackSeen, b: PackSeen)
+    requires
+        spec_same_pack(a, b),
+    ensures
+        spec_placed(seen, a) == spec_placed(seen, b),
+        spec_shown(seen, a) == spec_shown(seen, b),
+    decreases seen.len(),
+{
+    if seen.len() > 0 {
+        lemma_one_pack(seen.drop_last(), a, b);
+    }
+}
+
+/// `order` holds those of the first `n` entries that give a pack its place,
+/// the nearest first, and as near ones as they stand in `seen`.
+spec fn spec_in_order(seen: Seq<PackSeen>, order: Seq<usize>, n: int) -> bool {
+    &&& forall|k: int|
+        0 <= k < order.len() ==> (#[trigger] order[k]) < n && spec_placed(
+            seen,
+            seen[order[k] as int],
+        ) == Some(order[k] as int)
+    &&& forall|k: int, l: int|
+        #![trigger order[k], order[l]]
+        0 <= k < l < order.len() ==> seen[order[k] as int].place < seen[order[l] as int].place || (
+        seen[order[k] as int].place == seen[order[l] as int].place && order[k] < order[l])
+    &&& forall|i: int|
+        0 <= i < n && #[trigger] spec_placed(seen, seen[i]) == Some(i) ==> spec_holds(order, i)
+}
+
+/// Whether `i` is in the order.
+spec fn spec_holds(order: Seq<usize>, i: int) -> bool {
+    exists|k: int| 0 <= k < order.len() && #[trigger] order[k] == i
+}
+
+/// The entry `i` goes into the order behind those as near or nearer.
+proof fn lemma_inserted(
+    seen: Seq<PackSeen>,
+    before: Seq<usize>,
+    after: Seq<usize>,
+    at: int,
+    i: usize,
+)
+    requires
+        i < seen.len(),
+        0 <= at <= before.len(),
+        after.len() == before.len() + 1,
+        after[at] == i,
+        forall|k: int| 0 <= k < at ==> #[trigger] after[k] == before[k],
+        forall|k: int| at < k < after.len() ==> #[trigger] after[k] == before[k - 1],
+        spec_in_order(seen, before, i as int),
+        spec_placed(seen, seen[i as int]) == Some(i as int),
+        forall|k: int|
+            0 <= k < at ==> seen[#[trigger] before[k] as int].place <= seen[i as int].place,
+        at < before.len() ==> seen[before[at] as int].place > seen[i as int].place,
+    ensures
+        spec_in_order(seen, after, i + 1),
+{
+    hide(spec_placed);
+    assert forall|j: int|
+        0 <= j < i + 1 && #[trigger] spec_placed(seen, seen[j]) == Some(j) implies spec_holds(
+        after,
+        j,
+    ) by {
+        if j < i {
+            assert(spec_holds(before, j));
+            let k = choose|k: int| 0 <= k < before.len() && #[trigger] before[k] == j;
+            assert(after[if k < at {
+                k
+            } else {
+                k + 1
+            }] == j);
+        }
+    }
+}
+
+/// The entries that show the packs, in the order of those that place them,
+/// are the answer.
+proof fn lemma_listing(seen: Seq<PackSeen>, order: Seq<usize>, list: Seq<usize>)
+    requires
+        spec_in_order(seen, order, seen.len() as int),
+        list.len() == order.len(),
+        forall|k: int|
+            0 <= k < list.len() ==> spec_shown(seen, seen[order[k] as int]) == Some(
+                #[trigger] list[k] as int,
+            ),
+    ensures
+        spec_walked(seen, list),
+        spec_listing(seen, list),
+{
+    assert forall|k: int| 0 <= k < list.len() implies {
+        &&& (#[trigger] list[k]) < seen.len()
+        &&& order[k] < seen.len()
+        &&& spec_same_pack(seen[list[k] as int], seen[order[k] as int])
+        &&& spec_best_of_pack(seen, list[k] as int)
+        &&& spec_shown(seen, seen[list[k] as int]) == Some(list[k] as int)
+        &&& spec_placed(seen, seen[list[k] as int]) == Some(order[k] as int)
+    } by {
+        lemma_shown(seen, seen[order[k] as int]);
+        lemma_one_pack(seen, seen[list[k] as int], seen[order[k] as int]);
+    }
+    assert forall|i: int| 0 <= i < seen.len() implies #[trigger] spec_is_listed(seen, list, i) by {
+        lemma_placed(seen, seen[i]);
+        let at = spec_placed(seen, seen[i])->Some_0;
+        lemma_one_pack(seen, seen[at], seen[i]);
+        let k = choose|k: int| 0 <= k < order.len() && #[trigger] order[k] == at;
+        assert(spec_same_pack(seen[list[k] as int], seen[i]));
+    }
+    assert forall|k: int, l: int| #![trigger list[k], list[l]] 0 <= k < l < list.len() implies {
+        &&& !spec_same_pack(seen[list[k] as int], seen[list[l] as int])
+        &&& spec_nearer(seen, list[k] as int, list[l] as int)
+    } by {
+        if spec_same_pack(seen[list[k] as int], seen[list[l] as int]) {
+            lemma_one_pack(seen, seen[list[k] as int], seen[list[l] as int]);
+        }
+        lemma_placed(seen, seen[list[l] as int]);
+    }
+}
+
+/// Whether two entries are of one pack.
+fn is_same_pack(a: PackSeen, b: PackSeen) -> (r: bool)
+    ensures
+        r == spec_same_pack(a, b),
+{
+    a.room == b.room && a.key == b.key
+}
+
+/// Whether the entry `at` gives its pack its place: none of the pack is
+/// nearer, and none before it as near.
+fn gives_place(seen: &[PackSeen], at: usize) -> (r: bool)
+    requires
+        at < seen.len(),
+    ensures
+        r <==> spec_placed(seen@, seen[at as int]) == Some(at as int),
+{
+    proof {
+        lemma_placed(seen@, seen[at as int]);
+    }
+    let mut j: usize = 0;
+    while j < seen.len()
+        invariant
+            j <= seen.len(),
+            at < seen.len(),
+            forall|k: int|
+                0 <= k < j && spec_same_pack(#[trigger] seen[k], seen[at as int])
+                    ==> seen[at as int].place < seen[k].place || (seen[at as int].place
+                    == seen[k].place && at <= k),
+        decreases seen.len() - j,
+    {
+        if is_same_pack(seen[j], seen[at]) && (seen[j].place < seen[at].place || (seen[j].place
+            == seen[at].place && j < at)) {
+            proof {
+                lemma_placed(seen@, seen[at as int]);
+            }
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+/// The entry that the pack of the entry `at` is listed by.
+fn shown_by(seen: &[PackSeen], at: usize) -> (r: usize)
+    requires
+        at < seen.len(),
+    ensures
+        spec_shown(seen@, seen[at as int]) == Some(r as int),
+{
+    proof {
+        lemma_shown(seen@, seen[at as int]);
+    }
+    let mut first: usize = at;
+    let mut j: usize = 0;
+    while j < seen.len()
+        invariant
+            j <= seen.len(),
+            at < seen.len(),
+            first < seen.len(),
+            spec_same_pack(seen[first as int], seen[at as int]),
+            first < j || first == at,
+            forall|k: int|
+                0 <= k < j && spec_same_pack(#[trigger] seen[k], seen[at as int])
+                    ==> if seen[first as int].older {
+                    seen[k].older && first <= k
+                } else {
+                    seen[k].older || first <= k
+                },
+        decreases seen.len() - j,
+    {
+        if is_same_pack(seen[j], seen[at]) && ((seen[first].older && !seen[j].older) || (
+        seen[first].older == seen[j].older && j < first)) {
+            first = j;
+        }
+        j += 1;
+    }
+    first
+}
+
 /// Decides which packs are listed and in what order (D511). The answer holds
 /// indices into `seen`.
 ///
@@ -300,8 +537,55 @@ pub fn pack_list(seen: &[PackSeen]) -> (list: Vec<usize>)
         spec_walked(seen@, list@),
         spec_listing(seen@, list@),
 {
-    let _ = seen;
-    Vec::new()
+    let mut order: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < seen.len()
+        invariant
+            i <= seen.len(),
+            spec_in_order(seen@, order@, i as int),
+        decreases seen.len() - i,
+    {
+        if gives_place(seen, i) {
+            let mut at: usize = 0;
+            while at < order.len() && seen[order[at]].place <= seen[i].place
+                invariant
+                    i < seen.len(),
+                    at <= order.len(),
+                    spec_in_order(seen@, order@, i as int),
+                    forall|k: int|
+                        0 <= k < at ==> seen[#[trigger] order[k] as int].place
+                            <= seen[i as int].place,
+                decreases order.len() - at,
+            {
+                at += 1;
+            }
+            proof {
+                lemma_inserted(seen@, order@, order@.insert(at as int, i), at as int, i);
+            }
+            order.insert(at, i);
+        }
+        i += 1;
+    }
+    let mut list: Vec<usize> = Vec::new();
+    let mut n: usize = 0;
+    while n < order.len()
+        invariant
+            n <= order.len(),
+            list.len() == n,
+            spec_in_order(seen@, order@, seen@.len() as int),
+            forall|k: int|
+                0 <= k < n ==> spec_shown(seen@, seen[order[k] as int]) == Some(
+                    #[trigger] list[k] as int,
+                ),
+        decreases order.len() - n,
+    {
+        list.push(shown_by(seen, order[n]));
+        n += 1;
+    }
+    proof {
+        lemma_listing(seen@, order@, list@);
+    }
+    list
 }
 
 /// Decides what an image of a pack is for (D511): an emoji, a sticker or both.
@@ -316,8 +600,83 @@ pub fn image_use(image: PackUse, pack: PackUse) -> (r: PackUse)
         r.emoji <==> image.emoji || (!image.stickers && (pack.emoji || !pack.stickers)),
         r.stickers <==> image.stickers || (!image.emoji && (pack.stickers || !pack.emoji)),
 {
-    let _ = pack;
-    image
+    if image.emoji || image.stickers {
+        image
+    } else if pack.emoji || pack.stickers {
+        pack
+    } else {
+        PackUse { emoji: true, stickers: true }
+    }
+}
+
+/// Where the two walks of IP-5 end, in the terms of the bytes: all before the
+/// one and behind the other is cut off, and what they stop at is not.
+proof fn lemma_walks(text: Seq<u8>)
+    ensures
+        0 <= spec_name_from(text) <= text.len(),
+        0 <= spec_name_to(text) <= text.len(),
+        forall|i: int| 0 <= i < spec_name_from(text) ==> spec_cut_off(#[trigger] text[i]),
+        forall|i: int| spec_name_to(text) <= i < text.len() ==> spec_cut_off(#[trigger] text[i]),
+        spec_name_from(text) < text.len() ==> !spec_cut_off(text[spec_name_from(text)]),
+        spec_name_to(text) > 0 ==> !spec_cut_off(text[spec_name_to(text) - 1]),
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let rest = text.drop_first();
+        lemma_walks(rest);
+        assert forall|i: int| 1 <= i < text.len() implies #[trigger] text[i] == rest[i - 1] by {}
+        let before = text.drop_last();
+        lemma_walks(before);
+        assert forall|i: int| 0 <= i < text.len() - 1 implies #[trigger] text[i] == before[i] by {}
+    }
+}
+
+/// Whether a byte is cut off a name's ends.
+fn is_cut_off(byte: u8) -> (r: bool)
+    ensures
+        r == spec_cut_off(byte),
+{
+    matches!(byte, 0x3a | 0x20 | 0x09 | 0x0a | 0x0c | 0x0d)
+}
+
+/// Where the name in a text stands, if it holds one.
+fn name_in(text: &[u8]) -> (r: Option<(usize, usize)>)
+    ensures
+        match r {
+            Some((from, to)) => {
+                &&& from == spec_name_from(text@)
+                &&& to == spec_name_to(text@)
+                &&& spec_name_at(text@, from, to)
+            },
+            None => spec_name_from(text@) >= spec_name_to(text@) && spec_nothing_left(text@),
+        },
+{
+    proof {
+        lemma_walks(text@);
+    }
+    let mut from: usize = 0;
+    while from < text.len() && is_cut_off(text[from])
+        invariant
+            from <= text.len(),
+            forall|i: int| 0 <= i < from ==> spec_cut_off(#[trigger] text[i]),
+        decreases text.len() - from,
+    {
+        from += 1;
+    }
+    let mut to: usize = text.len();
+    while to > from && is_cut_off(text[to - 1])
+        invariant
+            from <= to <= text.len(),
+            forall|i: int| to <= i < text.len() ==> spec_cut_off(#[trigger] text[i]),
+        decreases to,
+    {
+        to -= 1;
+    }
+    if from < to {
+        Some((from, to))
+    } else {
+        None
+    }
 }
 
 /// Decides what a custom emoji in a message is called (D510): where in the
@@ -344,8 +703,13 @@ pub fn picture_name(title: &[u8], alt: &[u8]) -> (r: PictureName)
         },
         r is Unnamed ==> spec_nothing_left(title@) && spec_nothing_left(alt@),
 {
-    let _ = (title, alt);
-    PictureName::Unnamed
+    if let Some((from, to)) = name_in(title) {
+        PictureName::Title { from, to }
+    } else if let Some((from, to)) = name_in(alt) {
+        PictureName::Alt { from, to }
+    } else {
+        PictureName::Unnamed
+    }
 }
 
 /// Decides whether the packs of a room are asked for (D511). `asked` is when
@@ -362,8 +726,10 @@ pub fn packs_due(asked: Option<u64>, now: u64) -> (due: bool)
         asked is None ==> due,
         asked matches Some(at) ==> (!due <==> at <= now < at + 600_000),
 {
-    let _ = (asked, now);
-    false
+    match asked {
+        None => true,
+        Some(at) => now < at || now - at >= PACKS_ASK_MS,
+    }
 }
 
 /// IP-1 to IP-3, a worked example. The room's pack (7, 1), the pack (9, 1)
@@ -393,6 +759,31 @@ pub proof fn lemma_ip1_to_ip3_by_example()
         !spec_listing(spec_example(), seq![3usize, 1, 0, 5]),
         !spec_listing(spec_example(), seq![3usize, 2, 0]),
 {
+    hide(spec_placed);
+    hide(spec_shown);
+    let seen = spec_example();
+    assert forall|i: int|
+        #![trigger spec_placed(seen, seen[i])]
+        #![trigger spec_shown(seen, seen[i])]
+        0 <= i < 6 implies {
+        &&& spec_placed(seen, seen[i]) == Some(seq![0int, 1, 1, 3, 0, 5][i])
+        &&& spec_shown(seen, seen[i]) == Some(seq![0int, 2, 2, 3, 0, 5][i])
+    } by {
+        lemma_placed(seen, seen[i]);
+        lemma_shown(seen, seen[i]);
+        assert(seen[0].place == 2 && seen[1].place == 1 && seen[2].place == 3);
+        assert(seen[3].place == 0 && seen[4].place == 2 && seen[5].place == 2);
+    }
+    lemma_listing(seen, seq![3usize, 1, 0, 5], seq![3usize, 2, 0, 5]);
+    let far = seq![3usize, 0, 5, 2];
+    assert(!spec_nearer(seen, far[1] as int, far[3] as int)) by {
+        assert(seen[1].place == 1);
+    }
+    let older = seq![3usize, 1, 0, 5];
+    assert(!spec_best_of_pack(seen, older[1] as int)) by {
+        assert(!seen[2].older);
+    }
+    assert(!spec_is_listed(seen, seq![3usize, 2, 0], 5));
 }
 
 /// IP-2, by example: of two packs as near, the one seen first stands first,
@@ -410,6 +801,26 @@ pub proof fn lemma_ip2_as_near_by_example()
             &&& !spec_listing(seen, seq![1usize, 2])
         }),
 {
+    let seen = seq![
+        PackSeen { room: 4, key: 0, place: 2, older: true },
+        PackSeen { room: 4, key: 1, place: 2, older: false },
+        PackSeen { room: 4, key: 0, place: 2, older: false },
+    ];
+    assert forall|i: int|
+        #![trigger spec_placed(seen, seen[i])]
+        #![trigger spec_shown(seen, seen[i])]
+        0 <= i < 3 implies {
+        &&& spec_placed(seen, seen[i]) == Some(seq![0int, 1, 0][i])
+        &&& spec_shown(seen, seen[i]) == Some(seq![2int, 1, 2][i])
+    } by {
+        lemma_placed(seen, seen[i]);
+        lemma_shown(seen, seen[i]);
+    }
+    lemma_listing(seen, seq![0usize, 1], seq![2usize, 1]);
+    let swapped = seq![1usize, 2];
+    assert(!spec_nearer(seen, swapped[0] as int, swapped[1] as int)) by {
+        assert(seen[0].place == 2);
+    }
 }
 
 /// IP-5, by example: `:fox:` is "fox"; ` a:b ` keeps the colon within; `: :`
@@ -417,16 +828,22 @@ pub proof fn lemma_ip2_as_near_by_example()
 /// and with neither there is none.
 pub proof fn lemma_ip5_by_example()
     ensures
-        spec_picture_name(seq![0x3au8, 0x66, 0x6f, 0x78, 0x3a], Seq::<u8>::empty())
-            == (PictureName::Title { from: 1, to: 4 }),
-        spec_picture_name(seq![0x20u8, 0x61, 0x3a, 0x62, 0x20], seq![0x66u8])
-            == (PictureName::Title { from: 1, to: 4 }),
-        spec_picture_name(seq![0x3au8, 0x20, 0x3a], seq![0x66u8, 0x6f, 0x78])
-            == (PictureName::Alt { from: 0, to: 3 }),
-        spec_picture_name(seq![0xc2u8, 0xa0], seq![0x66u8])
-            == (PictureName::Title { from: 0, to: 2 }),
+        spec_picture_name(seq![0x3au8, 0x66, 0x6f, 0x78, 0x3a], Seq::<u8>::empty()) == (
+        PictureName::Title { from: 1, to: 4 }),
+        spec_picture_name(seq![0x20u8, 0x61, 0x3a, 0x62, 0x20], seq![0x66u8]) == (
+        PictureName::Title { from: 1, to: 4 }),
+        spec_picture_name(seq![0x3au8, 0x20, 0x3a], seq![0x66u8, 0x6f, 0x78]) == (PictureName::Alt {
+            from: 0,
+            to: 3,
+        }),
+        spec_picture_name(seq![0xc2u8, 0xa0], seq![0x66u8]) == (PictureName::Title {
+            from: 0,
+            to: 2,
+        }),
         spec_picture_name(Seq::<u8>::empty(), Seq::<u8>::empty()) is Unnamed,
 {
+    reveal_with_fuel(spec_name_from, 6);
+    reveal_with_fuel(spec_name_to, 6);
 }
 
 /// IP-6, in values: asked at 1,000, the packs are not due at once nor at

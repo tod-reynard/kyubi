@@ -9650,9 +9650,10 @@ address.
   in the message itself while its picture is held back or failed. Its
   name is the `title` of the `img`, or else its `alt`, without colons at
   the ends. A sticker is called by its description. A reaction carries
-  no name the SDK gives out, so kyubi takes the one a pack it has read
-  gives the same picture, and else says "custom emoji". No `mxc://`
-  address is ever shown, spoken or put in a snapshot.
+  no name the SDK gives out, so kyubi takes the one the first pack of
+  D511's order gives the same picture, and else says "custom emoji".
+  kyubi never shows, speaks or puts in a snapshot the address of a
+  picture.
 - **Size** (**proposed**). A custom emoji is as high as the line it
   stands in, and takes a square place there however wide it is, so that
   a picture coming in moves no text. A sticker is at most 160 design
@@ -9675,16 +9676,21 @@ a one-line message could go round them.
   wrote the names of the proposal's older form: `im.ponies.room_emotes`
   in rooms, and `im.ponies.emote_rooms` and `im.ponies.user_emotes` in
   account data. Without them most packs in use would be missing, so
-  kyubi reads both. Where one pack is there under both names, the
-  specification's wins. kyubi writes neither.
+  kyubi reads both. Where one pack is there under both names, its images
+  are the specification's; a pack without images counts for nothing
+  under either. One enabled for every room under either name is enabled,
+  whichever name its images are under. kyubi writes neither.
 - **One small request of its own** (**proposed**). The SDK's room list
   asks for the specification's packs and cannot be told to ask for the
   older ones, so kyubi asks for those itself, with one sliding sync
-  request for the room and its spaces that asks for that one event type
-  and no messages. It goes out when a picker opens, the `:` menu first
-  opens, or a custom reaction is first drawn in a room, and again only
-  after ten minutes. Where it fails, the specification's packs are
-  listed alone.
+  request for the room, its spaces and the rooms with a pack enabled for
+  every room, which asks for that one event type and no messages. It
+  goes out when a picker opens, the `:` menu first opens, or a custom
+  reaction is first drawn in a room, and again only after ten minutes.
+  One that only a drawn reaction causes waits a random moment of up to a
+  second, so that two accounts that show one room do not ask together.
+  An account that is not connected does not ask, and asks once it is.
+  Where the request fails, the specification's packs are listed alone.
 - **What a pack is for.** An image is an emoji, a sticker or both: as
   the image says (the older form), or else as its pack says, and both
   where neither does.

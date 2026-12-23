@@ -88,7 +88,7 @@ LINE = re.compile(r"(\| |\s*- )(?:\[?(\d+)[. ])?")
 # What starts each line of a comment in Rust, or of a paragraph in Markdown.
 PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>]|[+*-] |```|\d+\. )")}
 # A line that is nothing but an import, or a part of one.
-IMPORT = re.compile(r"\s*(?:pub(?:\([a-z]+\))? )?use [\w:{}*, ]+;?|\s+(?:\w[\w{}*, ]*(?:::)?)+,?|\};")
+IMPORT = re.compile(r"\s*(?:pub(?:\([a-z]+\))? )?use [\w:{}*, ]+;?|\s+\w[\w{}*, ]*(?:::\w[\w{}*, ]*)*(?:::)?,?|\};")
 # Whole imports, and one of them: its path, and the one name or the names in
 # braces, without braces in those.
 USES = re.compile(r"(?:\s*(?:pub(?:\([a-z]+\))? )?use [^;#/]+;\n)+")

@@ -59,6 +59,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         pooled_html: None,
         fallback: None,
@@ -94,6 +95,7 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         ..message(key)
     }
@@ -360,6 +362,7 @@ fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         ..message(6)
     };

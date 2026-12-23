@@ -48,6 +48,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2018-2026 HfG Schwäbisch Gmünd and the OpenMoji contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
+# Kyubi's own face, which draws nothing: scripts/build-blank-font.py (D510).
+[[annotations]]
+path = "crates/kyubi-ui/assets/fonts/KyubiBlank.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The Kyubi contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Noto's drawings (2D/svg and waved flags), built into a COLRv0 font by
 # scripts/build-noto-font.sh, and Blobmoji2's own COLRv0 font, renamed and
 # spaced by scripts/build-blobmoji-font.sh (D212).

@@ -580,12 +580,13 @@ impl Workspace {
 
     /// Empties the draft of `place` once a message made from it is queued,
     /// unless it was changed meanwhile, whether or not the panel that sent
-    /// it is still open. The message it answered, `reply`, is answered.
+    /// it is still open. The message it answered, `reply`, is answered. A
+    /// sticker was not made from the draft: it has no text of it, `None`.
     pub(super) fn draft_sent(
         &mut self,
         account: usize,
         place: DraftPlace,
-        sent: &DraftText,
+        sent: Option<&DraftText>,
         reply: Option<RowKey>,
         cx: &mut Context<'_, Self>,
     ) {
@@ -593,7 +594,7 @@ impl Workspace {
         let place = (account, place);
         let kept = self.drafts.kept(place);
         let answered = reply.is_some() && kept.draft.reply.row().map(|(row, ..)| row) == reply;
-        let whole = super::slash::sent_from(&kept.draft.text, sent);
+        let whole = sent.is_some_and(|sent| super::slash::sent_from(&kept.draft.text, sent));
         if !answered && !whole {
             return;
         }

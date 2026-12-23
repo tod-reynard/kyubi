@@ -6,8 +6,8 @@
 use proptest::prelude::*;
 
 use super::{
-    MAX_FORMATTED, Mark, Named, Outgoing, SpoilerTooLong, hidden_with, marks, marks_with, render,
-    render_with, typed_with,
+    HtmlToken, MAX_FORMATTED, Mark, NO_NAME, Named, Outgoing, SpoilerTooLong, emoji_text,
+    hidden_with, marks, marks_with, render, render_with, typed_with,
 };
 
 fn sent(draft: &str) -> Outgoing {
@@ -681,6 +681,65 @@ fn a_hidden_text_leaves_the_mentions_beside_it_in_the_body() {
         sent.html
             .is_some_and(|html| html.matches(CAROL).count() == 2)
     );
+}
+
+const CAT: &str = "mxc://example.org/cat";
+
+/// `draft` as sent, with `:cat:` in it wherever it stands a custom emoji.
+fn sent_with_cat(draft: &str) -> Outgoing {
+    let named = draft.match_indices(":cat:").map(|(at, cat)| Named {
+        range: at..at + cat.len(),
+        href: Some(CAT.to_owned()),
+    });
+    render_with(draft, &named.collect::<Vec<_>>()).expect("the draft is short")
+}
+
+/// A custom emoji goes out as the picture the specification gives, and by
+/// its name in the plain text and where no picture may stand (D512).
+#[test]
+fn a_custom_emoji_goes_out_as_its_picture() {
+    let cat =
+        format!("<img data-mx-emoticon src=\"{CAT}\" alt=\":cat:\" title=\":cat:\" height=\"32\">");
+    for (draft, html) in [
+        (":cat:", cat.clone()),
+        ("a :cat: b", format!("a {cat} b")),
+        ("**:cat:**:cat:", format!("<strong>{cat}</strong>{cat}")),
+        ("`:cat:`", "<code>:cat:</code>".to_owned()),
+    ] {
+        let sent = sent_with_cat(draft);
+        assert_eq!(sent.body, draft);
+        assert_eq!(sent.html, Some(html), "{draft}");
+    }
+    let hidden = sent_with_cat(":cat: ||:cat: did it||");
+    assert_eq!(hidden.body, ":cat: [Spoiler]");
+    // An address the homeserver could not have given is text.
+    let named = [Named {
+        range: 0..5,
+        href: Some("mxc://".to_owned()),
+    }];
+    let sent = render_with(":cat:", &named).expect("short");
+    assert!(sent.html.is_none_or(|html| !html.contains("<img")));
+}
+
+/// What stands for a received custom emoji: its title, or else its alt, as
+/// one short line between colons; nothing for any other image.
+#[test]
+fn a_custom_emoji_is_named_by_its_title_or_alt() {
+    let text = |html: &str| match crate::html::tokens(html).first() {
+        Some(HtmlToken::Open { attrs, .. }) => emoji_text(attrs),
+        _ => None,
+    };
+    for (html, name) in [
+        ("<img data-mx-emoticon title=':cat:' alt='dog'>", ":cat:"),
+        ("<img data-mx-emoticon='' title=' ' alt='dog'>", ":dog:"),
+        ("<img DATA-MX-EMOTICON title='a\n b'>", ":a b:"),
+        ("<img data-mx-emoticon>", NO_NAME),
+    ] {
+        assert_eq!(text(html).as_deref(), Some(name), "{html}");
+    }
+    assert_eq!(text("<img title='cat' alt='cat'>"), None);
+    let long = format!("<img data-mx-emoticon title='{}'>", "a".repeat(5000));
+    assert_eq!(text(&long).map(|t| t.chars().count()), Some(102));
 }
 
 /// Without Markdown a mention is still a link, and the rest is text.

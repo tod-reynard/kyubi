@@ -143,6 +143,8 @@ enum SavedTo {
     Everyone,
     #[serde(rename = "l")]
     Link(String),
+    #[serde(rename = "e")]
+    Emoji(String),
 }
 
 /// A draft as it is stored.
@@ -344,6 +346,7 @@ impl DraftStore {
                 MentionTo::Link(href) => SavedTo::Link(href),
                 // No composer holds one: a command makes it as it is sent.
                 MentionTo::Nobody => return None,
+                MentionTo::Emoji(uri) => SavedTo::Emoji(uri),
             };
             Some(SavedMention {
                 start: mention.range.start,
@@ -367,6 +370,7 @@ impl DraftStore {
                 SavedTo::Room(room) => MentionTo::Room(self.keys.room(room)),
                 SavedTo::Everyone => MentionTo::Everyone,
                 SavedTo::Link(href) => MentionTo::Link(href.clone()),
+                SavedTo::Emoji(uri) => MentionTo::Emoji(uri.clone()),
             },
         });
         Draft {
@@ -500,11 +504,12 @@ mod tests {
             thread: Some(threads.key(room, root)),
         };
         let written = DraftText {
-            text: "hi @Carol, see #Tea and @room".to_owned(),
+            text: "hi @Carol, see #Tea and @room :wave:".to_owned(),
             mentions: vec![
                 mention(MentionTo::User(keys.user(carol)), 3..9),
                 mention(MentionTo::Room(keys.room(room)), 15..19),
                 mention(MentionTo::Everyone, 24..29),
+                mention(MentionTo::Emoji("mxc://hs.test/wave".to_owned()), 30..36),
             ],
             ..DraftText::default()
         };

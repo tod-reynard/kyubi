@@ -161,6 +161,7 @@ fn own(key: u64) -> TimelineRow {
         utd: None,
         replaces: Replaces::Text,
         unsent: None,
+        emoji: Arc::default(),
     }));
     row
 }

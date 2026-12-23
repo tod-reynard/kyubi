@@ -896,7 +896,7 @@ impl Workspace {
 
     /// Puts `pending` behind the confirmation of the panel of `at`. Whether
     /// another send waits there, which stays (D70).
-    fn hold_send_at(&mut self, at: MessagesAt, pending: PendingSend) -> bool {
+    pub(super) fn hold_send_at(&mut self, at: MessagesAt, pending: PendingSend) -> bool {
         let panel = at.panel.raw();
         match at.thread {
             None => {

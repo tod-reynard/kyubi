@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 60,
+  "protocol_version": 61,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3370,6 +3370,10 @@ expression: schema
             "description": "What it picks for: `composer` or `reaction`.",
             "type": "string"
           },
+          "shows": {
+            "description": "What it lists: `emoji` or `stickers` (protocol 61).",
+            "type": "string"
+          },
           "query_chars": {
             "description": "How many characters the filter holds.",
             "type": "integer",
@@ -3377,20 +3381,20 @@ expression: schema
             "minimum": 0
           },
           "listed": {
-            "description": "How many emoji it lists.",
+            "description": "How many emoji or stickers it lists.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
           },
           "category": {
-            "description": "The selected emoji's category, while the filter is empty.",
+            "description": "The selected emoji's category while the filter is empty, or the pack\nof the selected picture.",
             "type": [
               "string",
               "null"
             ]
           },
           "selected": {
-            "description": "The selected emoji.",
+            "description": "The selected emoji, or `:name:` of the selected picture.",
             "type": [
               "string",
               "null"
@@ -3399,6 +3403,7 @@ expression: schema
         },
         "required": [
           "of",
+          "shows",
           "query_chars",
           "listed"
         ]

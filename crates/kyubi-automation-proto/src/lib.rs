@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2148,13 +2148,16 @@ pub struct DeletionSnapshot {
 pub struct EmojiPickerSnapshot {
     /// What it picks for: `composer` or `reaction`.
     pub of: String,
+    /// What it lists: `emoji` or `stickers` (protocol 61).
+    pub shows: String,
     /// How many characters the filter holds.
     pub query_chars: usize,
-    /// How many emoji it lists.
+    /// How many emoji or stickers it lists.
     pub listed: usize,
-    /// The selected emoji's category, while the filter is empty.
+    /// The selected emoji's category while the filter is empty, or the pack
+    /// of the selected picture.
     pub category: Option<String>,
-    /// The selected emoji.
+    /// The selected emoji, or `:name:` of the selected picture.
     pub selected: Option<String>,
 }
 

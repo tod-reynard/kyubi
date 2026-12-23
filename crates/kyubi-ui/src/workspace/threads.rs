@@ -62,6 +62,7 @@ use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::stickers::Sticker;
 use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::accounts::Reader;
@@ -182,6 +183,14 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
+    /// A sticker the actor refused for the same reason.
+    PooledSticker {
+        /// The sticker.
+        sticker: Sticker,
+        /// Whether it already carried the user's confirmation that
+        /// `composer.confirm_send` asked for, which it carries again.
+        send_confirmed: bool,
+    },
 }
 
 /// A thread reply as it was sent to the actor, for its answer.
@@ -295,8 +304,10 @@ impl ThreadState {
             self.composers.insert(now.raw(), composer);
         }
         if let Some(mut ui) = left.panels.remove(&old) {
-            if let Some(ThreadWaiting::Send(pending)) = &mut ui.send_confirm {
-                pending.move_to(now);
+            match &mut ui.send_confirm {
+                Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
+                Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
+                Some(ThreadWaiting::PooledSend(_) | ThreadWaiting::PooledRoot { .. }) | None => {}
             }
             self.panels.insert(now.raw(), ui);
         }
@@ -605,6 +616,29 @@ impl ThreadsUi {
     pub(super) fn hold(&mut self, panel: u64, pending: PendingSend) -> bool {
         let slot = &mut self.panels.entry(panel).or_default().send_confirm;
         hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
+    }
+
+    /// Has thread panel `panel` ask whether `sticker` may answer the
+    /// thread's root, which another account's keys decrypted. Whether another
+    /// send waits there, which stays (D70).
+    pub(super) fn hold_sticker(
+        &mut self,
+        panel: u64,
+        sticker: Sticker,
+        send_confirmed: bool,
+    ) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        let arriving = ThreadWaiting::PooledSticker {
+            sticker,
+            send_confirmed,
+        };
+        hold_thread(slot, arriving).is_some()
+    }
+
+    /// Whether the user confirmed answering the root of a thread, which
+    /// another account's keys decrypted, when they opened it.
+    pub(super) fn root_confirmed(&self, account: usize, room: RoomKey, thread: ThreadKey) -> bool {
+        self.confirmed_roots.contains(&(account, room, thread))
     }
 
     pub(super) fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
@@ -2045,11 +2079,7 @@ impl Workspace {
         };
         let acct = model.acct;
         let asked_root = root_confirmed;
-        let root_confirmed = root_confirmed
-            || self
-                .threads
-                .confirmed_roots
-                .contains(&(account, room, thread));
+        let root_confirmed = root_confirmed || self.threads.root_confirmed(account, room, thread);
         let (done, answer) = kyubi_matrix::account::threads::reply();
         if model
             .handle
@@ -2116,7 +2146,7 @@ impl Workspace {
         } = sent;
         let _none = self.drafts.end_send(account, place);
         if outcome.is_ok() {
-            self.draft_sent(account, place, &body, None, cx);
+            self.draft_sent(account, place, Some(&body), None, cx);
         }
         let from = |panels: &HashMap<u64, PanelUi>| {
             let mut all = panels.iter();
@@ -2215,6 +2245,9 @@ impl Workspace {
             ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
                 Some((change.name(), super::send_as::confirm_text(label)))
             }
+            ThreadWaiting::Send(sticker @ PendingSend::Sticker(_)) => {
+                Some((sticker.name(), super::send_as::confirm_text(label)))
+            }
             ThreadWaiting::Send(
                 PendingSend::Text { .. }
                 | PendingSend::React { .. }
@@ -2223,7 +2256,7 @@ impl Workspace {
             | ThreadWaiting::PooledSend(_) => {
                 Some(("thread_reply", super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::PooledRoot { .. } => {
+            ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledSticker { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
@@ -2328,6 +2361,13 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Change { at, row, change }) => {
                 self.send_change(at, row, change, true, window, cx);
             }
+            ThreadWaiting::Send(PendingSend::Sticker(sticker)) => {
+                self.send_sticker(sticker, true, window, cx);
+            }
+            ThreadWaiting::PooledSticker {
+                sticker,
+                send_confirmed,
+            } => self.send_sticker(sticker.confirmed_root(), send_confirmed, window, cx),
             // A thread panel holds no reaction and no attachment.
             ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
             ThreadWaiting::PooledRoot {

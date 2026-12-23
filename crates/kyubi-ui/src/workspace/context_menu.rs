@@ -649,6 +649,8 @@ impl Workspace {
             Subject::Composer { panel } => {
                 let emoji = accounts::composer::PickEmoji;
                 items.on_chosen("emoji", "Insert an emoji", emoji);
+                let sticker = accounts::composer::PickSticker;
+                items.on_chosen("sticker", "Send a sticker", sticker);
                 // A thread's composer takes no file yet.
                 let timeline = self
                     .panel_numbered(*panel)

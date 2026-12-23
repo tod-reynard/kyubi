@@ -44,6 +44,7 @@ fn long_message(key: u64) -> kyubi_matrix::account::rows::TimelineRow {
         utd: None,
         replaces: kyubi_matrix::account::edits::Replaces::Nothing,
         unsent: None,
+        emoji: Arc::default(),
     }));
     row
 }

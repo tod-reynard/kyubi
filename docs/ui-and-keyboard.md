@@ -2987,7 +2987,7 @@ answered by a test on 2026-12-14;
 | `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
 | `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
 | `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name, or what may stand at the caret of a slash command (`composer::Complete`) |
-| `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)) |
+| `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)); once more, its stickers |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
@@ -4681,10 +4681,45 @@ the [media viewer](#media-viewer), which fetches the image itself.
   automation protocol 37). None names the file or its URI. The log has
   `account.preview` with the outcome alone.
 
-Not drawn as previews: videos, stickers, images inside a formatted body,
-and the images of messages that only the key pool could decrypt. A
-spoiler mark on an image is not read
+Not drawn as previews: videos, images inside a formatted body that are
+no custom emoji, and the images of messages that only the key pool could
+decrypt. A spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
+
+### Custom emoji and stickers
+
+*Built (2026-12-23, [D510](architecture.md#decision-records)).* A custom
+emoji in a message, a custom reaction and a sticker are drawn as
+pictures. Each is an [image preview](#image-previews): the same rules
+say whether it may load, and it is fetched, kept and dropped the same
+way.
+
+- **A custom emoji** in a message stands in its line, as high as the
+  text and in a square place, so that nothing moves when it comes. The
+  place is one character of a face that draws nothing (Kyubi Blank,
+  [Bundled fonts](dependencies.md#bundled-fonts)), and the picture is
+  painted over it. While its picture may not load, or did not, its name
+  stands there instead, `:like_this:`. `timeline::ShowImage` (`g i`) is
+  for images and stickers, and does not load it.
+- **In a composer** one is a unit, as a [mention](#the-composer) is: the
+  caret passes it in one step and `backspace` takes it whole. The `:`
+  menu offers the packs' emoji with the name of their pack, and a short
+  code that is closed by its second colon becomes the emoji, Unicode's
+  first. An edit of a message brings its custom emoji back as units.
+- **A reaction** shows the picture and the count. Its label, its card
+  and the snapshot call it by the name the account's packs give the
+  picture, or "custom emoji". Pressing it adds the same reaction,
+  whether or not the account has the pack.
+- **A sticker** is at most 160 design pixels a side and has a tile while
+  it is not shown, as an image does: "Show sticker", "Loading sticker".
+  A click opens it in the [media viewer](#media-viewer).
+- **As text** a custom emoji is `:name:`: in what is copied or quoted,
+  in the message list and for a screen reader. A sticker is its
+  description.
+
+No label, snapshot or log line holds the address of a picture. Not
+built: moving pictures, a message of emoji alone drawn larger, and
+making or editing a pack (`TODO.md`).
 
 ### Files in messages
 
@@ -5378,6 +5413,7 @@ is open.
 | typing | filter; a name or short code matches where it holds what was typed |
 | the four arrows | move in the grid (`emoji_picker::SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`; the core's `grid_move`) |
 | `alt-t` | the next of the six skin tones (`emoji_picker::NextTone`) |
+| `secondary-e` | over a composer, turn from the emoji to the stickers and back (`emoji_picker::ToggleStickers`) |
 | `enter` | take the emoji and close (`emoji_picker::Take`) |
 | `shift-enter` | take it and leave the picker open, over a composer (`emoji_picker::Take {keep_open}`) |
 | `ctrl-pagedown` / `ctrl-pageup` | next / previous category (`emoji_picker::NextCategory`, `PrevCategory`; `emoji_picker::ShowCategory {nth}` names one) |
@@ -5393,6 +5429,22 @@ and common emoji fill the two rows behind it. A reaction goes to the
 message the picker was opened for, though another is selected since,
 with the questions a reaction asks; when the focus goes to another panel
 the picker closes.
+
+**Image packs** (built 2026-12-23,
+[D511, D512](architecture.md#decision-records)). Behind the common emoji
+stand those of the account's image packs, each pack under its name, and
+one button among the categories leads to them. Over a composer, two tabs
+at the top, "Emoji" and "Stickers", turn the picker, as `secondary-e`
+does. A sticker is sent as soon as it is taken, by a click or `enter`,
+as an answer to the reply target if there is one, and the draft stays.
+The filter finds a picture by its short code and its description;
+Unicode's emoji come first, but a picture called exactly what was typed
+comes before them. The foot names the pack a picture is from, and in an
+encrypted room says that the picture is not encrypted.
+`composer::PickSticker` ("Send a sticker" in the palette and in the
+composer's menu) opens the picker at the stickers. Which pictures show
+at all follows the media settings, as
+[below](#custom-emoji-and-stickers).
 
 ### Sending to several rooms
 

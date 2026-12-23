@@ -40,6 +40,9 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 /// The longest a preview is drawn on either side, in design pixels.
 const MOST: f32 = 320.;
 
+/// The same for a sticker (D510).
+const STICKER_MOST: f32 = 160.;
+
 /// The least width and height of the tile that says why no image is shown,
 /// so that its words fit whatever size the image declares.
 const TILE_LEAST: (f32, f32) = (220., 56.);
@@ -289,20 +292,25 @@ pub(super) fn in_words(bytes: u64) -> String {
     }
 }
 
-/// What the tile of an image that is not shown says.
-fn tile_words(shown: &Shown, bytes: Option<u64>, asks: bool) -> String {
+/// What the tile of an image, or a `sticker`, that is not shown says.
+fn tile_words(shown: &Shown, sticker: bool, bytes: Option<u64>, asks: bool) -> String {
+    let (name, named) = if sticker {
+        ("Sticker", "sticker")
+    } else {
+        ("Image", "image")
+    };
     let words = match shown {
-        Shown::Loading => return "Loading image".to_owned(),
-        Shown::Picture(_) => return "Image".to_owned(),
-        Shown::Held if asks => "Show image",
-        Shown::Held => "Image not loaded",
-        Shown::TooLarge => "Image too large to preview",
-        Shown::Failed if asks => "Image could not be loaded. Try again",
-        Shown::Failed => "Image could not be loaded",
+        Shown::Loading => return format!("Loading {named}"),
+        Shown::Picture(_) => return name.to_owned(),
+        Shown::Held if asks => format!("Show {named}"),
+        Shown::Held => format!("{name} not loaded"),
+        Shown::TooLarge => format!("{name} too large to preview"),
+        Shown::Failed if asks => format!("{name} could not be loaded. Try again"),
+        Shown::Failed => format!("{name} could not be loaded"),
     };
     match bytes {
         Some(bytes) => format!("{words} ({})", in_words(bytes)),
-        None => words.to_owned(),
+        None => words,
     }
 }
 
@@ -330,6 +338,7 @@ impl Workspace {
             .answered((account, room, preview), answer, self.frames);
         self.remeasure_rows(account, room, &|row| {
             image_of(row).is_some_and(|image| image.preview == preview)
+                || emoji_of(row).any(|emoji| emoji == preview)
         });
         self.data_revision += 1;
     }
@@ -400,7 +409,8 @@ impl Workspace {
             Shown::Picture(picture) => Some(picture.dimensions()),
             _ => None,
         };
-        let (width, height) = preview_size(image.size, actual, MOST);
+        let most = if image.sticker { STICKER_MOST } else { MOST };
+        let (width, height) = preview_size(image.size, actual, most);
         let frame = |width: f32, height: f32| -> Stateful<Div> {
             div()
                 .id(SharedString::from(format!("preview-{p}-{}", key.0)))
@@ -410,6 +420,7 @@ impl Workspace {
                 .aspect_ratio(width / height)
                 .flex_none()
         };
+        let words = tile_words(&shown, image.sticker, image.bytes, asks);
         if let Shown::Picture(picture) = shown {
             let open = super::media::actions::Open {
                 panel: Some(p),
@@ -417,7 +428,7 @@ impl Workspace {
             };
             return frame(width, height)
                 .role(Role::Image)
-                .aria_label("Image")
+                .aria_label(words)
                 .cursor_pointer()
                 .pressable(id, move |_, window: &mut Window, cx: &mut App| {
                     cx.stop_propagation();
@@ -426,7 +437,6 @@ impl Workspace {
                 .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
                 .into_any_element();
         }
-        let words = tile_words(&shown, image.bytes, asks);
         let loading = matches!(shown, Shown::Loading);
         let (width, height) = if loading {
             (width, height)
@@ -530,6 +540,14 @@ fn image_of(row: &TimelineRow) -> Option<RowImage> {
     row.source.as_deref()?.image
 }
 
+/// The small pictures a row shows: the custom emoji in its text and its
+/// reactions (D510).
+fn emoji_of(row: &TimelineRow) -> impl Iterator<Item = PreviewKey> {
+    let source = row.source.as_deref().into_iter();
+    let emoji = source.flat_map(|source| source.emoji.iter().map(|emoji| emoji.preview));
+    emoji.chain(row.reactions.iter().filter_map(|reaction| reaction.image))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Shown, in_words, shows_text, tile_words};
@@ -552,15 +570,21 @@ mod tests {
     #[test]
     fn a_tile_offers_only_what_it_does() {
         assert_eq!(
-            tile_words(&Shown::Held, Some(2_000_000), true),
+            tile_words(&Shown::Held, false, Some(2_000_000), true),
             "Show image (2.0 MB)"
         );
-        assert_eq!(tile_words(&Shown::Held, None, false), "Image not loaded");
         assert_eq!(
-            tile_words(&Shown::Failed, None, false),
+            tile_words(&Shown::Held, false, None, false),
+            "Image not loaded"
+        );
+        assert_eq!(
+            tile_words(&Shown::Failed, false, None, false),
             "Image could not be loaded"
         );
-        assert_eq!(tile_words(&Shown::Loading, Some(1), true), "Loading image");
+        assert_eq!(
+            tile_words(&Shown::Loading, true, Some(1), true),
+            "Loading sticker"
+        );
     }
     /// A file's name stands in for the image it names, and goes once the
     /// image is there; a caption stays.
