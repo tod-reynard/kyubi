@@ -6031,3 +6031,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: the list uses `stating` too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the `image_packs` tests wait for a space for ever, flake
+
+- **Check**: `kyubi-matrix`'s `image_packs` tests, six copies at once on
+  four cores.
+- **Change under test**: reactions that mean one emoji (D513), which the
+  tests do not touch.
+- **What failed**: "the events come: Elapsed", in 14 of 72 runs of the
+  six tests; run alone they pass.
+- **Cause**: the test's server gave each answer of the room list once.
+  Opening a room changes the sync's subscriptions, for which the SDK
+  drops the request under way, and the answer with the space went with
+  it. A real server answers the same position again. The harness also
+  dropped a space listed before the room, and took an empty list of
+  spaces for one.
+- **Bug**: none.
+- **Follow-up**: the server answers by the request's position, the space
+  comes once the room is open, and the harness keeps the listed spaces,
+  in this entry's commit; 72 of 72 runs passed under the same load.
+- **Model**: `claude-opus-5-6`, in Claude Code.
