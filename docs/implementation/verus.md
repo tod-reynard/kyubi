@@ -1654,11 +1654,12 @@ that every other statement named. What that means in kyubi:
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
   acts, CL-18, whom a pattern names, and CL-22, whom a word names), 138
-  (background tasks: BT-4, BT-5, BT-7 and BT-8, what is sent after a
-  pause, a cancel or a restart, and what is asked about again) and 130
-  (encrypted databases: DB-1 to DB-6). A new component that decides what
-  leaves the machine, what is shown in clear, or what is kept secret
-  joins the list.
+  (background tasks: BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what
+  is sent after a pause, a cancel or a restart, what is asked about
+  again, and what is written to the session file) and 130 (encrypted
+  databases: DB-1 to DB-6). A new component that decides what leaves the
+  machine, what is shown in clear, or what is kept secret joins the
+  list.
 
 ### Checking a spec by mutating it
 

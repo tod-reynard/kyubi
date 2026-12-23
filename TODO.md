@@ -5550,17 +5550,17 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Prove background tasks and a broadcast that is held
       ([verification.md §138](docs/verification.md#138-background-tasks),
-      BT-1 to BT-15, and
+      BT-1 to BT-18, and
       [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
       BR-11 as amended and BR-15 to BR-17;
       [D680 to D682](docs/architecture.md#decision-records)). Both are
-      specified and frozen (2026-12-23), and the bodies are stubs: no
-      request may begin, nothing is listed, and a hold changes nothing.
-      Done when the verus-auditor's findings are answered (D89), the
-      verus-prover has written and proved the bodies, the owner has read
-      the top-level statements, since both are on the high-stakes list,
-      and the planned mutants of the two ledger entries are rejected
-      (D84).
+      specified and frozen (2026-12-23), section 138 a second time after
+      the audit (D89), whose findings it answers, and the bodies are
+      stubs: no request may begin, nothing is listed, and a hold changes
+      nothing. Done when the verus-prover has written and proved the
+      bodies, the owner has read the top-level statements, since both
+      are on the high-stakes list, and the planned mutants of the two
+      ledger entries are rejected (D84).
 
 - [ ] The tests of background tasks and of a broadcast that is held
       ([D681, D682](docs/architecture.md#decision-records)), by neither
@@ -5568,8 +5568,11 @@ What M6 built is under Done. What is left of the rules in
       functions of `kyubi-core::tasks`, `spec_went_on` or `spec_begins`
       (D77), in `kyubi-ui`. What they cover is in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
-      "Background tasks" and "Sending to several rooms". Done when they
-      fail on the frozen spec's stubs and pass on the proved bodies.
+      "Background tasks" and "Sending to several rooms". That two bulk
+      commands of one account take turns, and that a paused one holds up
+      neither, is no rule of the core's and needs a test against a mock
+      server, in `kyubi-matrix`. Done when they fail on the frozen
+      spec's stubs and pass on the proved bodies, and that test passes.
 
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by

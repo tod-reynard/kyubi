@@ -8160,8 +8160,16 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
-// Background tasks (BT-1 to BT-15): states, flags, counts and times. What a task
-// is about never comes into the core.
+// Background tasks (BT-1 to BT-18): kinds, states, flags, counts and times.
+// What a task is about never comes into the core.
+debug_variants!(crate::tasks::Kind {
+    People,
+    Rooms,
+    Settings,
+    Broadcast,
+    Save,
+    Images
+});
 debug_variants!(crate::tasks::Item {
     Waiting,
     Out,
@@ -8228,6 +8236,7 @@ impl fmt::Debug for crate::tasks::Tally {
 impl fmt::Debug for crate::tasks::Work {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Work")
+            .field("kind", &self.kind())
             .field("phase", &self.phase())
             .field("tally", &self.tally())
             .finish_non_exhaustive()
@@ -8245,13 +8254,21 @@ impl fmt::Debug for crate::tasks::Gate {
     }
 }
 
+impl fmt::Debug for crate::tasks::PutOff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PutOff")
+            .field("until_ms", &self.until_ms)
+            .field("again", &self.again)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::tasks::Entry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Entry")
             .field("quiet", &self.quiet)
             .field("began_ms", &self.began_ms)
-            .field("over_ms", &self.over_ms)
-            .field("missed", &self.missed)
+            .field("over", &self.over)
             .field("seen", &self.seen)
             .finish()
     }

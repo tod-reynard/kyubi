@@ -1,23 +1,27 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Background tasks: how far one is, what the user may do to it, when its next
-//! request may begin, what of it is left when it ended or was cut off, and
-//! which tasks the view lists, in which order and for how long (D680 to D682).
+//! Background tasks: what each kind of one can do, how far one is, what the
+//! user may do to it, when its next request may begin and how long a pause the
+//! homeserver gets, what of it is left when it ended or was cut off, and which
+//! tasks the view lists, in which order and for how long (D680 to D682).
 //!
 //! Component 138 of [verification.md](../../../docs/verification.md),
-//! properties BT-1 to BT-15. A task is a [`Work`]: one step for each person,
-//! room or setting, and what the user wants of it. The shell
+//! properties BT-1 to BT-18. A task is a [`Work`]: its [`Kind`], one step for
+//! each person, room or setting, and what the user wants of it. The shell
 //!
-//! - makes one with [`Work::begin`], tells it of each step with
-//!   [`Work::hear`], and asks [`gate`] just before each request whether it may
-//!   begin;
+//! - makes one with [`Work::begin`] and tells it of each step with
+//!   [`Work::hear`];
+//! - asks [`gate`] before it begins a step, which may first read something, and
+//!   again right before the request that acts, and says [`Item::Out`] only
+//!   then;
+//! - asks [`put_off`] how long to wait when the homeserver put a request off;
 //! - offers what [`Work::offers`] says, and hands a press to [`Work::hold`],
 //!   [`Work::go_on`] or [`Work::end`];
-//! - calls [`Work::cut`] when the worker is gone, and [`Work::cut_off`] for
-//!   what it kept of a task over a restart;
-//! - keeps an [`Entry`] for each task, and asks [`on_list`], [`order`],
-//!   [`summary`], [`outlived`] and [`turns_in`] what the view shows, and
-//!   [`spoken`] whether a screen reader is told.
+//! - calls [`Work::cut`] when the worker is gone, writes what [`kept`] says to
+//!   the session file, and calls [`Work::cut_off`] for it after a restart;
+//! - keeps an [`Entry`] for each task, with [`quiet`]'s answer, and asks
+//!   [`on_list`], [`order`], [`summary`], [`outlived`] and [`turns_in`] what the
+//!   view shows, and [`spoken`] whether a screen reader is told of its end.
 //!
 //! A step is its place in the task. Whom or what it is about stays in the
 //! shell, and nothing here names it.
@@ -25,11 +29,42 @@ use vstd::prelude::*;
 
 verus! {
 
-/// BT-1. Whether a step may go from one state to another.
+/// BT-16. What a kind of task can do at all: what is only fetched does not
+/// pause, and images are not cancelled.
+pub closed spec fn spec_can(kind: Kind) -> Can {
+    match kind {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+            hold: true,
+            end: true,
+        },
+        Kind::Save => Can { hold: false, end: true },
+        Kind::Images => Can { hold: false, end: false },
+    }
+}
+
+/// BT-16. Whether a task is listed only once it is slow: what is fetched, and
+/// what acts on fewer than two.
+pub closed spec fn spec_quiet(kind: Kind, steps: nat) -> bool {
+    kind is Save || kind is Images || steps < 2
+}
+
+/// BT-17. Whether a task is written to the session file: one on people or
+/// rooms that has not ended, or was cut off.
+pub closed spec fn spec_kept(kind: Kind, phase: Phase) -> bool {
+    &&& kind is People || kind is Rooms
+    &&& match phase {
+        Phase::Over(over) => over is Cut,
+        _ => true,
+    }
+}
+
+/// BT-1. Whether a step may go from one state to another. One whose request is
+/// on its way can no longer be said to be refused or never sent.
 pub closed spec fn spec_may_move(from: Item, to: Item) -> bool {
-    match from {
-        Item::Waiting => !(to is Waiting),
-        Item::Out => !(to is Out),
+    match (from, to) {
+        (Item::Waiting, Item::Waiting) => false,
+        (Item::Waiting, _) => true,
+        (Item::Out, Item::Waiting | Item::Done | Item::Failed | Item::Unclear) => true,
         _ => false,
     }
 }
@@ -103,18 +138,30 @@ pub closed spec fn spec_phase(work: WorkModel) -> Phase {
     }
 }
 
+/// BT-7. Whether a step that ended so may be asked about again. Of a broadcast
+/// only what failed: a message whose outcome is not known may still go out by
+/// itself. Nothing of what was fetched.
+pub closed spec fn spec_asked_again(kind: Kind, item: Item) -> bool {
+    match item {
+        Item::Failed => !(kind is Save || kind is Images),
+        Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings,
+        _ => false,
+    }
+}
+
 /// BT-7. The places among the first `n` steps that were not done and may be
 /// asked about again, rising.
-pub closed spec fn spec_left_first(items: Seq<Item>, n: int) -> Seq<usize>
+pub closed spec fn spec_left_first(kind: Kind, items: Seq<Item>, n: int) -> Seq<usize>
     decreases n,
 {
     if n <= 0 || n > items.len() {
         Seq::empty()
     } else {
-        let before = spec_left_first(items, n - 1);
-        match items[n - 1] {
-            Item::Failed | Item::Unclear | Item::NotSent => before.push((n - 1) as usize),
-            _ => before,
+        let before = spec_left_first(kind, items, n - 1);
+        if spec_asked_again(kind, items[n - 1]) {
+            before.push((n - 1) as usize)
+        } else {
+            before
         }
     }
 }
@@ -123,7 +170,7 @@ pub closed spec fn spec_left_first(items: Seq<Item>, n: int) -> Seq<usize>
 /// on.
 pub closed spec fn spec_left(work: WorkModel) -> Seq<usize> {
     if spec_over(work) {
-        spec_left_first(work.items, work.items.len() as int)
+        spec_left_first(work.kind, work.items, work.items.len() as int)
     } else {
         Seq::empty()
     }
@@ -133,9 +180,10 @@ pub closed spec fn spec_left(work: WorkModel) -> Seq<usize> {
 pub closed spec fn spec_offers(work: WorkModel) -> Offers {
     let phase = spec_phase(work);
     Offers {
-        hold: phase is Running && work.can.hold && spec_all_of(work.items, Item::Waiting) > 0,
+        hold: phase is Running && spec_can(work.kind).hold && spec_all_of(work.items, Item::Waiting)
+            > 0,
         go_on: phase is Holding || phase is Held,
-        end: (phase is Running || phase is Holding || phase is Held) && work.can.end,
+        end: (phase is Running || phase is Holding || phase is Held) && spec_can(work.kind).end,
         again: phase is Over && spec_left(work).len() > 0,
     }
 }
@@ -155,16 +203,16 @@ pub closed spec fn spec_items_cut(items: Seq<Item>) -> Seq<Item> {
 }
 
 /// BT-1. A task as it begins.
-pub closed spec fn spec_begun(items: nat, can: Can) -> WorkModel {
-    WorkModel { items: Seq::new(items, |i: int| Item::Waiting), can, wish: Wish::Go, cut: false }
+pub closed spec fn spec_begun(kind: Kind, items: nat) -> WorkModel {
+    WorkModel { items: Seq::new(items, |i: int| Item::Waiting), kind, wish: Wish::Go, cut: false }
 }
 
 /// BT-5. A task that is read back after a restart: it counts as cut off when a
 /// step was not finished then, or had not been when the task was cut before.
-pub closed spec fn spec_read_back(items: Seq<Item>, can: Can) -> WorkModel {
+pub closed spec fn spec_read_back(kind: Kind, items: Seq<Item>) -> WorkModel {
     WorkModel {
         items: spec_items_cut(items),
-        can,
+        kind,
         wish: Wish::Go,
         cut: exists|i: int|
             0 <= i < items.len() && {
@@ -214,8 +262,8 @@ pub closed spec fn spec_after(work: WorkModel, act: Act) -> WorkModel {
 /// ended only where that was offered, and one that was cut off is over and
 /// left something unfinished.
 pub closed spec fn spec_holds(work: WorkModel) -> bool {
-    &&& work.wish is Hold ==> work.can.hold
-    &&& work.wish is End ==> work.can.end
+    &&& work.wish is Hold ==> spec_can(work.kind).hold
+    &&& work.wish is End ==> spec_can(work.kind).end
     &&& work.cut ==> spec_over(work) && exists|i: int|
         0 <= i < work.items.len() && (#[trigger] work.items[i] is Unclear
             || work.items[i] is NotSent)
@@ -234,6 +282,43 @@ pub closed spec fn spec_gate(wish: Wish, now_ms: u64, until_ms: Option<u64>) -> 
     }
 }
 
+/// BT-18. How long a pause the homeserver gets that named one, or named none.
+pub closed spec fn spec_pause(asked_ms: Option<u64>) -> u64 {
+    match asked_ms {
+        None => UNNAMED_PAUSE_MS,
+        Some(ms) => if ms < LEAST_PAUSE_MS {
+            LEAST_PAUSE_MS
+        } else if ms > LONGEST_PAUSE_MS {
+            LONGEST_PAUSE_MS
+        } else {
+            ms
+        },
+    }
+}
+
+/// BT-18. What becomes of a request that the homeserver put off, and of the
+/// account's other bulk work.
+pub closed spec fn spec_put_off(
+    now_ms: u64,
+    before: Option<u64>,
+    asked_ms: Option<u64>,
+    had: u32,
+) -> PutOff {
+    let own = now_ms + spec_pause(asked_ms);
+    let own_ms = if own > u64::MAX {
+        u64::MAX
+    } else {
+        own as u64
+    };
+    PutOff {
+        until_ms: match before {
+            Some(until_ms) if until_ms > own_ms => until_ms,
+            _ => own_ms,
+        },
+        again: had < PAUSES && !(asked_ms is Some && asked_ms->0 > LONGEST_PAUSE_MS),
+    }
+}
+
 /// BT-9. When a quiet task comes on the list, if it goes on until then.
 pub closed spec fn spec_comes(entry: Entry) -> int {
     entry.began_ms + SLOW_MS
@@ -242,20 +327,20 @@ pub closed spec fn spec_comes(entry: Entry) -> int {
 /// BT-9. Whether a task is on the list at a time.
 pub closed spec fn spec_on_list(entry: Entry, at_ms: int) -> bool {
     ||| !entry.quiet
-    ||| match entry.over_ms {
+    ||| match entry.over {
         None => spec_comes(entry) <= at_ms,
-        Some(over_ms) => spec_comes(entry) <= over_ms && at_ms < spec_comes(entry) + LINGER_MS,
+        Some((over_ms, _)) => spec_comes(entry) <= over_ms && at_ms < spec_comes(entry) + LINGER_MS,
     }
 }
 
 /// BT-10. Whether the entry at place `a` stands before the one at place `b`.
 pub closed spec fn spec_before(entries: Seq<Entry>, a: int, b: int) -> bool {
-    match (entries[a].over_ms, entries[b].over_ms) {
+    match (entries[a].over, entries[b].over) {
         (None, None) => entries[a].began_ms < entries[b].began_ms || (entries[a].began_ms
             == entries[b].began_ms && a < b),
         (None, Some(_)) => true,
         (Some(_), None) => false,
-        (Some(one), Some(other)) => one > other || (one == other && a < b),
+        (Some((one, _)), Some((other, _))) => one > other || (one == other && a < b),
     }
 }
 
@@ -279,13 +364,14 @@ pub closed spec fn spec_turned(entries: Seq<Entry>, now_ms: u64, after_ms: u64) 
             != spec_on_list(entries[i], now_ms as int)
 }
 
-/// BT-12. Whether an entry is of an ended task that is listed at once.
+/// BT-12. Whether an entry is one of those of which fifty are kept: of a task
+/// that is listed at once and has ended, and was not cut off.
 pub closed spec fn spec_stays(entry: Entry) -> bool {
-    !entry.quiet && entry.over_ms is Some
+    !entry.quiet && entry.over is Some && !((entry.over->0).1 is Cut)
 }
 
-/// BT-12. How many of the first `n` entries are of ended tasks that are listed
-/// at once and stand before the one at place `at`.
+/// BT-12. How many of the first `n` entries are of those of which fifty are
+/// kept and stand before the one at place `at`.
 pub closed spec fn spec_ahead(entries: Seq<Entry>, at: int, n: int) -> nat
     decreases n,
 {
@@ -306,22 +392,25 @@ pub closed spec fn spec_ahead(entries: Seq<Entry>, at: int, n: int) -> nat
 
 /// BT-12. Whether the entry at a place is forgotten.
 pub closed spec fn spec_outlived(entries: Seq<Entry>, at: int, now_ms: int) -> bool {
-    if spec_stays(entries[at]) {
-        spec_ahead(entries, at, entries.len() as int) >= KEPT
+    if entries[at].quiet {
+        entries[at].over is Some && !spec_on_list(entries[at], now_ms)
     } else {
-        entries[at].over_ms is Some && !spec_on_list(entries[at], now_ms)
+        spec_stays(entries[at]) && spec_ahead(entries, at, entries.len() as int) >= KEPT
     }
 }
 
 /// BT-13. Whether an entry counts as going on: it is on the list and not over.
 pub closed spec fn spec_active(entry: Entry, now_ms: int) -> bool {
-    entry.over_ms is None && spec_on_list(entry, now_ms)
+    entry.over is None && spec_on_list(entry, now_ms)
 }
 
-/// BT-13. Whether an entry ended with a part not done and was not looked at
-/// yet.
+/// BT-13. Whether an entry ended with a part not done, or was cut off, and was
+/// not looked at yet. One the user cancelled does not count.
 pub closed spec fn spec_unseen(entry: Entry) -> bool {
-    spec_stays(entry) && entry.missed && !entry.seen
+    !entry.quiet && !entry.seen && match entry.over {
+        Some((_, Over::Missed | Over::Cut)) => true,
+        _ => false,
+    }
 }
 
 /// BT-13. How many of the first `n` entries go on, and how many ended with a
@@ -349,33 +438,48 @@ pub closed spec fn spec_summed(entries: Seq<Entry>, now_ms: int, n: int) -> (nat
     }
 }
 
-/// BT-14. Whether a screen reader is told of a change of a task's phase.
-pub closed spec fn spec_spoken(quiet: bool, listed: bool, before: Phase, after: Phase) -> bool {
-    match (before, after) {
-        (Phase::Over(_), _) => false,
-        (_, Phase::Over(Over::Done)) => !quiet,
-        (_, Phase::Over(_)) => !quiet || listed,
-        _ => false,
-    }
+/// BT-14. Whether a screen reader is told that a task ended, by its entry right
+/// before that.
+pub closed spec fn spec_spoken(before: Entry, now_ms: int, over: Over) -> bool {
+    before.over is None && (!before.quiet || (spec_on_list(before, now_ms) && !(over is Done)))
+}
+
+/// What a task does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// It acts on people: it invites, removes or bans them, or changes their
+    /// role.
+    People,
+    /// It acts on rooms: it joins, leaves or renames them.
+    Rooms,
+    /// It saves settings of a room.
+    Settings,
+    /// It sends a message to several rooms.
+    Broadcast,
+    /// It fetches a file to be saved.
+    Save,
+    /// It loads the images of a room.
+    Images,
 }
 
 /// How one step of a task stands: a person in a room, a room, or a setting.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    /// Not begun, or put off by the server's rate limit: nothing of it is on
-    /// its way.
+    /// The request that acts is not on its way: the step has not begun, only
+    /// reads something first, or was put off by the server's rate limit. What is
+    /// only fetched waits until it ends.
     Waiting,
-    /// Its request is on its way.
+    /// The request that acts is on its way. One that only reads never says so.
     Out,
     /// Done.
     Done,
-    /// The rules said no. Nothing was sent, and asking again is pointless.
+    /// The rules said no before anything was sent, and asking again is pointless.
     Refused,
-    /// Not done. It can be tried again.
+    /// Not done, and known not to be. It can be tried again.
     Failed,
     /// It may be done or not: no answer came that says which.
     Unclear,
-    /// Never begun, since the task was cancelled or cut off before.
+    /// Never sent, since the task was cancelled or cut off before.
     NotSent,
 }
 
@@ -419,7 +523,7 @@ pub enum Phase {
     Running,
     /// It pauses once the answer to the request on its way is in.
     Holding,
-    /// It is paused, and nothing of it is on its way.
+    /// It is paused, and nothing of it is on its way that changes anything.
     Held,
     /// It was cancelled, and its worker has not said yet what became of every
     /// step.
@@ -478,8 +582,8 @@ pub ghost enum Act {
 pub ghost struct WorkModel {
     /// Its steps.
     pub items: Seq<Item>,
-    /// What its kind can do.
-    pub can: Can,
+    /// What it does.
+    pub kind: Kind,
     /// What the user wants of it.
     pub wish: Wish,
     /// Whether it was cut off.
@@ -492,8 +596,8 @@ pub ghost struct WorkModel {
 pub struct Work {
     /// Its steps.
     items: Vec<Item>,
-    /// What its kind can do.
-    can: Can,
+    /// What it does.
+    kind: Kind,
     /// What the user wants of it.
     wish: Wish,
     /// Whether it was cut off.
@@ -504,7 +608,7 @@ impl View for Work {
     type V = WorkModel;
 
     closed spec fn view(&self) -> WorkModel {
-        WorkModel { items: self.items@, can: self.can, wish: self.wish, cut: self.cut }
+        WorkModel { items: self.items@, kind: self.kind, wish: self.wish, cut: self.cut }
     }
 }
 
@@ -523,6 +627,29 @@ pub enum Gate {
     End,
 }
 
+/// How long the pause is that a homeserver asks for without naming a time, in
+/// milliseconds (D681).
+pub const UNNAMED_PAUSE_MS: u64 = 5_000;
+
+/// The shortest pause, in milliseconds, whatever the homeserver names.
+pub const LEAST_PAUSE_MS: u64 = 100;
+
+/// The longest pause a homeserver gets, in milliseconds (D681).
+pub const LONGEST_PAUSE_MS: u64 = 3_600_000;
+
+/// How often a step that was put off is sent again (D681).
+pub const PAUSES: u32 = 5;
+
+/// [`put_off`]'s answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PutOff {
+    /// Until when no bulk request of the account begins, for [`gate`].
+    pub until_ms: u64,
+    /// Whether the step waits for that ([`Item::Waiting`]). If not, it counts as
+    /// not done ([`Item::Failed`]).
+    pub again: bool,
+}
+
 /// How long a quiet task goes on before it is listed, in milliseconds (D680).
 pub const SLOW_MS: u64 = 5_000;
 
@@ -530,23 +657,21 @@ pub const SLOW_MS: u64 = 5_000;
 /// milliseconds (D680).
 pub const LINGER_MS: u64 = 2_000;
 
-/// How many ended tasks that are listed at once are kept (D680).
+/// How many ended tasks that are listed at once are kept, not counting those
+/// that were cut off (D680).
 pub const KEPT: usize = 50;
 
 /// What the list knows of a task. The times are of one clock that does not go
 /// back, in milliseconds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
-    /// Whether it is listed only once it is slow. Any other is loud: listed at
-    /// once, and until it is cleared.
+    /// Whether it is listed only once it is slow ([`quiet`]). Any other is loud:
+    /// listed at once, and until it is cleared.
     pub quiet: bool,
     /// When it began.
     pub began_ms: u64,
-    /// When it was over, or none while it goes on.
-    pub over_ms: Option<u64>,
-    /// Whether it ended with a part not done that the user has to hear of: as
-    /// [`Over::Missed`] or [`Over::Cut`].
-    pub missed: bool,
+    /// When it was over and how it ended, or none while it goes on.
+    pub over: Option<(u64, Over)>,
     /// Whether the view was on screen since it ended.
     pub seen: bool,
 }
@@ -556,7 +681,8 @@ pub struct Entry {
 pub struct Summary {
     /// How many listed tasks go on.
     pub active: usize,
-    /// How many ended with a part not done since the view was last on screen.
+    /// How many ended with a part not done, or were cut off, since the view was
+    /// last on screen.
     pub missed: usize,
 }
 
@@ -567,37 +693,37 @@ impl Work {
         spec_holds(self@)
     }
 
-    /// A task of so many steps, none of which has begun.
+    /// A task of a kind and of so many steps, none of which has begun.
     ///
     /// - BT-1: every step waits, and the task goes on. One of no steps is over
     ///   at once, and done.
     /// - BT-15: the function has no precondition and never panics.
-    pub fn begin(items: usize, can: Can) -> (work: Work)
+    pub fn begin(kind: Kind, items: usize) -> (work: Work)
         ensures
-            work@ == spec_begun(items as nat, can),
+            work@ == spec_begun(kind, items as nat),
             work@.items.len() == items,
             forall|i: int| 0 <= i < items ==> #[trigger] work@.items[i] is Waiting,
-            work@.can == can,
+            work@.kind == kind,
             work@.wish is Go,
             !work@.cut,
     {
         // Unproved: the prover writes the body.
         let _unread = items;
-        Work { items: Vec::new(), can, wish: Wish::Go, cut: false }
+        Work { items: Vec::new(), kind, wish: Wish::Go, cut: false }
     }
 
-    /// A task that is read back after a restart, from what was kept of its
-    /// steps.
+    /// A task that is read back after a restart, from its kind and what was kept
+    /// of its steps.
     ///
     /// - BT-5: a step that waited was never sent, one on its way is unclear, and
     ///   the others are as they were. The task is over, and cut off exactly
     ///   when some step is not finished: it waited or was on its way, or a cut
     ///   before the restart had left it unclear or not sent.
     /// - BT-15: the function has no precondition and never panics.
-    pub fn cut_off(items: &[Item], can: Can) -> (work: Work)
+    pub fn cut_off(kind: Kind, items: &[Item]) -> (work: Work)
         ensures
-            work@ == spec_read_back(items@, can),
-            work@.can == can,
+            work@ == spec_read_back(kind, items@),
+            work@.kind == kind,
             work@.wish is Go,
             // Each step, in words of its own.
             work@.items.len() == items@.len(),
@@ -617,15 +743,24 @@ impl Work {
     {
         // Unproved: the prover writes the body.
         let _unread = items;
-        Work { items: Vec::new(), can, wish: Wish::Go, cut: false }
+        Work { items: Vec::new(), kind, wish: Wish::Go, cut: false }
+    }
+
+    /// What the task does, as it was begun with.
+    pub fn kind(&self) -> (kind: Kind)
+        ensures
+            kind == self@.kind,
+    {
+        self.kind
     }
 
     /// Hears from the worker how the step at a place stands now, and says
     /// whether that was taken.
     ///
-    /// - BT-1: a step that waits may go anywhere else, and one on its way too,
-    ///   which includes to wait again when the server put it off. What became
-    ///   of any other is known for good. Nothing else is taken, and what is not
+    /// - BT-1: a step that waits may go anywhere else. One whose request is on
+    ///   its way may be done, not done or unclear, or wait again when the server
+    ///   put it off; it can no longer be refused or never sent. What became of
+    ///   any other is known for good. Nothing else is taken, and what is not
     ///   taken changes nothing.
     /// - BT-15: the function has no precondition and never panics, whatever the
     ///   place.
@@ -635,7 +770,8 @@ impl Work {
             // When it is taken, state by state.
             taken <==> at < old(self)@.items.len() && {
                 ||| old(self)@.items[at as int] is Waiting && !(item is Waiting)
-                ||| old(self)@.items[at as int] is Out && !(item is Out)
+                ||| old(self)@.items[at as int] is Out && (item is Waiting || item is Done
+                    || item is Failed || item is Unclear)
             },
             !taken ==> final(self)@ == old(self)@,
             // The one step moves, and nothing else.
@@ -645,7 +781,7 @@ impl Work {
                 0 <= i < old(self)@.items.len() && i != at ==> #[trigger] final(self)@.items[i]
                     == old(self)@.items[i],
             final(self)@.wish == old(self)@.wish,
-            final(self)@.can == old(self)@.can,
+            final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
         // Unproved: the prover writes the body.
@@ -655,18 +791,20 @@ impl Work {
 
     /// The user pauses the task. Says whether that was offered.
     ///
-    /// - BT-4: it was offered when the task can pause, goes on, was neither
-    ///   paused nor cancelled, and a step waits. No step changes.
+    /// - BT-4: it was offered when the task fetches nothing, was neither paused
+    ///   nor cancelled, and a step waits. No step changes.
     /// - BT-15: the function has no precondition and never panics.
     pub fn hold(&mut self) -> (taken: bool)
         ensures
             final(self)@ == spec_after(old(self)@, Act::Hold),
-            taken <==> old(self)@.can.hold && old(self)@.wish is Go && exists|i: int|
+            taken <==> !(old(self)@.kind is Save || old(self)@.kind is Images) && old(
+                self,
+            )@.wish is Go && exists|i: int|
                 0 <= i < old(self)@.items.len() && #[trigger] old(self)@.items[i] is Waiting,
             taken ==> final(self)@.wish is Hold,
             !taken ==> final(self)@.wish == old(self)@.wish,
             final(self)@.items == old(self)@.items,
-            final(self)@.can == old(self)@.can,
+            final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
         // Unproved: the prover writes the body.
@@ -688,7 +826,7 @@ impl Work {
             taken ==> final(self)@.wish is Go,
             !taken ==> final(self)@.wish == old(self)@.wish,
             final(self)@.items == old(self)@.items,
-            final(self)@.can == old(self)@.can,
+            final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
         // Unproved: the prover writes the body.
@@ -697,7 +835,7 @@ impl Work {
 
     /// The user cancels the task. Says whether that was offered.
     ///
-    /// - BT-4: it was offered when the task can be cancelled, is not over and
+    /// - BT-4: it was offered when the task does not load images, is not over and
     ///   was not cancelled yet, paused or not. No step changes: what waits is
     ///   not sent only once the worker says so, which may be beginning one just
     ///   now.
@@ -705,20 +843,21 @@ impl Work {
     pub fn end(&mut self) -> (taken: bool)
         ensures
             final(self)@ == spec_after(old(self)@, Act::End),
-            taken <==> old(self)@.can.end && !(old(self)@.wish is End) && exists|i: int|
+            taken <==> !(old(self)@.kind is Images) && !(old(self)@.wish is End) && exists|i: int|
                 0 <= i < old(self)@.items.len() && (#[trigger] old(self)@.items[i] is Waiting
                     || old(self)@.items[i] is Out),
             taken ==> final(self)@.wish is End,
             !taken ==> final(self)@.wish == old(self)@.wish,
             final(self)@.items == old(self)@.items,
-            final(self)@.can == old(self)@.can,
+            final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
         // Unproved: the prover writes the body.
         false
     }
 
-    /// The task's worker is gone: its account stopped, or kyubi quits.
+    /// The task's worker is gone: its account stopped, or all of a broadcast's
+    /// did, or kyubi quits.
     ///
     /// - BT-5: a step that waits was never sent, one on its way is unclear, and
     ///   the others stay as they are; the task is then cut off. A task that was
@@ -739,7 +878,7 @@ impl Work {
                 0 <= i < old(self)@.items.len() && (#[trigger] old(self)@.items[i] is Waiting
                     || old(self)@.items[i] is Out),
             final(self)@.wish == old(self)@.wish,
-            final(self)@.can == old(self)@.can,
+            final(self)@.kind == old(self)@.kind,
     {
         // Unproved: the prover writes the body.
     }
@@ -818,24 +957,30 @@ impl Work {
         ensures
             offers == spec_offers(self@),
             // Each offer, by the wish and the steps themselves.
-            offers.hold <==> self@.can.hold && self@.wish is Go && exists|i: int|
+            offers.hold <==> !(self@.kind is Save || self@.kind is Images) && self@.wish is Go
+                && exists|i: int|
                 0 <= i < self@.items.len() && #[trigger] self@.items[i] is Waiting,
             offers.go_on <==> self@.wish is Hold && exists|i: int|
                 0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Waiting
                     || self@.items[i] is Out),
-            offers.end <==> self@.can.end && !(self@.wish is End) && exists|i: int|
+            offers.end <==> !(self@.kind is Images) && !(self@.wish is End) && exists|i: int|
                 0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Waiting
                     || self@.items[i] is Out),
             offers.again <==> {
                 &&& forall|i: int|
                     0 <= i < self@.items.len() ==> !(#[trigger] self@.items[i] is Waiting) && !(
                     self@.items[i] is Out)
-                &&& exists|i: int|
-                    0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Failed
-                        || self@.items[i] is Unclear || self@.items[i] is NotSent)
+                &&& match self@.kind {
+                    Kind::People | Kind::Rooms | Kind::Settings => exists|i: int|
+                        0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Failed
+                            || self@.items[i] is Unclear || self@.items[i] is NotSent),
+                    Kind::Broadcast => exists|i: int|
+                        0 <= i < self@.items.len() && #[trigger] self@.items[i] is Failed,
+                    Kind::Save | Kind::Images => false,
+                }
             },
             // Going on is offered only where pausing was.
-            offers.go_on ==> self@.can.hold,
+            offers.go_on ==> !(self@.kind is Save || self@.kind is Images),
     {
         // Unproved: the prover writes the body.
         Offers { hold: false, go_on: false, end: false, again: false }
@@ -879,8 +1024,9 @@ impl Work {
     /// The places that "Go on" and "Try again" ask about, rising.
     ///
     /// - BT-7: once the task is over, every step that failed, is unclear or was
-    ///   never sent, and no other; none that was refused. While it goes on,
-    ///   none.
+    ///   never sent, and no other; none that was refused. Of a broadcast only
+    ///   what failed, since what is unclear may still go out by itself, and none
+    ///   of what was fetched. While the task goes on, none.
     /// - BT-15: the function has no precondition and never panics.
     pub fn left(&self) -> (left: Vec<usize>)
         ensures
@@ -892,8 +1038,15 @@ impl Work {
             forall|at: usize| #[trigger]
                 left@.contains(at) <==> {
                     &&& at < self@.items.len()
-                    &&& self@.items[at as int] is Failed || self@.items[at as int] is Unclear
-                        || self@.items[at as int] is NotSent
+                    &&& match self@.kind {
+                        Kind::People
+                        | Kind::Rooms
+                        | Kind::Settings => self@.items[at as int] is Failed
+                            || self@.items[at as int] is Unclear
+                            || self@.items[at as int] is NotSent,
+                        Kind::Broadcast => self@.items[at as int] is Failed,
+                        Kind::Save | Kind::Images => false,
+                    }
                     &&& forall|i: int|
                         0 <= i < self@.items.len() ==> !(#[trigger] self@.items[i] is Waiting) && !(
                         self@.items[i] is Out)
@@ -904,7 +1057,110 @@ impl Work {
     }
 }
 
-/// Whether the worker may begin the next request, asked just before each.
+/// What a kind of task can do at all.
+///
+/// - BT-16: all but what is fetched can pause, and all but images can be
+///   cancelled.
+/// - BT-15: the function has no precondition and never panics.
+pub fn can(kind: Kind) -> (can: Can)
+    ensures
+        can == spec_can(kind),
+        // Each flag, by the kinds that lack it.
+        !can.hold <==> kind is Save || kind is Images,
+        !can.end <==> kind is Images,
+{
+    // Unproved: the prover writes the body.
+    let _unread = kind;
+    Can { hold: false, end: false }
+}
+
+/// Whether a task is listed only once it is slow, from its kind and the number
+/// of its steps, for [`Entry::quiet`].
+///
+/// - BT-16: what is fetched always, and anything else when it is about fewer
+///   than two.
+/// - BT-15: the function has no precondition and never panics.
+pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
+    ensures
+        quiet == spec_quiet(kind, steps as nat),
+        // Listed at once, by the kinds that are.
+        !quiet <==> steps >= 2 && (kind is People || kind is Rooms || kind is Settings
+            || kind is Broadcast),
+{
+    // Unproved: the prover writes the body.
+    let _unread = (kind, steps);
+    false
+}
+
+/// Whether a task is written to the session file, from its kind and how it
+/// stands.
+///
+/// - BT-17: one on people or rooms, while it is not over and when it was cut
+///   off. No other ever: a broadcast's rooms would link the accounts it goes
+///   through.
+/// - BT-15: the function has no precondition and never panics.
+pub fn kept(kind: Kind, phase: Phase) -> (kept: bool)
+    ensures
+        kept == spec_kept(kind, phase),
+        // Never, and else by the end alone.
+        kind is Settings || kind is Broadcast || kind is Save || kind is Images ==> !kept,
+        kind is People || kind is Rooms ==> (!kept <==> phase == Phase::Over(Over::Done) || phase
+            == Phase::Over(Over::Missed) || phase == Phase::Over(Over::Stopped)),
+{
+    // Unproved: the prover writes the body.
+    let _unread = (kind, phase);
+    false
+}
+
+/// What becomes of a request that the homeserver put off, and until when the
+/// account's bulk work waits. `before` is until when it had to wait already,
+/// `asked_ms` how long the homeserver asked for, if it named a time, and `had`
+/// how often this step was put off before.
+///
+/// - BT-18: the account waits from now for as long as was asked, for a tenth of
+///   a second at least and an hour at most, and for five seconds where no time
+///   was named; never for less than it had to already. The step is sent again
+///   after that unless it was put off five times before, or for longer than an
+///   hour.
+/// - BT-15: the function has no precondition and never panics. A sum past the
+///   end of the clock is its end.
+pub fn put_off(now_ms: u64, before: Option<u64>, asked_ms: Option<u64>, had: u32) -> (put: PutOff)
+    ensures
+        put == spec_put_off(now_ms, before, asked_ms, had),
+        // The later of the two times, in numbers.
+        ({
+            let asked = match asked_ms {
+                None => 5_000int,
+                Some(ms) => if ms <= 100 {
+                    100
+                } else if ms <= 3_600_000 {
+                    ms as int
+                } else {
+                    3_600_000
+                },
+            };
+            let own = if now_ms + asked <= u64::MAX {
+                now_ms + asked
+            } else {
+                u64::MAX as int
+            };
+            &&& put.until_ms >= own
+            &&& before is Some ==> put.until_ms >= before->0
+            &&& put.until_ms == own || (before is Some && put.until_ms == before->0)
+        }),
+        // Whether it is sent again.
+        put.again <==> had < 5 && match asked_ms {
+            None => true,
+            Some(ms) => ms <= 3_600_000,
+        },
+{
+    // Unproved: the prover writes the body.
+    let _unread = (before, asked_ms, had);
+    PutOff { until_ms: now_ms, again: false }
+}
+
+/// Whether the worker may go on with a step, asked before it begins one, which
+/// may first read something, and again right before the request that acts.
 ///
 /// - BT-8: none any more once the task was cancelled; none while it is paused;
 ///   while the pause the homeserver asked for lasts, none for as long as is left
@@ -940,8 +1196,8 @@ pub fn on_list(entry: Entry, now_ms: u64) -> (listed: bool)
         listed == spec_on_list(entry, now_ms as int),
         // The three cases, in numbers.
         !entry.quiet ==> listed,
-        entry.quiet && entry.over_ms is None ==> (listed <==> now_ms - entry.began_ms >= 5_000),
-        entry.quiet && entry.over_ms is Some ==> (listed <==> entry.over_ms->0 - entry.began_ms
+        entry.quiet && entry.over is None ==> (listed <==> now_ms - entry.began_ms >= 5_000),
+        entry.quiet && entry.over is Some ==> (listed <==> (entry.over->0).0 - entry.began_ms
             >= 5_000 && now_ms - entry.began_ms < 7_000),
 {
     // Unproved: the prover writes the body.
@@ -964,11 +1220,12 @@ pub fn order(entries: &[Entry], now_ms: u64) -> (order: Vec<usize>)
             0 <= p < q < order@.len() ==> {
                 let one = entries@[order@[p] as int];
                 let other = entries@[order@[q] as int];
-                &&& one.over_ms is Some ==> other.over_ms is Some && one.over_ms->0
-                    >= other.over_ms->0
-                &&& one.over_ms is None && other.over_ms is None ==> one.began_ms <= other.began_ms
-                &&& one.over_ms == other.over_ms && (one.over_ms is Some || one.began_ms
-                    == other.began_ms) ==> order@[p] < order@[q]
+                &&& one.over is Some ==> other.over is Some && (one.over->0).0 >= (other.over->0).0
+                &&& one.over is None && other.over is None ==> one.began_ms <= other.began_ms
+                &&& one.over is Some && other.over is Some && (one.over->0).0 == (other.over->0).0
+                    ==> order@[p] < order@[q]
+                &&& one.over is None && other.over is None && one.began_ms == other.began_ms
+                    ==> order@[p] < order@[q]
             },
 {
     // Unproved: the prover writes the body.
@@ -993,19 +1250,19 @@ pub fn turns_in(entries: &[Entry], now_ms: u64) -> (turns: Option<u64>)
         // one that is over goes after seven.
         turns matches Some(after) ==> exists|i: int|
             0 <= i < entries@.len() && (#[trigger] entries@[i]).quiet && now_ms + after
-                == entries@[i].began_ms + if entries@[i].over_ms is None {
+                == entries@[i].began_ms + if entries@[i].over is None {
                 5_000int
             } else {
                 7_000int
             },
         // And none that does is waited past.
         forall|i: int|
-            0 <= i < entries@.len() && (#[trigger] entries@[i]).quiet && entries@[i].over_ms is None
+            0 <= i < entries@.len() && (#[trigger] entries@[i]).quiet && entries@[i].over is None
                 && now_ms < entries@[i].began_ms + 5_000 <= u64::MAX ==> turns is Some && now_ms
                 + turns->0 <= entries@[i].began_ms + 5_000,
         forall|i: int|
-            0 <= i < entries@.len() && (#[trigger] entries@[i]).quiet && entries@[i].over_ms is Some
-                && entries@[i].over_ms->0 >= entries@[i].began_ms + 5_000 && now_ms
+            0 <= i < entries@.len() && (#[trigger] entries@[i]).quiet && entries@[i].over is Some
+                && (entries@[i].over->0).0 >= entries@[i].began_ms + 5_000 && now_ms
                 < entries@[i].began_ms + 7_000 <= u64::MAX ==> turns is Some && now_ms + turns->0
                 <= entries@[i].began_ms + 7_000,
 {
@@ -1017,9 +1274,10 @@ pub fn turns_in(entries: &[Entry], now_ms: u64) -> (turns: Option<u64>)
 /// The places of the entries the shell forgets, rising.
 ///
 /// - BT-12: of the quiet ones, those that are over and not on the list, which
-///   never come back to it. Of the ended loud ones, all but the fifty that
-///   ended last, of two alike the one with the higher place first. None that
-///   goes on.
+///   never come back to it. Of the loud ones that ended and were not cut off,
+///   all but the fifty that ended last, of two alike the one with the higher
+///   place first. No loud one that was cut off, and such a one takes no place
+///   of the fifty. None that goes on.
 /// - BT-15: the function has no precondition and never panics.
 pub fn outlived(entries: &[Entry], now_ms: u64) -> (gone: Vec<usize>)
     ensures
@@ -1034,20 +1292,24 @@ pub fn outlived(entries: &[Entry], now_ms: u64) -> (gone: Vec<usize>)
             ),
         // None that goes on, whatever the rest says.
         forall|at: usize| #[trigger]
-            gone@.contains(at) ==> at < entries@.len() && entries@[at as int].over_ms is Some,
+            gone@.contains(at) ==> at < entries@.len() && entries@[at as int].over is Some,
+        // Nor a loud one that was cut off.
+        forall|at: usize| #[trigger]
+            gone@.contains(at) && !entries@[at as int].quiet ==> !((
+            entries@[at as int].over->0).1 is Cut),
         // A quiet one, in numbers.
         forall|at: usize|
-            at < entries@.len() && entries@[at as int].quiet && entries@[at as int].over_ms is Some
-                ==> (#[trigger] gone@.contains(at) <==> entries@[at as int].over_ms->0
+            at < entries@.len() && entries@[at as int].quiet && entries@[at as int].over is Some
+                ==> (#[trigger] gone@.contains(at) <==> (entries@[at as int].over->0).0
                 - entries@[at as int].began_ms < 5_000 || now_ms - entries@[at as int].began_ms
                 >= 7_000),
-        // No loud one goes before one that ended sooner.
+        // No loud one goes before one that ended sooner, but for those cut off.
         forall|a: usize, b: usize|
             #![trigger gone@.contains(a), gone@.contains(b)]
             gone@.contains(a) && b < entries@.len() && !gone@.contains(b)
                 && !entries@[a as int].quiet && !entries@[b as int].quiet
-                && entries@[b as int].over_ms is Some ==> entries@[a as int].over_ms->0
-                <= entries@[b as int].over_ms->0,
+                && entries@[b as int].over is Some && !((entries@[b as int].over->0).1 is Cut) ==> (
+            entries@[a as int].over->0).0 <= (entries@[b as int].over->0).0,
 {
     // Unproved: the prover writes the body.
     let _unread = (entries, now_ms);
@@ -1057,8 +1319,8 @@ pub fn outlived(entries: &[Entry], now_ms: u64) -> (gone: Vec<usize>)
 /// What the button in the status bar counts.
 ///
 /// - BT-13: `active` counts the entries on the list that are not over; `missed`
-///   the loud ones that ended with a part not done and that the view has not
-///   shown since.
+///   the loud ones that ended with a part not done, or were cut off, and that
+///   the view has not shown since. One the user cancelled is not counted.
 /// - BT-15: the function has no precondition and never panics.
 pub fn summary(entries: &[Entry], now_ms: u64) -> (summary: Summary)
     ensures
@@ -1066,11 +1328,12 @@ pub fn summary(entries: &[Entry], now_ms: u64) -> (summary: Summary)
         summary.missed as nat == spec_summed(entries@, now_ms as int, entries@.len() as int).1,
         // When there is something to say, in words of its own.
         summary.active == 0 <==> forall|i: int|
-            0 <= i < entries@.len() && (#[trigger] entries@[i]).over_ms is None
-                ==> entries@[i].quiet && now_ms - entries@[i].began_ms < 5_000,
+            0 <= i < entries@.len() && (#[trigger] entries@[i]).over is None ==> entries@[i].quiet
+                && now_ms - entries@[i].began_ms < 5_000,
         summary.missed == 0 <==> forall|i: int|
-            0 <= i < entries@.len() && !(#[trigger] entries@[i]).quiet
-                && entries@[i].over_ms is Some && entries@[i].missed ==> entries@[i].seen,
+            0 <= i < entries@.len() && !(#[trigger] entries@[i]).quiet && entries@[i].over is Some
+                && ((entries@[i].over->0).1 is Missed || (entries@[i].over->0).1 is Cut)
+                ==> entries@[i].seen,
         summary.active + summary.missed <= entries@.len(),
 {
     // Unproved: the prover writes the body.
@@ -1078,23 +1341,26 @@ pub fn summary(entries: &[Entry], now_ms: u64) -> (summary: Summary)
     Summary { active: 0, missed: 0 }
 }
 
-/// Whether a screen reader is told that a task's phase changed.
+/// Whether a screen reader is told that a task ended. `before` is its entry as
+/// it stood right before the end was entered, `now_ms` the time of the end and
+/// `over` how it ended.
 ///
-/// - BT-14: exactly when the task is over now and was not before. Of a quiet
-///   one only when it was on the list, and not when it is done.
+/// - BT-14: exactly when the entry had no end yet and is loud, or was on the
+///   list and the task is not done.
 /// - BT-15: the function has no precondition and never panics.
-pub fn spoken(quiet: bool, listed: bool, before: Phase, after: Phase) -> (said: bool)
+pub fn spoken(before: Entry, now_ms: u64, over: Over) -> (said: bool)
     ensures
-        said == spec_spoken(quiet, listed, before, after),
-        // Only the end, and only once.
-        said ==> after is Over && !(before is Over),
-        after is Over && !(before is Over) ==> {
-            &&& !quiet ==> said
-            &&& quiet ==> (said <==> listed && after != Phase::Over(Over::Done))
+        said == spec_spoken(before, now_ms as int, over),
+        // Only once.
+        said ==> before.over is None,
+        // Which ends, in numbers.
+        before.over is None ==> {
+            &&& !before.quiet ==> said
+            &&& before.quiet ==> (said <==> now_ms - before.began_ms >= 5_000 && over != Over::Done)
         },
 {
     // Unproved: the prover writes the body.
-    let _unread = (quiet, listed, before, after);
+    let _unread = (before, now_ms, over);
     false
 }
 
@@ -1110,20 +1376,35 @@ pub proof fn lemma_bt1_moves_in_values()
         spec_may_move(Item::Waiting, Item::Failed),
         spec_may_move(Item::Waiting, Item::Unclear),
         spec_may_move(Item::Waiting, Item::NotSent),
-        // One on its way: back, when the server put it off, or to any end.
+        // One on its way: back, when the server put it off, or to what came of
+        // it. It was sent, so it cannot be refused or never sent.
         spec_may_move(Item::Out, Item::Waiting),
         !spec_may_move(Item::Out, Item::Out),
         spec_may_move(Item::Out, Item::Done),
-        spec_may_move(Item::Out, Item::Refused),
+        !spec_may_move(Item::Out, Item::Refused),
         spec_may_move(Item::Out, Item::Failed),
         spec_may_move(Item::Out, Item::Unclear),
-        spec_may_move(Item::Out, Item::NotSent),
+        !spec_may_move(Item::Out, Item::NotSent),
         // The others stay.
         forall|to: Item| !spec_may_move(Item::Done, to),
         forall|to: Item| !spec_may_move(Item::Refused, to),
         forall|to: Item| !spec_may_move(Item::Failed, to),
         forall|to: Item| !spec_may_move(Item::Unclear, to),
         forall|to: Item| !spec_may_move(Item::NotSent, to),
+{
+}
+
+/// BT-1. Nothing that happens to a task says of a request on its way that it
+/// was refused or never sent, not even a cancel or a cut.
+pub proof fn lemma_bt1_what_is_on_its_way_was_sent(work: WorkModel, act: Act, at: int)
+    requires
+        0 <= at < work.items.len(),
+        work.items[at] is Out,
+    ensures
+        ({
+            let item = spec_after(work, act).items[at];
+            !(item is NotSent) && !(item is Refused)
+        }),
 {
 }
 
@@ -1135,8 +1416,7 @@ pub proof fn lemma_bt1_moves_in_values()
 pub proof fn lemma_bt2_a_command_in_values()
     ensures
         ({
-            let both = Can { hold: true, end: true };
-            let begun = spec_begun(3, both);
+            let begun = spec_begun(Kind::People, 3);
             let first = spec_after(begun, Act::Hear(0, Item::Out));
             let pausing = spec_after(first, Act::Hold);
             let paused = spec_after(pausing, Act::Hear(0, Item::Done));
@@ -1183,8 +1463,7 @@ pub proof fn lemma_bt2_a_command_in_values()
             &&& spec_offers(over) == (Offers { hold: false, go_on: false, end: false, again: true })
         }),
 {
-    let both = Can { hold: true, end: true };
-    let begun = spec_begun(3, both);
+    let begun = spec_begun(Kind::People, 3);
     let first = spec_after(begun, Act::Hear(0, Item::Out));
     let pausing = spec_after(first, Act::Hold);
     let paused = spec_after(pausing, Act::Hear(0, Item::Done));
@@ -1213,15 +1492,66 @@ pub proof fn lemma_bt2_a_command_in_values()
     assert(spec_left(over) =~= seq![2usize]);
 }
 
+/// BT-2 to BT-4, in values: the last step of a command, while its worker still
+/// reads and once its request is on its way. Until then a pause is offered and
+/// holds at once, and a cancel leaves the step never sent; after that neither.
+pub proof fn lemma_bt4_a_read_is_not_a_request()
+    ensures
+        ({
+            let reading = WorkModel {
+                items: seq![Item::Done, Item::Waiting],
+                kind: Kind::Rooms,
+                wish: Wish::Go,
+                cut: false,
+            };
+            let held = spec_after(reading, Act::Hold);
+            let stopped = spec_after(spec_after(reading, Act::End), Act::Hear(1, Item::NotSent));
+            let asked = spec_after(reading, Act::Hear(1, Item::Out));
+            let ending = spec_after(asked, Act::End);
+            &&& spec_offers(reading).hold
+            &&& spec_phase(held) == Phase::Held
+            &&& spec_after(held, Act::GoOn) == reading
+            &&& spec_phase(stopped) == Phase::Over(Over::Stopped)
+            &&& !spec_offers(asked).hold
+            &&& spec_after(asked, Act::Hold) == asked
+            &&& spec_phase(ending) == Phase::Ending
+            &&& spec_after(ending, Act::Hear(1, Item::NotSent)) == ending
+            &&& spec_phase(spec_after(ending, Act::Hear(1, Item::Unclear))) == Phase::Over(
+                Over::Missed,
+            )
+        }),
+{
+    let reading = WorkModel {
+        items: seq![Item::Done, Item::Waiting],
+        kind: Kind::Rooms,
+        wish: Wish::Go,
+        cut: false,
+    };
+    let held = spec_after(reading, Act::Hold);
+    let cancelled = spec_after(reading, Act::End);
+    let stopped = spec_after(cancelled, Act::Hear(1, Item::NotSent));
+    let asked = spec_after(reading, Act::Hear(1, Item::Out));
+    let ending = spec_after(asked, Act::End);
+    let given_up = spec_after(ending, Act::Hear(1, Item::Unclear));
+    reveal_with_fuel(spec_count, 3);
+    assert(reading.items[1] is Waiting);
+    assert(held.items[1] is Waiting);
+    assert(cancelled.items[1] is Waiting);
+    assert(stopped.items =~= seq![Item::Done, Item::NotSent]);
+    assert(asked.items =~= seq![Item::Done, Item::Out]);
+    assert(asked.items[1] is Out);
+    assert(ending.items[1] is Out);
+    assert(given_up.items =~= seq![Item::Done, Item::Unclear]);
+}
+
 /// BT-2, BT-3 and BT-7, in values: how tasks of two steps end, what is left of
 /// them and whether they can be tried again; a task of none; and the last step
 /// on its way, which cannot be paused and can be cancelled.
 pub proof fn lemma_bt2_ends_in_values()
     ensures
         ({
-            let both = Can { hold: true, end: true };
             let ended = |one: Item, other: Item, wish: Wish|
-                WorkModel { items: seq![one, other], can: both, wish, cut: false };
+                WorkModel { items: seq![one, other], kind: Kind::Settings, wish, cut: false };
             let done = ended(Item::Done, Item::Done, Wish::Go);
             let refused = ended(Item::Done, Item::Refused, Wish::Go);
             let failed = ended(Item::Failed, Item::Refused, Wish::Go);
@@ -1252,21 +1582,20 @@ pub proof fn lemma_bt2_ends_in_values()
             &&& spec_phase(ended(Item::Failed, Item::NotSent, Wish::End)) == Phase::Over(
                 Over::Stopped,
             )
-            &&& spec_phase(spec_begun(0, both)) == Phase::Over(Over::Done)
+            &&& spec_phase(spec_begun(Kind::Settings, 0)) == Phase::Over(Over::Done)
             &&& spec_offers(last) == (Offers { hold: false, go_on: false, end: true, again: false })
         }),
 {
-    let both = Can { hold: true, end: true };
     let last = WorkModel {
         items: seq![Item::Done, Item::Out],
-        can: both,
+        kind: Kind::Settings,
         wish: Wish::Go,
         cut: false,
     };
     assert(last.items[1] is Out);
     reveal_with_fuel(spec_count, 3);
     reveal_with_fuel(spec_left_first, 3);
-    assert(spec_left_first(seq![Item::Failed, Item::Refused], 2) =~= seq![0usize]);
+    assert(spec_left_first(Kind::Settings, seq![Item::Failed, Item::Refused], 2) =~= seq![0usize]);
 }
 
 /// BT-3 and BT-4. Pausing a task and going on again leaves it as it was, and
@@ -1280,6 +1609,45 @@ pub proof fn lemma_bt4_a_pause_leaves_no_trace(work: WorkModel, act: Act)
 {
 }
 
+/// BT-3 and BT-7, in values: what is offered again of each kind. A broadcast
+/// with one message that may still go out offers nothing, stopped or not; one
+/// with one that failed offers that one alone. A command offers all three, and
+/// what is fetched nothing.
+pub proof fn lemma_bt7_what_is_offered_again_by_kind()
+    ensures
+        ({
+            let ended = |kind: Kind, items: Seq<Item>, wish: Wish|
+                WorkModel { items, kind, wish, cut: false };
+            let none = Seq::<usize>::empty();
+            let some = seq![Item::Failed, Item::Done, Item::Unclear, Item::NotSent];
+            let unclear = ended(Kind::Broadcast, seq![Item::Done, Item::Unclear], Wish::Go);
+            let stopped = ended(Kind::Broadcast, seq![Item::Done, Item::NotSent], Wish::End);
+            &&& spec_phase(unclear) == Phase::Over(Over::Missed)
+            &&& spec_left(unclear) == none
+            &&& !spec_offers(unclear).again
+            &&& spec_phase(stopped) == Phase::Over(Over::Stopped)
+            &&& spec_left(stopped) == none
+            &&& !spec_offers(stopped).again
+            &&& spec_left(ended(Kind::Broadcast, some, Wish::End)) == seq![0usize]
+            &&& spec_offers(ended(Kind::Broadcast, some, Wish::End)).again
+            &&& spec_left(ended(Kind::People, some, Wish::End)) == seq![0usize, 2usize, 3usize]
+            &&& spec_left(ended(Kind::Rooms, some, Wish::End)) == seq![0usize, 2usize, 3usize]
+            &&& spec_left(ended(Kind::Settings, some, Wish::End)) == seq![0usize, 2usize, 3usize]
+            &&& spec_left(ended(Kind::Save, some, Wish::End)) == none
+            &&& !spec_offers(ended(Kind::Save, some, Wish::End)).again
+            &&& spec_left(ended(Kind::Images, some, Wish::Go)) == none
+            &&& !spec_offers(ended(Kind::Images, some, Wish::Go)).again
+        }),
+{
+    let some = seq![Item::Failed, Item::Done, Item::Unclear, Item::NotSent];
+    reveal_with_fuel(spec_count, 5);
+    reveal_with_fuel(spec_left_first, 5);
+    assert(spec_left_first(Kind::Broadcast, some, 4) =~= seq![0usize]);
+    assert(spec_left_first(Kind::People, some, 4) =~= seq![0usize, 2usize, 3usize]);
+    assert(spec_left_first(Kind::Rooms, some, 4) =~= seq![0usize, 2usize, 3usize]);
+    assert(spec_left_first(Kind::Settings, some, 4) =~= seq![0usize, 2usize, 3usize]);
+}
+
 /// BT-5. What is kept of a task says the same after a restart whenever it was
 /// kept: before its worker was gone, after, or after a restart before that. It
 /// is what the task itself says once it is cut.
@@ -1290,19 +1658,21 @@ pub proof fn lemma_bt5_a_restart_is_a_cut(work: WorkModel)
     ensures
         ({
             let cut = spec_after(work, Act::Cut);
-            let before = spec_read_back(work.items, work.can);
-            let after = spec_read_back(cut.items, work.can);
+            let before = spec_read_back(work.kind, work.items);
+            let after = spec_read_back(work.kind, cut.items);
             &&& spec_phase(cut) == Phase::Over(Over::Cut)
             &&& before.items == cut.items
             &&& after == before
             &&& spec_phase(before) == Phase::Over(Over::Cut)
             &&& spec_left(before) == spec_left(cut)
-            &&& spec_offers(before).again
+            &&& work.kind is People || work.kind is Rooms || work.kind is Settings ==> spec_offers(
+                before,
+            ).again
         }),
 {
     let cut = spec_after(work, Act::Cut);
-    let before = spec_read_back(work.items, work.can);
-    let after = spec_read_back(cut.items, work.can);
+    let before = spec_read_back(work.kind, work.items);
+    let after = spec_read_back(work.kind, cut.items);
     assert(before.items =~= cut.items);
     assert(after.items =~= before.items);
     let i = if work.cut {
@@ -1313,13 +1683,16 @@ pub proof fn lemma_bt5_a_restart_is_a_cut(work: WorkModel)
         choose|i: int| 0 <= i < work.items.len() && !spec_ended(#[trigger] work.items[i])
     };
     assert(cut.items[i] is Unclear || cut.items[i] is NotSent);
-    lemma_left_some(before.items, i, before.items.len() as int);
+    if work.kind is People || work.kind is Rooms || work.kind is Settings {
+        lemma_left_some(work.kind, before.items, i, before.items.len() as int);
+    }
 }
 
-/// BT-5, in values: a task with one step of each state, cut off.
-pub proof fn lemma_bt5_a_cut_in_values(can: Can, wish: Wish)
+/// BT-5, in values: a command with one step of each state, cut off.
+pub proof fn lemma_bt5_a_cut_in_values(wish: Wish)
     ensures
         ({
+            let kind = Kind::People;
             let work = WorkModel {
                 items: seq![
                     Item::Done,
@@ -1330,7 +1703,7 @@ pub proof fn lemma_bt5_a_cut_in_values(can: Can, wish: Wish)
                     Item::NotSent,
                     Item::Unclear,
                 ],
-                can,
+                kind,
                 wish,
                 cut: false,
             };
@@ -1352,10 +1725,11 @@ pub proof fn lemma_bt5_a_cut_in_values(can: Can, wish: Wish)
                 6usize,
             ]
             // What had ended before was not cut off, now or at a restart.
-            &&& spec_after(spec_begun(0, can), Act::Cut) == spec_begun(0, can)
-            &&& !spec_read_back(seq![Item::Done, Item::Failed, Item::Refused], can).cut
+            &&& spec_after(spec_begun(kind, 0), Act::Cut) == spec_begun(kind, 0)
+            &&& !spec_read_back(kind, seq![Item::Done, Item::Failed, Item::Refused]).cut
         }),
 {
+    let kind = Kind::People;
     let items = seq![
         Item::Done,
         Item::Out,
@@ -1365,7 +1739,7 @@ pub proof fn lemma_bt5_a_cut_in_values(can: Can, wish: Wish)
         Item::NotSent,
         Item::Unclear,
     ];
-    let work = WorkModel { items, can, wish, cut: false };
+    let work = WorkModel { items, kind, wish, cut: false };
     let cut = spec_after(work, Act::Cut);
     assert(work.items[1] is Out);
     assert(cut.items =~= seq![
@@ -1408,30 +1782,13 @@ pub proof fn lemma_bt6_a_step_moves_from_count_to_count(
     lemma_count_moved(work.items, at, to, item, work.items.len() as int);
 }
 
-/// BT-2 and BT-14. A task that is over is over for good: nothing that happens
-/// to it changes it. So its end is said once.
-pub proof fn lemma_bt14_the_end_is_said_once(
-    work: WorkModel,
-    act: Act,
-    then: Act,
-    quiet: bool,
-    listed: bool,
-    later: bool,
-)
+/// BT-2. A task that is over is over for good: nothing that happens to it
+/// changes it. And what holds of every task still does, whatever happens.
+pub proof fn lemma_bt2_the_end_is_for_good(work: WorkModel, act: Act)
     requires
         spec_holds(work),
     ensures
         spec_over(work) ==> spec_after(work, act) == work,
-        ({
-            let after = spec_after(work, act);
-            let end = spec_after(after, then);
-            spec_spoken(quiet, listed, spec_phase(work), spec_phase(after)) ==> !spec_spoken(
-                quiet,
-                later,
-                spec_phase(after),
-                spec_phase(end),
-            )
-        }),
         spec_holds(spec_after(work, act)),
 {
     if act is Cut && !spec_over(work) {
@@ -1459,29 +1816,29 @@ pub proof fn lemma_bt8_a_pause_of_the_servers_in_values()
 
 /// BT-9, in values: a quiet task that began at 1,000. It comes on the list at
 /// 6,000. Over at 5,999 it never does; over at 6,000 or 7,000 it stays until
-/// 8,000; over at 9,000 it goes at once. And a loud one, at any time.
-pub proof fn lemma_bt9_a_slow_task_in_values()
+/// 8,000; over at 9,000 it goes at once. How it ended changes nothing of that.
+/// And a loud one, at any time.
+pub proof fn lemma_bt9_a_slow_task_in_values(how: Over)
     ensures
         ({
-            let quiet = |over_ms: Option<u64>|
-                Entry { quiet: true, began_ms: 1_000, over_ms, missed: false, seen: false };
+            let quiet = |over: Option<(u64, Over)>|
+                Entry { quiet: true, began_ms: 1_000, over, seen: false };
             let loud = Entry {
                 quiet: false,
                 began_ms: 1_000,
-                over_ms: Some(1_001),
-                missed: false,
+                over: Some((1_001, how)),
                 seen: true,
             };
             &&& !spec_on_list(quiet(None), 5_999)
             &&& spec_on_list(quiet(None), 6_000)
             &&& spec_on_list(quiet(None), 1_000_000)
-            &&& !spec_on_list(quiet(Some(5_999)), 5_999)
-            &&& !spec_on_list(quiet(Some(5_999)), 6_500)
-            &&& spec_on_list(quiet(Some(6_000)), 6_000)
-            &&& spec_on_list(quiet(Some(6_000)), 7_999)
-            &&& spec_on_list(quiet(Some(7_000)), 7_999)
-            &&& !spec_on_list(quiet(Some(7_000)), 8_000)
-            &&& !spec_on_list(quiet(Some(9_000)), 9_000)
+            &&& !spec_on_list(quiet(Some((5_999, how))), 5_999)
+            &&& !spec_on_list(quiet(Some((5_999, how))), 6_500)
+            &&& spec_on_list(quiet(Some((6_000, how))), 6_000)
+            &&& spec_on_list(quiet(Some((6_000, how))), 7_999)
+            &&& spec_on_list(quiet(Some((7_000, how))), 7_999)
+            &&& !spec_on_list(quiet(Some((7_000, how))), 8_000)
+            &&& !spec_on_list(quiet(Some((9_000, how))), 9_000)
             &&& spec_on_list(loud, 0)
             &&& spec_on_list(loud, 1_000_000)
         }),
@@ -1493,33 +1850,34 @@ pub proof fn lemma_bt9_a_slow_task_in_values()
 pub proof fn lemma_bt9_a_task_comes_once_and_goes_once(
     entry: Entry,
     over_ms: u64,
+    how: Over,
     now_ms: int,
     later_ms: int,
 )
     requires
         now_ms <= later_ms,
     ensures
-        entry.over_ms is None && spec_on_list(
-            Entry { over_ms: Some(over_ms), ..entry },
+        entry.over is None && spec_on_list(
+            Entry { over: Some((over_ms, how)), ..entry },
             over_ms as int,
         ) ==> spec_on_list(entry, over_ms as int),
-        entry.over_ms is None && spec_on_list(entry, now_ms) ==> spec_on_list(entry, later_ms),
-        entry.over_ms is Some && !spec_on_list(entry, now_ms) ==> !spec_on_list(entry, later_ms),
+        entry.over is None && spec_on_list(entry, now_ms) ==> spec_on_list(entry, later_ms),
+        entry.over is Some && !spec_on_list(entry, now_ms) ==> !spec_on_list(entry, later_ms),
 {
 }
 
 /// BT-10 and BT-13, in values: six entries at 10,000. Places 1 and 4 go on and
 /// began at the same time, 5 is a slow image that began before them, 3 one that
-/// is not slow yet; 0 and 2 have ended.
+/// is not slow yet; 0 was cut off, and 2 has missed something after that.
 pub proof fn lemma_bt10_an_order_in_values()
     ensures
         ({
-            let entry = |quiet: bool, began_ms: u64, over_ms: Option<u64>|
-                Entry { quiet, began_ms, over_ms, missed: true, seen: false };
+            let entry = |quiet: bool, began_ms: u64, over: Option<(u64, Over)>|
+                Entry { quiet, began_ms, over, seen: false };
             let entries = seq![
-                entry(false, 1_000, Some(8_000)),
+                entry(false, 1_000, Some((8_000, Over::Cut))),
                 entry(false, 4_000, None),
-                entry(false, 2_000, Some(9_000)),
+                entry(false, 2_000, Some((9_000, Over::Missed))),
                 entry(true, 5_001, None),
                 entry(false, 4_000, None),
                 entry(true, 3_000, None),
@@ -1534,12 +1892,12 @@ pub proof fn lemma_bt10_an_order_in_values()
             &&& spec_ordered(entries, 10_001, seq![5usize, 1usize, 4usize, 3usize, 2usize, 0usize])
         }),
 {
-    let entry = |quiet: bool, began_ms: u64, over_ms: Option<u64>|
-        Entry { quiet, began_ms, over_ms, missed: true, seen: false };
+    let entry = |quiet: bool, began_ms: u64, over: Option<(u64, Over)>|
+        Entry { quiet, began_ms, over, seen: false };
     let entries = seq![
-        entry(false, 1_000, Some(8_000)),
+        entry(false, 1_000, Some((8_000, Over::Cut))),
         entry(false, 4_000, None),
-        entry(false, 2_000, Some(9_000)),
+        entry(false, 2_000, Some((9_000, Over::Missed))),
         entry(true, 5_001, None),
         entry(false, 4_000, None),
         entry(true, 3_000, None),
@@ -1574,19 +1932,15 @@ pub proof fn lemma_bt10_the_order_is_the_only_one(
 /// BT-12, in values: loud tasks that ended one after the other, and as many
 /// that ended at once. Of fifty none is forgotten; of more, in the first case
 /// those that ended first, in the second those behind the first fifty places.
-pub proof fn lemma_bt12_fifty_are_kept_in_values(n: nat, at: int, now_ms: int)
+/// How they ended makes no difference, but for a cut.
+pub proof fn lemma_bt12_fifty_are_kept_in_values(n: nat, at: int, now_ms: int, how: Over)
     requires
         0 <= at < n <= 1_000,
+        how != Over::Cut,
     ensures
         ({
             let ended = |over_ms: int|
-                Entry {
-                    quiet: false,
-                    began_ms: 0,
-                    over_ms: Some(over_ms as u64),
-                    missed: false,
-                    seen: false,
-                };
+                Entry { quiet: false, began_ms: 0, over: Some((over_ms as u64, how)), seen: false };
             let in_turn = Seq::new(n, |i: int| ended(i));
             let at_once = Seq::new(n, |i: int| ended(7));
             &&& spec_outlived(in_turn, at, now_ms) <==> at + 50 < n
@@ -1594,13 +1948,7 @@ pub proof fn lemma_bt12_fifty_are_kept_in_values(n: nat, at: int, now_ms: int)
         }),
 {
     let ended = |over_ms: int|
-        Entry {
-            quiet: false,
-            began_ms: 0,
-            over_ms: Some(over_ms as u64),
-            missed: false,
-            seen: false,
-        };
+        Entry { quiet: false, began_ms: 0, over: Some((over_ms as u64, how)), seen: false };
     let in_turn = Seq::new(n, |i: int| ended(i));
     let at_once = Seq::new(n, |i: int| ended(7));
     lemma_ahead_in_turn(in_turn, at, n as int);
@@ -1608,66 +1956,301 @@ pub proof fn lemma_bt12_fifty_are_kept_in_values(n: nat, at: int, now_ms: int)
     assert(spec_stays(in_turn[at]) && spec_stays(at_once[at]));
 }
 
-/// BT-12, in values: tasks that go on and quiet ones take no place of the
-/// fifty. Before one loud task that ended first stand forty-nine that ended
-/// later; fifty more go on, or are quiet and over.
-pub proof fn lemma_bt12_only_ended_loud_ones_count(quiet: bool, now_ms: int)
+/// BT-12, in values: tasks that go on, quiet ones and those that were cut off
+/// take no place of the fifty. Before one loud task that ended first stand
+/// forty-nine that ended later; fifty more go on, are quiet and over, or were
+/// cut off.
+pub proof fn lemma_bt12_only_ended_loud_ones_count(other: Entry, now_ms: int)
+    requires
+        other.quiet || other.over is None || (other.over->0).1 is Cut,
     ensures
         ({
-            let loud = |over_ms: Option<u64>, quiet: bool|
-                Entry { quiet, began_ms: 0, over_ms, missed: false, seen: false };
+            let loud = |over_ms: u64|
+                Entry { quiet: false, began_ms: 0, over: Some((over_ms, Over::Done)), seen: false };
             let entries = Seq::new(
                 100,
                 |i: int|
                     if i == 0 {
-                        loud(Some(1), false)
+                        loud(1)
                     } else if i < 50 {
-                        loud(Some(2), false)
-                    } else if quiet {
-                        loud(Some(3), true)
+                        loud(2)
                     } else {
-                        loud(None, false)
+                        other
                     },
             );
             !spec_outlived(entries, 0, now_ms)
         }),
 {
-    let loud = |over_ms: Option<u64>, quiet: bool|
-        Entry { quiet, began_ms: 0, over_ms, missed: false, seen: false };
+    let loud = |over_ms: u64|
+        Entry { quiet: false, began_ms: 0, over: Some((over_ms, Over::Done)), seen: false };
     let entries = Seq::new(
         100,
         |i: int|
             if i == 0 {
-                loud(Some(1), false)
+                loud(1)
             } else if i < 50 {
-                loud(Some(2), false)
-            } else if quiet {
-                loud(Some(3), true)
+                loud(2)
             } else {
-                loud(None, false)
+                other
             },
     );
     lemma_ahead_of_few(entries, 0, 50, 100);
 }
 
-/// BT-14, in values: each end of a loud task is said, and of a listed quiet
-/// one each but that it is done; a pause, a cancel and going on are not said.
-pub proof fn lemma_bt14_what_is_said_in_values()
+/// BT-12 and BT-13, in values: a task that was cut off first, and any number
+/// that ended after it. It is not forgotten, and the button counts it until it
+/// was looked at.
+pub proof fn lemma_bt12_a_cut_off_task_outlives_the_others(n: nat, now_ms: int, how: Over)
     ensures
-        spec_spoken(false, true, Phase::Running, Phase::Over(Over::Done)),
-        spec_spoken(false, true, Phase::Ending, Phase::Over(Over::Stopped)),
-        spec_spoken(false, true, Phase::Held, Phase::Over(Over::Cut)),
-        spec_spoken(false, false, Phase::Running, Phase::Over(Over::Missed)),
-        !spec_spoken(true, true, Phase::Running, Phase::Over(Over::Done)),
-        spec_spoken(true, true, Phase::Running, Phase::Over(Over::Missed)),
-        spec_spoken(true, true, Phase::Ending, Phase::Over(Over::Stopped)),
-        !spec_spoken(true, false, Phase::Running, Phase::Over(Over::Missed)),
-        !spec_spoken(false, true, Phase::Running, Phase::Holding),
-        !spec_spoken(false, true, Phase::Holding, Phase::Held),
-        !spec_spoken(false, true, Phase::Held, Phase::Running),
-        !spec_spoken(false, true, Phase::Running, Phase::Ending),
-        !spec_spoken(false, true, Phase::Over(Over::Missed), Phase::Over(Over::Missed)),
+        ({
+            let entries = Seq::new(
+                n + 1,
+                |i: int|
+                    Entry {
+                        quiet: false,
+                        began_ms: 0,
+                        over: Some(
+                            if i == 0 {
+                                (1u64, Over::Cut)
+                            } else {
+                                (2u64, how)
+                            },
+                        ),
+                        seen: i != 0,
+                    },
+            );
+            &&& !spec_outlived(entries, 0, now_ms)
+            &&& spec_summed(entries, now_ms, n as int + 1) == (0nat, 1nat)
+        }),
 {
+    let entries = Seq::new(
+        n + 1,
+        |i: int|
+            Entry {
+                quiet: false,
+                began_ms: 0,
+                over: Some(
+                    if i == 0 {
+                        (1u64, Over::Cut)
+                    } else {
+                        (2u64, how)
+                    },
+                ),
+                seen: i != 0,
+            },
+    );
+    assert(entries[0].over == Some((1u64, Over::Cut)));
+    lemma_summed_the_first(entries, now_ms, n as int + 1);
+}
+
+/// BT-13, in values: which of a loud task's ends the button counts before the
+/// view was on screen. After that none, and of a quiet task none ever.
+pub proof fn lemma_bt13_which_ends_count(began_ms: u64, over_ms: u64, how: Over)
+    ensures
+        ({
+            let entry = |quiet: bool, how: Over, seen: bool|
+                Entry { quiet, began_ms, over: Some((over_ms, how)), seen };
+            &&& !spec_unseen(entry(false, Over::Done, false))
+            &&& spec_unseen(entry(false, Over::Missed, false))
+            &&& !spec_unseen(entry(false, Over::Stopped, false))
+            &&& spec_unseen(entry(false, Over::Cut, false))
+            &&& !spec_unseen(entry(false, how, true))
+            &&& !spec_unseen(entry(true, how, false))
+        }),
+{
+}
+
+/// BT-14, in values: each end of a loud task is said. Of a quiet one that began
+/// at 1,000, each at 6,000 or later but that it is done, also when its line goes
+/// at that very moment; none at 5,999.
+pub proof fn lemma_bt14_what_is_said_in_values(how: Over)
+    ensures
+        ({
+            let loud = Entry { quiet: false, began_ms: 1_000, over: None, seen: false };
+            let quiet = Entry { quiet: true, ..loud };
+            let gone = Entry { over: Some((10_000, Over::Missed)), ..quiet };
+            &&& spec_spoken(loud, 1_000, how)
+            &&& spec_spoken(loud, 10_000, how)
+            &&& !spec_spoken(quiet, 5_999, how)
+            &&& !spec_spoken(quiet, 6_000, Over::Done)
+            &&& spec_spoken(quiet, 6_000, Over::Missed)
+            &&& spec_spoken(quiet, 6_000, Over::Stopped)
+            &&& spec_spoken(quiet, 6_000, Over::Cut)
+            &&& spec_spoken(quiet, 10_000, Over::Missed)
+            &&& !spec_on_list(gone, 10_000)
+        }),
+{
+}
+
+/// BT-14. The end of a task is said once: not again once its entry has it,
+/// whatever is told then.
+pub proof fn lemma_bt14_the_end_is_said_once(
+    before: Entry,
+    now_ms: u64,
+    over: Over,
+    seen: bool,
+    later_ms: int,
+    again: Over,
+)
+    ensures
+        !spec_spoken(Entry { over: Some((now_ms, over)), seen, ..before }, later_ms, again),
+{
+}
+
+/// BT-16, in values: each kind.
+pub proof fn lemma_bt16_kinds_in_values()
+    ensures
+        spec_can(Kind::People) == (Can { hold: true, end: true }),
+        spec_can(Kind::Rooms) == (Can { hold: true, end: true }),
+        spec_can(Kind::Settings) == (Can { hold: true, end: true }),
+        spec_can(Kind::Broadcast) == (Can { hold: true, end: true }),
+        spec_can(Kind::Save) == (Can { hold: false, end: true }),
+        spec_can(Kind::Images) == (Can { hold: false, end: false }),
+        // An act on one person, or a command that has nothing to do.
+        spec_quiet(Kind::People, 1),
+        spec_quiet(Kind::Rooms, 0),
+        !spec_quiet(Kind::People, 2),
+        !spec_quiet(Kind::Rooms, 2),
+        !spec_quiet(Kind::Settings, 2),
+        !spec_quiet(Kind::Broadcast, 2),
+        spec_quiet(Kind::Broadcast, 1),
+        spec_quiet(Kind::Save, 1),
+        spec_quiet(Kind::Save, 100),
+        spec_quiet(Kind::Images, 100),
+{
+}
+
+/// BT-16. Whatever is listed at once offers to pause and to cancel as it
+/// begins.
+pub proof fn lemma_bt16_what_is_listed_at_once_can_be_stopped(kind: Kind, steps: nat)
+    ensures
+        !spec_quiet(kind, steps) ==> spec_offers(spec_begun(kind, steps)) == (Offers {
+            hold: true,
+            go_on: false,
+            end: true,
+            again: false,
+        }),
+{
+    let begun = spec_begun(kind, steps);
+    if !spec_quiet(kind, steps) {
+        assert(begun.items[0] is Waiting);
+        assert(!spec_ended(begun.items[0]));
+        lemma_count_bounds(begun.items, Item::Waiting, steps as int);
+    }
+}
+
+/// BT-17. What is kept of a task is one that can be gone on with: read back it
+/// is cut off, is kept again, and offers to ask about what is left. And a task
+/// that is kept stays so until it ends otherwise than by a cut.
+pub proof fn lemma_bt17_what_is_kept_can_be_gone_on_with(work: WorkModel)
+    requires
+        spec_holds(work),
+        spec_kept(work.kind, spec_phase(work)),
+    ensures
+        ({
+            let back = spec_read_back(work.kind, work.items);
+            &&& spec_phase(back) == Phase::Over(Over::Cut)
+            &&& spec_kept(back.kind, spec_phase(back))
+            &&& spec_offers(back).again
+            &&& spec_kept(work.kind, spec_phase(spec_after(work, Act::Cut)))
+        }),
+{
+    lemma_bt5_a_restart_is_a_cut(work);
+}
+
+/// BT-17, in values: commands on people and rooms with one step done and one
+/// that waits, is on its way or has ended, whatever the user wants of them; and
+/// the same of settings and of a broadcast, which are never kept.
+pub proof fn lemma_bt17_kept_in_values(wish: Wish)
+    ensures
+        ({
+            let work = |kind: Kind, last: Item, cut: bool|
+                WorkModel { items: seq![Item::Done, last], kind, wish, cut };
+            &&& spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Waiting, false)))
+            &&& spec_kept(Kind::People, spec_phase(work(Kind::People, Item::Out, false)))
+            &&& spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::NotSent, true)))
+            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Done, false)))
+            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Failed, false)))
+            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::NotSent, false)))
+            &&& !spec_kept(Kind::Settings, spec_phase(work(Kind::Settings, Item::Waiting, false)))
+            &&& !spec_kept(Kind::Broadcast, spec_phase(work(Kind::Broadcast, Item::Waiting, false)))
+            &&& !spec_kept(Kind::Broadcast, spec_phase(work(Kind::Broadcast, Item::NotSent, true)))
+        }),
+{
+    assert(seq![Item::Done, Item::Waiting][1] is Waiting);
+    assert(seq![Item::Done, Item::Out][1] is Out);
+}
+
+/// BT-18, in values: the answer comes at 10,000. What is waited for a time that
+/// is not named, short, exactly an hour, a millisecond more and a day; how often
+/// a step is sent again; and what the account had to wait already.
+pub proof fn lemma_bt18_a_pause_in_values()
+    ensures
+        ({
+            let put = |before: Option<u64>, asked_ms: Option<u64>, had: u32|
+                spec_put_off(10_000, before, asked_ms, had);
+            &&& put(None, None, 0) == (PutOff { until_ms: 15_000, again: true })
+            &&& put(None, Some(0), 0) == (PutOff { until_ms: 10_100, again: true })
+            &&& put(None, Some(2_000), 0) == (PutOff { until_ms: 12_000, again: true })
+            &&& put(None, Some(60_001), 0) == (PutOff { until_ms: 70_001, again: true })
+            &&& put(None, Some(3_600_000), 0) == (PutOff { until_ms: 3_610_000, again: true })
+            &&& put(None, Some(3_600_001), 0) == (PutOff { until_ms: 3_610_000, again: false })
+            &&& put(None, Some(86_400_000), 0) == (PutOff { until_ms: 3_610_000, again: false })
+            &&& put(None, Some(2_000), 4) == (PutOff { until_ms: 12_000, again: true })
+            &&& put(None, Some(2_000), 5) == (PutOff { until_ms: 12_000, again: false })
+            &&& put(Some(30_000), Some(2_000), 0) == (PutOff { until_ms: 30_000, again: true })
+            &&& put(Some(11_000), Some(2_000), 0) == (PutOff { until_ms: 12_000, again: true })
+            &&& put(Some(9_000), None, 5) == (PutOff { until_ms: 15_000, again: false })
+        }),
+        spec_put_off((u64::MAX - 1) as u64, None, None, 0) == (PutOff {
+            until_ms: u64::MAX,
+            again: true,
+        }),
+{
+}
+
+/// BT-18 and BT-8. After a request was put off nothing of the account begins at
+/// once, whether that step is sent again or not; whatever had to wait already
+/// waits as long as before; and no pause is longer than an hour from the last
+/// answer.
+pub proof fn lemma_bt18_the_account_waits(
+    now_ms: u64,
+    before: Option<u64>,
+    asked_ms: Option<u64>,
+    had: u32,
+    at_ms: u64,
+)
+    ensures
+        ({
+            let until_ms = spec_put_off(now_ms, before, asked_ms, had).until_ms;
+            &&& now_ms < u64::MAX ==> spec_gate(Wish::Go, now_ms, Some(until_ms)) is Wait
+            &&& spec_gate(Wish::Go, at_ms, Some(until_ms)) is Go ==> spec_gate(
+                Wish::Go,
+                at_ms,
+                before,
+            ) is Go
+            &&& (before is Some ==> before->0 <= now_ms + 3_600_000) ==> until_ms <= now_ms
+                + 3_600_000
+        }),
+{
+}
+
+/// BT-13. Only the first of the entries counts, where all have ended and the
+/// others were looked at.
+proof fn lemma_summed_the_first(entries: Seq<Entry>, now_ms: int, n: int)
+    requires
+        1 <= n <= entries.len(),
+        forall|i: int| 0 <= i < entries.len() ==> (#[trigger] entries[i]).over is Some,
+        forall|i: int| 1 <= i < entries.len() ==> (#[trigger] entries[i]).seen,
+        spec_unseen(entries[0]),
+    ensures
+        spec_summed(entries, now_ms, n) == (0nat, 1nat),
+    decreases n,
+{
+    reveal_with_fuel(spec_summed, 2);
+    if n > 1 {
+        lemma_summed_the_first(entries, now_ms, n - 1);
+    }
 }
 
 /// BT-6. A count of none says that no step is in the state, and the count of
@@ -1713,29 +2296,37 @@ proof fn lemma_count_moved(items: Seq<Item>, at: int, to: Item, item: Item, n: i
 
 /// BT-7. What the places among the first steps say of each step, and that they
 /// rise.
-proof fn lemma_left_first(items: Seq<Item>, n: int)
+proof fn lemma_left_first(kind: Kind, items: Seq<Item>, n: int)
     requires
         0 <= n <= items.len(),
         items.len() <= usize::MAX,
     ensures
         forall|i: int|
-            0 <= i < spec_left_first(items, n).len() ==> #[trigger] spec_left_first(items, n)[i]
-                < n,
+            0 <= i < spec_left_first(kind, items, n).len() ==> #[trigger] spec_left_first(
+                kind,
+                items,
+                n,
+            )[i] < n,
         forall|i: int, j: int|
-            #![trigger spec_left_first(items, n)[i], spec_left_first(items, n)[j]]
-            0 <= i < j < spec_left_first(items, n).len() ==> spec_left_first(items, n)[i]
-                < spec_left_first(items, n)[j],
+            #![trigger spec_left_first(kind, items, n)[i], spec_left_first(kind, items, n)[j]]
+            0 <= i < j < spec_left_first(kind, items, n).len() ==> spec_left_first(
+                kind,
+                items,
+                n,
+            )[i] < spec_left_first(kind, items, n)[j],
         forall|at: usize| #[trigger]
-            spec_left_first(items, n).contains(at) <==> at < n && (items[at as int] is Failed
-                || items[at as int] is Unclear || items[at as int] is NotSent),
+            spec_left_first(kind, items, n).contains(at) <==> at < n && spec_asked_again(
+                kind,
+                items[at as int],
+            ),
     decreases n,
 {
     broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
 
     if n > 0 {
-        lemma_left_first(items, n - 1);
-        let before = spec_left_first(items, n - 1);
-        let all = spec_left_first(items, n);
+        lemma_left_first(kind, items, n - 1);
+        let before = spec_left_first(kind, items, n - 1);
+        let all = spec_left_first(kind, items, n);
         assert(all == before || all == before.push((n - 1) as usize));
         assert forall|i: int| 0 <= i < all.len() implies #[trigger] all[i] < n by {
             if i < before.len() {
@@ -1754,16 +2345,16 @@ proof fn lemma_left_first(items: Seq<Item>, n: int)
 }
 
 /// BT-7. Something is left where a step was not done and may be asked again.
-proof fn lemma_left_some(items: Seq<Item>, i: int, n: int)
+proof fn lemma_left_some(kind: Kind, items: Seq<Item>, i: int, n: int)
     requires
         0 <= i < n <= items.len(),
-        items[i] is Failed || items[i] is Unclear || items[i] is NotSent,
+        spec_asked_again(kind, items[i]),
     ensures
-        spec_left_first(items, n).len() > 0,
+        spec_left_first(kind, items, n).len() > 0,
     decreases n,
 {
     if i < n - 1 {
-        lemma_left_some(items, i, n - 1);
+        lemma_left_some(kind, items, i, n - 1);
     }
 }
 
@@ -1774,8 +2365,8 @@ proof fn lemma_ahead_in_turn(entries: Seq<Entry>, at: int, n: int)
         0 <= at < entries.len(),
         0 <= n <= entries.len(),
         forall|i: int|
-            0 <= i < entries.len() ==> spec_stays(#[trigger] entries[i]) && entries[i].over_ms
-                == Some(i as u64),
+            0 <= i < entries.len() ==> spec_stays(#[trigger] entries[i]) && (entries[i].over->0).0
+                == i,
         entries.len() <= 1_000,
     ensures
         spec_ahead(entries, at, n) == if n > at + 1 {
@@ -1797,8 +2388,8 @@ proof fn lemma_ahead_at_once(entries: Seq<Entry>, at: int, n: int)
         0 <= at < entries.len(),
         0 <= n <= entries.len(),
         forall|i: int|
-            0 <= i < entries.len() ==> spec_stays(#[trigger] entries[i]) && entries[i].over_ms
-                == Some(7u64),
+            0 <= i < entries.len() ==> spec_stays(#[trigger] entries[i]) && (entries[i].over->0).0
+                == 7,
     ensures
         spec_ahead(entries, at, n) == if n > at {
             at
