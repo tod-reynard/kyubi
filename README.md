@@ -127,7 +127,7 @@ change.
   revocation fetches are disallowed, per-hop redirect checks, and
   optional IPv4-only binding.
 - **Built-in Tor helper (`tor/kyubi-tor`, `tor/kyubi-socks`).** Separate
-  Cargo workspace embedding `arti-client` 0.48 behind a Verus-verified
+  Cargo workspace embedding `arti-client` 0.49 behind a Verus-verified
   local SOCKS5 bridge with per-account circuit isolation and fail-closed
   routing for `tor` and `tor-external` accounts.
 - **Wire parity and leak checks.** No kyubi-specific device name,

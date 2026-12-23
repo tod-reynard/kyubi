@@ -47,8 +47,8 @@ use tokio::sync::oneshot::{self, error::RecvError};
 use self::dialog::{Choice, Dialog, Run};
 pub(super) use self::words::level_name;
 use super::staged::InPlace as _;
-use super::{PanelKind, SettingsOf, Workspace, labels, notifier};
-use crate::settings_editor::{EditorAction, TargetArg};
+use super::{PanelKind, Workspace, labels, notifier};
+use crate::settings_editor::EditorAction;
 use crate::snapshot::QuietSnap;
 use crate::views::ViewKind;
 
@@ -682,7 +682,7 @@ impl Workspace {
             choices.push(Choice::new(
                 "level",
                 "Change the account's level…",
-                Run::OpenAccountSetting(LEVEL),
+                Run::OpenSetting(LEVEL),
             ));
         }
         self.open_dialog(subject, format!("Mute {name}"), text, choices, window, cx);
@@ -755,39 +755,32 @@ impl Workspace {
                 }
             }
             Run::OpenSetting(key) => {
-                self.open_notification_setting(subject.account, None, key, window, cx);
-            }
-            Run::OpenAccountSetting(key) => {
-                let here = EditorAction::SetTarget(TargetArg::Account);
-                self.open_notification_setting(subject.account, Some(here), key, window, cx);
+                self.open_setting(subject.account, key, window, cx);
             }
             Run::Close => {}
         }
     }
 
-    /// Opens the settings of `account` at the one with this key, in the
-    /// scope file the editor starts with or the one `first` chooses.
-    fn open_notification_setting(
+    /// Opens the settings at the one with this key, on the tab of `account`
+    /// (D660), which shows what decides for it and changes what it says
+    /// itself.
+    fn open_setting(
         &mut self,
         account: usize,
-        first: Option<EditorAction>,
         key: &str,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let of = SettingsOf::Account(account);
-        self.open_editor(of, window, cx);
-        if self.panel_kind(self.layout.focused_panel()) != PanelKind::Settings(of) {
+        if !self.open_account_settings(Some(account + 1), window, cx) {
             return;
         }
         // Not sent as GPUI actions: those go to what the last frame drew,
         // which was not this editor yet (B500). The search is emptied since
         // an editor open already lists only what its search found.
-        let select = [
+        for action in [
             EditorAction::ClearSearch,
             EditorAction::Select(key.to_owned()),
-        ];
-        for action in first.into_iter().chain(select) {
+        ] {
             self.editor_action(action, window, cx);
         }
     }
@@ -973,12 +966,7 @@ impl Workspace {
             Run::Unmute => mute_holds(self.mute_of(subject), now),
             Run::UnmuteAccount => mute_holds(self.mute_of(account), now),
             Run::EndDoNotDisturb => notifier::do_not_disturb(cx),
-            Run::Mute(_)
-            | Run::Level(_)
-            | Run::Levels
-            | Run::OpenSetting(_)
-            | Run::OpenAccountSetting(_)
-            | Run::Close => true,
+            Run::Mute(_) | Run::Level(_) | Run::Levels | Run::OpenSetting(_) | Run::Close => true,
         };
         let mut choices = Vec::new();
         if let Some(fix) = fix.filter(stands) {

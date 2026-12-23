@@ -202,7 +202,7 @@ impl Workspace {
         choices.push(Choice::new(
             "settings",
             "Change the account's default…",
-            Run::OpenAccountSetting(outer),
+            Run::OpenSetting(outer),
         ));
         let title = format!("Notifications in {name}");
         let text = words::level(facts);

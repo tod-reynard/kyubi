@@ -1961,6 +1961,10 @@ mod room_sidebar;
 /// (`view_tests/focused.rs`).
 mod focused;
 
+/// Answers that open something and come once the user is elsewhere
+/// (`view_tests/late_answers.rs`).
+mod late_answers;
+
 /// The Features view (`view_tests/features.rs`).
 mod features;
 

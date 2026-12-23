@@ -1895,7 +1895,7 @@ impl Workspace {
         {
             return Err(HostError::NotHere);
         }
-        let at = self.panel_at(panel);
+        let asked = self.asked_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(thread)) = answer.await else {
                 let _updated = this.update(cx, |this, cx| {
@@ -1905,7 +1905,7 @@ impl Workspace {
                 return;
             };
             let _updated = this.in_place(cx, |this, window, cx| {
-                if !this.still_shows(at, cx) {
+                if !this.still_asking(asked) {
                     return;
                 }
                 if confirmed {

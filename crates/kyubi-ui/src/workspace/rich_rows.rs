@@ -79,7 +79,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LinkAsk, facts};
+use super::link_opener::{LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2913,14 +2913,23 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let at = self.panel_numbered(panel).map(|p| self.panel_at(p));
+        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
-                let opens = matches!(outcome, Ok(Ok(LinkTarget::Room { .. })));
-                let message = this.chat_answered((panel, account, &href), opens, window, cx);
+                // Taken first: it is no question that has the keys any more.
+                let chat = this.take_chat((panel, account, &href));
+                let there = asked.is_some_and(|asked| this.still_asking(asked));
                 match outcome {
+                    // The user went elsewhere while the answer was under way.
+                    // What they agreed to is done all the same.
+                    Ok(Ok(LinkTarget::Room { .. })) if !there => {
+                        if confirmed {
+                            this.status = Some(LINK_DONE.into());
+                        }
+                    }
                     Ok(Ok(LinkTarget::Room { room, event })) => {
+                        let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         let here = this.layout.focused_panel();
@@ -2943,7 +2952,7 @@ impl Workspace {
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
                     Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
-                        if at.is_some_and(|at| !this.still_shows(at, cx)) => {}
+                        if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),

@@ -6174,3 +6174,83 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the next mention is on `g @`, and
   `no_keys_mean_two_things_on_a_message` compares what holds there.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
+
+- **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
+  landing, run 51399882474.
+- **Change under test**: six features, none of which touches a quit.
+- **What failed**: "the profiles apart": both profiles stopped at 0 ms,
+  in one of the 50 rounds.
+- **Cause**: the test asked two random delays to differ. Each is a whole
+  number of milliseconds up to 10,000 (PF-10), so they are equal once in
+  10,001 quits, about once in 200 runs of the job that holds the test.
+- **Bug**: none; the design accepts that two profiles draw one moment.
+- **Follow-up**: the test gives the quit its draws and asks for the
+  exact moments, and asks that the draws of the OS differ as whole
+  64-bit numbers, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_list_at_a_new_width_keeps_its_scroll_bar`, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, whose walks judge every frame by
+  the paint order (`paint.rs`), in a cloud container.
+- **Change under test**: the settings' tabs for each account (D660) and
+  their list of sections (D661), which move the settings by a few
+  pixels.
+- **What failed**: "3 border(s) painted over a fill that overhangs their
+  element", for a field of the settings whose bottom border the end of
+  the list cut in half.
+- **Cause**: GPUI draws the field's fill and its border in strips, each
+  clipped on its own. The check took the strip of the border that was
+  left for the whole element, so the element's own fill reached out of
+  it.
+- **Bug**: none.
+- **Follow-up**: the check passes over a fill with the bounds of the
+  border's own element; `paint.rs` has a test of this shape.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `no_question_goes_to_another_panel` hears of no other layout, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: late answers open nothing where the user has
+  gone elsewhere (B801).
+- **What failed**: the status line said nothing of the layout that was
+  opened while a link was asked about.
+- **Cause**: the new rule for what opens a room was also put before the
+  questions a link leads to, which wait in their panel and move no
+  focus.
+- **Bug**: never landed, so it has no number.
+- **Follow-up**: questions go by the rule they had, in this entry's
+  commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, two new tests of a view that goes back to its dock, wrong test
+
+- **Check**: `a_view_goes_back_however_it_is_closed` and
+  `a_views_group_closes_without_it`, new view tests, on their first run.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: after the close, the focus and the groups left were
+  those of the centre's other group.
+- **Cause**: the tests' setup. Opening the log for the first time makes
+  its panel in the centre's other group before it goes to the dock, so
+  that group had the focus last, and the log came out there.
+- **Bug**: none.
+- **Follow-up**: the setup names the group the log is to be moved to.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the dock a view belongs in does not compile with a new view, design
+
+- **Check**: the build of `kyubi-ui`'s tests, on this branch merged with
+  the features about to land before it.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: `ViewKind::home` matched every view, and the privacy
+  dashboard's was new.
+- **Cause**: two branches, a match over every case on one and a new case
+  on the other. The merge of the text had no conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `home` names only the views that belong in a dock, so
+  features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
