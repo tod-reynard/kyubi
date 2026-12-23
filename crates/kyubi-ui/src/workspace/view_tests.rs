@@ -1902,6 +1902,10 @@ mod message_text;
 /// account (`view_tests/wrong_account.rs`, D350, D351).
 mod wrong_account;
 
+/// The same question, tested from D351 alone: every paste, and every way a
+/// paste or a copy is made (`view_tests/wrong_account_pastes.rs`).
+mod wrong_account_pastes;
+
 /// Links, spoilers and `details` in thread and event panels
 /// (`view_tests/panel_links.rs`).
 mod panel_links;

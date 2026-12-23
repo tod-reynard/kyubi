@@ -2133,7 +2133,9 @@ impl Workspace {
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), a settings editor's open value field,
     /// the field of the navigator's dialog (D177), the one for a deletion's
-    /// reason (D251), or else the panel's own handle.
+    /// reason (D251), or else the panel's own handle. The question about a
+    /// paste made in one of the panel's fields takes the keys from the field:
+    /// `enter` answers it, and not what the field is for (B476).
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         if self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator)
             && let Some(field) = self.create_focus(cx)
@@ -2141,15 +2143,18 @@ impl Workspace {
             return field;
         }
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        let field = self
-            .new_tabs
-            .filter_handle(panel.raw(), cx)
-            .or_else(|| {
-                self.editors
-                    .get(&panel.raw())
-                    .and_then(|editor| editor.field_handle(cx))
-            })
-            .or_else(|| self.edits.reason_focus(panel.raw(), cx));
+        let field = if self.paste_asking(panel) {
+            None
+        } else {
+            self.new_tabs
+                .filter_handle(panel.raw(), cx)
+                .or_else(|| {
+                    self.editors
+                        .get(&panel.raw())
+                        .and_then(|editor| editor.field_handle(cx))
+                })
+                .or_else(|| self.edits.reason_focus(panel.raw(), cx))
+        };
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -3030,14 +3035,14 @@ impl Workspace {
                     "MarkingAllRead"
                 }
                 PanelKind::View(kind) => kind.key_context(),
-                PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
-                PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
-                    "ThreadPanel deleting"
-                }
                 // The last thing asked answers first: another question or a
                 // dialog of the panel waits behind it.
                 PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
                 PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
+                PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
+                PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
+                    "ThreadPanel deleting"
+                }
                 PanelKind::Timeline(..)
                     if self
                         .timeline_ui

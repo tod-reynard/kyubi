@@ -42,9 +42,14 @@ struct Ask {
     field: Option<FocusHandle>,
 }
 
-/// The window's one question.
+/// The window's one question, and whether its fields take the copies.
 #[derive(Default)]
-pub(super) struct PasteUi(Option<Ask>);
+pub(super) struct PasteUi {
+    ask: Option<Ask>,
+    /// Whether the last `Copy` came to the workspace, which it does only
+    /// where no field had something selected.
+    untaken: bool,
+}
 
 /// The text on the clipboard, if it holds any.
 fn held(cx: &App) -> Option<String> {
@@ -69,20 +74,30 @@ impl Workspace {
 
     /// A field of `panel` is about to copy or cut. The field writes the
     /// clipboard itself, so what it holds once the action is over is noted,
-    /// unless nothing was selected and it holds what it did, or the window's
-    /// text selection was copied instead, whose note says whose it is.
-    pub(super) fn field_copies(&self, panel: PanelId, cx: &mut Context<'_, Self>) {
-        let (before, noted) = (held(cx), paste_check::noted(cx));
+    /// also where it held the same text before: it is a new copy. Not so
+    /// where nothing was selected and the field passed the action on
+    /// ([`Self::copy_untaken`]), or where the window's text selection was
+    /// copied instead, whose note says whose it is.
+    pub(super) fn field_copies(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
+        self.pastes.untaken = false;
+        let noted = paste_check::noted(cx);
+        let workspace = cx.weak_entity();
         let from = self.panel_account(panel).and_then(|a| self.origin(a));
         // Runs once the field has handled the action.
         cx.defer(move |cx| {
-            if paste_check::noted(cx) != noted {
+            let untaken = workspace.read_with(cx, |ws, _| ws.pastes.untaken);
+            if paste_check::noted(cx) != noted || untaken.unwrap_or(true) {
                 return;
             }
-            if let Some(text) = held(cx).filter(|text| before.as_ref() != Some(text)) {
+            if let Some(text) = held(cx) {
                 paste_check::note(&text, from.as_ref(), cx);
             }
         });
+    }
+
+    /// A `Copy` reached the workspace, so no field took it.
+    pub(super) fn copy_untaken(&mut self) {
+        self.pastes.untaken = true;
     }
 
     /// A field of `panel` is about to paste: asks first where the core says
@@ -107,7 +122,7 @@ impl Workspace {
             return;
         };
         cx.stop_propagation();
-        self.pastes.0 = Some(Ask {
+        self.pastes.ask = Some(Ask {
             panel: panel.raw(),
             kind,
             asked,
@@ -123,19 +138,19 @@ impl Workspace {
     /// Whether `panel` asks about a paste.
     pub(super) fn paste_asking(&self, panel: PanelId) -> bool {
         self.pastes
-            .0
+            .ask
             .as_ref()
             .is_some_and(|ask| ask.panel == panel.raw() && ask.kind == self.panel_kind(panel))
     }
 
     /// Drops a question whose panel is gone or shows something else.
     pub(super) fn keep_paste(&mut self, live: &[PanelId]) {
-        if let Some(ask) = &self.pastes.0
+        if let Some(ask) = &self.pastes.ask
             && !live
                 .iter()
                 .any(|p| p.raw() == ask.panel && self.panel_kind(*p) == ask.kind)
         {
-            self.pastes.0 = None;
+            self.pastes.ask = None;
         }
     }
 
@@ -146,7 +161,7 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
-        self.pastes.0.take()
+        self.pastes.ask.take()
     }
 
     /// `paste::Confirm`: pastes in the field the question came from, and the
@@ -186,7 +201,7 @@ impl Workspace {
     pub(super) fn paste_question(&self, reader: Reader, panel: PanelId) -> Option<String> {
         let ask = self
             .pastes
-            .0
+            .ask
             .as_ref()
             .filter(|_| self.paste_asking(panel))?;
         let into = self.accounts.get(self.panel_account(panel)?)?;
@@ -203,7 +218,7 @@ impl Workspace {
     /// accessibility IDs.
     pub(super) fn render_paste_ask(&self, view: &str, panel: PanelId) -> Option<AnyElement> {
         let p = panel.raw();
-        let ask = self.pastes.0.as_ref()?;
+        let ask = self.pastes.ask.as_ref()?;
         let text = Text {
             label: self.paste_question(Reader::Tree, panel)?,
             drawn: self.paste_question(Reader::Eye, panel)?,
@@ -228,6 +243,6 @@ impl Workspace {
 impl PasteUi {
     /// The panel that asks, for the workspace walk's check that it is live.
     pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
-        vec![("PasteUi", self.0.iter().map(|ask| ask.panel).collect())]
+        vec![("PasteUi", self.ask.iter().map(|ask| ask.panel).collect())]
     }
 }

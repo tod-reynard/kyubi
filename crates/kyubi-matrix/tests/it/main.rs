@@ -105,6 +105,12 @@ mod previews;
 mod quiet;
 #[path = "../read_only.rs"]
 mod read_only;
+#[path = "../read_only_acts.rs"]
+mod read_only_acts;
+#[path = "../read_only_requests.rs"]
+mod read_only_requests;
+#[path = "../read_only_rig.rs"]
+mod read_only_rig;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipts.rs"]

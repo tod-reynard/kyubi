@@ -230,6 +230,7 @@ impl Workspace {
     /// text, or the selected message where the keys act on messages. The
     /// window's own copy does not say whether the clipboard took it.
     pub(super) fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.copy_untaken();
         let text = selected_text(window, cx);
         let panel = self.layout.focused_panel();
         let on_messages = self.selection_shown(panel.raw())
