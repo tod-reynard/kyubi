@@ -887,6 +887,38 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "network.default_policy": {
+      "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+      "type": "string",
+      "enum": [
+        "direct",
+        "tor",
+        "tor-external",
+        "proxy"
+      ],
+      "enumDescriptions": [
+        "Directly: the servers see this computer's IP address.",
+        "Through the Tor client that comes with kyubi.",
+        "Through a Tor client you run yourself.",
+        "Through a SOCKS5 or HTTP proxy."
+      ],
+      "markdownEnumDescriptions": [
+        "Directly: the servers see this computer's IP address.",
+        "Through the Tor client that comes with kyubi.",
+        "Through a Tor client you run yourself.",
+        "Through a SOCKS5 or HTTP proxy."
+      ],
+      "title": "Connection of new accounts",
+      "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+      "default": "direct",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "network.direct.ipv4_only": {
       "type": "boolean",
       "title": "Connect over IPv4 only",
@@ -2901,6 +2933,38 @@ expression: s
     "network": {
       "type": "object",
       "properties": {
+        "default_policy": {
+          "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+          "type": "string",
+          "enum": [
+            "direct",
+            "tor",
+            "tor-external",
+            "proxy"
+          ],
+          "enumDescriptions": [
+            "Directly: the servers see this computer's IP address.",
+            "Through the Tor client that comes with kyubi.",
+            "Through a Tor client you run yourself.",
+            "Through a SOCKS5 or HTTP proxy."
+          ],
+          "markdownEnumDescriptions": [
+            "Directly: the servers see this computer's IP address.",
+            "Through the Tor client that comes with kyubi.",
+            "Through a Tor client you run yourself.",
+            "Through a SOCKS5 or HTTP proxy."
+          ],
+          "title": "Connection of new accounts",
+          "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
+          "default": "direct",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
         "direct.ipv4_only": {
           "type": "boolean",
           "title": "Connect over IPv4 only",

@@ -34,7 +34,7 @@ use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
-use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
+use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
@@ -60,6 +60,7 @@ use crate::which_key::WhichKey;
 
 mod account_manager;
 mod add_account;
+mod add_account_view;
 pub use add_account::AddSnap;
 #[cfg(test)]
 mod add_account_tests;
@@ -896,10 +897,11 @@ impl Workspace {
     }
 
     /// The idle signal's inputs: how many operations the UI waits on are in
-    /// flight (logins here, and each actor's sends and timeline opens), and
+    /// flight (logins here, but for one that waits for the user in the
+    /// browser, and each actor's sends and timeline opens), and
     /// the data revision, which every account event bumps.
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
-        let busy = self.pending_logins
+        let busy = self.pending_logins.saturating_sub(self.adding.waiting())
             + self.pending_recoveries
             + self.verification.pending()
             + self.members.pending()
@@ -958,98 +960,22 @@ impl Workspace {
         .detach();
     }
 
-    /// Runs a password login through the account manager `kyubi` installed,
-    /// then mirrors the new account and drains its events. `form` is the
-    /// account manager's form that asked, which hears how it went; the
-    /// answer is whether the login runs.
-    fn log_in(
+    /// `account_manager::AddPassword`: a password login of a `direct`
+    /// account of this window's profile, with no form to tell.
+    fn log_in_with_password(
         &mut self,
         login: &accounts::AddPassword,
-        form: Option<add_account::FormRef>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> bool {
-        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
-            self.status = Some("Refused: no account manager in this build".into());
-            cx.notify();
-            return false;
-        };
-        // The manager was given the setting when kyubi started; it may have
-        // been turned on since.
-        if require_tor::profile_requires_tor(self.window_profile(), cx) {
-            manager.require_tor(self.window_profile());
-        }
-        let reply = manager.add_password(PasswordLogin {
+    ) {
+        let login = PasswordLogin {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
             password: login.password.clone(),
             profile: self.window_profile().to_owned(),
-        });
-        self.pending_logins += 1;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = reply.await;
-            let started = this.update_in(cx, |this, window, cx| {
-                this.pending_logins = this.pending_logins.saturating_sub(1);
-                this.data_revision += 1;
-                cx.notify();
-                match result {
-                    Ok(Ok(started)) => {
-                        this.status = None;
-                        let index = this.account_started(
-                            AccountStart {
-                                acct: started.acct,
-                                user_id: started.user_id,
-                                handle: Arc::new(started.handle),
-                                added: started.added,
-                                profile: started.profile,
-                                homeserver: started.homeserver,
-                                network: started.network,
-                                state: AccountState::Starting,
-                            },
-                            cx,
-                        );
-                        if let Some(form) = form {
-                            this.account_added(form, index, window, cx);
-                        }
-                        Some((index, started.events))
-                    }
-                    Ok(Err(e)) => {
-                        let failure = e.failure();
-                        if let Some(form) = form {
-                            this.account_not_added(form, failure, window, cx);
-                        }
-                        this.status = Some(StatusLine::failed(match failure {
-                            AddFailure::OtherUser | AddFailure::OtherUserSignedIn => {
-                                "Login refused: the homeserver logged in another user than the \
-                                 one entered"
-                                    .to_owned()
-                            }
-                            AddFailure::SignedIn => {
-                                "The homeserver accepted the login, but the account could not be \
-                                 set up here"
-                                    .to_owned()
-                            }
-                            _ => format!("Login failed: {e}"),
-                        }));
-                        None
-                    }
-                    Err(_) => {
-                        if let Some(form) = form {
-                            this.account_not_added(form, AddFailure::Unclear, window, cx);
-                        }
-                        this.status = Some(StatusLine::failed("Login failed: the task ended"));
-                        None
-                    }
-                }
-            });
-            let Ok(Some((index, events))) = started else {
-                return;
-            };
-            drain_events(&this, cx, index, events).await;
-        })
-        .detach();
-        true
+        };
+        // Nobody holds the login: it goes on to its end.
+        let _runs = self.log_in(login.into(), None, window, cx);
     }
 
     /// Lists the registry's accounts once, when the main window opens: the
@@ -1074,6 +1000,7 @@ impl Workspace {
         let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
             return;
         };
+        self.watch_tor(&manager, cx);
         let listing = manager.restore_listing();
         // Read beside the listing, unless read already, so the window's
         // layout is restored in the turn the accounts are known (D110).
@@ -2730,6 +2657,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) if self.renaming(panel.raw()) => {
                     "AccountManager renaming"
                 }
+                PanelKind::View(ViewKind::AccountManager) if self.login_page_shown(panel.raw()) => {
+                    "AccountManager adding login_page"
+                }
                 PanelKind::View(ViewKind::AccountManager) if self.adding_account(panel.raw()) => {
                     "AccountManager adding"
                 }
@@ -2887,7 +2817,7 @@ impl Workspace {
                     body.child(self.render_navigator(panel, cx))
                 }
                 PanelKind::View(ViewKind::AccountManager) => {
-                    body.child(self.render_account_manager(panel))
+                    body.child(self.render_account_manager(panel, cx))
                 }
                 PanelKind::View(ViewKind::NewTab) => body.child(self.render_new_tab(panel, cx)),
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
@@ -3055,7 +2985,7 @@ impl Workspace {
     }
 
     /// The account manager: each account with its name and state.
-    fn render_account_manager(&self, panel: PanelId) -> AnyElement {
+    fn render_account_manager(&self, panel: PanelId, cx: &gpui::App) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
         let selected = self.manager_selection(p);
@@ -3138,7 +3068,7 @@ impl Workspace {
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
             .when(!adding, |d| d.child(add))
-            .children(self.render_add_form(p))
+            .children(self.render_add_form(p, cx))
             .children(self.render_rename_dialog(p))
             .children(self.render_removal_dialog(p));
         scrolled(
@@ -3530,13 +3460,53 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &add_account::actions::NextConnection, w, cx| {
+                    this.add_step(add_account::AddAct::NextConnection, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &add_account::actions::Submit, w, cx| {
                     this.add_step(add_account::AddAct::Submit, w, cx);
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &add_account::actions::SubmitBrowser, w, cx| {
+                    this.add_step(add_account::AddAct::SubmitBrowser, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::UseOAuth, w, cx| {
+                    this.add_step(add_account::AddAct::UseOAuth, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::OpenPage, w, cx| {
+                    this.add_step(add_account::AddAct::OpenPage, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::CopyPage, w, cx| {
+                    this.add_step(add_account::AddAct::CopyPage, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::Answer, w, cx| {
+                    this.add_step(add_account::AddAct::Answer, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &add_account::actions::Cancel, w, cx| {
                     this.add_step(add_account::AddAct::Cancel, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &add_account::actions::UseConnection, w, cx| {
+                    this.add_step(add_account::AddAct::Connect(a.connection), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::Restart, _, cx| {
+                    this.restart_tor(cx);
                 }),
             )
             .on_action(
@@ -3826,7 +3796,7 @@ impl Render for Workspace {
                 this.zoom_by(ZoomStep::Reset, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::AddPassword, w, cx| {
-                let _runs = this.log_in(a, None, w, cx);
+                this.log_in_with_password(a, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::Recover, _, cx| {
                 this.recover(a, cx);

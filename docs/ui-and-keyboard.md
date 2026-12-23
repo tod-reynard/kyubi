@@ -1537,9 +1537,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   `Navigation` between `Panel` and its view's context. Key-context
   values never carry identifiers (no MXIDs, room IDs or `acct-id`s),
   because they show up in debugging tools and logs.
+
 - **Every view works in every region** (D17). A view lays itself out for
   its panel's size, not for its region: a timeline in a 28 em dock wraps
   as it would in a narrow centre group.
+
 - **Room entries across accounts.** Kyubi browses rooms with the
   navigator ([D38](architecture.md#decision-records)): an account rail,
   space tabs and a room tree. In its all-accounts view a room that two
@@ -1550,6 +1552,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   RL-3 in [verification.md](verification.md#14-room-list)). Every
   binding on an entry acts through that entry's own account, and no
   binding acts through several accounts at once (D11).
+
 - **What navigation panels open.** Every navigation panel opens through
   the rules in [Where an open lands](#where-an-open-lands), so `p`, `v`
   and `s` work in each. Opening a member opens the direct-message room
@@ -1560,6 +1563,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   Opening a notification opens its room at the event. Opening an entry
   in the account list selects it as a filter instead
   ([Navigation panels](#navigation-panels)).
+
 - **Device names in the account manager.** Logins send no device name,
   and no default name says kyubi
   ([D23](architecture.md#decision-records), decided). Where an OAuth
@@ -1587,31 +1591,58 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   name shows an `Alert` (`.rename.flagged`) that says what it holds. The
   account's own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
+
 - **Adding an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)).
-  *Built, 2026-12-17:* the navigator's `+`, its button while there is no
-  account, and `a` in the account manager (`account_manager::Add`) open
-  a form (`kyubi.panel.account_manager.<p>.add`), and the panel's
-  context then says `adding`. Opening the account manager opens it too
-  while there is no account. It has a field for the username, which is
-  the whole user ID (`@name:example.org`), and a masked one for the
-  password, says that the account will connect directly, and sends
-  nothing before `add_account::Submit`. The homeserver is found from the
-  user ID. A field for its address appears on request (`alt-h`,
-  `add_account::ToggleHomeserver`, or its button), and by itself after a
-  login that found no server. The password leaves its field as the login
-  starts. A login that adds no account is told in the form in an `Alert`
-  (`.add.problem`), with the username and the address kept; one that
-  does closes the form, and the navigator browses the account. A server
-  that signs in another user than the one typed adds no account
-  ([D96](architecture.md#decision-records)). The form says whether the
-  server had accepted a login that failed, since the server then holds a
-  device and another try adds one more. A login that is out cannot be
-  stopped; when its form or panel is closed it goes on, any open form
-  says that another login is running, and its outcome is told in the
-  status line and never in a later form. No field's value is in the
-  accessibility tree, and the snapshot gives lengths (protocol 26:
-  `user_chars`, and `homeserver_chars` while the address has a field).
+  *Built, 2026-12-17, and with a choice of connection and the browser
+  since 2026-12-22 ([D310, D311](architecture.md#decision-records)):*
+  the navigator's `+`, its button while there is no account, and `a` in
+  the account manager (`account_manager::Add`) open a form
+  (`kyubi.panel.account_manager.<p>.add`), and the panel's context then
+  says `adding`. Opening the account manager opens it too while there is
+  no account.
+  - *Fields.* The username, which is the whole user ID
+    (`@name:example.org`), and a masked password. The homeserver is
+    found from the user ID. A field for its address appears on request
+    (`alt-h`, `add_account::ToggleHomeserver`, or its button), and by
+    itself after a login that found no server.
+  - *Connection.* One button for each policy the account may have
+    (`.add.connection.<policy>`): "Direct", "Tor", "Your own Tor" and
+    "Proxy", with a sentence on what the chosen one shows to whom, a
+    field for the address where it needs one, and the core's warnings
+    about that address (AA-9). `alt-c` takes the next one. The first
+    choice is `network.default_policy`'s.
+  - *Logging in.* "Log in" with the password, or "Log in with the
+    browser" (`alt-b`, `add_account::SubmitBrowser`), which needs only
+    the server. Where the server's browser login is OAuth, the form asks
+    first, says that it marks the user as one of the few who run Kyubi,
+    and "Use OAuth anyway" (`ctrl-enter`, `add_account::UseOAuth`) goes
+    on.
+  - *The login page.* While the login waits for the browser the context
+    says `login_page` too, and the form shows the page's address with
+    "Copy link" (`alt-l`), "Open in browser" (`alt-o`) where the account
+    may use the system's browser (AA-7), and a field for the address the
+    browser ended at (`enter`, `add_account::Answer`). An address that
+    is no answer to this login is said to be none, and the login goes on
+    waiting.
+  - *Tor.* While a login waits for Tor the form says how far it is, and
+    that it seems blocked where it does. "Restart Tor" (`tor::Restart`)
+    is in the palette once Tor has given up.
+  - *Stopping and failing.* "Cancel" (`escape`) stops a login and undoes
+    what it did. A login that adds no account is told in the form in an
+    `Alert` (`.add.problem`), with everything but the password kept, and
+    so is a device it left on the server, or may have. One that adds an
+    account closes the form, and the navigator browses it. A server that
+    signs in another user than the one typed adds no account
+    ([D96](architecture.md#decision-records)). When the panel is closed,
+    a password login goes on and its outcome is told in the status line;
+    one that waits for the browser stops.
+
+  Nothing is sent before the form is submitted, and the password leaves
+  its field as the login starts. No field's value is in the
+  accessibility tree, and the snapshot gives lengths and the names of
+  states, never the page's address (protocol 47).
+
 - **Removing an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
   *Built, 2026-12-07 (M6 R6-A):* `shift-d` opens the removal dialog for
@@ -1640,12 +1671,14 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   removed, the account's verification panel opens and the account starts
   setting up recovery there, as `verification::SetUpRecovery` does; the
   user runs the removal again afterwards, and its facts are read again.
+
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
   opens a confirmation dialog that says the homeserver will learn the
   client's name ([D23](architecture.md#decision-records), decided). The
   settings editor also shows that note beside the setting (proposed).
+
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
   take GPUI focus and restore it on close, and they never change the
   workspace's `focus` field ([Focus rules](#focus-rules)).
@@ -2301,11 +2334,11 @@ confirmation for security-ordered settings are not built (TODO.md).
 #### AccountManager
 
 Context `AccountManager`, with `renaming` while its device-rename dialog
-is open, `removing` while its removal dialog is and `adding` while its
-form for a new account is
-([Device names in the account manager](#views)). *Built, 2026-12-07:*
-the list, the rename dialog and the removal dialog; the form,
-2026-12-17.
+is open, `removing` while its removal dialog is, `adding` while its form
+for a new account is, and `login_page` too while that waits for the
+browser ([Device names in the account manager](#views)).
+*Built, 2026-12-07:* the list, the rename dialog and the removal dialog;
+the form, 2026-12-17.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2313,7 +2346,12 @@ the list, the rename dialog and the removal dialog; the form,
 | `a` | add an account (`account_manager::Add`): opens the form | yes |
 | `tab` / `shift-tab` in the form | next / previous field (`add_account::NextField`, `PrevField`) | |
 | `alt-h` in the form | show or hide the field for the homeserver's address (`add_account::ToggleHomeserver`) | |
-| `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / close the form (`add_account::Cancel`) | |
+| `alt-c` in the form | the next connection (`add_account::NextConnection`); `add_account::UseConnection {connection}` takes one by name | |
+| `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / stop a login, and with none close the form (`add_account::Cancel`) | |
+| `alt-b` in the form | log in with the browser (`add_account::SubmitBrowser`) | |
+| `ctrl-enter` in the form | go on with OAuth after the form asked (`add_account::UseOAuth`) | |
+| `alt-o` / `alt-l` with the login page | open the page in the system's browser, where the account may (`add_account::OpenPage`) / copy its address (`add_account::CopyPage`) | |
+| `enter` / `escape` with the login page | hand kyubi the address the browser ended at (`add_account::Answer`) / stop the login (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
@@ -5519,9 +5557,6 @@ Not built yet (TODO.md, Accessibility):
   publishes no value and writes no text runs; since 2026-12-13 the GUI
   tier opens it in a live window with text typed into it (not yet run).
   Login still takes its password as action arguments;
-- a source for the announcer's Tor-loss event: the window tells the
-  announcer of a loss (2026-12-22), and nothing reports a bridge down at
-  run time yet, because the app does not start the `kyubi-tor` helper;
 - a run of the GUI tier's contract checks with each view open that has
   selectable elements (built 2026-12-13): the thread panel, the thread
   list, the space browser and its leave question, the members view and
