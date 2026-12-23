@@ -106,15 +106,19 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]). For the sidebar of a
-//! timeline panel: whether its room's members or threads are drawn, beside the
-//! messages or over them, and what the lists' buttons and keys leave of it
-//! ([`room_sidebar`]). For image packs: which are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! and whom a word or a pattern names ([`command`]). For reading a room: at
+//! which message it opens and how long that one is looked for, where the line
+//! over the new ones stands, when its panel may count as showing the newest,
+//! and what the buttons over the messages show and lead to ([`reading`]). For
+//! the sidebar of a timeline panel: whether its room's members or threads are
+//! drawn, beside the messages or over them, and what the lists' buttons and
+//! keys leave of it ([`room_sidebar`]). For image packs: which are listed and
+//! in which order, what an image of one is for, what a custom emoji is called,
+//! and when a room's packs are asked for again ([`image_packs`]). For the
+//! command palette: which commands it lists for what is typed, and in which
+//! order ([`command_search`]). For the reactions to a message: which keys are
+//! shown as one, who is counted for it, and what a press on one does
+//! ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -265,6 +269,8 @@ pub mod quiet;
 pub mod reactions;
 
 pub mod readers;
+
+pub mod reading;
 
 pub mod received;
 
