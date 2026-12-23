@@ -19,7 +19,8 @@
 //! sends. None of them reads the draft's text.
 //!
 //! The composer passes the draft's bytes to [`split_draft`] before it sends
-//! anything (D15):
+//! a new message (D15); while an edit is open a leading slash is text, and
+//! [`submit_edit`](crate::message_edit::submit_edit) decides instead (D250):
 //!
 //! - a text that does not start with a slash is a message, sent as it is;
 //! - a text that starts with two slashes is a message too, sent literally

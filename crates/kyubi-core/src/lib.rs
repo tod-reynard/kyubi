@@ -69,7 +69,11 @@
 //! leaving it warns of ([`membership`]). Against acting as the wrong account:
 //! what an account may do where it is read-only, and when a paste asks first
 //! ([`wrong_account`]). For the quick switcher and the new-tab panel: which
-//! places a query lists, and in which order ([`switcher`]).
+//! places a query lists, and in which order ([`switcher`]). For editing and
+//! deleting messages: which message may be edited, from which text, what
+//! becomes of the draft it puts aside, and what may be deleted; what holds back
+//! a room's sends; and what of a message is forwarded, and what becomes of it
+//! in the room it is forwarded to ([`message_edit`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -156,6 +160,8 @@ pub mod logs;
 pub mod members;
 
 pub mod message_search;
+
+pub mod message_edit;
 
 pub mod membership;
 

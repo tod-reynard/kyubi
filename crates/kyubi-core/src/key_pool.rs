@@ -45,7 +45,8 @@
 //!   given both accounts' `encryption.receive_from` and the verification
 //!   state the decrypting account reports (KS-22, KS-23);
 //! - [`needs_confirmation`] before an action on a row: a reply, a quote, a
-//!   reaction, a forward, a pin, an unpin or a report (KS-24, D56);
+//!   reaction, a forward, a pin, an unpin, a report or a deletion (KS-24,
+//!   D56, D250);
 //! - [`asks_first`] for the same, with what reading the room's
 //!   `key_pool.confirm` gave: under a value read as `allow` no action asks
 //!   (KS-41, D80). It is to take [`needs_confirmation`]'s place at every
@@ -355,8 +356,8 @@ pub closed spec fn spec_show_pooled(
 
 /// KS-24. Whether an action on a row needs the user's confirmation: the row
 /// was decrypted by the pool, and the action is not a read receipt. So a
-/// reply, a quote, a reaction, a forward, a pin, an unpin and a report each
-/// ask first (D46, D56).
+/// reply, a quote, a reaction, a forward, a pin, an unpin, a report and a
+/// deletion each ask first (D46, D56, D250).
 pub closed spec fn spec_needs_confirmation(action: RowAction, row: Provenance) -> bool {
     row is Pooled && !(action is ReadReceipt)
 }
@@ -1496,6 +1497,9 @@ pub enum RowAction {
     /// Reports it, or its sender by it, to the homeserver: the event's ID or
     /// its sender's, and the reason, leave the machine (D56).
     Report,
+    /// Deletes it: its event ID goes into a redaction every member sees
+    /// (D250).
+    Delete,
 }
 
 /// Whose keys decrypted a row.
@@ -3155,18 +3159,21 @@ pub fn show_pooled(requester: ReceiveFrom, decrypter: ReceiveFrom, level: Report
 ///
 /// KS-24: the answer is `true` exactly when the row was decrypted by the pool
 /// and the action is a reply, a quote, a reaction, a forward, a pin, an
-/// unpin or a report (D46, D56). A read receipt never needs it, and no
-/// action on a row the account decrypted itself does. KS-28: no precondition
-/// and no panic.
+/// unpin, a report or a deletion (D46, D56, D250). A read receipt never
+/// needs it, and no action on a row the account decrypted itself does.
+/// KS-28: no precondition and no panic.
 pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
     ensures
         r == spec_needs_confirmation(action, row),
         r <==> row is Pooled && (action is Reply || action is Quote || action is React
-            || action is Forward || action is Pin || action is Unpin || action is Report),
+            || action is Forward || action is Pin || action is Unpin || action is Report
+            || action is Delete),
         action is ReadReceipt ==> !r,
         row is Own ==> !r,
         // D56. A pin, an unpin and a report of a pooled row ask first.
         row is Pooled && (action is Pin || action is Unpin || action is Report) ==> r,
+        // D250. So does a deletion.
+        row is Pooled && action is Delete ==> r,
 {
     match row {
         Provenance::Own => false,
@@ -3177,7 +3184,8 @@ pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
             | RowAction::Forward
             | RowAction::Pin
             | RowAction::Unpin
-            | RowAction::Report => true,
+            | RowAction::Report
+            | RowAction::Delete => true,
             RowAction::ReadReceipt => false,
         },
     }
@@ -3764,10 +3772,11 @@ pub fn reread_targets(
 ///
 /// KS-41 (D80): the answer is `true` exactly when the row was decrypted by
 /// the pool, the action is a reply, a quote, a reaction, a forward, a pin,
-/// an unpin or a report, and the setting was not read as `allow`. Under a
-/// value read as `allow` no action asks, the unpin and the report of the
-/// row's sender included. A read that failed, and a room nothing has been
-/// read for, ask as `ask` does: asking is the safe end of the setting, and a
+/// an unpin, a report or a deletion, and the setting was not read as
+/// `allow`. Under a value read as `allow` no action asks, the unpin and the
+/// report of the row's sender included; a deletion still asks in its own
+/// dialog (D250), without this warning. A read that failed, and a room
+/// nothing has been read for, ask as `ask` does: asking is the safe end of the setting, and a
 /// user who left it at `ask` is not overruled while the value is unknown.
 /// Under every read but `allow` the answer is [`needs_confirmation`]'s. A
 /// read receipt never asks, and no action on a row the account decrypted
@@ -3777,8 +3786,8 @@ pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (
         r == spec_asks_first(action, row, confirm),
         // KS-41. The rule in the terms of its three arguments.
         r <==> row is Pooled && (action is Reply || action is Quote || action is React
-            || action is Forward || action is Pin || action is Unpin || action is Report) && confirm
-            != ConfirmRead::Value(PoolConfirm::Allow),
+            || action is Forward || action is Pin || action is Unpin || action is Report
+            || action is Delete) && confirm != ConfirmRead::Value(PoolConfirm::Allow),
         // KS-41. Under `allow` nothing asks.
         confirm == ConfirmRead::Value(PoolConfirm::Allow) ==> !r,
         // KS-41. `ask`, a failed read and an unread setting ask alike: the
@@ -4553,8 +4562,8 @@ pub proof fn lemma_ks23_safety_order(a: ReceiveFrom, b: ReceiveFrom)
 
 /// KS-24. Confirmation: an action needs it exactly when the row was decrypted
 /// by the pool and the action is a reply, a quote, a reaction, a forward, a
-/// pin, an unpin or a report (D46, D56). A read receipt never needs it, and
-/// no action on an `Own` row does.
+/// pin, an unpin, a report or a deletion (D46, D56, D250). A read receipt
+/// never needs it, and no action on an `Own` row does.
 pub proof fn lemma_ks24_confirmation_only_for_acting_on_a_pooled_row(
     action: RowAction,
     row: Provenance,
@@ -4562,7 +4571,7 @@ pub proof fn lemma_ks24_confirmation_only_for_acting_on_a_pooled_row(
     ensures
         spec_needs_confirmation(action, row) <==> row is Pooled && (action is Reply
             || action is Quote || action is React || action is Forward || action is Pin
-            || action is Unpin || action is Report),
+            || action is Unpin || action is Report || action is Delete),
         !spec_needs_confirmation(RowAction::ReadReceipt, row),
         !spec_needs_confirmation(action, Provenance::Own),
         spec_needs_confirmation(RowAction::Reply, Provenance::Pooled),
@@ -4572,12 +4581,13 @@ pub proof fn lemma_ks24_confirmation_only_for_acting_on_a_pooled_row(
         spec_needs_confirmation(RowAction::Pin, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Unpin, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Report, Provenance::Pooled),
+        spec_needs_confirmation(RowAction::Delete, Provenance::Pooled),
 {
 }
 
-/// KS-41. The setting, in values: under `allow` none of the eight actions
+/// KS-41. The setting, in values: under `allow` none of the nine actions
 /// asks on a pooled row; under `ask`, under a failed read and under an
-/// unread setting each of the seven that KS-24 names asks, and a read
+/// unread setting each of the eight that KS-24 names asks, and a read
 /// receipt does not; and a row of the account's own asks under no read.
 pub proof fn lemma_ks41_cases()
     ensures
@@ -4595,12 +4605,13 @@ pub proof fn lemma_ks41_cases()
             &&& !spec_asks_first(RowAction::Pin, pooled, allow)
             &&& !spec_asks_first(RowAction::Unpin, pooled, allow)
             &&& !spec_asks_first(RowAction::Report, pooled, allow)
+            &&& !spec_asks_first(RowAction::Delete, pooled, allow)
             &&& !spec_asks_first(
                 RowAction::ReadReceipt,
                 pooled,
                 allow,
             )
-            // `ask`: the seven ask.
+            // `ask`: the eight ask.
             &&& spec_asks_first(RowAction::Reply, pooled, ask)
             &&& spec_asks_first(RowAction::Quote, pooled, ask)
             &&& spec_asks_first(RowAction::React, pooled, ask)
@@ -4608,6 +4619,7 @@ pub proof fn lemma_ks41_cases()
             &&& spec_asks_first(RowAction::Pin, pooled, ask)
             &&& spec_asks_first(RowAction::Unpin, pooled, ask)
             &&& spec_asks_first(RowAction::Report, pooled, ask)
+            &&& spec_asks_first(RowAction::Delete, pooled, ask)
             &&& !spec_asks_first(
                 RowAction::ReadReceipt,
                 pooled,
@@ -4617,6 +4629,7 @@ pub proof fn lemma_ks41_cases()
             &&& spec_asks_first(RowAction::Reply, pooled, failed)
             &&& spec_asks_first(RowAction::Unpin, pooled, failed)
             &&& spec_asks_first(RowAction::Report, pooled, failed)
+            &&& spec_asks_first(RowAction::Delete, pooled, failed)
             &&& !spec_asks_first(
                 RowAction::ReadReceipt,
                 pooled,
@@ -4626,6 +4639,7 @@ pub proof fn lemma_ks41_cases()
             &&& spec_asks_first(RowAction::Reply, pooled, unread)
             &&& spec_asks_first(RowAction::Unpin, pooled, unread)
             &&& spec_asks_first(RowAction::Report, pooled, unread)
+            &&& spec_asks_first(RowAction::Delete, pooled, unread)
             &&& !spec_asks_first(
                 RowAction::ReadReceipt,
                 pooled,

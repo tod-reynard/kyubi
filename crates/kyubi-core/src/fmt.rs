@@ -2376,6 +2376,7 @@ debug_variants!(crate::key_pool::RowAction {
     Pin,
     Unpin,
     Report,
+    Delete,
 });
 debug_variants!(crate::key_pool::Provenance { Own, Pooled });
 debug_variants!(crate::key_pool::BackupDownload {
@@ -6390,6 +6391,78 @@ impl fmt::Debug for crate::quiet::Outlook {
             Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
             Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
             Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+// Editing and deleting messages (ME-1 to ME-12). The draft an edit puts aside
+// is the user's text: that there is one is printed, never the draft.
+debug_variants!(crate::message_edit::MessageKind {
+    Text,
+    Emote,
+    Media,
+    Other,
+});
+debug_variants!(crate::message_edit::Standing {
+    Held,
+    Sending,
+    Failed,
+});
+debug_variants!(crate::message_edit::EditDraft {
+    Body,
+    Rebuilt,
+    Refused,
+});
+debug_variants!(crate::message_edit::Submit {
+    Leave,
+    AskDelete,
+    Send,
+});
+debug_variants!(crate::message_edit::Deletion {
+    No,
+    Discard,
+    Redact,
+});
+
+// The place is one in the shell's list of requests and names nothing.
+impl fmt::Debug for crate::message_edit::Holding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Request(place) => f.debug_tuple("Request").field(place).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::message_edit::Forwarded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File { caption } => f.debug_struct("File").field("caption", caption).finish(),
+            Self::Text => f.write_str("Text"),
+            Self::Elsewhere => f.write_str("Elsewhere"),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+debug_variants!(crate::message_edit::Placed {
+    Draft,
+    Review,
+    Editing,
+    Waits,
+    Reviewing,
+    Nothing,
+});
+
+impl<D> fmt::Debug for crate::message_edit::Mode<D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message => f.write_str("Message"),
+            Self::Edit { row, held: _ } => f
+                .debug_struct("Edit")
+                .field("row", row)
+                .finish_non_exhaustive(),
         }
     }
 }
