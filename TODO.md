@@ -2358,26 +2358,12 @@ What M6 built is under Done. What is left of the rules in
       account" fails again at the sign-out (the token is revoked, or the
       actor stopped), and only "Forget locally" finishes it; the dialog
       does not say so ([Q210](docs/open-questions.md#for-the-user));
-    - an account whose actor fails to start loses its registry entry
-      again (`Manager::add`, since 2026-12-07), but its store key,
-      session and directories stay, as do those of a process that died
-      in a removal. A failed login leaves the same behind (found
-      2026-12-13): `Manager::add` creates the store key before the login
-      and the onboarding client opens the account's stores, and a
-      refused login deletes neither. Not built (M6 task 9B): §20's
-      `Removals` hands out a ticket only from `begin`, which the shell
-      asks when the user confirms the dialog, and the shell deletes
-      nothing of an account without a ticket, so the add cannot borrow a
-      "Forget locally" run; a user's removal running at the time would
-      also answer `Busy`. For the verus-specifier: a decision for what
-      an add that failed leaves, whose inputs are how far the add got
-      (the store key created, the stores opened, the session written,
-      the registry entry written, the actor started or not) and whether
-      a removal runs, and whose wanted properties are that everything
-      the add created for its new `acct-id` is deleted, the secrets
-      first and the registry entry last as in ST-14, nothing of any
-      other account, and a failed step leaves the rest for the orphan
-      check of the next start (§20, Not proved);
+    - a process that dies while it adds or removes an account leaves the
+      account's store key, session and directories without a registry
+      entry, and nothing looks for them at the next start (§20, Not
+      proved). An add that is refused, fails or is stopped undoes what
+      it made since D310 (AA-1 to AA-11;
+      `a_refused_add_leaves_nothing_and_an_accepted_one_is_kept`);
   - for the owner: the readings of
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in. An answer that
