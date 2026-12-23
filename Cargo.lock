@@ -5111,6 +5111,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "html5ever 0.39.0",
+ "image",
  "insta",
  "keyring-core",
  "kyubi-core",

@@ -164,6 +164,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "leave",
         Class::RoomLeave,
     ),
+    (
+        "crates/kyubi-platform/src/session/windows.rs",
+        "sleep_waits_for_the_hold",
+        Class::BlockingSleep,
+    ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
 ];
 
@@ -200,6 +205,102 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
     ("lookup_host", &[]),
     ("to_socket_addrs", &[]),
 ];
+
+/// Text that makes, writes or names a file, wherever the standard library
+/// or a crate of ours offers it.
+const WRITES: &[&str] = &[
+    "File::create",
+    "File::options",
+    "OpenOptions::new",
+    "fs::write(",
+    "fs::copy(",
+    "fs::hard_link(",
+    "tokio::fs",
+    "temp_dir(",
+    "tempfile",
+    "CreateFileW",
+    "memfd_create",
+    "get_media_file",
+];
+
+/// Every file outside the tests that holds one of [`WRITES`], with what it
+/// writes. Nothing of received media is among it but what the user saves
+/// (D637, D841). A new writer goes on this list and into rust.md's Files
+/// kyubi writes, where a reviewer sees it.
+const WRITERS: &[(&str, &str)] = &[
+    (
+        "crates/kyubi-automation/src/lib.rs",
+        "a development build's automation socket and the file that names it",
+    ),
+    ("crates/kyubi-ctl/src/main.rs", "development tool"),
+    ("crates/kyubi-ctl/src/peer.rs", "development tool"),
+    ("crates/kyubi-ctl/src/session.rs", "development tool"),
+    ("crates/kyubi-e2e-peer/src/fixture.rs", "development tool"),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "development tool"),
+    (
+        "crates/kyubi-matrix/src/storage/key_file.rs",
+        "the lock beside the key file, which stays empty",
+    ),
+    (
+        "crates/kyubi-matrix/src/storage/key_move.rs",
+        "an empty file that says keys are still to be deleted",
+    ),
+    (
+        "crates/kyubi-matrix/src/storage/log_stream.rs",
+        "the log, encrypted; as plain lines in a development build alone",
+    ),
+    (
+        "crates/kyubi-matrix/src/storage/sealed.rs",
+        "sealed files: the registry, sessions, keys and window layouts",
+    ),
+    (
+        "crates/kyubi-platform/src/received.rs",
+        "a received file the user saves, and its mark",
+    ),
+    (
+        "crates/kyubi-platform/src/windows.rs",
+        "the null device, as a child's output",
+    ),
+    (
+        "crates/kyubi-settings/src/schema.rs",
+        "the settings' schemas",
+    ),
+    ("crates/kyubi-settings/src/write.rs", "the settings files"),
+    (
+        "crates/kyubi-sqlite/src/sealing.rs",
+        "a database's encrypted copy while it is moved, and its locks",
+    ),
+];
+
+/// `text` without its last module where that holds tests alone, and without
+/// comments.
+fn shipping_code(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let tests = lines.iter().enumerate().position(|(at, line)| {
+        *line == "#[cfg(test)]"
+            && lines
+                .iter()
+                .skip(at + 1)
+                .find(|line| !line.starts_with("#["))
+                .is_some_and(|line| line.contains("mod ") && line.ends_with('{'))
+    });
+    lines
+        .into_iter()
+        .take(tests.unwrap_or(usize::MAX))
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Whether `path` is compiled for tests alone.
+fn is_for_tests(path: &str) -> bool {
+    path.contains("/tests/")
+        || path.contains("_tests/")
+        || path.contains("/benches/")
+        || path.ends_with("/tests.rs")
+        || path.ends_with("_tests.rs")
+        || path.ends_with("/build.rs")
+}
 
 /// Every `.rs` file of both workspaces, relative to the root with `/`.
 /// The lint canary, which must break the rules, and build output are left
@@ -347,6 +448,29 @@ fn constructors_appear_only_at_sanctioned_sites() {
         stray.is_empty(),
         "client constructors or sockets outside the sanctioned sites: {stray:#?}"
     );
+}
+
+/// A place that writes a file is known by name, so that no picture, preview
+/// or avatar comes to be on disk in the clear by a new one (D637, D841).
+#[test]
+fn every_place_that_writes_a_file_is_listed() {
+    let found: BTreeSet<String> = sources()
+        .into_iter()
+        .filter(|(path, _)| !is_for_tests(path))
+        .filter(|(_, text)| {
+            let code = shipping_code(text);
+            WRITES.iter().any(|token| code.contains(token))
+        })
+        .map(|(path, _)| path)
+        .collect();
+    let listed: BTreeSet<String> = WRITERS.iter().map(|(path, _)| (*path).to_owned()).collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    assert!(
+        unlisted.is_empty(),
+        "files that write files and are not listed: {unlisted:#?}"
+    );
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(gone.is_empty(), "listed, and write nothing: {gone:#?}");
 }
 
 /// The request that leaves a room is written in one shipping file only,
