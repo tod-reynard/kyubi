@@ -3448,7 +3448,9 @@ blocked and has *Unblock* in the button's place, which asks the same
 way; a line under it names the other accounts that block it, those that
 first have to ask for the device, and those that could not block it,
 with the reason. An act goes on when the view closes; what fails then is
-said in the status line. The user's own devices have no button.
+said in the status line. The user's own devices cannot be blocked. One
+that was, while the account it belongs to was locked or had not joined
+the profile, has *Unblock*.
 
 | Keys | Action |
 |---|---|

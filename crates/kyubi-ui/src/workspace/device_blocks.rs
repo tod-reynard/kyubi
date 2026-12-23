@@ -475,9 +475,6 @@ impl Workspace {
         details: &PersonDetails,
         device: &DeviceOf,
     ) -> Vec<(Text, Vec<usize>)> {
-        if self.block_act(details, device).is_none() {
-            return Vec::new();
-        }
         let mut notes = Vec::new();
         let blocks = self.blocked_by(whom, details, device);
         let by: Vec<usize> = (0..blocks.len())

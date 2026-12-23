@@ -59312,3 +59312,46 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   blocked without a button rests on the shell: the panel's account
   always knows its own user, so kyubi cannot have set such a block. The
   core does not prove it.
+
+### 2026-12-23, Person panel (a block on a device of the user's own), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-30 as
+  amended and frozen at `6cbb082c3`, unchanged: `block_button` meets
+  every clause. The specification's entry is the one before this.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit, `claude-fable-5-2`, as the
+  verus-auditor (D89); the body, `claude-opus-5-6`, by the session that
+  wrote D444 (Claude Code harness, cloud container), not by the
+  verus-prover, since it is three lines in another order and needs no
+  proof.
+
+- **Size**: the body of one exec function. No proof line.
+
+- **Effort**: verified on the first run, the module alone with the
+  release's `verus` binary: 138 verified, 0 errors. The crate whole with
+  `--no-cheating` runs on CI.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Spec review**: the auditor found the amendment to settle B388's case
+  and to leave nothing open, and named two things. (1) Where only
+  another account of the profile blocks a device of the user's own, the
+  panel's account has no button, though D444 said that no block is out
+  of reach. D444 now says that the panel of the account that set the
+  block has the button, and the other panels name that account, which
+  they did not. (2) That no block is set for an account on a device of
+  its own user rests on the shell, which was written nowhere. It is now
+  among what the shell supplies. The frozen text stayed as it was.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved", and
+  the independent mutation pass (D84).

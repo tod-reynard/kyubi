@@ -9577,7 +9577,11 @@ D440's *No blocking of single devices yet*.
   an account may say it while the question stands. An account that is
   locked or paused may not have said who it is, and one can join the
   profile later, so such a block can come to be. It is shown like any
-  other and has the button that lifts it.
+  other, and the panel of each account that set one has the button that
+  lifts it. The panel of an account that does not block the device names
+  the one that does and has no button, as there is nothing it could set
+  for itself. An account never blocks a device of its own user, since it
+  says who it is together with the rooms it shares.
 - **The panel shows** a blocked device as blocked by its own account
   and, where another account of the profile blocks it, says so.
 - **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1

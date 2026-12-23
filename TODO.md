@@ -1704,13 +1704,11 @@ What M6 built is under Done. What is left of the rules in
       same day; the verus-prover proved the bodies and every lemma that
       day (ledger entry "Person panel (blocking one device), verified").
       The shell's side landed with it. PV-30 was amended and frozen
-      again after that proof ([B388](docs/bug-ledger.md#entries); ledger
-      entry "Person panel (a block on a device of the user's own), not
-      verified"). Left: the body of `block_button`, which fails its new
-      contract; the audit of that amendment
-      ([D89](docs/architecture.md#decision-records)); the owner's
-      reading of the top-level statements (the component is on the
-      high-stakes list); and the independent mutation pass
+      again after that proof ([B388](docs/bug-ledger.md#entries)),
+      audited and proved the same day (ledger entry "Person panel (a
+      block on a device of the user's own), verified"). Left: the
+      owner's reading of the top-level statements (the component is on
+      the high-stakes list); and the independent mutation pass
       ([D84](docs/architecture.md#decision-records)), of which the
       prover ran mutants 124 and 129 to 133. Done when all are, and the
       ledger says so.

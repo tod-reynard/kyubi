@@ -19,7 +19,7 @@ use kyubi_matrix::account::device_blocks::{BlockOf, BlockSaid, DeviceRef};
 use kyubi_matrix::account::person::{PersonDetails, PersonEvent, PersonRef, Seen};
 
 use super::super::Workspace;
-use super::super::person::actions as person;
+use super::super::person::{Followed, actions as person};
 use super::person::{Heard, facts, focused, model, said, seen, settle, status, tell};
 use super::shared_rooms::{click, in_rooms, knows, looked, viewed, wait};
 use crate::snapshot::{BlockAskSnap, ModelSnap, PersonDeviceSnap};
@@ -365,8 +365,23 @@ fn an_act_outlives_the_view_and_not_the_account(cx: &mut TestAppContext) {
     assert!(!left, "nobody is there to read of it");
 }
 
+/// The accounts named in each line under Hana's tablet, by place.
+fn named_under(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Vec<usize>> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let read = ws.person.people.iter().find_map(|(whom, held)| match held {
+            Followed::Read(details) => Some((*whom, details)),
+            _ => None,
+        });
+        let (whom, details) = read.expect("somebody is shown");
+        let notes = ws.block_notes(whom, details, &details.devices[0]);
+        notes.into_iter().map(|(_, named)| named).collect()
+    })
+}
+
 /// The user's own devices have no button: neither the account's nor those of
-/// a person who is another account of the profile.
+/// a person who is another account of the profile. An account that blocked one
+/// before that was known is still named.
 #[gpui::test]
 fn the_users_own_devices_have_no_button(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = three(cx, Trust::Unset, [&[], &[]]);
@@ -381,6 +396,10 @@ fn the_users_own_devices_have_no_button(cx: &mut TestAppContext) {
     );
     let (devices, ..) = shown(&workspace, cx);
     assert!(devices.iter().all(|device| device.button.is_none()));
+    assert_eq!(named_under(&workspace, cx), Vec::<Vec<usize>>::new());
+    looked(&workspace, cx, 2, blocking(&["TABLETID"]));
+    assert_eq!(named_under(&workspace, cx), [[2]]);
+    assert_eq!(shown(&workspace, cx).0[0].button, None);
     cx.simulate_keystrokes("] shift-b");
     settle(cx);
     assert_eq!(
