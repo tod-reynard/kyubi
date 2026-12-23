@@ -4043,6 +4043,7 @@ impl fmt::Debug for crate::send::FocusFacts {
             .field("draft_nonempty", &self.draft_nonempty)
             .field("at_tail", &self.at_tail)
             .field("window_active", &self.window_active)
+            .field("covered", &self.covered)
             .finish()
     }
 }

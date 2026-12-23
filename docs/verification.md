@@ -164,7 +164,7 @@ attempt, successful or not, is recorded in
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-13 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)); a value is said to hold a secret exactly when a secret starts anywhere in it, whatever span it lies in (LR-13, [D155](architecture.md#decision-records); specified and proved 2026-12-21) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-12 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
-| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-17 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place; an actor handed another account's receipt permit, or the end of another account's typing notice, sends nothing (SA-16, SA-17, specified and proved 2026-12-22) ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-18 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place; an actor handed another account's receipt permit, or the end of another account's typing notice, sends nothing (SA-16, SA-17, specified and proved 2026-12-22); no read receipt goes out by itself while a dialog, the palette, a menu or the media viewer lies over the panels (SA-18, specified 2026-12-23, not proved yet) ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25, NT-27 to NT-29 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first; a room whose sync was cut short is asked for what was missed, three requests at most, and every event of the answers that the session had not heard of is heard, the oldest first, whatever its date ([D432](architecture.md#decision-records)) |
 | 10 | Notification body as markup | `kyubi-core::notify` | NT-26 | A body written for a desktop that reads it as markup holds no tag and reads back as the body (NT-26, [D321](architecture.md#decision-records), specified and verified 2026-12-22) |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-25 | Every delay stays within its bounds and is fixed by its seed, an explicit multi-account action never puts two accounts in the same instant, and the requests one gesture makes several accounts ask are at least the least gap apart whatever frames they come in and however late the timers end ([D11](architecture.md#decision-records), D332) |
@@ -8701,6 +8701,16 @@ context now names the account's `acct-id` too, and the actor asks
 `receipt_check` before it does anything with a permit and `typing_end`
 before it ends a notice, as it asks `send_check` for a send.
 
+SA-18 was added on 2026-12-23 (ledger entry "Sending-account checks
+(read receipts under an overlay)"), and SA-2 changed with it, for part
+(b) of [Q383](open-questions.md#for-the-user): an overlay leaves the
+workspace's focus as it is, so every message that came under an open
+dialog was marked read. `FocusFacts` has a fifth flag, `covered`.
+Specified by the verus-specifier and frozen; the body of
+`receipt_permit` is as it was and does not read the flag yet, so
+**SA-2 as changed and SA-18 are not proved**, and the shell reports
+`false`.
+
 *Sketch (as verified, with SA-16 and SA-17 as frozen on 2026-12-22):*
 
 ```rust
@@ -8708,7 +8718,8 @@ pub enum ReceiptKind { Read, Typing }
 pub struct PanelContext { pub account: AcctRef, pub acct: AcctId, pub room: u64,
                           pub thread: Option<u64> }
 pub struct FocusFacts { pub panel: Option<PanelContext>, pub composer_focused: bool,
-                        pub draft_nonempty: bool, pub at_tail: bool, pub window_active: bool }
+                        pub draft_nonempty: bool, pub at_tail: bool, pub window_active: bool,
+                        pub covered: bool }                                  // since 2026-12-23
 pub struct ReceiptPermit { context: PanelContext, kind: ReceiptKind, .. }   // token
 
 pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
@@ -8794,12 +8805,13 @@ the actor's interned key. Nothing here holds a Matrix identifier.
 
 `FocusFacts` holds the focused panel's context, or none when no panel
 has focus or its context is not one account and one room (a navigator, a
-view that spans accounts), and four flags: whether that panel's composer
+view that spans accounts), and five flags: whether that panel's composer
 has focus, whether its draft is not empty, whether its timeline is at
-its tail, and whether the window is active. `SendFacts` holds the
-command's `acct-id` and room, for a relation the context of its target
-event, and the account the user's confirmation named when the command
-carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
+its tail, whether the window is active, and whether something lies over
+the panels (SA-18). `SendFacts` holds the command's `acct-id` and room,
+for a relation the context of its target event, and the account the
+user's confirmation named when the command carries one. `ConfirmSend` is
+the resolved `composer.confirm_send`.
 
 **Properties.**
 
@@ -8816,9 +8828,12 @@ carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
   says what a request must name).
 - SA-2. Conditions. A typing permit is returned exactly when that
   panel's composer has focus with a non-empty draft. A read-receipt
-  permit is returned exactly when its timeline is at its tail and the
-  window is active. `spec_condition` states these as ui-and-keyboard.md
-  defines them, over the four flags.
+  permit is returned exactly when its timeline is at its tail, the
+  window is active and, since 2026-12-23, nothing lies over the panels
+  (SA-18). `spec_condition` states these as ui-and-keyboard.md defines
+  them, over the five flags. Until then the last condition was not
+  there; what is refused now was allowed, and nothing the other way
+  round.
 - SA-3. One account. For any focus state, at most one context, and so at
   most one account, can receive a `ReceiptPermit`, whatever the kinds
   asked for.
@@ -8941,6 +8956,15 @@ carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
   when none is. A `TypingStop` comes only from `ReceiptWatch::step` and
   names the account whose notice the watch noted as on, so the account
   that may end a notice is the one that could start it, and no other.
+- SA-18. Nothing covered is marked read by itself (added 2026-12-23).
+  While something lies over the panels, no read receipt is permitted for
+  any context, and `ReceiptWatch::step` hands out no read permit and
+  notes nothing, as while the window is inactive. So a row that comes
+  under a dialog is asked about when the dialog closes, if the panel is
+  at its tail then, and never if the user leaves without looking. The
+  flag changes nothing about typing notices: under it as without it, one
+  is permitted, handed out and ended by the composer's focus and draft
+  alone (SA-2, SA-14).
 
 Readings fixed by proof (2026-12-05, ledger entry "Sending-account
 checks and the room list (the shell's decisions)"), each for the owner
@@ -9009,6 +9033,30 @@ confirm:
 - `NotOwnAccount` comes before `NoneOn`, so a misrouted end is seen as
   one also by an actor with nothing to end.
 
+Readings made on 2026-12-23 for SA-18, for the owner to confirm:
+
+- What lies over the panels is the shell's to report. Meant is what
+  [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules) calls an overlay
+  (the palette, the switcher, hint mode, a dialog, the media viewer) and
+  a menu that has the keys, also where a dialog lies over the focused
+  panel alone. Not meant is what leaves the rows to be read and takes no
+  keys: a tooltip, the buttons at a hovered row, the list that completes
+  a word over the composer.
+- A small dialog that leaves the newest row in view holds the receipt
+  back too. The core knows no sizes, and a receipt that goes out later
+  is the private side.
+- Typing notices need no rule of their own. An overlay takes the
+  keyboard from the composer (`composer_focused` is GPUI's focus, read
+  in `workspace/receipts.rs`), so a notice that is on ends when one
+  opens (SA-14). Where a composer keeps the focus under something, the
+  user is typing in it, and the notice is true.
+- An action that marks a room or a thread read asks for no permit
+  ([Q135](open-questions.md#for-the-user)), so it works from the palette
+  or a menu while they lie over the panels.
+- The other half of part (b), a user who is away from an active window,
+  is not decided here: no fact says so. Parts (a) and (c) of
+  [Q383](open-questions.md#for-the-user) stay open.
+
 *Second statements.* SA-16: `receipt_check`'s clauses in literal terms,
 the one over the focused panel's account included, and
 `lemma_sa16_a_permit_in_the_wrong_hands_sends_nothing`, the finding's
@@ -9016,7 +9064,12 @@ case (one layout name, both accounts' room 7) and the relation that no
 permit is good for two accounts. SA-17: `typing_end`'s three clauses,
 `lemma_sa17_an_end_in_the_wrong_hands_ends_nothing` in values, and
 `lemma_sa17_who_may_start_a_notice_may_end_it`, over two steps of the
-watch.
+watch. SA-2 as changed: `receipt_permit`'s clauses for each kind and
+`lemma_sa2_conditions`. SA-18: `step`'s clause on `covered`,
+`lemma_sa18_covered_is_as_inactive`, which is relational (a covered
+window and an inactive one take the same step, and the flag moves no
+part of a step that is about typing), and
+`lemma_sa18_a_row_that_comes_under_a_dialog`, a run in values.
 
 **When the shell asks** (SA-16, SA-17). The actor asks `receipt_check`
 first of all when a permit arrives, before it reads a setting, and
@@ -9025,32 +9078,34 @@ for and not with one the command carries. It asks once a command; both
 take their token by value.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
-truthfully; that both names in a panel's context are of the account the
-panel shows, which holds when both are read from the one account model
-the panel is drawn from; that the actor asks `receipt_check` and
-`typing_end` with its own `acct-id`; that the actor sends a threaded
-receipt only for the thread its permit names, and reaches the SDK's
-receipt and typing calls from nowhere else; that the actor's send path
-is the only route to matrix-sdk's send queue; membership truth, which
-the room's homeserver reports; forwarding's re-upload through the target
-account's client; that the actor keeps one `SendSession` for its
-lifetime and passes what reading the settings gave as it is; that it
-ends and turns on the typing notice `typing_step` names, in that order;
-that the confirmation dialog names the account; that `kyubi-ui` runs
-`ReceiptWatch::step` after every change of focus, rows, activation or
-draft, with one watch a window, and carries its answer out in order,
-telling the watch when an actor did not take a permit. For SA-15 (asked
-by `kyubi-ui` since 2026-12-07): that a panel asks before it holds a
-send, passes the send it holds as waiting and none once the user has
-answered, keeps the one answered as waiting, shows the reason for the
-one handed back as refused, and never sends that one. The read receipt
-that `threads::MarkRead` sends asks `receipt_public`, over
-`privacy.receipts.public` as `kyubi-ui` reads it, which is not at the
-room's own scope (S-1; `TODO.md`, "A public read receipt is sent where
-the room's settings say not to"). A receipt the user asks for by a
-command (`threads::MarkRead`, the room list's mark-read) needs no
-permit: the owner answered [Q135](open-questions.md#for-the-user) so on
-2026-12-12, since SA-2's conditions are those of automatic sending.
+truthfully, and `covered` whenever something lies over the panels; that
+it runs a step when an overlay opens and when it closes; that both names
+in a panel's context are of the account the panel shows, which holds
+when both are read from the one account model the panel is drawn from;
+that the actor asks `receipt_check` and `typing_end` with its own
+`acct-id`; that the actor sends a threaded receipt only for the thread
+its permit names, and reaches the SDK's receipt and typing calls from
+nowhere else; that the actor's send path is the only route to
+matrix-sdk's send queue; membership truth, which the room's homeserver
+reports; forwarding's re-upload through the target account's client;
+that the actor keeps one `SendSession` for its lifetime and passes what
+reading the settings gave as it is; that it ends and turns on the typing
+notice `typing_step` names, in that order; that the confirmation dialog
+names the account; that `kyubi-ui` runs `ReceiptWatch::step` after every
+change of focus, rows, activation or draft, with one watch a window, and
+carries its answer out in order, telling the watch when an actor did not
+take a permit. For SA-15 (asked by `kyubi-ui` since 2026-12-07): that a
+panel asks before it holds a send, passes the send it holds as waiting
+and none once the user has answered, keeps the one answered as waiting,
+shows the reason for the one handed back as refused, and never sends
+that one. The read receipt that `threads::MarkRead` sends asks
+`receipt_public`, over `privacy.receipts.public` as `kyubi-ui` reads it,
+which is not at the room's own scope (S-1; `TODO.md`, "A public read
+receipt is sent where the room's settings say not to"). A receipt the
+user asks for by a command (`threads::MarkRead`, the room list's
+mark-read) needs no permit: the owner answered
+[Q135](open-questions.md#for-the-user) so on 2026-12-12, since SA-2's
+conditions are those of automatic sending.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34253,7 +34308,7 @@ island lands.
 | Log redactor | `kyubi` (the binary's log setup) | Planned, not built (no such test in `crates/` on 2026-12-15; `logs.rs` holds a few unit tests): a corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars. For LR-9 (where an opaque ID's span ends; `logs/opaque_span_tests.rs`, 2026-12-14, by neither Verus role): values with a `!` or a `$` before a space, each control byte, the end of the value and a letter, opaque IDs of every length to 300 bytes, and 2,000 random values, each against spans worked out with the standard library's searches, and the answer's `failed! retrying in 5s` kept, also through the layer's redactor; they fail on the frozen spec's `find` and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q266](open-questions.md#for-the-user) is answered: room IDs with a domain whose localpart holds a space, bytes from `0x80` up and punctuation in a span ([TODO.md](../TODO.md)). For LR-10 to LR-12 (no match is cut, encoded aliases, `Authorization` spellings; `logs/whole_match_tests.rs`, 2026-12-23, by neither Verus role): the audit's inputs, every byte ruma writes raw in an encoded alias, the header's spellings, and short and long values put together from pieces, each against the matches of every kind but known names, worked out from the grammars at each position. For LR-13 (whether a value holds a secret; specified 2026-12-21): planned with the log table's order in `crates/kyubi-ui/src/log_order_tests.rs`, by neither Verus role, an open item of [TODO.md](../TODO.md) |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed`. For SX-12: the four recorded handshakes (domain, IPv4, IPv6 and onion) end in `Connect` with the host and port they name; and random handshakes of RFC 1928 and RFC 1929 (2026-12-23), with 1 to 255 methods, names, passwords and domain names of any bytes and all three address types, end so too |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. For GT-14 (which rooms are dropped; 2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)), in `kyubi-ui`'s `features::tests::the_rooms_no_panel_shows_are_dropped`: every choice of shown (account, room) pairs over two accounts and three rooms, given reversed and with a pair twice, against every choice of what the first account holds of those rooms, compared with a rule over sets (the commands sent, the hooks heard by each account and what each account keeps); asked again, nothing is dropped; an account whose handle is gone forgets its rooms and sends nothing |
-| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. For SA-16 and SA-17 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), every permit of every focus state and every typing end offered to both accounts' actors, a context that pairs one account's name with the other's `acct-id`, an actor handed the other account's permits and typing end, which asks the homeserver for nothing, and in `kyubi-ui` the account a typing stop goes to. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
+| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. For SA-16 and SA-17 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), every permit of every focus state and every typing end offered to both accounts' actors, a context that pairs one account's name with the other's `acct-id`, an actor handed the other account's permits and typing end, which asks the homeserver for nothing, and in `kyubi-ui` the account a typing stop goes to. For SA-18 (2026-12-23): none yet, owed by neither Verus role ([TODO.md](../TODO.md)). With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, proved 2026-12-23; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
 | Notification body as markup | `kyubi-matrix` | For NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
