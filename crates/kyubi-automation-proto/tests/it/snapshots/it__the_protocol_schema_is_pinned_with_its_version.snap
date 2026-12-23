@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 62,
+  "protocol_version": 63,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1141,7 +1141,7 @@ expression: schema
                 "default": null
               },
               "threads": {
-                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 62).",
+                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 63).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/PanelModel"
@@ -4413,7 +4413,7 @@ expression: schema
             "type": "boolean"
           },
           "open": {
-            "description": "Whether a thread panel shows the thread (protocol 62).",
+            "description": "Whether a thread panel shows the thread (protocol 63).",
             "type": "boolean",
             "default": false
           }
