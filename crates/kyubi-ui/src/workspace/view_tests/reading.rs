@@ -25,6 +25,7 @@ use super::super::{PanelKind, Workspace};
 use super::{feed, message_row, workspace};
 use crate::accounts;
 use crate::actions;
+use crate::snapshot::ModelSnap;
 
 /// What the fake account holds, and heard. Its events are numbered as their
 /// rows.
@@ -621,6 +622,35 @@ fn the_mentions_are_gone_through(cx: &mut TestAppContext) {
         status(&workspace, cx).as_deref(),
         Some("No unread mentions")
     );
+}
+
+/// A message a button led to is drawn as selected while the composer has
+/// the keys, or nothing would say which it is; one that was pressed or sent
+/// past is not.
+#[gpui::test]
+fn a_message_gone_to_is_pointed_out(cx: &mut TestAppContext) {
+    let mut rows: Vec<_> = (1..=300).map(|k| message_row(k, false)).collect();
+    rows[199] = mention(200);
+    let (workspace, cx, _fake) = room_with(cx, rows, 1, Some(12));
+    let drawn = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Timeline {
+                    selected,
+                    selection_shown,
+                    ..
+                }) => selected.filter(|_| selection_shown),
+                _ => None,
+            }
+        })
+    };
+    keys(cx, "i");
+    assert_eq!(drawn(cx), None);
+    press(&workspace, cx, "next_mention");
+    assert_eq!(drawn(cx), Some(200));
+    press(&workspace, cx, "newest");
+    assert_eq!(drawn(cx), None);
 }
 
 /// The buttons leave whoever writes writing, and their keys work there.

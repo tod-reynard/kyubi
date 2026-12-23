@@ -2738,7 +2738,8 @@ impl Workspace {
                     typing: self.typists(account, room).len(),
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
-                    selection_shown: self.selection_shown(panel.raw()),
+                    selection_shown: self.selection_shown(panel.raw())
+                        || self.readers.points_out(panel.raw()),
                     reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),

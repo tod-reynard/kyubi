@@ -2684,7 +2684,9 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, cx) {
+                if self.select_key(at, row, cx) {
+                    self.readers.point_out(at.raw(), true);
+                } else {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

@@ -964,7 +964,10 @@ impl Workspace {
         }
         let mut landed = false;
         for panel in panels {
-            landed |= self.select_key(panel, row, cx);
+            if self.select_key(panel, row, cx) {
+                self.readers.point_out(panel.raw(), true);
+                landed = true;
+            }
         }
         if landed {
             self.inbox.landing = None;

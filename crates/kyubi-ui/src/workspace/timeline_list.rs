@@ -964,6 +964,7 @@ impl Workspace {
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
         self.settle_selection(panel, &rows, to, true);
+        self.readers.point_out(panel, false);
         self.reader_acted(panel, cx);
         if let Some(ask) = self.step_paging(panel, account, room, &rows, to.map(|s| s.place)) {
             self.send_ask(ask, cx);
@@ -989,6 +990,7 @@ impl Workspace {
             return false;
         };
         self.settle_selection(panel.raw(), &rows, Some(at), true);
+        self.readers.point_out(panel.raw(), false);
         self.reader_acted(panel.raw(), cx);
         if let Some(ask) = self.step_paging(panel.raw(), account, room, &rows, Some(at.place)) {
             self.send_ask(ask, cx);

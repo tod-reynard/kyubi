@@ -121,6 +121,9 @@ struct Reader {
     landing: bool,
     /// The row the line was last drawn over.
     line: Option<u64>,
+    /// Whether the selected message is one the reader was led to, which is
+    /// drawn as selected whoever has the keys.
+    points_out: bool,
     /// What the buttons show.
     buttons: Buttons,
     /// Counts the changes to `reading` that no layout made.
@@ -204,6 +207,7 @@ impl ReadersUi {
                 at_newest: false,
                 landing: false,
                 line: None,
+                points_out: false,
                 buttons: NO_BUTTONS,
                 changes: 0,
                 noted: None,
@@ -233,6 +237,21 @@ impl ReadersUi {
     /// The row panel `panel` draws the line "New messages" over.
     pub(super) fn line(&self, panel: u64) -> Option<u64> {
         self.panels.get(&panel)?.line
+    }
+
+    /// Whether panel `panel` draws its selected message as selected though
+    /// its messages do not have the keys: a button or a link led there, and
+    /// nothing else was selected since.
+    pub(super) fn points_out(&self, panel: u64) -> bool {
+        self.panels.get(&panel).is_some_and(|r| r.points_out)
+    }
+
+    /// Whether the message now selected in panel `panel` is one the reader
+    /// was led to.
+    pub(super) fn point_out(&mut self, panel: u64, led: bool) {
+        if let Some(reader) = self.panels.get_mut(&panel) {
+            reader.points_out = led;
+        }
     }
 
     /// Moves the rows the readers of (`account`, `room`) hold to the keys
@@ -662,6 +681,7 @@ impl Workspace {
         if !self.select_key(panel, key, cx) {
             return false;
         }
+        self.readers.point_out(p, true);
         if let Some(reading) = self.reading(p) {
             reading.jumped(&rows, screen, from, key.0);
             self.reader_changed(p, cx);
@@ -693,9 +713,9 @@ impl Workspace {
             return false;
         };
         self.status = None;
-        if !self.select_key(panel, RowKey(row.key), cx)
-            && let Some(list) = self.lists.list(p)
-        {
+        if self.select_key(panel, RowKey(row.key), cx) {
+            self.readers.point_out(p, true);
+        } else if let Some(list) = self.lists.list(p) {
             list.pause_following_tail();
             reveal_row(list, at);
         }
@@ -718,7 +738,10 @@ impl Workspace {
             .and_then(|at| rows.get(at));
         self.status = match to {
             None => Some("No unread mentions".into()),
-            Some(row) if self.select_key(panel, RowKey(row.key), cx) => None,
+            Some(row) if self.select_key(panel, RowKey(row.key), cx) => {
+                self.readers.point_out(panel.raw(), true);
+                None
+            }
             Some(_) => Some(GONE.into()),
         };
         cx.notify();
@@ -736,6 +759,7 @@ impl Workspace {
         let rows = self.read_rows(account, room, cx);
         let screen = self.screen(panel);
         self.reader_acted(panel, cx);
+        self.readers.point_out(panel, false);
         let stays = self
             .reading(panel)
             .is_none_or(|reading| reading.stays_on_send(&rows, screen));

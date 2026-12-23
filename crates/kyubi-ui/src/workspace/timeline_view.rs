@@ -1506,7 +1506,7 @@ impl Workspace {
         };
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
-        let shown = self.selection_shown(p);
+        let shown = self.selection_shown(p) || self.readers.points_out(p);
         let (mut label, body) = if r.content.is_dispatched() {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
