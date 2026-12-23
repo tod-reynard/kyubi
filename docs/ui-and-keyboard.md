@@ -5207,21 +5207,23 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   (`.row.<k>`), not the `TimelineRow` stable ID their element IDs use,
   because the in-process element ID never leaves the process and this
   one does. The accessibility pass (M6, 2026-12-03) added `kyubi.status`
-  for the status line, `kyubi.palette` for the palette,
-  `kyubi.palette.query` for its query field, and `kyubi.which_key` for
-  the which-key overlay. Since 2026-12-05 the live-region announcer is
-  `kyubi.announcer`, and hint mode's overlay is `kyubi.hint_mode`, each
-  of its labels `kyubi.hint.<label>`, with `<label>` the letters the
-  label shows, which are unique among the labels on screen (KT-4). A
-  timeline panel's pinned-events list is `.pinned`, its entries
-  `.pinned.entry.<k>`, its report dialog `.report` and the dialog's
-  reason field `.report.reason` (M6, 2026-12-03), and the navigator's
-  report dialog has the same suffixes (2026-12-06). Since 2026-12-07 a
-  timeline panel's sync state is `.sync`, the navigator's, for the
-  account it browses, `.sync` too, and a pending or failed row's send
-  state `.row.<k>.send` (a thread panel's rows too, since 2026-12-13).
-  Since 2026-12-21 a row with a shield has it as a `Status`
-  `.row.<k>.shield`, before its time
+  for the status line, which since 2026-12-22 is the message or the
+  place in the status bar (D420), whose buttons are `kyubi.status.view`,
+  `.place`, `.dismiss`, `.quiet`, `.key.<word>`, `.account.<n>` and
+  `.more`, `kyubi.palette` for the palette, `kyubi.palette.query` for
+  its query field, and `kyubi.which_key` for the which-key overlay.
+  Since 2026-12-05 the live-region announcer is `kyubi.announcer`, and
+  hint mode's overlay is `kyubi.hint_mode`, each of its labels
+  `kyubi.hint.<label>`, with `<label>` the letters the label shows,
+  which are unique among the labels on screen (KT-4). A timeline panel's
+  pinned-events list is `.pinned`, its entries `.pinned.entry.<k>`, its
+  report dialog `.report` and the dialog's reason field `.report.reason`
+  (M6, 2026-12-03), and the navigator's report dialog has the same
+  suffixes (2026-12-06). Since 2026-12-07 a timeline panel's sync state
+  is `.sync`, the navigator's, for the account it browses, `.sync` too,
+  and a pending or failed row's send state `.row.<k>.send` (a thread
+  panel's rows too, since 2026-12-13). Since 2026-12-21 a row with a
+  shield has it as a `Status` `.row.<k>.shield`, before its time
   ([D135](architecture.md#decision-records)). Since D138 (2026-12-21)
   every note of a row's head is an icon before its time, which comes
   last: the shield, `.row.<k>.edited`, `.row.<k>.pinned`, the key pool's
@@ -5497,10 +5499,10 @@ and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
 The element is built (2026-12-05, `kyubi-ui`'s
 `workspace/announcer.rs`): a `Status` node with `accessibility_id`
-`kyubi.announcer` in the status bar, where it takes no room and draws
-nothing (D420), stepped on each new message from someone else in a
-loaded timeline, on every focus move and at the wake time the core
-names.
+`kyubi.announcer` beside the status bar, so that it is there while the
+bar is hidden, where it takes no room and draws nothing (D420), stepped
+on each new message from someone else in a loaded timeline, on every
+focus move and at the wake time the core names.
 
 ## Testing
 

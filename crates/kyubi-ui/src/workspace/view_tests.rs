@@ -1922,6 +1922,8 @@ mod log_view;
 /// The new-tab panel and what the split keys open (`view_tests/new_tab.rs`).
 mod new_tab;
 mod settings;
+/// The status bar (`view_tests/status_bar.rs`, D420).
+mod status_bar;
 
 /// The search view and the room info view.
 mod search;

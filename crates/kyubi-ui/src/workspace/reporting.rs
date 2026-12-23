@@ -401,7 +401,7 @@ impl Workspace {
                         this.status = None;
                         this.notice = Some(outcome_text(outcome).into());
                     }
-                    _ => this.status = Some(outcome_text(outcome).into()),
+                    _ => this.status = Some(StatusLine::failed(outcome_text(outcome))),
                 }
                 this.data_revision += 1;
                 cx.notify();

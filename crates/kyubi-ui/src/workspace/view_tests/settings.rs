@@ -445,7 +445,8 @@ fn a_window_says_that_settings_could_not_be_read(cx: &mut TestAppContext) {
         let settings = load(&dir);
         cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
         let (ws, cx) = workspace_in(cx, Vec::new(), KeymapPreset::Kyubi);
-        let said = cx.update(|_, cx| ws.read(cx).notice.clone().unwrap_or_default());
+        let said = cx.update(|_, cx| ws.read(cx).notice.clone());
+        let said = said.as_deref().unwrap_or_default();
         assert_eq!(said.contains("kyubi config check"), lost, "{said}");
     }
 }

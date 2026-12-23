@@ -212,6 +212,43 @@ impl Default for Appearance {
     }
 }
 
+/// # Status bar
+/// The bar at the foot of the window (D420).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.status_bar", order = 102)]
+pub struct StatusBar {
+    /// # Show the status bar
+    /// Hidden, it still appears while it has a message, such as why
+    /// something was refused.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "hide", "bottom"])]
+    pub shown: bool,
+    /// # Show keys
+    /// A few keys that lead on from where the keyboard is.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
+    pub keys: bool,
+    /// # Show accounts
+    /// Each account, with its state when it is not connected.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
+    pub accounts: bool,
+    /// # Keep messages
+    /// A message stays until it is dismissed or another takes its place.
+    /// Off, it leaves after 6 to 20 seconds, by its length; what failed
+    /// always stays.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "message", "timeout", "time limit"])]
+    pub keep_messages: bool,
+}
+
+impl Default for StatusBar {
+    fn default() -> Self {
+        Self {
+            shown: true,
+            keys: true,
+            accounts: true,
+            keep_messages: false,
+        }
+    }
+}
+
 /// # Identity colours
 /// Which elements take the colour kyubi gives the account, room or space
 /// they name, the same in every theme. Off, an element keeps the theme's

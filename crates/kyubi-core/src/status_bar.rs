@@ -107,6 +107,26 @@ pub closed spec fn spec_places(states: Seq<AccountState>, upto: int) -> Seq<usiz
     }
 }
 
+/// How many of `count` accounts of one tone are drawn, when `ahead` accounts
+/// of worse tones are drawn before them.
+spec fn spec_drawn_of(ahead: nat, count: nat) -> int {
+    if ahead >= MAX_DRAWN {
+        0
+    } else if ahead + count <= MAX_DRAWN {
+        count as int
+    } else {
+        MAX_DRAWN - ahead
+    }
+}
+
+/// BA-8. What the account left out at `out` and the one drawn at `place` have
+/// to do with each other, in the terms of `drawn_accounts`' last clauses.
+spec fn spec_drawn_first(left: AccountState, drawn: AccountState, out: int, place: int) -> bool {
+    &&& !(left is Syncing) ==> !(drawn is Syncing)
+    &&& spec_state_tone(left) is Trouble ==> spec_state_tone(drawn) is Trouble
+    &&& spec_state_tone(left) == spec_state_tone(drawn) ==> place < out
+}
+
 /// How an account's state counts in the bar. A tone says how the state's
 /// words are drawn and which accounts are drawn first; it is not the word.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -154,8 +174,15 @@ pub fn message_time(kind: TextKind, chars: u32, keep: bool) -> (time: Option<u32
         time is Some && 100 <= chars <= 333 ==> time->0 == 60 * chars,
         time is Some && chars >= 334 ==> time == Some(20_000u32),
 {
-    let _ = (kind, chars, keep);
-    None
+    if keep || matches!(kind, TextKind::Failed) {
+        None
+    } else if chars <= 100 {
+        Some(6_000)
+    } else if chars >= 334 {
+        Some(20_000)
+    } else {
+        Some(chars * 60)
+    }
 }
 
 /// Decides whether the bar is drawn. `shown` is the setting
@@ -174,8 +201,7 @@ pub fn bar_drawn(shown: bool, message: bool) -> (drawn: bool)
         !shown && message ==> drawn,
         !shown && !message ==> !drawn,
 {
-    let _ = (shown, message);
-    false
+    shown || message
 }
 
 /// Says how an account's state counts in the bar.
@@ -193,8 +219,19 @@ pub fn state_tone(state: AccountState) -> (tone: Tone)
             || state is Unsupported || state is SoftLoggedOut || state is SignedOut
             || state is Stopped,
 {
-    let _ = state;
-    Tone::Fine
+    match state {
+        AccountState::Syncing => Tone::Fine,
+        AccountState::Starting
+        | AccountState::WaitingForTor
+        | AccountState::Paused => Tone::Waiting,
+        AccountState::Offline
+        | AccountState::Error
+        | AccountState::Locked
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => Tone::Trouble,
+    }
 }
 
 /// Decides whether the bar says how accounts reach their homeservers, for all
@@ -213,7 +250,17 @@ pub fn routes_said(routes: &[NetworkPolicy]) -> (said: bool)
             0 <= i < routes@.len() && ((#[trigger] routes@[i]) is Tor || routes@[i] is TorExternal
                 || routes@[i] is Proxy),
 {
-    let _ = routes;
+    let mut at = 0;
+    while at < routes.len()
+        invariant
+            forall|i: int| 0 <= i < at ==> (#[trigger] routes@[i]) is Direct,
+        decreases routes.len() - at,
+    {
+        if !matches!(routes[at], NetworkPolicy::Direct) {
+            return true;
+        }
+        at += 1;
+    }
     false
 }
 
@@ -262,8 +309,194 @@ pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
                 states@[(#[trigger] drawn.places@[k]) as int],
             ) ==> drawn.places@[k] < i,
 {
-    let _ = states;
-    DrawnAccounts { places: Vec::new(), more: 0 }
+    let mut trouble = 0usize;
+    let mut waiting = 0usize;
+    let mut at = 0;
+    while at < states.len()
+        invariant
+            at <= states.len(),
+            trouble <= at,
+            waiting <= at,
+            trouble == spec_count(states@, Tone::Trouble, at as int),
+            waiting == spec_count(states@, Tone::Waiting, at as int),
+        decreases states.len() - at,
+    {
+        match state_tone(states[at]) {
+            Tone::Trouble => trouble += 1,
+            Tone::Waiting => waiting += 1,
+            Tone::Fine => {},
+        }
+        at += 1;
+    }
+    proof {
+        lemma_counts_make_all(states@, at as int);
+    }
+    // How many accounts are drawn before the next one of each tone.
+    let mut before_trouble = 0usize;
+    let mut before_waiting = trouble;
+    let mut before_fine = trouble + waiting;
+    let mut places: Vec<usize> = Vec::new();
+    let mut at = 0;
+    while at < states.len()
+        invariant
+            at <= states.len(),
+            before_trouble == spec_count(states@, Tone::Trouble, at as int),
+            before_waiting == trouble + spec_count(states@, Tone::Waiting, at as int),
+            before_fine == trouble + waiting + spec_count(states@, Tone::Fine, at as int),
+            trouble == spec_count(states@, Tone::Trouble, states@.len() as int),
+            waiting == spec_count(states@, Tone::Waiting, states@.len() as int),
+            places@ == spec_places(states@, at as int),
+        decreases states.len() - at,
+    {
+        proof {
+            lemma_ahead_in_list(states@, at as int);
+        }
+        let before = match state_tone(states[at]) {
+            Tone::Trouble => {
+                before_trouble += 1;
+                before_trouble - 1
+            },
+            Tone::Waiting => {
+                before_waiting += 1;
+                before_waiting - 1
+            },
+            Tone::Fine => {
+                before_fine += 1;
+                before_fine - 1
+            },
+        };
+        if before < MAX_DRAWN {
+            places.push(at);
+        }
+        at += 1;
+    }
+    proof {
+        lemma_places_count(states@, at as int);
+        lemma_places_members(states@, at as int);
+        assert forall|i: int, k: int|
+            0 <= i < states@.len() && 0 <= k < places@.len() && !places@.contains(
+                i as usize,
+            ) implies spec_drawn_first(
+            #[trigger] states@[i],
+            states@[(#[trigger] places@[k]) as int],
+            i,
+            places@[k] as int,
+        ) by {
+            lemma_drawn_first(states@, i, places@[k] as int);
+        }
+    }
+    let more = states.len() - places.len();
+    DrawnAccounts { places, more }
+}
+
+/// Every account has one of the three tones.
+proof fn lemma_counts_make_all(states: Seq<AccountState>, upto: int)
+    requires
+        0 <= upto,
+    ensures
+        spec_count(states, Tone::Trouble, upto) + spec_count(states, Tone::Waiting, upto)
+            + spec_count(states, Tone::Fine, upto) == upto,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_counts_make_all(states, upto - 1);
+    }
+}
+
+/// A longer stretch of the list holds no fewer accounts of a tone.
+proof fn lemma_count_grows(states: Seq<AccountState>, tone: Tone, from: int, to: int)
+    requires
+        from <= to,
+    ensures
+        spec_count(states, tone, from) <= spec_count(states, tone, to),
+    decreases to - from,
+{
+    if from < to {
+        lemma_count_grows(states, tone, from, to - 1);
+    }
+}
+
+/// Fewer accounts are ahead of one than the list holds.
+proof fn lemma_ahead_in_list(states: Seq<AccountState>, at: int)
+    requires
+        0 <= at < states.len(),
+    ensures
+        spec_ahead(states, at) < states.len(),
+{
+    let all = states.len() as int;
+    lemma_counts_make_all(states, all);
+    lemma_count_grows(states, spec_state_tone(states[at]), at + 1, all);
+}
+
+/// BA-6. How many of the first `upto` accounts are drawn, tone by tone.
+proof fn lemma_places_count(states: Seq<AccountState>, upto: int)
+    requires
+        0 <= upto <= states.len(),
+    ensures
+        ({
+            let trouble = spec_count(states, Tone::Trouble, states.len() as int);
+            let waiting = spec_count(states, Tone::Waiting, states.len() as int);
+            spec_places(states, upto).len() == spec_drawn_of(
+                0,
+                spec_count(states, Tone::Trouble, upto),
+            ) + spec_drawn_of(trouble, spec_count(states, Tone::Waiting, upto)) + spec_drawn_of(
+                trouble + waiting,
+                spec_count(states, Tone::Fine, upto),
+            )
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_places_count(states, upto - 1);
+    }
+}
+
+/// BA-7 and BA-8. The places drawn rise, and hold exactly the accounts with
+/// fewer than [`MAX_DRAWN`] ahead of them.
+proof fn lemma_places_members(states: Seq<AccountState>, upto: int)
+    requires
+        0 <= upto <= states.len() <= usize::MAX,
+    ensures
+        forall|k: int|
+            0 <= k < spec_places(states, upto).len() ==> (#[trigger] spec_places(states, upto)[k])
+                < upto && spec_ahead(states, spec_places(states, upto)[k] as int) < MAX_DRAWN,
+        forall|j: int, k: int|
+            0 <= j < k < spec_places(states, upto).len() ==> (#[trigger] spec_places(
+                states,
+                upto,
+            )[j]) < (#[trigger] spec_places(states, upto)[k]),
+        forall|i: int|
+            0 <= i < upto && (#[trigger] spec_ahead(states, i)) < MAX_DRAWN ==> spec_places(
+                states,
+                upto,
+            ).contains(i as usize),
+    decreases upto,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if upto > 0 {
+        lemma_places_members(states, upto - 1);
+        let earlier = spec_places(states, upto - 1);
+        assert(forall|k: int|
+            0 <= k < earlier.len() ==> (#[trigger] spec_places(states, upto)[k]) == earlier[k]);
+    }
+}
+
+/// BA-8. An account with too many ahead of it, beside one that is drawn.
+proof fn lemma_drawn_first(states: Seq<AccountState>, out: int, place: int)
+    requires
+        0 <= out < states.len(),
+        0 <= place < states.len(),
+        spec_ahead(states, place) < MAX_DRAWN <= spec_ahead(states, out),
+    ensures
+        spec_drawn_first(states[out], states[place], out, place),
+{
+    let all = states.len() as int;
+    let tone = spec_state_tone(states[out]);
+    lemma_count_grows(states, tone, out, all);
+    if out <= place {
+        lemma_count_grows(states, tone, out, place);
+    }
 }
 
 /// BA-1 and BA-2, in values: an empty message, both ends of the two limits, a
@@ -304,6 +537,7 @@ pub proof fn lemma_ba5_routes_in_values()
         !spec_routes_said(seq![NetworkPolicy::Direct]),
         !spec_routes_said(Seq::<NetworkPolicy>::empty()),
 {
+    assert(seq![NetworkPolicy::Proxy][0] is Proxy);
 }
 
 /// BA-6 to BA-8, in values, of eight accounts: all sync; the last one is
@@ -344,6 +578,73 @@ pub proof fn lemma_ba8_drawn_in_values()
             spec_places(states, 2) == seq![0usize, 1]
         }),
 {
+    assert(spec_places(
+        seq![
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+        ],
+        8,
+    ) == seq![0usize, 1, 2, 3, 4, 5]) by (compute);
+    assert(spec_places(
+        seq![
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Offline,
+        ],
+        8,
+    ) == seq![0usize, 1, 2, 3, 4, 7]) by (compute);
+    assert(spec_places(
+        seq![
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Syncing,
+            AccountState::Paused,
+            AccountState::SignedOut,
+        ],
+        8,
+    ) == seq![0usize, 1, 2, 3, 6, 7]) by (compute);
+    assert(spec_places(
+        seq![
+            AccountState::WaitingForTor,
+            AccountState::Offline,
+            AccountState::WaitingForTor,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::WaitingForTor,
+            AccountState::Offline,
+            AccountState::Locked,
+        ],
+        8,
+    ) == seq![0usize, 1, 3, 4, 6, 7]) by (compute);
+    assert(spec_places(
+        seq![
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+            AccountState::Offline,
+        ],
+        8,
+    ) == seq![0usize, 1, 2, 3, 4, 5]) by (compute);
+    assert(spec_places(seq![AccountState::Syncing, AccountState::Error], 2) == seq![0usize, 1])
+        by (compute);
 }
 
 } // verus!

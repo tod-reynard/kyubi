@@ -103,6 +103,7 @@ impl Workspace {
             direct: browsing && self.nav.tab != Tab::Direct,
             listed: browsing.then(|| self.nav_style()),
             docks,
+            status_bar: self.status_bar.clone(),
             groups: self.layout.reading_order(Region::Centre).len(),
             tabs,
             moves: DIRECTIONS.map(|to| self.can_move(to)),
@@ -193,6 +194,7 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.has_message(), &["status_bar::Dismiss"]);
         needs(
             !super::room_settings::lost(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],

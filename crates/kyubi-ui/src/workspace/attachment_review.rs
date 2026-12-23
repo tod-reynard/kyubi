@@ -66,6 +66,7 @@ use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review}
 use super::key_tip::Words;
 use super::previews::in_words;
 use super::send_as::PendingSend;
+use super::status::StatusLine;
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
@@ -336,7 +337,7 @@ impl Workspace {
                 if let Ok((bytes, name)) = read {
                     this.open_review(panel, bytes, name, window, cx);
                 } else {
-                    this.status = Some("The file could not be read".into());
+                    this.status = Some(StatusLine::failed("The file could not be read"));
                     this.data_revision += 1;
                     cx.notify();
                 }

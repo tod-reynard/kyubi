@@ -25,6 +25,7 @@ use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
 use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
 /// arguments, and its title.
@@ -195,6 +196,14 @@ pub(crate) const ROWS: &[Row] = &[
         "smaller text size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
+    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
+    found_by(
+        APP,
+        ANYWHERE,
+        "status_bar::Dismiss",
+        "Dismiss the message in the status bar",
+        "clear close",
+    ),
     one(
         GO,
         ANYWHERE,
@@ -956,6 +965,17 @@ fn do_not_disturb(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(minutes, title)| filled(DoNotDisturb { minutes }, title))
     .collect()
+}
+
+fn status_parts(offer: &Offer) -> Vec<Filled> {
+    use status_bar::Part;
+    Part::ALL
+        .into_iter()
+        .map(|part| {
+            let (_, _, title) = part.words(part.is_on(&offer.status_bar));
+            filled(status_bar::Toggle { part }, title)
+        })
+        .collect()
 }
 
 fn mute(offer: &Offer) -> Vec<Filled> {
