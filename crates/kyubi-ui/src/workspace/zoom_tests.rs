@@ -137,6 +137,28 @@ fn each_profile_keeps_its_own_zoom(cx: &mut TestAppContext) {
     assert_eq!(zoom(&ws, cx), 100, "the default profile's again");
 }
 
+/// The icons are drawn in the thickness of the profile the window shows, and
+/// in a new one as soon as it is written (D600).
+#[gpui::test]
+fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
+    let pin = || crate::assets::icon_path(crate::assets::Icon::Pin);
+    let config = Config::new(&[("work", "{ \"appearance.icon_stroke\": 80 }")]);
+    let (stage, cx) = staged(cx, &config, None);
+    show(&stage, cx, "default");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
+    show(&stage, cx, "work");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#80");
+    cx.dispatch_action(actions::OpenSettings);
+    cx.dispatch_action(crate::settings_editor::Set {
+        key: "appearance.icon_stroke".to_owned(),
+        value: "160".to_owned(),
+    });
+    cx.run_until_parked();
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#160");
+    show(&stage, cx, "default");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
+}
+
 #[gpui::test]
 fn the_keys_of_every_preset_zoom_and_the_profile_keeps_it(cx: &mut TestAppContext) {
     for (i, preset) in PRESETS.into_iter().enumerate() {

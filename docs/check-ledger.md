@@ -5615,3 +5615,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, rustdoc of the icons' thickness, slip
+
+- **Check**: `cargo doc` with warnings denied, in the cloud container,
+  before the landing.
+- **Change under test**: `appearance.icon_stroke` (D600).
+- **What failed**: the documentation of the public `Assets` linked to
+  `icon_path`, which is private to the crate.
+- **Cause**: as in the entry of 2026-12-19 for `KeyPool::change_facts`;
+  clippy does not see it.
+- **Bug**: none.
+- **Follow-up**: the name stands there without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.

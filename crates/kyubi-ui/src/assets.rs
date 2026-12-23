@@ -18,9 +18,11 @@
 //! colour the view gives them.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use gpui::{App, AssetSource, SharedString, Styled, Svg, rems, svg};
 use kyubi_matrix::log_events;
+use kyubi_settings::groups::IconStroke;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
@@ -238,17 +240,40 @@ const COMPONENT_ICONS: [(&str, Icon); 4] = [
 /// The stroke Lucide's files are drawn with, on their grid of 24 units.
 const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
 
-/// The stroke kyubi draws them with (D210): 1.6 pixels on an icon of 16.
-/// Lucide's own is 1.3 there, which is faint at the 11 to 15 pixels most of
-/// kyubi's icons have.
-const STROKE: &str = "stroke-width=\"2.4\"";
+/// The stroke kyubi draws them with unless `appearance.icon_stroke` says
+/// otherwise, in percent of Lucide's (D210, D600): 1.6 pixels on an icon of
+/// 16. Lucide's own is 1.3 there, which is faint at the 11 to 15 pixels most
+/// of kyubi's icons have. The setting's default, which a test compares.
+const DEFAULT_STROKE: u32 = 120;
+
+thread_local! {
+    /// `appearance.icon_stroke`, in percent, as last recorded. Icons are
+    /// drawn in many places that have no window at hand, so one value serves
+    /// them all, on the one thread that draws.
+    static ICON_STROKE: Cell<u32> = const { Cell::new(DEFAULT_STROKE) };
+}
+
+/// Records `appearance.icon_stroke`, which the next frame draws with.
+pub(crate) fn set_icon_stroke(stroke: IconStroke) {
+    ICON_STROKE.set(stroke.get());
+}
+
+/// The asset path of `icon` in the thickness last recorded. GPUI keeps a
+/// drawn icon by its path and size and asks for its file once, so the
+/// thickness is part of the path: `kyubi/lucide/pin.svg#120`.
+pub(crate) fn icon_path(icon: Icon) -> SharedString {
+    let stroke = ICON_STROKE.get();
+    format!("{}#{stroke}", icon.path()).into()
+}
 
 /// The file of the icon at `path` as GPUI is given it: a Lucide file with
-/// kyubi's stroke, any other as it is.
-fn drawn(path: &str, file: &'static [u8]) -> Cow<'static, [u8]> {
+/// its lines `stroke` percent as thick, any other as it is.
+fn drawn(path: &str, file: &'static [u8], stroke: u32) -> Cow<'static, [u8]> {
     match str::from_utf8(file) {
         Ok(svg) if path.starts_with("kyubi/lucide/") => {
-            Cow::Owned(svg.replacen(LUCIDE_STROKE, STROKE, 1).into_bytes())
+            // Lucide's stroke is 2, so a percent of it is two hundredths.
+            let width = format!("stroke-width=\"{}.{:02}\"", stroke / 50, stroke % 50 * 2);
+            Cow::Owned(svg.replacen(LUCIDE_STROKE, &width, 1).into_bytes())
         }
         _ => Cow::Borrowed(file),
     }
@@ -258,12 +283,14 @@ fn drawn(path: &str, file: &'static [u8]) -> Cow<'static, [u8]> {
 /// text colour given to it with `text_color`.
 pub fn icon(icon: Icon, size: f32) -> Svg {
     svg()
-        .path(icon.path())
+        .path(icon_path(icon))
         .size(rems(size / 16.))
         .flex_shrink_0()
 }
 
-/// The bundled icons, as GPUI loads them. An unknown path has no asset.
+/// The bundled icons, as GPUI loads them, by the paths `icon_path` makes.
+/// A path without a thickness gives the usual one, and an unknown path has
+/// no asset.
 #[derive(Clone, Copy, Debug)]
 pub struct Assets;
 
@@ -273,10 +300,15 @@ impl AssetSource for Assets {
             .iter()
             .find(|(theirs, _)| *theirs == path)
             .map_or(path, |(_, ours)| ours.path());
+        // `icon_path` puts the thickness behind the file's name.
+        let (path, stroke) = path
+            .rsplit_once('#')
+            .and_then(|(path, stroke)| Some((path, stroke.parse().ok()?)))
+            .unwrap_or((path, DEFAULT_STROKE));
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)
-            .map(|(name, file)| drawn(name, file)))
+            .map(|(name, file)| drawn(name, file, stroke)))
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
@@ -305,8 +337,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        Assets, COMPONENT_ICONS, EMOJI_FACES, EMOJI_FAMILIES, ICONS, Icon, LUCIDE_STROKE,
-        MONO_FACES, STROKE, drawn,
+        Assets, COMPONENT_ICONS, DEFAULT_STROKE, EMOJI_FACES, EMOJI_FAMILIES, ICONS, Icon,
+        IconStroke, LUCIDE_STROKE, MONO_FACES, drawn, icon_path, set_icon_stroke,
     };
     use gpui::AssetSource as _;
     use skrifa::Tag;
@@ -433,7 +465,8 @@ mod tests {
     }
 
     /// D210: every icon but the mark is a Lucide file, whose one stroke
-    /// width is the one kyubi replaces, and is given to GPUI with kyubi's.
+    /// width is the one kyubi replaces, and is given to GPUI with the one
+    /// asked for (D600).
     #[test]
     fn the_lucide_icons_have_one_stroke() {
         for (path, file) in ICONS {
@@ -449,8 +482,39 @@ mod tests {
                 )
             };
             assert_eq!(count(file, LUCIDE_STROKE), (1, 1), "{path}");
-            assert_eq!(count(&drawn(path, file), STROKE), (1, 1), "{path}");
+            for (stroke, width) in [
+                (50, "stroke-width=\"1.00\""),
+                (DEFAULT_STROKE, "stroke-width=\"2.40\""),
+                (133, "stroke-width=\"2.66\""),
+                (200, "stroke-width=\"4.00\""),
+            ] {
+                assert_eq!(count(&drawn(path, file, stroke), width), (1, 1), "{path}");
+            }
         }
+    }
+
+    /// D600: an icon's path changes with its thickness, or GPUI would go on
+    /// drawing the one it kept, and names the file in that thickness. The
+    /// mark has no lines to make thicker and stays as it is.
+    #[test]
+    fn an_icons_path_has_its_thickness() {
+        assert_eq!(IconStroke::default().get(), DEFAULT_STROKE);
+        let load = |icon: Icon| {
+            let path = icon_path(icon);
+            let file = Assets.load(&path).expect("no error").expect("an icon");
+            (path, file)
+        };
+        let stroke = |percent: u32| IconStroke::try_from(percent).expect("within its bounds");
+        set_icon_stroke(stroke(100));
+        let (thin, mark) = (load(Icon::Pin), load(Icon::Kamon));
+        set_icon_stroke(stroke(150));
+        let (thick, same) = (load(Icon::Pin), load(Icon::Kamon));
+        set_icon_stroke(IconStroke::default());
+        assert_ne!(thin.0, thick.0);
+        let has = |file: &[u8], width: &str| str::from_utf8(file).expect("UTF-8").contains(width);
+        assert!(has(&thin.1, "stroke-width=\"2.00\""));
+        assert!(has(&thick.1, "stroke-width=\"3.00\""));
+        assert_eq!(mark.1, same.1);
     }
 
     /// B168: a reaction's key is drawn in a box that cuts what is outside

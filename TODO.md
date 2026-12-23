@@ -757,7 +757,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Decide on switchable icon themes
       ([D210](docs/architecture.md#decision-records)). The owner raised
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
-      `appearance.emoji` switches the emoji face; icons have one set.
+      `appearance.emoji` switches the emoji face; icons have one set,
+      whose thickness `appearance.icon_stroke` sets
+      ([D600](docs/architecture.md#decision-records)).
       [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
       names the sets with a free licence, Phosphor (six weights) and
       Tabler among them. Done when the owner has said whether kyubi gets

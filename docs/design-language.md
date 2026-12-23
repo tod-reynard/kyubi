@@ -74,9 +74,10 @@ one of the four bundled ones, as `appearance.emoji` says
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
 Icons are Lucide's outlines, drawn a little heavier than Lucide draws
-them and in the colour of the text they stand with
-([D210](architecture.md#decision-records)); only the nine-tails mark is
-kyubi's own ([how to add one](dependencies.md#bundled-icons)).
+them, or as thick as `appearance.icon_stroke` says, and in the colour of
+the text they stand with
+([D210, D600](architecture.md#decision-records)); only the nine-tails
+mark is kyubi's own ([how to add one](dependencies.md#bundled-icons)).
 
 Every size above and below is at a zoom of 100 %: all but the one-pixel
 lines grow and shrink with the interface zoom

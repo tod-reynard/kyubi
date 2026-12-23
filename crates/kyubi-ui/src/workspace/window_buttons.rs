@@ -28,10 +28,11 @@ use gpui::{
     Pixels, Role, StatefulInteractiveElement as _, Styled as _, Window, WindowButton,
     WindowButtonLayout, WindowControlArea, div, px,
 };
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Sizable as _};
 
 use crate::a11y::Pressable as _;
 use crate::actions;
+use crate::assets::{Icon, icon_path};
 use crate::theme::scaled;
 
 /// The width of one button, near the height of the bar.
@@ -115,25 +116,25 @@ fn button(which: WindowButton, corner: Pixels, window: &Window, cx: &App) -> Any
         WindowButton::Minimize => (
             "kyubi.bar.minimize",
             "Minimize",
-            IconName::WindowMinimize,
+            Icon::Minimize,
             WindowControlArea::Min,
         ),
         WindowButton::Maximize if window.is_maximized() => (
             "kyubi.bar.maximize",
             "Restore",
-            IconName::WindowRestore,
+            Icon::Restore,
             WindowControlArea::Max,
         ),
         WindowButton::Maximize => (
             "kyubi.bar.maximize",
             "Maximize",
-            IconName::WindowMaximize,
+            Icon::Maximize,
             WindowControlArea::Max,
         ),
         WindowButton::Close => (
             "kyubi.bar.close",
             "Close",
-            IconName::WindowClose,
+            Icon::Close,
             WindowControlArea::Close,
         ),
     };
@@ -173,7 +174,7 @@ fn button(which: WindowButton, corner: Pixels, window: &Window, cx: &App) -> Any
         .when(cfg!(target_os = "linux"), |d| {
             d.pressable(id, move |_, window, cx| press(which, window, cx))
         })
-        .child(Icon::new(icon).small())
+        .child(gpui_component::Icon::empty().path(icon_path(icon)).small())
         .into_any_element()
 }
 
