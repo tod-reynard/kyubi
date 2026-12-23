@@ -1535,14 +1535,16 @@ What M6 built is under Done. What is left of the rules in
       [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback)
       and D392): every store under every setting, keyring and file;
       every start; numbers around each bound; lengths around 8. Asking
-      for the own keys again (IR-20 to IR-24, from D393): every input
-      under every reading and state, and random runs against a history
-      the test keeps itself, with at most two requests between two
-      readings as verified or returns of the connection, each after its
-      wait, and none beside a reset; and an actor test in which the
-      server is out of reach for both requests and the device heals once
-      it is back. Done when all exist, fail on the frozen specs' stubs
-      and pass on the proved bodies.
+      for the own keys again (IR-20 to IR-26, from D393 and D396): every
+      input under every reading and state, and random runs against a
+      history the test keeps itself, with at most two requests that the
+      account may sign after between two readings as verified or returns
+      of the connection, one request after each return whatever the
+      device reads as, each after its wait, and none beside a reset; and
+      an actor test in which the server is out of reach for both
+      requests and the device heals once it is back. Done when all
+      exist, fail on the frozen specs' stubs and pass on the proved
+      bodies.
 
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),
@@ -2478,11 +2480,15 @@ What M6 built is under Done. What is left of the rules in
       device that reads as verified never asks. The first request of the
       short sync's connection (D394) would ask for every tracked user
       instead, at the price of a second connection at each start, which
-      sets kyubi apart from a plain SDK client (D23). Also report it to
-      matrix-rust-sdk, which could send the query after the first
-      answer; the owner sends reports. Done when a T1a test through a
-      relay that holds the first sync answer back while a second device
-      logs in sees the device, and fails without the change.
+      sets kyubi apart from a plain SDK client (D23). Decided as D396,
+      and specified and frozen 2026-12-23 (IR-20 to IR-26,
+      [verification.md](docs/verification.md#106-identity-reset)). Left:
+      the audit of the spec (D89), the proof, the actor's change and the
+      test. Also report it to matrix-rust-sdk, which could send the
+      query after the first answer; the owner sends reports. Done when a
+      T1a test through a relay that holds the first sync answer back
+      while a second device logs in sees the device, and fails without
+      the change.
 
 - [ ] The backup fetch for an event-focused panel's row whose session
       the account holds from a later index, with the pool off (KS-42,

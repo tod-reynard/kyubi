@@ -5,8 +5,9 @@
 //! names first; what counts as the server having taken the new keys; what
 //! else may touch the account's recovery meanwhile; and when the reset's
 //! button is shown (D390). Beside it, in the submodule `own_keys`, when an
-//! account whose own device reads as unverified asks the server for its own
-//! keys again (D393, IR-20 to IR-24, [`own_keys_step`]).
+//! account asks the server for the keys of its own user: after each return of
+//! its connection, and again while its own device reads as unverified (D393,
+//! D396, IR-20 to IR-26, [`own_keys_step`]).
 //!
 //! Component 106 of [verification.md](../../../docs/verification.md),
 //! properties IR-1 to IR-19. A reset gives the account a new cross-signing
