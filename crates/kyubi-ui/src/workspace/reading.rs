@@ -94,6 +94,15 @@ struct Noted {
     changes: u64,
 }
 
+/// A reader as it was before its panel was opened for a message, to be
+/// opened as if for none where that is not found.
+#[derive(Clone, Copy)]
+struct Sought {
+    new: bool,
+    from_behind: bool,
+    placed: bool,
+}
+
 /// One timeline panel's reader.
 struct Reader {
     /// Which reader it is, so that an answer finds the one that asked.
@@ -117,9 +126,10 @@ struct Reader {
     left_at_newest: bool,
     /// Whether it did after the latest layout, for the receipt.
     at_newest: bool,
-    /// Whether the message it was opened for is still looked for. It does
-    /// not count as showing its newest message until then.
-    landing: bool,
+    /// What it was like before it was opened for a message, while that is
+    /// looked for. It does not count as showing its newest message until
+    /// then.
+    landing: Option<Sought>,
     /// The row the line was last drawn over.
     line: Option<u64>,
     /// Whether the selected message is one the reader was led to, which is
@@ -206,7 +216,7 @@ impl ReadersUi {
                 placed: false,
                 left_at_newest: false,
                 at_newest: false,
-                landing: false,
+                landing: None,
                 line: None,
                 points_out: false,
                 buttons: NO_BUTTONS,
@@ -238,6 +248,13 @@ impl ReadersUi {
     /// The row panel `panel` draws the line "New messages" over.
     pub(super) fn line(&self, panel: u64) -> Option<u64> {
         self.panels.get(&panel)?.line
+    }
+
+    /// Whether panel `panel` waits for the message it was opened for.
+    #[cfg(test)]
+    pub(super) fn seeks(&self, panel: u64) -> bool {
+        let reader = self.panels.get(&panel);
+        reader.is_some_and(|reader| reader.landing.is_some())
     }
 
     /// Whether panel `panel` draws its selected message as selected though
@@ -300,7 +317,7 @@ impl Workspace {
     pub(super) fn shows_newest(&self, panel: u64) -> bool {
         self.readers.panels.get(&panel).is_some_and(|reader| {
             reader.arriving.is_none()
-                && !reader.landing
+                && reader.landing.is_none()
                 && reader
                     .reading
                     .as_ref()
@@ -338,7 +355,7 @@ impl Workspace {
             if reader.front && !front {
                 reader.left_at_newest = at_newest;
                 reader.placed = false;
-                reader.landing = false;
+                reader.landing = None;
             }
             let from_behind = front && !reader.front;
             if from_behind || (now_focused && !reader.focused) {
@@ -576,7 +593,7 @@ impl Workspace {
         };
         let reader = self.readers.of(panel, (account, room));
         reader.placed = true;
-        reader.landing = false;
+        reader.landing = None;
         if let Some(reading) = &mut reader.reading
             && reading.searching()
         {
@@ -587,26 +604,42 @@ impl Workspace {
 
     /// The timelines of (`account`, `room`) were opened for a message that
     /// is still looked for: they go there and not to the first new one, and
-    /// send no receipt until they have ([`Self::message_sought`]).
+    /// send no receipt until they have or [`Self::message_lost`] says that
+    /// they will not.
     pub(super) fn seek_message(&mut self, account: usize, room: RoomKey) {
         for panel in self.panels_of(account, room) {
             let reader = self.readers.of(panel, (account, room));
+            let before = Sought {
+                new: reader.reading.is_none(),
+                from_behind: !reader.front,
+                placed: reader.placed,
+            };
+            reader.landing.get_or_insert(before);
             reader.placed = true;
-            reader.landing = true;
         }
     }
 
-    /// The message [`Self::seek_message`] spoke of was found or given up.
-    pub(super) fn message_sought(
+    /// The message [`Self::seek_message`] spoke of will not be gone to: the
+    /// timelines that still wait for it come before the reader as if they
+    /// had been opened for none.
+    pub(super) fn message_lost(
         &mut self,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
         for reader in self.readers.panels.values_mut() {
-            if (reader.account, reader.room) == (account, room) {
-                reader.landing = false;
+            if (reader.account, reader.room) != (account, room) {
+                continue;
             }
+            let Some(before) = reader.landing.take() else {
+                continue;
+            };
+            reader.placed = before.placed;
+            if before.new {
+                reader.reading = None;
+            }
+            reader.arriving = Some(before.from_behind || reader.arriving == Some(true));
         }
         cx.notify();
     }

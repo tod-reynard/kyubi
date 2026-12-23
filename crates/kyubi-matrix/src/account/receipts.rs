@@ -52,7 +52,7 @@ use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
-use super::unread::SentReceipt;
+use super::unread::{SentReceipt, would_send};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -328,25 +328,6 @@ impl Receipts {
     async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
         room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
-}
-
-/// The receipt that marking `timeline` read sends now: for its newest
-/// event, as `Timeline::mark_as_read` takes it.
-pub(super) async fn would_send(timeline: &Timeline) -> Option<SentReceipt> {
-    let own = timeline.room().own_user_id();
-    let before = timeline.latest_user_read_receipt(own).await;
-    let event = timeline.latest_event_id().await?;
-    let items = timeline.items().await;
-    let newest = items.iter().rev().filter_map(|i| i.as_event());
-    let row = newest
-        .filter_map(|e| e.event_id())
-        .map(ToOwned::to_owned)
-        .next();
-    Some(SentReceipt {
-        before: before.map(|(event, _)| event),
-        event,
-        row,
-    })
 }
 
 /// Whether a read receipt the account sends in `room`, or for a thread of

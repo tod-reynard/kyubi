@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! That a question for the receipt waits until the first sync answer is in
+//! That a question for the receipt waits until the first sync answers are in
 //! the room's timeline, and does not wait for ever. Every identifier is
 //! synthetic.
 
@@ -46,41 +46,87 @@ fn question() -> UnreadCommand {
     UnreadCommand::Receipt { room, done }
 }
 
-#[tokio::test]
-async fn a_question_waits_until_the_first_answer_is_in_the_timeline() {
-    let (server, client, timeline) = before().await;
+type States = mpsc::UnboundedSender<State>;
+
+/// Listens to the answers whose states are sent on what is given back.
+fn listens(client: &Client) -> (Heard, States, JoinHandle<()>) {
     let (state, states) = mpsc::unbounded_channel();
     let states = futures_util::stream::unfold(states, async |mut states| {
         Some((states.recv().await?, states))
     });
-    let (mut heard, listens) = Heard::listen(&client, states);
-    let _listens = tokio::spawn(listens);
-    assert!(heard.waits());
+    let (heard, listens) = Heard::listen(client, states);
+    (heard, state, tokio::spawn(listens))
+}
+
+/// Gives a question time to come out, and says that none did.
+async fn none_due(heard: &mut Heard) {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    heard.due.try_recv().unwrap_err();
+}
+
+#[tokio::test]
+async fn a_question_waits_until_the_answer_is_in_the_timeline() {
+    let (server, client, timeline) = before().await;
+    let (mut heard, state, _listens) = listens(&client);
+    assert!(heard.waits(tea()));
     let _holds = heard.hold(question(), Arc::clone(&timeline));
 
     // The room list starts with a state that follows no answer.
     state.send(State::Init).expect("listened to");
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(heard.due.try_recv().is_err());
+    none_due(&mut heard).await;
 
     server.sync_room(&client, with("$2:hs.test")).await;
     state.send(State::SettingUp).expect("listened to");
+    let (room, _due) = heard.due.recv().await.expect("the wait is over");
+    let newest = timeline.latest_event_id().await;
+    assert_eq!(newest.as_deref(), Some(event_id!("$2:hs.test")));
+    assert_eq!(room, tea());
+    heard.settle(room);
+    assert!(!heard.waits(tea()));
+    assert!(heard.waits(room_id!("!milk:hs.test")), "one not asked of");
+}
+
+/// The first answer is about the twenty rooms at the top of the list, and
+/// says nothing of an open room further down (B523).
+#[tokio::test]
+async fn a_first_answer_that_leaves_the_room_out_ends_no_wait() {
+    let (server, client, timeline) = before().await;
+    let (mut heard, state, _listens) = listens(&client);
+    let _holds = heard.hold(question(), Arc::clone(&timeline));
+    state.send(State::SettingUp).expect("listened to");
+    none_due(&mut heard).await;
+
+    server.sync_room(&client, with("$2:hs.test")).await;
+    state.send(State::Running).expect("listened to");
     let _due = heard.due.recv().await.expect("the wait is over");
     let newest = timeline.latest_event_id().await;
     assert_eq!(newest.as_deref(), Some(event_id!("$2:hs.test")));
-    assert!(!heard.waits());
+}
+
+#[tokio::test]
+async fn a_room_no_answer_speaks_of_has_nothing_new() {
+    let (_server, client, timeline) = before().await;
+    let (mut heard, state, _listens) = listens(&client);
+    let _holds = heard.hold(question(), Arc::clone(&timeline));
+    state.send(State::SettingUp).expect("listened to");
+    none_due(&mut heard).await;
+    state.send(State::Running).expect("listened to");
+    let _due = heard.due.recv().await.expect("the wait is over");
+
+    // One asked later is asked for again, so the next answer is enough.
+    let _holds = heard.hold(question(), timeline);
+    none_due(&mut heard).await;
+    state.send(State::Running).expect("listened to");
+    let _due = heard.due.recv().await.expect("the wait is over");
 }
 
 #[tokio::test]
 async fn an_answer_that_does_not_come_is_not_waited_for_for_ever() {
     let (_server, client, timeline) = before().await;
-    let states = futures_util::stream::pending();
-    let (mut heard, listens) = Heard::listen(&client, states);
-    let _listens = tokio::spawn(listens);
-    let limit = Duration::from_millis(50);
-    let _holds = heard.hold_for(question(), timeline, limit);
+    let (mut heard, _state, _listens) = listens(&client);
+    heard.until = Some(Instant::now() + Duration::from_millis(50));
+    assert!(heard.waits(tea()));
+    let _holds = heard.hold(question(), timeline);
     let _due = heard.due.recv().await.expect("the wait is over");
-    assert!(heard.waits(), "nothing has come");
-    heard.over();
-    assert!(!heard.waits());
+    assert!(!heard.waits(tea()));
 }

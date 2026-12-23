@@ -780,6 +780,48 @@ fn sending_keeps_the_place_while_something_new_is_below(cx: &mut TestAppContext)
     }
 }
 
+/// A room that was opened for a message sends no receipt until it is there,
+/// and opens as any other where it turns out not to be. A room that was
+/// open before keeps its view.
+#[gpui::test]
+fn a_message_that_is_not_found_leaves_a_room_as_it_would_be(cx: &mut TestAppContext) {
+    let account = Account {
+        at: Some(12),
+        oldest: 1,
+        ..Account::default()
+    };
+    let (workspace, cx, fake) = empty(cx, account);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        ws.seek_message(0, RoomKey(1));
+    });
+    let values = (1..=80).map(|k| message_row(k, false)).collect();
+    feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
+    assert_eq!(look(&workspace, cx).screen.1, 80);
+    assert_eq!(fake.receipts(), 0, "the message is looked for");
+    let lose = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| ws.message_lost(0, RoomKey(1), cx));
+        cx.run_until_parked();
+    };
+    lose(cx);
+    let shown = look(&workspace, cx);
+    assert_eq!((shown.screen.0, shown.line), (13, Some(13)));
+    assert_eq!(fake.receipts(), 0);
+
+    keys(cx, "escape shift-g");
+    assert_eq!(fake.receipts(), 1);
+    fake.now().at = Some(80);
+    let before = look(&workspace, cx);
+    workspace.update(cx, |ws, _| ws.seek_message(0, RoomKey(1)));
+    arrive(&workspace, cx, vec![message_row(81, false)]);
+    assert_eq!(fake.receipts(), 0);
+    lose(cx);
+    let after = look(&workspace, cx);
+    assert_eq!((after.screen.1, after.line), (81, Some(81)));
+    assert!(after.screen.0 >= before.screen.0);
+    assert_eq!(fake.receipts(), 1);
+}
+
 /// The line and the place outlast a timeline built again, whose rows have
 /// new keys.
 #[gpui::test]

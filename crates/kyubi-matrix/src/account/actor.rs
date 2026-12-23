@@ -1964,7 +1964,7 @@ pub async fn start_prepared(
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
-    // Before sync starts, so that its first answer is not missed.
+    // Before sync starts, so that no answer is missed.
     let list_states = sync.room_list_service().state();
     let (heard, listens) = Heard::listen(&client, list_states);
     tasks.push(tokio::spawn(listens.instrument(span.clone())));
@@ -2497,9 +2497,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.switch_queue_if_due().await;
                 continue;
             }
-            Some(question) = actor.heard.due.recv() => {
+            Some((room, question)) = actor.heard.due.recv() => {
                 let _busy = actor.busy.raise();
-                actor.heard.over();
+                actor.heard.settle(room);
                 actor.unread(question).await;
                 continue;
             }
@@ -4182,12 +4182,12 @@ impl Actor {
     }
 
     /// Answers a question about what is unread. One for the receipt waits
-    /// until the account's first sync answer is in the room's timeline, or
-    /// has had time to come (D520).
+    /// until what the account's first sync answers say of the room is in its
+    /// timeline, or they have had time to come (D520).
     async fn unread(&mut self, command: UnreadCommand) {
         if let UnreadCommand::Receipt { room, .. } = &command
-            && self.heard.waits()
             && let Some(open) = self.timelines.get(room)
+            && self.heard.waits(open.timeline.room().room_id())
         {
             let timeline = Arc::clone(&open.timeline);
             self.tasks.push(self.heard.hold(command, timeline));

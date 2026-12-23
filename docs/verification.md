@@ -21212,11 +21212,11 @@ older rows, with what matrix-sdk-ui's `paginate_backwards` returned
   panel shows. Only `answered` ends it, whatever the answer says. So of
   any number of steps between two answers at most one asks, and a failed
   request is asked for again only by a later step that finds the panel
-  near the start.
-  Since 2026-12-23 `PageWatch::waits` says whether a request is
-  outstanding (`waits == self@.outstanding`): a room that looks for
-  where its account stopped reading ([119](#119-reading-a-room)) has the
-  answer to a request that is out serve for its own.
+  near the start. Since 2026-12-23 `PageWatch::waits` says whether a
+  request is outstanding (`waits == self@.outstanding`): a room that
+  looks for where its account stopped reading
+  ([119](#119-reading-a-room)) has the answer to a request that is out
+  serve for its own.
 
 - TL-13. The start of the timeline. Once an answer says the start is
   reached, no step asks. `replaced`, which the shell calls when a batch
@@ -33249,12 +33249,12 @@ What the shell is to do:
 - **It names the receipt by its own event.** `event` is the number of
   the event the receipt stands on, never that of another event whose row
   stands for it. `Row` names the row of that event where it has one, and
-  otherwise the row matrix-sdk-ui draws the receipt at. The SDK draws
-  the account's own receipt only at message-like events (matrix-sdk-ui
-  0.20.1, `controller/state_transaction.rs:628` and
-  `controller/read_receipts.rs:813`, read 2026-12-23), so the row it
-  draws it at may stand before the receipt's own. `Earlier` is a receipt
-  with neither.
+  otherwise the nearest row before it among the loaded events. `Earlier`
+  is a receipt with neither. The receipt is one that a client sent:
+  matrix-sdk-ui counts the account's own messages as receipts too
+  (0.20.1, `controller/read_receipts.rs`,
+  `maybe_add_implicit_read_receipt`, read 2026-12-23), and D520 does
+  not.
 - **It reads the receipt after what it hands on with it.** Once a page
   was answered or rows came, the actor is asked again, and `look` gets
   that answer. A row that the actor names before the panel's mirror has
@@ -33268,10 +33268,10 @@ What the shell is to do:
 - **It calls `opened` once the timeline has rows,** since a missing
   receipt is stood for by the newest of them (RR-3).
 - **The actor's answer names the newest row it knew of,** and is handed
-  on once the panel has that row. Before the account's first sync answer
-  the actor does not say (D520): the rows are those of the last run, and
-  all that came since would stand after a mark that was looked for among
-  them.
+  on once the panel has that row. Until a sync answer has spoken of the
+  room, or one has come that would have, the actor does not say (D520):
+  the rows are those of the last run, and all that came since would
+  stand after a mark that was looked for among them.
 - **The way to the first new message** leads to the line's row, and
   while there is no line to the event of `held`: in an event panel.
 - **On `Older` it asks for one page,** through the timeline's one

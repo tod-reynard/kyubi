@@ -10029,15 +10029,20 @@ they began.
   first new message stays.
 - **Any receipt of the account counts,** public or private, for the main
   timeline or for all threads at once, whichever client sent it. Of two
-  on messages that are not loaded, the later one does.
-- **A room waits for the account's first sync answer.** A window that
-  comes back with a room open knows the room as it was when the
+  the one on the later message does, and of two on messages that are not
+  loaded the one sent later. A message of the account's own is no
+  receipt, though matrix-sdk-ui counts it as one: who answers the tenth
+  of a hundred messages has not read the other ninety.
+- **A room waits for what the first sync answers say of it.** A window
+  that comes back with a room open knows the room as it was when the
   application was closed: nothing would be new in it, and what came in
   the night would be followed as if it had just arrived. So where the
-  receipt stands is not asked before the first answer is in the room's
-  timeline, for at most ten seconds (**proposed**), and meanwhile no
-  receipt goes out. A computer that wakes with Kyubi running has no such
-  wait yet ([TODO.md](../TODO.md)).
+  receipt stands is not asked before an answer that speaks of the room
+  is in its timeline, or one has come that would have. The very first
+  need not, since it is about the top of the room list alone. That takes
+  at most ten seconds (**proposed**), and meanwhile no receipt goes out.
+  A computer that wakes with Kyubi running has no such wait yet
+  ([TODO.md](../TODO.md)).
 - **What counts as opening.** A timeline panel that was not there
   before: a room opened by click, key, palette or link, peeked at from
   the navigator (D99), or brought back by a restored window, a saved
@@ -10047,7 +10052,9 @@ they began.
   such as a split beside the focused one, does not move: it gets the
   line and the button.
 - **A room opened for a message goes to that message,** as from a link,
-  a search or the inbox, and not to the mark.
+  a search or the inbox, and not to the mark. It sends no receipt before
+  it is there. Where the message turns out not to be in the timeline, or
+  was deleted, the room opens as any other.
 - **Nothing new is asked of the homeserver** but the pages, which are
   the request that scrolling up makes, through the account's own client.
 - **The core decides** (`kyubi_core::reading`,

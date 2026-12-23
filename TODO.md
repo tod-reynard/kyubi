@@ -725,7 +725,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     `view_tests/reading.rs` asks of a room;
   - a line above what came in while the computer slept with the room at
     its end. The rows come in as if they had just been written, and the
-    room follows them (D520 waits for the first sync answer only at the
+    room follows them (D520 waits for the first sync answers only at the
     start). Done when a room that was at its end before a resume stands
     at its first new message after it;
   - changing a room's avatar, where the account may. Its name and topic

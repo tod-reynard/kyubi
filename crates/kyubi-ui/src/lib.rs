@@ -66,6 +66,8 @@ mod picture;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod rich_text_tests;
 mod scroll;
 pub mod secret_clipboard;

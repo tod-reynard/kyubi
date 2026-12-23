@@ -156,7 +156,7 @@ async fn read(
 async fn a_receipt_just_sent_is_the_one_answered_with() {
     let (_server, timeline, keys, room) = timeline(true).await;
     let mut links = Links::default();
-    let sent = super::super::receipts::would_send(&timeline).await;
+    let sent = would_send(&timeline).await;
     let first = row(&timeline, &keys, room, "$1:hs.test").await;
     let newest = row(&timeline, &keys, room, "$3:hs.test").await;
     let before = read(&timeline, &keys, &mut links, room, None).await;
@@ -213,6 +213,30 @@ async fn a_receipt_on_a_notice_has_its_own_row() {
     }
     let notice = row(&timeline, &keys, room, "$4:hs.test").await;
     assert_eq!(read_at, Some(Some(notice)));
+    tokio::task::yield_now().await;
+}
+
+/// Whoever answers a message has not read what stands between it and the
+/// answer. The SDK counts one's own message as a receipt (B524).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_message_is_no_receipt() {
+    let (server, timeline, keys, room) = timeline(true).await;
+    let own = timeline.room().own_user_id().to_owned();
+    let id = room_id!("!tea:hs.test");
+    let f = EventFactory::new().room(id).sender(&own);
+    let mut seen = timeline.subscribe().await.1;
+    let joined = JoinedRoomBuilder::new(id)
+        .add_timeline_event(f.text_msg("mine").event_id(event_id!("$4:hs.test")));
+    server.sync_room(&timeline.room().client(), joined).await;
+    while timeline.latest_event_id().await.as_deref() != Some(event_id!("$4:hs.test")) {
+        let _changed = futures_util::StreamExt::next(&mut seen).await;
+    }
+    let sdk = timeline.latest_user_read_receipt(&own).await;
+    assert_eq!(sdk.expect("one").0, event_id!("$4:hs.test"));
+    let mut links = Links::default();
+    let first = row(&timeline, &keys, room, "$1:hs.test").await;
+    let read = read(&timeline, &keys, &mut links, room, None).await;
+    assert_eq!(read.row, Some(first));
     tokio::task::yield_now().await;
 }
 

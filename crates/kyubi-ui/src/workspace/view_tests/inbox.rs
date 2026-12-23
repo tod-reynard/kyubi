@@ -22,7 +22,7 @@ use kyubi_matrix::account::mark_read::{MarkRead, Marked};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{
-    Membership, RoomActivity, RoomEntry, RoomKey, RowKey, TimelineRow,
+    Membership, RoomActivity, RoomEntry, RoomKey, RowContent, RowKey, TimelineRow,
 };
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::key_pool::FAN_OUT_MAX_GAP_MS;
@@ -35,10 +35,11 @@ use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
-use super::{model, workspace_in, workspace_of};
+use super::{message_row, model, workspace_in, workspace_of};
 use crate::notify::actions::{
     ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead as MarkReadAction, OpenInbox, OpenNextUnread,
-    OpenSelected, PreviewSelected, Select, SelectLast, SetFilter, ToggleRead,
+    OpenSelected, PreviewSelected, Select, SelectLast, SetFilter, SplitArg, SplitSelected,
+    ToggleRead,
 };
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
@@ -485,6 +486,56 @@ fn a_late_answer_leaves_the_keys_to_the_profile_shown(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.update(|window, cx| window.focused(cx)), had);
     assert_eq!(shown(&home, cx), None, "the view at the message is open");
+}
+
+/// The rooms whose timelines wait for the message they were opened for.
+fn seeking(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<u64> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panels = ws.layout.panels().into_iter();
+        let seeking = panels.filter(|panel| ws.readers.seeks(panel.raw()));
+        seeking
+            .filter_map(|panel| match ws.panel_kind(panel) {
+                PanelKind::Timeline(_, room) => Some(room.0),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// A room does not wait for ever for the message it was opened for: not for
+/// one that was deleted, whose row cannot be selected, and not once another
+/// message was opened.
+#[gpui::test]
+fn a_room_stops_waiting_for_a_message_that_cannot_be_gone_to(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let rooms = vec![room(1, "general", 1, 0), room(2, "garden", 1, 0)];
+    list(&workspace, cx, 0, rooms);
+    arrive(&workspace, cx, 0, message(1, 10, "one"));
+    arrive(&workspace, cx, 0, message(2, 11, "two"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    assert_eq!(shown(&workspace, cx), Some((0, 1)));
+    assert_eq!(seeking(&workspace, cx), [1]);
+    act(cx, OpenInbox);
+    cx.simulate_keystrokes("k k");
+    let direction = SplitArg::Right;
+    act(cx, SplitSelected { direction });
+    assert_eq!(shown(&workspace, cx), Some((0, 2)));
+    assert_eq!(seeking(&workspace, cx), [2]);
+
+    let mut deleted = message_row(7, false);
+    deleted.content = RowContent::Other;
+    let values = [deleted, message_row(8, false)].into_iter().collect();
+    let timeline = AccountEvent::Timeline {
+        room: RoomKey(2),
+        diffs: vec![VectorDiff::Reset { values }],
+        carried: Vec::new(),
+    };
+    tell(&workspace, cx, 0, timeline);
+    assert_eq!(seeking(&workspace, cx), Vec::<u64>::new());
 }
 
 /// Two accounts are in one room. A message is listed under the one that

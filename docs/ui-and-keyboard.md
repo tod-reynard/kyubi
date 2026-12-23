@@ -4941,7 +4941,7 @@ over the lower edge of the messages, in the middle:
 *Built (2026-12-23):* `workspace/reading.rs`, over
 `kyubi_core::reading`; `kyubi-matrix`'s `account/unread.rs` says where
 the receipt stands and `account/heard.rs` waits for the first sync
-answer. Tried in the running app by mouse alone and by keys alone.
+answers. Tried in the running app by mouse alone and by keys alone.
 Thread and event panels have neither the line nor the buttons.
 
 ### Successive messages of one person

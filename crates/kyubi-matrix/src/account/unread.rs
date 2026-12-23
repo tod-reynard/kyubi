@@ -13,10 +13,11 @@
 //! (D15): whether anything new stands after the row, and where the view
 //! goes, is the core's (`kyubi_core::reading`).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use matrix_sdk::Room;
-use matrix_sdk::ruma::events::receipt::{Receipt, ReceiptThread, ReceiptType};
+use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::{EventId, OwnedEventId};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
@@ -32,10 +33,7 @@ pub struct ReadUpTo {
     /// not.
     pub event: u64,
     /// Its row in the room's live timeline, or, where none draws it, the
-    /// row the SDK draws the receipt at; none where the timeline has loaded
-    /// neither. The SDK draws the account's own receipt at message-like
-    /// events alone (matrix-sdk-ui 0.20.1, `controller/read_receipts.rs`),
-    /// so that row may stand before the event.
+    /// nearest row before it; none where the timeline has loaded neither.
     pub row: Option<RowKey>,
 }
 
@@ -65,18 +63,16 @@ pub struct ReceiptAnswer {
 /// homeserver returns it: matrix-sdk 0.20.1 keeps none of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentReceipt {
-    /// The event the SDK's own receipt stood on when it was sent.
+    /// The event the receipt held stood on when it was sent.
     pub(super) before: Option<OwnedEventId>,
     /// The event it was sent for.
     pub(super) event: OwnedEventId,
-    /// The event of the newest row then.
-    pub(super) row: Option<OwnedEventId>,
 }
 
 impl SentReceipt {
-    /// Whether it is still ahead of `known`, where the SDK has the receipt
-    /// now: once that has moved, from here or from another device, the
-    /// SDK's is the one to go by.
+    /// Whether it is still ahead of `known`, where the receipt held stands
+    /// now: once that has moved, from here or from another device, it is the
+    /// one to go by.
     fn ahead_of(&self, known: Option<&EventId>) -> bool {
         self.before.as_deref() == known
     }
@@ -161,8 +157,8 @@ pub(super) async fn command(
     }
 }
 
-/// Where the account's own receipt stands: the SDK's, or `sent` while that
-/// is ahead of it.
+/// Where the account's own receipt stands: the one the SDK holds, or `sent`
+/// while that is ahead of it.
 async fn read_up_to(
     keys: &Keys,
     links: &mut Links,
@@ -171,30 +167,30 @@ async fn read_up_to(
     timeline: &Timeline,
     sent: Option<SentReceipt>,
 ) -> ReceiptAt {
-    let own = timeline.room().own_user_id();
-    let known = timeline.latest_user_read_receipt(own).await;
-    let sent = sent.filter(|s| s.ahead_of(known.as_ref().map(|(event, _)| &**event)));
-    let (event, drawn_at) = if let Some(sent) = sent {
-        (sent.event, sent.row)
-    } else {
-        let drawn_at = timeline
-            .latest_user_read_receipt_timeline_event_id(own)
-            .await;
-        let held = match (&drawn_at, known) {
-            (Some(_), Some((event, _))) => Some(event),
-            (_, known) => latest_held(timeline.room(), known).await,
-        };
-        match held {
-            Some(event) => (event, drawn_at),
+    let loaded = loaded(timeline.room()).await;
+    let known = held(timeline.room(), &loaded).await;
+    let event = match sent.filter(|s| s.ahead_of(known.as_deref())) {
+        Some(sent) => sent.event,
+        None => match known {
+            Some(known) => known,
             None => return ReceiptAt::Never,
-        }
+        },
     };
+    let at = loaded.iter().rposition(|id| *id == event);
+    let before = at.map_or(&[][..], |at| &loaded[..at]);
+    let drawn: HashSet<OwnedEventId> = timeline
+        .items()
+        .await
+        .iter()
+        .filter_map(|item| Some(item.as_event()?.event_id()?.to_owned()))
+        .collect();
     let mut row = None;
-    for event in std::iter::once(event.clone()).chain(drawn_at) {
-        if let LinkedEvent::Row(at) = locate(keys, links, live, room, event).await {
-            row = Some(at);
-            break;
-        }
+    if let Some(drawn_at) = std::iter::once(&event)
+        .chain(before.iter().rev())
+        .find(|id| drawn.contains(*id))
+        && let LinkedEvent::Row(at) = locate(keys, links, live, room, drawn_at.clone()).await
+    {
+        row = Some(at);
     }
     ReceiptAt::Event(ReadUpTo {
         event: links.number(room, event),
@@ -202,26 +198,55 @@ async fn read_up_to(
     })
 }
 
-/// The event of the newest receipt the SDK's store holds for the account's
-/// main timeline of `room`, or of `known`, by their times.
+/// The events of `room` that are loaded, oldest first, those no row draws
+/// too: the live timeline's rows are made from them.
+async fn loaded(room: &Room) -> Vec<OwnedEventId> {
+    let client = room.client();
+    let Some(caches) = client.event_cache() else {
+        return Vec::new();
+    };
+    let Ok((cache, _keep)) = caches.room(room.room_id()).await else {
+        return Vec::new();
+    };
+    let events = cache.events().await.unwrap_or_default();
+    let ids = events.iter().filter_map(|event| event.event_id());
+    ids.map(ToOwned::to_owned).collect()
+}
+
+/// The event of the latest receipt that a client of the account sent for
+/// the main timeline of `room`, or for all its threads at once: of two on
+/// `loaded` events the one on the later, one on such an event before one on
+/// another, and of two on others the one sent later.
 ///
-/// For a receipt on an event that a timeline without thread replies has not
-/// loaded, matrix-sdk-ui 0.20.1 looks for one given for the main timeline
-/// alone (`controller/read_receipts.rs`, `user_receipt`) and misses the
-/// unthreaded ones many clients send, which count for it as well. Such
-/// events have no order here, so their receipts' times stand for it, as in
-/// the SDK.
-async fn latest_held(room: &Room, known: Option<(OwnedEventId, Receipt)>) -> Option<OwnedEventId> {
+/// The SDK's timeline has an answer of its own, which is not this one
+/// (matrix-sdk-ui 0.20.1, `controller/read_receipts.rs`). It counts the
+/// account's own messages as receipts, and whoever answers a message with a
+/// hundred more below it has not read those. And it does not find an
+/// unthreaded receipt on an event that a timeline without thread replies
+/// has not loaded.
+async fn held(room: &Room, loaded: &[OwnedEventId]) -> Option<OwnedEventId> {
     let own = room.own_user_id();
-    let mut held = Vec::from_iter(known);
+    let mut held = Vec::new();
     for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
         for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
             let receipt = room.load_user_receipt(kind.clone(), &thread, own).await;
             held.extend(receipt.ok().flatten());
         }
     }
-    let latest = held.into_iter().max_by_key(|(_, receipt)| receipt.ts);
+    let latest = held.into_iter().max_by_key(|(event, receipt)| {
+        let at = loaded.iter().rposition(|id| id == event);
+        (at, receipt.ts)
+    });
     latest.map(|(event, _)| event)
+}
+
+/// The receipt that marking `timeline` read sends now: for its newest
+/// event, as `Timeline::mark_as_read` takes it.
+pub(super) async fn would_send(timeline: &Timeline) -> Option<SentReceipt> {
+    let room = timeline.room();
+    let before = held(room, &loaded(room).await).await;
+    let event = timeline.latest_event_id().await?;
+    Some(SentReceipt { before, event })
 }
 
 /// The SDK's ID of the timeline's newest item that is an event.
