@@ -53,6 +53,7 @@ account.thread_memory info written:boolean
 account.drafts_read info read:boolean
 account.drafts_written info written:boolean
 account.mentionable_read info ok:boolean,full:boolean
+account.levels_reported info rooms:number
 account.mutes_kept info written:boolean
 account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean
@@ -74,6 +75,9 @@ account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
 account.device_renamed info confirmed:boolean
 account.device_rename_failed warn error:string
+account.devices_listed info ok:boolean,devices:number
+account.deed info deed:string,stage:string
+account.rerouted info changed:boolean,written:boolean,started:boolean
 account.rooms_subscribed info rooms:number
 account.poll_sent info command:string,ok:boolean,reason:string
 account.poll_backfilled info ok:boolean,pages:number
@@ -97,6 +101,8 @@ account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string
 account.file_saved debug outcome:string
 account.file_viewed debug outcome:string
+account.file_looked_at debug outcome:string
+account.own_picture_fetched debug outcome:string
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean
 account.link_opened info 

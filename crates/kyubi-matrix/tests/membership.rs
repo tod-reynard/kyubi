@@ -14,6 +14,7 @@ use kyubi_matrix::account::membership::{
     invitation, membership_reply, run,
 };
 use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::reason::Reason;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnyStrippedStateEvent;
 use matrix_sdk::ruma::events::room::member::MembershipState;
@@ -84,11 +85,24 @@ async fn ask(
     ask: MembershipAsk,
     confirmed: bool,
 ) -> MembershipOutcome {
+    ask_why(client, keys, room, ask, confirmed, None).await
+}
+
+/// As [`ask`], with the reason the user typed.
+async fn ask_why(
+    client: &Client,
+    keys: &Keys,
+    room: &str,
+    ask: MembershipAsk,
+    confirmed: bool,
+    why: Option<&str>,
+) -> MembershipOutcome {
     let (done, answer) = membership_reply();
     let command = ChangeMembership {
         room: keys.room(id(room)),
         ask,
         confirmed,
+        reason: why.and_then(Reason::given),
         done,
     };
     run(client, keys, command).await;
@@ -294,6 +308,43 @@ async fn leaving_follows_no_predecessor() {
             Ok(MembershipChange::Left)
         );
         assert_eq!(sent(&server).await, [request("leave", ROOM)]);
+    }
+}
+
+/// A reason goes out with a leave and with a declined invitation, in the
+/// one request for that room, also where the SDK's own leave, which takes no
+/// reason, could have been used. White space is no reason.
+#[tokio::test]
+async fn a_leave_says_why() {
+    for (why, body) in [
+        (" moved away\n", json!({ "reason": "moved away" })),
+        ("  ", json!({})),
+    ] {
+        for ask in [MembershipAsk::Leave, MembershipAsk::Decline] {
+            let (server, client) = account().await;
+            let keys = Keys::default();
+            if ask == MembershipAsk::Leave {
+                joined(&server, &client, ROOM, |f, room| {
+                    room.add_state_event(f.create(ada(), RoomVersionId::V10))
+                })
+                .await;
+            } else {
+                invited(&server, &client, ROOM, &[]).await;
+            }
+            assert_eq!(
+                ask_why(&client, &keys, ROOM, ask, true, Some(why)).await,
+                Ok(MembershipChange::Left)
+            );
+            assert_eq!(sent(&server).await, [request("leave", ROOM)]);
+            let requests = server.server().received_requests().await;
+            let leave = requests
+                .unwrap_or_default()
+                .into_iter()
+                .find(|r| r.url.path().ends_with("/leave"))
+                .expect("the leave");
+            let sent: Value = serde_json::from_slice(&leave.body).unwrap_or(json!({}));
+            assert_eq!(sent, body, "{ask:?}");
+        }
     }
 }
 

@@ -1,11 +1,12 @@
 # Plan: the words the window uses
 
-Status: **proposed** (researched 2026-12-18). It surveys how editors and
-tiling tools name their parts and recommends user-visible words for
-[Q346](../open-questions.md#for-the-user). It does not answer Q346 and
-changes nothing in the [glossary](../architecture.md#glossary): a rename
-starts there, in one commit with every document and skill that uses the
-name (AGENTS.md). Its own open question is Q362. Tracked in
+Status: **answered 2026-12-23**, not built (researched 2026-12-18). It
+surveys how editors and tiling tools name their parts and recommends
+user-visible words. The owner chose "tab group" and "dock"
+([Q346, Q362](../open-questions.md#for-the-user)); the rest of option 3
+is decided by recommendation. The
+[glossary](../architecture.md#glossary) already has these words and does
+not change. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Problem
@@ -122,6 +123,9 @@ Platform and accessibility terms:
 
 ## Open questions
 
+Both were answered on 2026-12-23: tab group, no buffer, and left, right
+and bottom dock.
+
 - [Q346](../open-questions.md#for-the-user) (existing): pane or tab
   group, and buffer.
 - **Q362.** What the docks are called where the user reads them: "left
@@ -130,11 +134,10 @@ Platform and accessibility terms:
 
 ## Work
 
-One TODO item, after Q346 and Q362 are answered: the glossary changed
-first if the owner's words differ from it, then the palette labels,
-action descriptions, accessible labels, status texts and
-[ui-and-keyboard.md](../ui-and-keyboard.md) in the same commit, with a
-test that lists the palette's labels so the words stay consistent.
+One TODO item: the palette labels, action descriptions, accessible
+labels, status texts and [ui-and-keyboard.md](../ui-and-keyboard.md) in
+the same commit, with a test that lists the palette's labels so the
+words stay consistent.
 
 ## Sources
 

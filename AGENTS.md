@@ -30,7 +30,7 @@ Key entry points:
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, crate map, glossary, decision records (`D1`…) |
 | [docs/open-questions.md](docs/open-questions.md) | Open questions (`Q1`…), grouped by who can answer them |
-| [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M6 and planned work |
+| [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M7 and planned work |
 | [docs/development.md](docs/development.md) | Repository map, `just` recipes, local checks, skills table, toolchain |
 | [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89); `shell-reviewer.md` (Opus 5.6 `high`), which reviews risky unverified changes before they land (D90, D195) |
 | `Cargo.toml`, [crates/](crates/), [tor/](tor/) | Root workspace and separate `tor/` workspace (`kyubi-tor`, `kyubi-socks`, D5) |
@@ -131,6 +131,10 @@ weekly, arti monthly). Treat recall as stale:
   real-IP leaks over WebRTC/IPv6/DNS/UDP), must pass the third-party
   egress review and join the inventory in
   [docs/privacy-and-security.md](docs/privacy-and-security.md).
+- **Received media is hostile**
+  ([D841](docs/architecture.md#decision-records)). Decode it only in the
+  locked-down process, and write none of it to disk unencrypted unless
+  the user saves or opens the file. New media code tests both.
 - **One network constructor**
   ([architecture](docs/architecture.md#shape-of-the-system)). Only
   `kyubi-net` builds `reqwest::Client`. Only one function in

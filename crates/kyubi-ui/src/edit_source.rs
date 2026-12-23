@@ -18,7 +18,7 @@
 
 use std::fmt::Write as _;
 
-use kyubi_core::ids::MatrixUri;
+use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::message_edit::{EditDraft, edit_draft};
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
@@ -37,25 +37,30 @@ pub(crate) fn starting_draft(
     // Escaped only where the plain writing does not do, and a link to a
     // person as Markdown only where a mention does not do.
     let ways = [(true, false), (true, true), (false, false), (false, true)];
-    draft_by(&ways, &Laid::of(body, html), body, html, hides, markdown)
+    draft_by(&ways, Units::Kept, body, html, hides, markdown)
 }
 
 /// [`starting_draft`] in the first of `ways` that gives the message: whether
 /// a person is a mention, and whether everything is escaped.
 fn draft_by(
     ways: &[(bool, bool)],
-    message: &Laid,
+    units: Units,
     body: &str,
     html: Option<&str>,
     hides: bool,
     markdown: bool,
 ) -> Option<DraftText> {
+    let message = &Laid::by(body, html, units);
     let body_same = gives(&body.into(), message, markdown);
     let rebuilt = if body_same {
         None
     } else {
         let tree = match html {
-            Some(html) => tree(html),
+            Some(html) => {
+                let mut nodes = tree(html);
+                name_units(&mut nodes, units);
+                nodes
+            }
             None => plain_tree(body),
         };
         ways.iter()
@@ -79,15 +84,27 @@ pub(crate) fn unnamed_draft(
     hides: bool,
     markdown: bool,
 ) -> Option<String> {
-    draft_by(
-        &[(false, false), (false, true)],
-        &Laid::by(body, html, true),
-        body,
-        html,
-        hides,
-        markdown,
-    )
-    .map(|draft| draft.text)
+    let ways = [(false, false), (false, true)];
+    draft_by(&ways, Units::EmojiNamed, body, html, hides, markdown).map(|draft| draft.text)
+}
+
+/// [`unnamed_draft`] for a message that goes to several rooms at once, as
+/// Markdown: a person is their name and no link, which would tell those
+/// rooms of one the message was not written in (D410).
+pub(crate) fn nameless_draft(body: &str, html: Option<&str>, hides: bool) -> Option<String> {
+    let ways = [(false, false), (false, true)];
+    draft_by(&ways, Units::Named, body, html, hides, true).map(|draft| draft.text)
+}
+
+/// What stays of the pieces of a message that stand for something else.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Units {
+    /// All.
+    Kept,
+    /// Links to people; a custom emoji is its name.
+    EmojiNamed,
+    /// None: a person is their name too.
+    Named,
 }
 
 /// Whether a text put behind a draft, the two together being `joined`,
@@ -180,11 +197,11 @@ struct Laid {
 
 impl Laid {
     fn of(body: &str, html: Option<&str>) -> Self {
-        Self::by(body, html, false)
+        Self::by(body, html, Units::Kept)
     }
 
-    /// [`Self::of`], with each custom emoji `named` as in a text.
-    fn by(body: &str, html: Option<&str>, named: bool) -> Self {
+    /// [`Self::of`], with only `units` left.
+    fn by(body: &str, html: Option<&str>, units: Units) -> Self {
         let Some(html) = html else {
             let mut laid = Self::empty();
             for node in &plain_tree(body) {
@@ -194,9 +211,7 @@ impl Laid {
             return laid;
         };
         let (mut nodes, shortened) = parsed(html);
-        if named {
-            name_emoji(&mut nodes);
-        }
+        name_units(&mut nodes, units);
         let mut laid = Self::empty();
         for node in &nodes {
             laid.node(node, false);
@@ -336,15 +351,31 @@ impl Laid {
     }
 }
 
-/// Puts its name in the place of every custom emoji.
-fn name_emoji(nodes: &mut [Node]) {
-    for node in nodes {
-        match node {
-            Node::Emoji(_, name) => *node = Node::Text(std::mem::take(name)),
-            Node::Inside(_, children) => name_emoji(children),
+/// Puts its name in the place of each piece that `units` does not keep.
+fn name_units(nodes: &mut Vec<Node>, units: Units) {
+    if units == Units::Kept {
+        return;
+    }
+    for mut node in std::mem::take(nodes) {
+        match &mut node {
+            Node::Emoji(_, name) => node = Node::Text(std::mem::take(name)),
+            Node::Inside(shape, children) => {
+                name_units(children, units);
+                let person = matches!(shape, Shape::Link(href) if is_person(href));
+                if person && units == Units::Named {
+                    nodes.append(children);
+                    continue;
+                }
+            }
             Node::Text(_) | Node::Break | Node::Rule | Node::Image(..) => {}
         }
+        nodes.push(node);
     }
+}
+
+/// Whether the link `href` names a person.
+fn is_person(href: &str) -> bool {
+    MatrixUri::parse_link(href).is_some_and(|uri| uri.kind() == UriKind::User)
 }
 
 /// Whether a link's content is its address `href` as it is typed, with no
@@ -1136,6 +1167,45 @@ mod tests {
         let image = format!("<img src=\"{uri}\" alt=\":wave:\">");
         let draft = starting_draft("body", Some(&image), false, true).expect("a draft");
         assert_eq!((draft.text.as_str(), draft.mentions.len()), ("body", 0));
+    }
+
+    /// To several rooms a person goes by name, whatever stands in and around
+    /// their link, and a link to a room or a page stays (D410).
+    #[test]
+    fn a_person_is_only_a_name_for_several_rooms() {
+        let carol = "<a href=\"https://matrix.to/#/@carol:example.org\">";
+        let page = "[here](https://example.org/)";
+        let room = "[#a](https://matrix.to/#/#a:example.org)";
+        for (html, hides, text) in [
+            (
+                format!("hi {carol}Carol</a>, look"),
+                false,
+                "hi Carol, look",
+            ),
+            (
+                format!("<strong>{carol}Carol</a></strong>"),
+                false,
+                "**Carol**",
+            ),
+            (
+                format!("<span data-mx-spoiler>it was {carol}Carol</a></span>"),
+                true,
+                "||it was Carol||",
+            ),
+            (
+                "<a href=\"https://example.org/\">here</a>".to_owned(),
+                false,
+                page,
+            ),
+            (
+                "<a href=\"https://matrix.to/#/#a:example.org\">#a</a>".to_owned(),
+                false,
+                room,
+            ),
+        ] {
+            let draft = nameless_draft("x", Some(&html), hides);
+            assert_eq!(draft.as_deref(), Some(text), "{html}");
+        }
     }
 
     /// Formatting no Markdown makes is lost, and only a message that hides

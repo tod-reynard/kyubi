@@ -36,6 +36,7 @@ use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
+use super::account_page::actions as account_actions;
 use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::membership::actions as membership;
@@ -629,6 +630,11 @@ impl Workspace {
                         super::members::actions::OpenSpaceMembers,
                     );
                     items.on_chosen("manage", "Manage space", super::manage::actions::OpenSpace);
+                    items.on_chosen(
+                        "levels",
+                        "Notifications…",
+                        quiet_actions::Levels { space: true },
+                    );
                     Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
@@ -803,11 +809,13 @@ impl Workspace {
             items.line();
         }
         if let Some(file) = super::media::file_of(row) {
+            use super::file_facts::actions as facts;
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
             }
             items.on_chosen("save", "Save file", media::Save::default());
+            items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
             items.line();
         }
         // A thread panel's rows take only these of the rest.
@@ -837,6 +845,12 @@ impl Workspace {
         }
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+        }
+        if self
+            .messages_of(panel)
+            .is_some_and(|at| !self.emoji_of(panel, at, row).is_empty())
+        {
+            items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
@@ -910,6 +924,7 @@ impl Workspace {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
+            items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
@@ -942,6 +957,7 @@ impl Workspace {
 
     /// The entries for how loud the chosen room is.
     fn quiet_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
         if self.room_is_muted(account, room) {
             let unmute = quiet_actions::Unmute::default();
             items.on_chosen("unmute", "Take the mute off", unmute);
@@ -1038,6 +1054,11 @@ impl Workspace {
                 "Decline invitation",
                 membership::DeclineInvitation,
             );
+            items.on_chosen(
+                "decline_why",
+                "Decline with a reason…",
+                membership::DeclineWithReason,
+            );
         }
         if offered.withdraw {
             items.on_chosen(
@@ -1077,7 +1098,10 @@ impl Workspace {
         }
     }
 
-    /// The entries of the account at `account` on the rail, from 1.
+    /// The entries of the account at `account` on the rail, from 1: the same
+    /// menu on the rail and in the status bar. It has what is done every
+    /// day, and removing, which asks first. Deactivating is not in it
+    /// (D540).
     fn account_items(&self, items: &mut Items, account: usize) {
         let signed_in = account
             .checked_sub(1)
@@ -1094,15 +1118,31 @@ impl Workspace {
             "Show its rooms",
             navigator::BrowseAccount { account },
         );
+        let of = Some(account);
+        items.line();
+        if self.uses_tor(account - 1) {
+            let circuit = account_actions::NewTorCircuit { account: of };
+            items.named("new_circuit", "New Tor circuit", circuit);
+        }
+        items.named(
+            "connection",
+            "Change the connection…",
+            account_actions::Connection { account: of },
+        );
+        items.named(
+            "devices",
+            "Show devices",
+            account_actions::Devices {
+                account: of,
+                device: None,
+            },
+        );
         items.named("verify", "Verification and recovery", verify);
         items.named(
             "settings",
             "Settings",
-            super::settings::actions::OpenSettings {
-                account: Some(account),
-            },
+            super::settings::actions::OpenSettings { account: of },
         );
-        let of = Some(account);
         if self.account_mute_holds(account - 1) {
             let unmute = quiet_actions::Unmute { account: of };
             items.named("unmute", "Take the mute off", unmute);
@@ -1116,8 +1156,8 @@ impl Workspace {
         items.line();
         items.named(
             "manage",
-            "Manage accounts",
-            workspace_actions::OpenAccountManager,
+            "Edit account",
+            account_actions::Edit { account: of },
         );
         if self.stage().is_some() {
             items.named(
@@ -1129,6 +1169,11 @@ impl Workspace {
                 },
             );
         }
+        items.named(
+            "remove",
+            "Remove from Kyubi…",
+            account_actions::Remove { account: of },
+        );
     }
 
     /// The entries of panel `raw`, by where it is: a dock's panel is not

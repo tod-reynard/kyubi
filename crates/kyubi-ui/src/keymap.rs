@@ -248,6 +248,7 @@ const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
+    use crate::workspace::forward_actions as forward;
     use crate::workspace::message_edit_actions as edits;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
@@ -255,6 +256,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
+    const TICKS: &str = "Palette && ticks > Input";
+    const TICKED: &str = "Palette && ticked > Input";
     const LAYOUTS: &str = "LayoutList > Input";
     const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
@@ -269,7 +272,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
-    // While the card of who reacted is open and no dialog is.
+    // While the card of who reacted, or of the emoji, is open and no dialog
+    // is.
     const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
@@ -529,6 +533,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::switcher::OpenBelow,
             SWITCHER,
         ),
+        // After the switcher's own `secondary-enter`, whose place it takes.
+        all("tab", forward::Tick, TICKS),
+        all("shift-tab", forward::TickBack, TICKS),
+        all("alt-c", forward::Clear, TICKED),
+        all("secondary-enter", forward::Send, TICKED),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -666,6 +675,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
         bare("g +", accounts::ShowReactions, TL),
+        // Its emoji in the same kind of card (D514).
+        bare("g e", accounts::ShowEmoji, TL),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -737,7 +748,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The selected message put into another room, for the user to send
     // (ui-and-keyboard.md, Forwarding a message; D252).
     for row in [ROW, THREAD_ROW, EVENT_ROW] {
-        rows.push(bare("g f", crate::workspace::forward_actions::Forward, row));
+        rows.push(bare("g f", forward::Forward, row));
     }
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
@@ -1094,6 +1105,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
             all("escape", invite::Cancel, DIALOG),
+            all("tab", invite::NextField, DIALOG),
+            all("shift-tab", invite::NextField, DIALOG),
         ]);
     }
     // Answering an invitation and leaving a room (ui-and-keyboard.md,
@@ -1110,6 +1123,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
+                vim("space i shift-d", room::DeclineWithReason, at),
                 vim("space i c", room::WithdrawRequest, at),
             ]
         }));
@@ -1118,6 +1132,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", room::AcceptInvitation, PAGE),
             bare("d", room::DeclineInvitation, PAGE),
             all("secondary-backspace", room::DeclineInvitation, PAGE),
+            bare("shift-d", room::DeclineWithReason, PAGE),
+            all("secondary-shift-backspace", room::DeclineWithReason, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
             vim("space i s", room::LeaveSpace, NAV),
@@ -1129,6 +1145,42 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", rooms::Confirm, ROOMS),
             bare("n", rooms::Cancel, ROOMS),
             all("escape", rooms::Cancel, ROOMS),
+        ]);
+    }
+    // The field for a reason in the questions that have one (D463): the
+    // keys start on the answers, so a letter typed as one is never text.
+    {
+        use crate::workspace::membership_actions::leave_question;
+        use crate::workspace::reason_actions as reason;
+        use crate::workspace::room_commands_actions as rooms;
+        const FIELD: &str = "ReasonField > Input";
+        for asking in [
+            "LeavingRoom && !Input",
+            "RoomsQuestion && !Input",
+            "SpaceBrowser && leaving && !Input",
+            "Timeline && deleting && !Input",
+            "ThreadPanel && deleting && !Input",
+        ] {
+            rows.extend([
+                bare("r", reason::Focus, asking),
+                all("tab", reason::Focus, asking),
+            ]);
+        }
+        rows.extend([
+            all("enter", reason::Leave, FIELD),
+            all("escape", reason::Leave, FIELD),
+            all("tab", reason::Leave, FIELD),
+            all("tab", reason::Leave, "DeleteReason > Input"),
+            all(
+                "secondary-enter",
+                leave_question::Confirm,
+                "LeavingRoom > ReasonField > Input",
+            ),
+            all(
+                "secondary-enter",
+                rooms::Confirm,
+                "RoomsQuestion > ReasonField > Input",
+            ),
         ]);
     }
     // Acts on people (ui-and-keyboard.md, Removing, banning and roles;
@@ -1339,6 +1391,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ADD_FIELD: &str = "AddAccountField > Input";
         const ADD_PASSWORD: &str = "AddAccountPassword > Input";
         use crate::workspace::add_account_actions as add;
+        // Another connection's form, whose address pushes `Input` inside
+        // `AccountConnectionField`.
+        const CONNECTING: &str = "AccountManager && connecting && !Input";
+        const CONNECT_FIELD: &str = "AccountConnectionField > Input";
+        // The devices, whose keys come after the accounts' and so win.
+        const DEVICES: &str = "AccountManager && devices && !Input";
+        // The questions before a sign-out and a deactivation. The first has
+        // no field before the homeserver asks for the password.
+        const DECIDING: &str = "AccountManager && deciding && !Input";
+        const WORD: &str = "AccountDeedWord > Input";
+        const DEED_PASSWORD: &str = "AccountDeedPassword > Input";
+        use crate::workspace::{
+            account_actions as account, account_connection_actions as connection,
+            account_deed_actions as deed, account_devices_actions as devices,
+        };
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
                 all("tab", add::NextField, field),
@@ -1382,6 +1449,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-d", manager::RemoveAccount, AM),
             bare("m", actions::profile::MoveAccount::default(), AM),
             bare("shift-f", manager::ForgetAccount, AM),
+            bare("c", account::Connection::default(), AM),
+            bare("t", account::NewTorCircuit::default(), AM),
+            bare("d", account::Devices::default(), AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
@@ -1393,6 +1463,40 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-enter", rename::SendAnyway, FIELD),
             all("escape", rename::Cancel, FIELD),
         ]);
+        rows.extend([CONNECTING, CONNECT_FIELD].into_iter().flat_map(|at| {
+            [
+                all("enter", connection::Submit, at),
+                all("alt-c", connection::NextConnection, at),
+                all("escape", connection::Cancel, at),
+            ]
+        }));
+        rows.extend([
+            bare("j", devices::SelectNext, DEVICES),
+            all("down", devices::SelectNext, DEVICES),
+            bare("k", devices::SelectPrev, DEVICES),
+            all("up", devices::SelectPrev, DEVICES),
+            bare("r", devices::Rename, DEVICES),
+            bare("x", devices::SignOut, DEVICES),
+            bare("shift-x", devices::SignOutOthers, DEVICES),
+            bare("i", devices::ToggleAddresses, DEVICES),
+            all("f5", devices::Refresh, DEVICES),
+            all("alt-m", devices::ManageOnPage, DEVICES),
+            all("alt-o", devices::OpenPage, DEVICES),
+            all("alt-l", devices::CopyPage, DEVICES),
+            all("escape", devices::Close, DEVICES),
+            all("enter", deed::Confirm, DECIDING),
+            all("enter", deed::Confirm, WORD),
+            all("enter", deed::SendPassword, DEED_PASSWORD),
+            all("alt-r", deed::ForgetHere, DECIDING),
+        ]);
+        rows.extend([DECIDING, WORD, DEED_PASSWORD].into_iter().flat_map(|at| {
+            [
+                all("alt-e", deed::ToggleErase, at),
+                all("alt-o", deed::OpenPage, at),
+                all("alt-l", deed::CopyPage, at),
+                all("escape", deed::Cancel, at),
+            ]
+        }));
     }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     // The other presets open settings with `secondary-,` instead.
@@ -1454,6 +1558,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space d n", inbox::ToggleInbox, WS),
             vim("space n n", inbox::OpenNextUnread, WS),
             vim("space n d", inbox::DoNotDisturb::default(), WS),
+            // The user's own files that give something away (D581).
+            vim(
+                "space n f",
+                crate::workspace::file_facts_actions::ShowExposed::default(),
+                WS,
+            ),
             bare("j", inbox::SelectNext, IN),
             all("down", inbox::SelectNext, IN),
             bare("k", inbox::SelectPrev, IN),
@@ -1498,6 +1608,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space q u", quiet::Unmute::default(), WS),
             vim("space q w", quiet::Why::default(), WS),
             vim("space q r", quiet::Why { room: true }, WS),
+            vim("space q n", quiet::Levels::default(), WS),
             all("down", quiet::SelectNext, DIALOG),
             all("up", quiet::SelectPrev, DIALOG),
             all("tab", quiet::SelectNext, DIALOG),
@@ -1538,7 +1649,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// of them; and the media viewer. `enter` replies in the `kyubi` preset's
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
-    use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
+    use crate::workspace::{
+        file_facts_actions as facts, media_actions as media, media_viewer_actions as viewer,
+    };
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
         all("right", viewer::Next, VIEWER),
@@ -1568,12 +1681,20 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("shift-j", viewer::PanDown, VIEWER),
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
+        all("secondary-i", viewer::ShowDetails, VIEWER),
+        bare("m", viewer::ShowDetails, VIEWER),
         all("f5", viewer::Retry, VIEWER),
         vim("r", accounts::Reply, VIEWER),
         vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
+    // What the file gives away (D580, D581).
+    for context in [timeline, THREAD_ROW, event] {
+        rows.push(bare("g m", facts::ShowDetails::default(), context));
+        rows.push(bare("g shift-m", facts::HideWarning::default(), context));
+        rows.push(bare("g w", facts::TellSender::default(), context));
+    }
     for context in [timeline, THREAD_ROW, event] {
         rows.push(classic("enter", media::Open::default(), context));
         rows.push(bare("o", media::Open::default(), context));

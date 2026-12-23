@@ -25,10 +25,10 @@
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement, Role, Subscription,
-    UniformListScrollHandle, Window,
+    Context, Entity, Focusable as _, InteractiveElement, Subscription, UniformListScrollHandle,
+    Window,
 };
-use gpui_base::input::{InputAccessibility, InputEvent, InputState};
+use gpui_base::input::{InputEvent, InputState};
 use kyubi_core::moderation::{Act, ActQuestion, Lasting};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
@@ -38,6 +38,7 @@ use kyubi_matrix::account::moderation::{
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 
+use super::reason_field::{one_line, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::typed_in::TypedIn;
@@ -196,9 +197,10 @@ impl Listed {
         matches!(self.answer, Some(Answer::Ready | Answer::Asks(_)))
     }
 
-    /// Whether another try could do it.
+    /// Whether another try could do it. Somebody who is invited, if without
+    /// the reason, cannot be invited again.
     fn failed(&self) -> bool {
-        matches!(self.answer, Some(Answer::Failed(_)))
+        matches!(self.answer, Some(Answer::Failed(failure)) if failure != Failure::ReasonNotSent)
     }
 }
 
@@ -376,6 +378,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Failure::HistoryUnshared => {
                 "The invitation with the earlier messages did not go through"
             }
+            Failure::ReasonNotSent => "Invited, but the reason could not be sent",
             Failure::Stopped => "Not sent",
             Failure::HeldBack(HeldBack::ReadOnly) => "You keep this room read-only",
             Failure::HeldBack(HeldBack::Unread) => {
@@ -478,28 +481,6 @@ impl ActingUi {
     }
 }
 
-/// A one-line field of the question, which publishes no value.
-fn field(
-    (label, placeholder): (&'static str, &'static str),
-    id: String,
-    value: &str,
-    window: &mut Window,
-    cx: &mut Context<'_, Workspace>,
-) -> Entity<InputState> {
-    let value = value.to_owned();
-    cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder(placeholder);
-        state.set_value(value, window, cx);
-        state.set_accessibility(
-            InputAccessibility::new(Some(Role::TextInput))
-                .with_label(Some(label.into()))
-                .with_accessibility_id(Some(id.into()))
-                .with_value_exposed(false),
-        );
-        state
-    })
-}
-
 impl Workspace {
     /// Acts on people, asking first where the core wants it (D470). The
     /// question opens in the focused panel. For screens and commands alike.
@@ -543,18 +524,12 @@ impl Workspace {
             .and_then(|t| self.rights_of(wanted.account, t.room))
             .map_or(0, |rights| rights.users_default);
         let base = format!("kyubi.panel.{}.{panel}.acting", self.focused_view());
-        let reason = field(
-            ("Reason", "Why, in a few words"),
-            format!("{base}.reason"),
-            &wanted.reason,
-            window,
-            cx,
-        );
+        let reason = reason_field(&base, &wanted.reason, window, cx);
         let number = match wanted.act {
             Act::SetLevel(level) => level.to_string(),
             _ => String::new(),
         };
-        let level = field(
+        let level = one_line(
             ("Power level", "0"),
             format!("{base}.level"),
             &number,
@@ -714,11 +689,11 @@ impl Workspace {
                 },
             })
             .collect();
-        let reason = question.reason.read(cx).value().trim().to_owned();
+        let reason = typed(&question.reason, cx);
         let batch = Batch {
             act: question.act,
             pairs,
-            reason: (!reason.is_empty()).then_some(reason),
+            reason,
             pattern: question.pattern,
             yes: question.yes,
             unshared: question.unshared,
@@ -1016,8 +991,7 @@ impl Workspace {
         };
         let field = match question.act {
             Act::SetLevel(_) => question.level.clone(),
-            Act::Remove | Act::Ban | Act::Unban => question.reason.clone(),
-            Act::Invite => return,
+            Act::Invite | Act::Remove | Act::Ban | Act::Unban => question.reason.clone(),
         };
         let handle = field.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
@@ -1149,7 +1123,7 @@ impl Workspace {
     }
 
     /// The view name of the focused panel, for accessibility IDs.
-    fn focused_view(&self) -> &'static str {
+    pub(super) fn focused_view(&self) -> &'static str {
         self.panel_view_name(self.layout.focused_panel())
     }
 

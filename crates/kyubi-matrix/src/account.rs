@@ -23,19 +23,24 @@ pub mod avatars;
 pub mod broadcast;
 pub mod crypto;
 mod databases;
+pub mod deed;
 pub mod device;
+pub mod devices;
 pub mod downloads;
 pub mod drafts;
 pub mod edits;
 pub mod facts;
+pub mod file_facts;
 pub mod filter;
 pub mod focused;
 pub mod held;
 pub mod identity_reset;
 pub mod image_packs;
 mod late;
+mod late_keys;
 pub mod latest;
 pub mod layouts;
+pub mod levels;
 pub mod links;
 pub mod login;
 pub mod manager;
@@ -55,11 +60,13 @@ pub mod poll_start;
 pub mod polls;
 pub mod previews;
 pub mod quiet;
+pub mod reactions;
 pub mod read_only;
 mod readers;
 pub mod receipts;
 pub mod removal;
 pub mod reporting;
+pub mod restart;
 pub mod room_admin;
 pub mod room_info;
 pub mod room_settings;
@@ -479,6 +486,18 @@ pub fn may_stay_connected(policy: kyubi_core::egress::NetworkPolicy, require_tor
     .is_ok()
 }
 
+/// The parts of the address of `network`'s proxy or SOCKS server, for the
+/// two connections that have one.
+fn endpoint(network: &NetworkPolicy) -> Result<Option<UrlParts>, BuildError> {
+    match network {
+        NetworkPolicy::Direct | NetworkPolicy::Tor => Ok(None),
+        NetworkPolicy::Proxy { url } => url_parts(url, "proxy").map(Some),
+        NetworkPolicy::TorExternal { external_socks } => {
+            url_parts(external_socks, "proxy").map(Some)
+        }
+    }
+}
+
 /// The core's answers for one homeserver: whether the account may start
 /// with it, then the permit for its route, then whether the operating
 /// system may fetch revocation data for its certificates (inventory row 8).
@@ -488,18 +507,8 @@ fn decide(
     spec: &ClientSpec<'_>,
     homeserver: &UrlParts,
 ) -> Result<(EgressPermit, Option<EgressPermit>, Option<UrlParts>), BuildError> {
-    let (policy, proxy) = match spec.network {
-        NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
-        NetworkPolicy::Tor => (kyubi_core::egress::NetworkPolicy::Tor, None),
-        NetworkPolicy::Proxy { url } => (
-            kyubi_core::egress::NetworkPolicy::Proxy,
-            Some(url_parts(url, "proxy")?),
-        ),
-        NetworkPolicy::TorExternal { external_socks } => (
-            kyubi_core::egress::NetworkPolicy::TorExternal,
-            Some(url_parts(external_socks, "proxy")?),
-        ),
-    };
+    let policy = spec.network.kind();
+    let proxy = endpoint(spec.network)?;
     let answer = kyubi_core::network::policy_check(
         homeserver,
         policy,

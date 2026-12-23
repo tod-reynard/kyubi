@@ -176,6 +176,41 @@ pub(super) fn connection_arg(policy: NetworkPolicy) -> actions::Connection {
     }
 }
 
+/// The connection `add_account::UseConnection` names.
+pub(super) fn connection_of(connection: actions::Connection) -> NetworkPolicy {
+    match connection {
+        actions::Connection::Direct => NetworkPolicy::Direct,
+        actions::Connection::Tor => NetworkPolicy::Tor,
+        actions::Connection::TorExternal => NetworkPolicy::TorExternal,
+        actions::Connection::Proxy => NetworkPolicy::Proxy,
+    }
+}
+
+/// Every connection, for a window that cannot connect at all.
+pub(super) const fn offer_all(preselected: NetworkPolicy) -> Offer {
+    Offer {
+        allowed: PolicySet {
+            tor: true,
+            tor_external: true,
+            proxy: true,
+            direct: true,
+        },
+        preselected,
+    }
+}
+
+/// The connection after `policy` of those `offer` allows.
+pub(super) fn next_connection(policy: NetworkPolicy, offer: Offer) -> NetworkPolicy {
+    CONNECTIONS
+        .into_iter()
+        .cycle()
+        .skip_while(|c| *c != policy)
+        .skip(1)
+        .take(CONNECTIONS.len())
+        .find(|c| offer.allows(*c))
+        .unwrap_or(policy)
+}
+
 /// One of the form's actions, as [`Workspace::add_step`] takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AddAct {
@@ -423,17 +458,10 @@ impl AddForm {
             .collect()
     }
 
-    /// The address typed for `policy`. The only scheme the user's own Tor
-    /// takes is `socks5h`, so an address without one gets it.
+    /// The address typed for `policy`.
     fn endpoint_text(&self, policy: NetworkPolicy, cx: &gpui::App) -> String {
-        let typed = self
-            .endpoint(policy)
-            .map_or_else(String::new, |field| typed(field, cx));
-        if policy == NetworkPolicy::TorExternal && !typed.is_empty() && !typed.contains("://") {
-            format!("socks5h://{typed}")
-        } else {
-            typed
-        }
+        self.endpoint(policy)
+            .map_or_else(String::new, |field| endpoint_typed(policy, field, cx))
     }
 
     /// The homeserver as it is typed so far: its address, or the server the
@@ -457,24 +485,43 @@ impl AddForm {
         if self.endpoint(policy).is_some() && endpoint.is_empty() {
             return Err(Problem::Endpoint);
         }
-        let network = match policy {
-            NetworkPolicy::Direct => storage::NetworkPolicy::Direct,
-            NetworkPolicy::Tor => storage::NetworkPolicy::Tor,
-            NetworkPolicy::TorExternal => storage::NetworkPolicy::TorExternal {
-                external_socks: endpoint,
-            },
-            NetworkPolicy::Proxy => storage::NetworkPolicy::Proxy { url: endpoint },
-        };
         Ok(Target {
             homeserver,
             user,
-            network,
+            network: network(policy, endpoint),
         })
     }
 }
 
+/// The address typed in `field` for `policy`. The only scheme the user's own
+/// Tor takes is `socks5h`, so an address without one gets it.
+pub(super) fn endpoint_typed(
+    policy: NetworkPolicy,
+    field: &Entity<InputState>,
+    cx: &gpui::App,
+) -> String {
+    let typed = typed(field, cx);
+    if policy == NetworkPolicy::TorExternal && !typed.is_empty() && !typed.contains("://") {
+        format!("socks5h://{typed}")
+    } else {
+        typed
+    }
+}
+
+/// `policy` with the address it connects through, as the registry has it.
+pub(super) fn network(policy: NetworkPolicy, endpoint: String) -> storage::NetworkPolicy {
+    match policy {
+        NetworkPolicy::Direct => storage::NetworkPolicy::Direct,
+        NetworkPolicy::Tor => storage::NetworkPolicy::Tor,
+        NetworkPolicy::TorExternal => storage::NetworkPolicy::TorExternal {
+            external_socks: endpoint,
+        },
+        NetworkPolicy::Proxy => storage::NetworkPolicy::Proxy { url: endpoint },
+    }
+}
+
 /// What `field` holds, without the spaces around it.
-fn typed(field: &Entity<InputState>, cx: &gpui::App) -> String {
+pub(super) fn typed(field: &Entity<InputState>, cx: &gpui::App) -> String {
     field.read(cx).value().trim().to_owned()
 }
 
@@ -560,7 +607,7 @@ pub struct AddSnap {
 /// A field of the form, named under the panel's `accessibility_id`. No
 /// field's value is exposed: the username and the addresses are
 /// identifiers.
-fn field(
+pub(super) fn field(
     (label, placeholder): (&'static str, &'static str),
     id: String,
     masked: bool,
@@ -628,7 +675,7 @@ impl Workspace {
         let Some(panel) = self.focused_manager() else {
             return;
         };
-        if self.removing(panel) || self.renaming(panel) {
+        if self.manager_asks(panel) && !self.adding_account(panel) {
             self.status = Some("Refused: close the open dialog first (escape)".into());
             cx.notify();
             return;
@@ -639,6 +686,7 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
+        self.account_page.devices.remove(&panel);
         if !self.adding.open.contains_key(&panel) {
             self.adding.opened += 1;
             let form = Self::new_add_form(self.adding.opened, panel, window, cx);
@@ -714,7 +762,10 @@ impl Workspace {
     }
 
     /// The offered connections and the warnings follow what `field` holds.
-    fn redraw_as_typed(field: &Entity<InputState>, cx: &mut Context<'_, Self>) -> Subscription {
+    pub(super) fn redraw_as_typed(
+        field: &Entity<InputState>,
+        cx: &mut Context<'_, Self>,
+    ) -> Subscription {
         cx.subscribe(field, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.data_revision += 1;
@@ -741,15 +792,7 @@ impl Workspace {
         let server = form.server(cx).unwrap_or_default();
         let offer = cx.try_global::<AccountsGlobal>().map_or(
             // A window without an account manager logs in nowhere.
-            Offer {
-                allowed: PolicySet {
-                    tor: true,
-                    tor_external: true,
-                    proxy: true,
-                    direct: true,
-                },
-                preselected: default,
-            },
+            offer_all(default),
             |accounts| accounts.0.offer(self.window_profile(), &server, default),
         );
         let chosen = form
@@ -760,7 +803,7 @@ impl Workspace {
     }
 
     /// `network.default_policy`; Tor where it cannot be read.
-    fn default_connection(&self, cx: &gpui::App) -> NetworkPolicy {
+    pub(super) fn default_connection(&self, cx: &gpui::App) -> NetworkPolicy {
         use kyubi_settings::groups::{DefaultPolicy, Network};
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             return NetworkPolicy::Direct;
@@ -875,21 +918,10 @@ impl Workspace {
             }
             AddAct::ToggleHomeserver => self.toggle_homeserver(panel, window, cx),
             AddAct::NextConnection => {
-                let next = CONNECTIONS
-                    .into_iter()
-                    .cycle()
-                    .skip_while(|c| *c != policy)
-                    .skip(1)
-                    .take(CONNECTIONS.len())
-                    .find(|c| offer.allows(*c));
-                self.pick_connection(panel, next.unwrap_or(policy), offer, window, cx);
+                self.pick_connection(panel, next_connection(policy, offer), offer, window, cx);
             }
             AddAct::Connect(connection) => {
-                let picked = CONNECTIONS
-                    .into_iter()
-                    .find(|c| connection_arg(*c) == connection)
-                    .unwrap_or(policy);
-                self.pick_connection(panel, picked, offer, window, cx);
+                self.pick_connection(panel, connection_of(connection), offer, window, cx);
             }
             AddAct::Submit => self.submit_login(panel, policy, None, window, cx),
             AddAct::SubmitBrowser => self.submit_login(panel, policy, Some(false), window, cx),

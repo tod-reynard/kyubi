@@ -145,6 +145,7 @@ impl Workspace {
         self.end_presence();
         self.hand_back_first_hidden(cx);
         self.palette = None;
+        let _ticks = self.end_list();
         self.menu = None;
         self.room_picker = None;
         self.emoji_picker = None;
@@ -221,10 +222,11 @@ impl Workspace {
         Some(parted)
     }
 
-    /// Whether an account of it is being added, read or removed, which
+    /// Whether an account of it is being added, read, reconnected or
+    /// removed, which
     /// disconnecting it would leave running or half done.
-    pub(crate) const fn changes_accounts(&self) -> bool {
-        self.pending_logins > 0 || self.removal.pending > 0
+    pub(crate) fn changes_accounts(&self) -> bool {
+        self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
     }
 
     /// The theme's colours it draws with.
