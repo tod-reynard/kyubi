@@ -5489,3 +5489,17 @@ Backfilled on 2026-12-19 (issue 2).
   Ending every connection of a stopped account (D233) is to settle the
   second.
 - **Model**: Claude Opus 5.6.
+
+### 2026-12-23, `message_edits::drafts_given_before_a_stop_are_written`, bug
+
+- **Check**: `test (windows-2025)`, in the landing run of a change to
+  how docks are drawn, which does not reach the test.
+- **Change under test**: none; drafts (D412) were on master.
+- **What failed**: of two drafts given just before a stop, the first got
+  no answer: `[Err(Closed), Ok(true)]`.
+- **Cause**: the stop came while the first was being carried out, which
+  happens on a slow machine only.
+- **Bug**: B490.
+- **Follow-up**: a unit test drops the write at each point where it
+  waits, so it does not depend on the machine's speed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
