@@ -7976,10 +7976,97 @@ found is answered under I or V, which would have come before it.
   ([I](#checks-the-entries-call-for)): random receipts of the account,
   public and private, for the main timeline and for all threads, on
   loaded messages and others, judged by "the later one counts".
-- **Regression test**: `kyubi-matrix`'s `account::unread::tests`, a
-  receipt for all threads.
+- **Regression test**: `kyubi-matrix`'s
+  `account::unread::tests::a_receipt_for_all_threads_counts_for_the_room`.
 - **Fixed by**: this entry's commit, which reads the store's receipts of
   both kinds.
+
+### B523. 2026-12-23, an open room outside the list's first twenty takes the night's messages for new arrivals
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/heard.rs`, unverified shell.
+- **What goes wrong**: a room that is open when Kyubi starts was to wait
+  for the account's first sync answer before it asks where its receipt
+  stands. That answer is about the first twenty rooms of the list, and
+  the open rooms come with the next one. A room further down was let go
+  too early, followed the messages of the night and marked them read.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) over a restart: an account of many
+  rooms, messages in random ones while Kyubi is closed, judged by "no
+  receipt goes out for a message that was not on screen".
+- **Regression test**: `kyubi-matrix`'s
+  `unread::a_room_from_the_last_run_is_answered_for_as_it_is_now`, and
+  `account::heard::tests`.
+- **Fixed by**: this entry's commit.
+
+### B524. 2026-12-23, a reply counts as having read all above it
+
+- **Found by**: the `shell-reviewer`, in matrix-sdk-ui's source.
+- **Where**: `kyubi-matrix`'s `account/unread.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk-ui counts the account's own message as
+  a receipt. Who answered the tenth of a hundred new messages and came
+  back later was led to the end of the room by `g u`. With D520 the room
+  would have opened there, and the automatic receipt marked the other
+  ninety read.
+- **Since**: `g u` (2026-12-22).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)), as for B522, with messages of the
+  account's own among the random ones.
+- **Regression test**: `kyubi-matrix`'s
+  `account::unread::tests::an_own_message_is_no_receipt`.
+- **Fixed by**: this entry's commit, which goes by the receipts that
+  clients sent, in the order of the loaded events.
+
+### B525. 2026-12-23, a room opened from the inbox for a deleted message sends no receipts
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/inbox.rs`, unverified shell.
+- **What goes wrong**: the room waits for the message before it sends a
+  receipt. The row of a deleted one cannot be selected, so the wait did
+  not end until the user scrolled or selected something. Opening another
+  message meanwhile left the first room waiting too.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with deletions among its
+  background events, judged by "a room whose newest message is on screen
+  in the focused panel gets its receipt".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::inbox::a_room_stops_waiting_for_a_message_that_cannot_be_gone_to`
+  and one in `view_tests::reading`.
+- **Fixed by**: this entry's commit.
+
+### B526. 2026-12-23, a sticker does not bring the view to the end
+
+- **Found by**: the `shell-reviewer`.
+- **Where**: `kyubi-ui`'s `workspace/stickers.rs`, unverified shell.
+- **What goes wrong**: a message sent from further up goes to the end,
+  where it appears; a sticker did not. One sent while the first new
+  message was looked for did not end the search either, which then moved
+  the view away.
+- **Since**: stickers (D510).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "whatever is sent from
+  a composer has the same effect on the view".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::custom_emoji::a_sticker_brings_the_view_to_the_end`.
+- **Fixed by**: this entry's commit.
+
+### B527. 2026-12-23, the line is lost where the receipt's row comes after the room was opened
+
+- **Found by**: the independent property test of component 119 (check
+  ledger, 2026-12-23, `reading_tests`); it never reached `master`.
+- **Where**: `kyubi_core::reading`, verified: the specification said it.
+- **What goes wrong**: a receipt named at a row that has not come yet
+  was held as if that row were loaded. Once the reader had scrolled and
+  the row came, there was neither a line nor a button to the first new
+  message.
+- **Since**: the first freeze of the component, in the same landing.
+- **Would have caught it first**: this test
+  ([I](#checks-the-entries-call-for)), which did.
+- **Regression test**: `kyubi-ui`'s `reading_tests`, a case of its own
+  and the random runs.
+- **Fixed by**: this entry's commit.
 
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 

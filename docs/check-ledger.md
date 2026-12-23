@@ -5842,3 +5842,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `reading_tests`, bug
+
+- **Check**: the independent property test of component 119 (D77), in
+  its first run against the proved code.
+- **Change under test**: rooms that open at the first unread message
+  (D520), before the landing.
+- **What failed**: one of its fourteen tests: no line and no button once
+  the row of the receipt came after the reader had scrolled.
+- **Cause**: the frozen specification held a row that was named and not
+  loaded as if it were loaded, against D520's text.
+- **Bug**: B527.
+- **Follow-up**: the specification says so now, and the proof followed.
+- **Model**: Claude Opus 5.6 in Claude Code.
