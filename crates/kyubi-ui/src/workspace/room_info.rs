@@ -36,6 +36,7 @@ use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, Ro
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::JoinRule;
 
+use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_text;
@@ -533,7 +534,7 @@ impl Workspace {
             .id(SharedString::from(format!("{view}-{p}-{part}")))
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
+            .key_tipped(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.{part}"),
                 crate::a11y::click_handler(Some(p), action),

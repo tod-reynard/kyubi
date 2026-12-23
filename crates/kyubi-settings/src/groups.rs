@@ -527,13 +527,172 @@ pub struct Keyboard {
     /// fewer, hint mode does not start.
     #[setting(max_scope = "profile", keywords = ["hint", "labels", "vimium"])]
     pub hint_alphabet: String,
+    /// # Show keys while a modifier is held
+    /// Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has
+    /// a key with it, which key that is.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges: bool,
+    /// # Delay before the keys show
+    /// How many milliseconds the modifier is held before its keys show,
+    /// from 0, which shows them at once, to 5000.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges_delay_ms: BadgeDelay,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
             hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
+            key_badges: true,
+            key_badges_delay_ms: BadgeDelay::default(),
         }
+    }
+}
+
+/// # Mouse
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "mouse", order = 125)]
+pub struct Mouse {
+    /// # Fast scrolling
+    /// How many times faster everything scrolls while `alt` is held, from
+    /// 1 to 20.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
+    pub fast_scroll: ScrollFactor,
+    /// # Zoom with the wheel
+    /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
+    /// larger or smaller.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "zoom", "ctrl"])]
+    pub wheel_zoom: bool,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            fast_scroll: ScrollFactor::default(),
+            wheel_zoom: true,
+        }
+    }
+}
+
+/// How long a modifier is held before its keys show, in milliseconds: from
+/// 0, at once, to 5000 (D861).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct BadgeDelay(u32);
+
+impl BadgeDelay {
+    /// The least value.
+    pub const MIN: u32 = 0;
+    /// The greatest value.
+    pub const MAX: u32 = 5000;
+
+    /// The delay in milliseconds.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for BadgeDelay {
+    /// Half a second (D861).
+    fn default() -> Self {
+        Self(500)
+    }
+}
+
+impl TryFrom<u32> for BadgeDelay {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<BadgeDelay> for u32 {
+    fn from(value: BadgeDelay) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for BadgeDelay {
+    fn schema_name() -> Cow<'static, str> {
+        "BadgeDelay".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How many times faster everything scrolls while `alt` is held: from 1 to
+/// 20 (D862).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ScrollFactor(u32);
+
+impl ScrollFactor {
+    /// The least value.
+    pub const MIN: u32 = 1;
+    /// The greatest value.
+    pub const MAX: u32 = 20;
+
+    /// The factor.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for ScrollFactor {
+    /// Five times, as in VS Code (D862).
+    fn default() -> Self {
+        Self(5)
+    }
+}
+
+impl TryFrom<u32> for ScrollFactor {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<ScrollFactor> for u32 {
+    fn from(value: ScrollFactor) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for ScrollFactor {
+    fn schema_name() -> Cow<'static, str> {
+        "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
     }
 }
 

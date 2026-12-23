@@ -1294,3 +1294,40 @@ fn a_button_leads_back_to_the_newest_message(cx: &mut TestAppContext) {
     assert!(workspace.update(cx, |ws, _| ws.lists.at_tail(panel)));
     assert!(frame_of(cx, panel, 60).size.height > px(0.));
 }
+
+/// With `alt` held the wheel goes five times as far through the messages,
+/// and the next scroll without it as far as ever (D862).
+#[gpui::test]
+fn alt_and_the_wheel_scroll_faster(cx: &mut TestAppContext) {
+    let rows = (1..=200).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    // How far the end is, since rows above the view are only guessed at.
+    let from_end = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let list = workspace.read(cx).lists.list(panel).cloned();
+            let list = list.expect("the panel's list");
+            let end = list.max_offset_for_scrollbar().y;
+            f32::from(end + list.scroll_px_offset_for_scrollbar().y)
+        })
+    };
+    let at = cx.update(|_, cx| {
+        let list = workspace.read(cx).lists.list(panel).cloned();
+        list.expect("the panel's list").viewport_bounds().center()
+    });
+    let mut scrolled = |modifiers: Modifiers| {
+        let before = from_end(cx);
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(40.))),
+            modifiers,
+            ..gpui::ScrollEvent::default()
+        });
+        draw(cx);
+        from_end(cx) - before
+    };
+    let plain = Modifiers::default();
+    let ways = [plain, Modifiers::alt(), plain].map(&mut scrolled);
+    for (way, expected) in ways.into_iter().zip([40., 200., 40.]) {
+        assert!((way - expected).abs() < 1., "{ways:?}");
+    }
+}

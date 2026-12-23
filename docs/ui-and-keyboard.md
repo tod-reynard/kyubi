@@ -3975,9 +3975,9 @@ them off.
 - **When.** `shift` alone shows none. A further modifier pressed while
   the delay runs does not start it again, and one pressed or let go
   while badges are on screen changes them at once. A key or a mouse
-  button pressed meanwhile hides them, or keeps them from coming, until
-  `ctrl`, `alt` and `cmd` are all let go. They go when the window is no
-  longer the active one.
+  button pressed meanwhile, or a scroll, hides them, or keeps them from
+  coming, until `ctrl`, `alt` and `cmd` are all let go. They go when the
+  window is no longer the active one.
 - **They take nothing.** No focus, no key and no click. They are not in
   the accessibility tree, where each control already carries its
   shortcut; the snapshot lists them with hint mode's labels.
@@ -4093,6 +4093,8 @@ mouse must reach by itself, is in
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
+| Scroll anything with `alt` held, `mouse.fast_scroll` times as far (D862) | `ctrl-d`/`ctrl-u`, `pageup`/`pagedown` |
+| Scroll with `secondary` held, to zoom the interface (D862) | `secondary-+` and `secondary--` |
 | Drag over a message's text to select it, double-click a word, triple-click a line ([Selecting text](#selecting-text)) | `shift-v` opens the text read-only; select with `shift`+arrows, and `y` or `enter` copies |
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
 | Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
@@ -4905,8 +4907,9 @@ back to the panel it came from.
 
 The `standard` preset has no bare letters. With the mouse, a click on
 the image does what `z` does, a drag moves it, the wheel zooms round the
-pointer, the sides of the window step, and a click beside the image
-closes the viewer.
+pointer (with `secondary` held it zooms the interface, as everywhere),
+the sides of the window step, and a click beside the image closes the
+viewer.
 
 - **What it draws.** The preview stands in, stretched to the image's
   place, until the whole image is there and resized to the window, so no
@@ -5776,6 +5779,10 @@ pixel. The display's own scale factor applies on top.
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
   to the next smaller, and `secondary-0` to 100. The status line names
   the new zoom, or says that it is the largest or smallest already.
+- Scrolling with `secondary` held does the same, a step for each notch
+  of the wheel, wherever the pointer is, over an open image too
+  (*built 2026-12-23*, [D862](architecture.md#decision-records)).
+  `mouse.wheel_zoom` turns that off.
 - A press is written to the window's profile, so it lasts, and holds
   over a zoom in the application's settings. While a policy or a command
   line flag holds the zoom, a press changes and writes nothing, and the

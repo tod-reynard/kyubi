@@ -6,6 +6,8 @@
 //! where the button acts, so a keymap reloaded while the button is on screen
 //! shows its new key, and no frame pays for a tooltip nobody opens.
 
+use std::rc::Rc;
+
 use gpui::{
     Action, AnyView, App, AppContext as _, Div, EmptyView, FocusHandle, SharedString, Window, div,
     prelude::*,
@@ -81,7 +83,39 @@ impl Words {
 
 /// The actions a button stands for, the one to name first: most have one,
 /// and a space's tab has the keys of its place too.
-type Acts = Vec<Box<dyn Action>>;
+pub(super) type Acts = Vec<Box<dyn Action>>;
+
+/// A button's tooltip with the key it names, for
+/// [`Badged::key_tipped`](super::badges::Badged::key_tipped), which shows
+/// that key on the button too while its modifier is held (D861).
+pub(super) struct KeyTip {
+    /// The tooltip alone, for one of several buttons whose key acts on one
+    /// of them, such as a row's: a badge on each would be wrong.
+    pub(super) tip: Rc<TipView>,
+    /// Where the focus is when the key does what the button does.
+    pub(super) places: Rc<[FocusHandle]>,
+    /// What the button does.
+    pub(super) acts: Rc<dyn Fn(&App) -> Acts>,
+}
+
+/// What builds a tooltip.
+type TipView = dyn Fn(&mut Window, &mut App) -> AnyView;
+
+impl KeyTip {
+    /// The key does the same wherever in the window the focus is: it acts
+    /// on the window, or on the one navigator there is.
+    pub(super) fn from_anywhere(self, workspace: &Workspace) -> Self {
+        Self {
+            places: workspace.focused_place().into(),
+            ..self
+        }
+    }
+
+    /// The tooltip without the badge.
+    pub(super) fn alone(self) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        move |window, cx| (self.tip)(window, cx)
+    }
+}
 
 impl Workspace {
     /// The tooltip of a button that does `action`, in `panel` when it acts
@@ -91,7 +125,7 @@ impl Workspace {
         words: Words,
         panel: Option<u64>,
         action: Box<dyn Action>,
-    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    ) -> KeyTip {
         self.key_tip_for(words, panel, move |_| vec![action.boxed_clone()])
     }
 
@@ -102,7 +136,7 @@ impl Workspace {
         words: Words,
         panel: Option<u64>,
         acts: impl Fn(&App) -> Acts + 'static,
-    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    ) -> KeyTip {
         let focused = self.layout.focused_panel().raw();
         let own = self.focus_handles.get(&panel.unwrap_or(focused)).cloned();
         self.key_tip_in(words, own.into_iter().collect(), acts)
@@ -115,11 +149,14 @@ impl Workspace {
         words: Words,
         places: Vec<FocusHandle>,
         acts: impl Fn(&App) -> Acts + 'static,
-    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    ) -> KeyTip {
         let tokens = self.tokens.clone();
-        move |window, cx| {
-            let acts = acts(cx);
-            let keys = places
+        let places: Rc<[FocusHandle]> = places.into();
+        let acts: Rc<dyn Fn(&App) -> Acts> = Rc::new(acts);
+        let (at, does) = (Rc::clone(&places), Rc::clone(&acts));
+        let tip = move |window: &mut Window, cx: &mut App| {
+            let acts = does(cx);
+            let keys = at
                 .iter()
                 .find_map(|at| acts.iter().find_map(|a| shortcut(&**a, at, window, cx)));
             let words = match (&words, &keys) {
@@ -141,6 +178,11 @@ impl Workspace {
             })
             .build(window, cx);
             cx.new(|_| Tip(tooltip)).into()
+        };
+        KeyTip {
+            tip: Rc::new(tip),
+            places,
+            acts,
         }
     }
 }

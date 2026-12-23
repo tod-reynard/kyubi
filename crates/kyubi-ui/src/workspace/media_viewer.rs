@@ -40,6 +40,7 @@ use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, Timelin
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::badges::Badged as _;
 use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
@@ -1019,7 +1020,7 @@ impl MediaViewer {
             .debug_selector(move || selector)
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(
+            .key_tipped(
                 ws.key_tip_in(Words::say(label), vec![focus.clone()], move |_| {
                     vec![tipped.boxed_clone()]
                 }),

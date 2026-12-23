@@ -75,6 +75,9 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
+#[cfg(test)]
+mod badge_tests;
+mod badges;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -268,6 +271,7 @@ mod view_place;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
+mod wheel;
 mod who_reacted;
 mod window_buttons;
 pub(crate) mod window_geometry;
@@ -623,6 +627,10 @@ pub struct Workspace {
     verification: verification::VerificationUi,
     /// Hint mode (`hints.rs`).
     hints: hints::HintUi,
+    /// Key badges (`badges.rs`).
+    badges: badges::BadgeUi,
+    /// The wheel with a modifier (`wheel.rs`).
+    wheel: wheel::Wheel,
     /// The live-region announcer (`announcer.rs`).
     announcer: announcer::AnnouncerUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
@@ -846,6 +854,8 @@ impl Workspace {
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
             hints: hints::HintUi::default(),
+            badges: badges::BadgeUi::default(),
+            wheel: wheel::Wheel::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
@@ -878,6 +888,7 @@ impl Workspace {
                 appearance, activation, contrast, dnd_end, tor, keystrokes, quit, moved, settings,
             ],
         };
+        this.listen_for_badges(window, cx);
         this.say_unread_settings(cx);
         this.say_lost(cx);
         this
@@ -2627,7 +2638,7 @@ impl Workspace {
                         .collect(),
                 })
                 .collect(),
-            hints: self.hints.snap(),
+            hints: [self.hints.snap(), self.badges.snap()].concat(),
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
             acting: self.acting_snap(cx),
@@ -3748,6 +3759,7 @@ impl Render for Workspace {
         self.update_receipts(window, cx);
         self.update_title(window);
         self.hints.begin_frame(window, cx);
+        self.badges.begin_frame(window, cx);
         self.update_announcer(cx);
         self.read_frame_keys(window, cx);
         self.list_keys = self.read_list_keys(window);
@@ -3766,9 +3778,12 @@ impl Render for Workspace {
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
                 this.held_keys.borrow_mut().released(&event.keystroke);
             }))
-            .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
-                this.held_keys.borrow_mut().modifiers_changed();
-            }))
+            .on_modifiers_changed(cx.listener(
+                |this, event: &gpui::ModifiersChangedEvent, window, cx| {
+                    this.held_keys.borrow_mut().modifiers_changed();
+                    this.modifiers_heard(event.modifiers, window, cx);
+                },
+            ))
             // A text field copies past `crate::clipboard`, so what is
             // withheld stops here (D156). With no focus an action misses
             // this element and reaches gpui-base's `Root`, which copies the
@@ -5382,6 +5397,9 @@ impl Render for Workspace {
             .children(self.room_picker.clone())
             .children(self.layout_list.clone())
             .children(self.render_broadcast(window, cx))
+            // Last, so that they are over all else.
+            .child(self.render_badges(cx))
+            .child(self.render_wheel(cx))
             .into_any_element()
     }
 }

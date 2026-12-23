@@ -651,7 +651,7 @@ impl Workspace {
 
     /// Whether the rooms of the browsed tab are here: until they are,
     /// [`Self::nav_rows`] has none.
-    fn nav_rows_here(&self) -> bool {
+    pub(super) fn nav_rows_here(&self) -> bool {
         self.accounts
             .get(self.nav.account)
             .is_some_and(|m| m.tab_rooms_for == Some(self.nav.tab))

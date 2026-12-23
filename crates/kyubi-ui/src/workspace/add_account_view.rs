@@ -26,6 +26,7 @@ use super::add_account::{
     AddForm, CONNECTIONS, LoginPage, Problem, Sending, actions, connection_arg, connection_name,
     left_text,
 };
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
@@ -170,7 +171,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .pressable(accessibility_id, click_all(panel, actions))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
@@ -399,7 +400,7 @@ impl Workspace {
                     format!("{base}.toggle_homeserver"),
                     click_all(p, vec![Box::new(actions::ToggleHomeserver)]),
                 )
-                .tooltip(tip)
+                .key_tipped(tip)
                 .cursor_pointer()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
@@ -435,7 +436,7 @@ impl Workspace {
                         format!("{base}.connection.{name}"),
                         click_all(p, vec![Box::new(action)]),
                     )
-                    .tooltip(tip)
+                    .key_tipped(tip)
                     .cursor_pointer()
                     .px(scaled(10.))
                     .py(scaled(4.))

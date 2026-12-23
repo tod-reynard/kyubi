@@ -2374,11 +2374,14 @@ impl Workspace {
                         format!("kyubi.panel.timeline.{p}.row.{}.shortened", key.0),
                         move |_, window, cx| show(window, cx),
                     )
-                    .tooltip(self.key_tip(
-                        Words::OnButton("Show its source".into()),
-                        Some(p),
-                        Box::new(crate::accounts::ViewSource),
-                    ))
+                    .tooltip(
+                        self.key_tip(
+                            Words::OnButton("Show its source".into()),
+                            Some(p),
+                            Box::new(crate::accounts::ViewSource),
+                        )
+                        .alone(),
+                    )
                     .cursor_pointer()
                     .text_sm()
                     .text_color(t.text_muted)

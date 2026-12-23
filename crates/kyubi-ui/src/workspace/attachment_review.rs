@@ -64,6 +64,7 @@ use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
 
+use super::badges::Badged as _;
 use super::broadcast::SeveralFile;
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
@@ -1091,7 +1092,7 @@ impl Workspace {
             .aria_label(label)
             .aria_toggled(on.into())
             .pressable(id, click_all(p, vec![action]))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex()
             .flex_row()

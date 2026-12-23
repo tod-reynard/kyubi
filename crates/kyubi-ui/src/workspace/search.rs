@@ -52,6 +52,7 @@ use kyubi_matrix::account::search::{
     Found, Has, Older, SearchCommand, SearchEvent, SearchResults, SearchScope, locate_reply,
 };
 
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::staged::InPlace as _;
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
@@ -1057,7 +1058,7 @@ impl Workspace {
                     format!("{id}.scope"),
                     crate::a11y::click_handler(Some(p), Box::new(actions::ToggleScope)),
                 )
-                .tooltip(self.key_tip(
+                .key_tipped(self.key_tip(
                     Words::say(if everywhere {
                         "Search only this room"
                     } else {
@@ -1184,7 +1185,7 @@ impl Workspace {
                     id,
                     crate::a11y::click_handler(Some(p), Box::new(actions::LoadOlder)),
                 )
-                .tooltip(self.key_tip(
+                .key_tipped(self.key_tip(
                     Words::OnButton(text.into()),
                     Some(p),
                     Box::new(actions::LoadOlder),

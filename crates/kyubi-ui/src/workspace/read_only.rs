@@ -23,6 +23,7 @@ use gpui::{
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::room_settings::LookupFor;
 
+use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
@@ -97,7 +98,7 @@ impl Workspace {
             .debug_selector(|| format!("read-only-settings-{p}"))
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(self.key_tip(Words::say(label), Some(p), Box::new(open.clone())))
+            .key_tipped(self.key_tip(Words::say(label), Some(p), Box::new(open.clone())))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.read_only.settings"),
                 click_all(p, vec![Box::new(open)]),

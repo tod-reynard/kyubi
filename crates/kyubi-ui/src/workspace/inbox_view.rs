@@ -17,6 +17,7 @@ use kyubi_core::appearance::RowMark;
 use kyubi_core::inbox::Filter;
 use kyubi_core::layout::PanelId;
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
@@ -212,7 +213,7 @@ impl Workspace {
             .id(SharedString::from(id.clone()))
             .aria_label(label)
             .selectable(id, Some(p), action)
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .h(scaled(22.))
@@ -517,11 +518,14 @@ impl Workspace {
                 cx.stop_propagation();
                 window.dispatch_action(Box::new(MarkRead { room: Some(key) }), cx);
             })
-            .tooltip(self.key_tip(
-                Words::say("Mark read"),
-                Some(p),
-                Box::new(MarkRead::default()),
-            ))
+            .tooltip(
+                self.key_tip(
+                    Words::say("Mark read"),
+                    Some(p),
+                    Box::new(MarkRead::default()),
+                )
+                .alone(),
+            )
             .cursor_pointer()
             .flex_none()
             .size(scaled(22.))

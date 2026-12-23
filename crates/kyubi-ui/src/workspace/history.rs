@@ -265,7 +265,7 @@ impl Workspace {
     /// The tab group whose tabs the tab keys choose among: the focused one,
     /// or from the navigator, which is alone in its dock (D94), the one its
     /// rooms open in (D860).
-    fn group_of_tabs(&self) -> NodeId {
+    pub(super) fn group_of_tabs(&self) -> NodeId {
         let panel = self.layout.focused_panel();
         let target = (self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator))
             .then(|| self.layout.default_target(panel))

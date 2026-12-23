@@ -260,7 +260,7 @@ impl Workspace {
                 let asked = Asked {
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
-                    reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
+                    reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset).alone()),
                 };
                 settings_editor::render(view, state, p, &name, asked, t, cx)
             }

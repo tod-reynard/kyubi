@@ -21,6 +21,7 @@ use kyubi_core::broadcast::Checks;
 use kyubi_core::navigator::Step;
 
 use super::Workspace;
+use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::identity::Element;
@@ -784,7 +785,7 @@ impl Workspace {
             .aria_label(label)
             .debug_selector(|| format!("broadcast-{id}"))
             .pressable(format!("kyubi.broadcast.{id}"), click_handler(None, action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
@@ -825,7 +826,7 @@ impl Workspace {
                 .debug_selector(|| format!("broadcast-status-{id}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
+                .key_tipped(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
                 .pressable(
                     format!("kyubi.status.broadcast.{id}"),
                     click_handler(None, action),

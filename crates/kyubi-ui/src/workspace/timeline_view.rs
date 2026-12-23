@@ -35,6 +35,7 @@ use kyubi_matrix::account::rows::{
     SendState, TimelineRow, UserKey,
 };
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
 use super::head_line::{self, HeadText};
@@ -872,7 +873,7 @@ impl Workspace {
             .id(SharedString::from(format!("timeline-more-{p}")))
             .role(Role::Button)
             .aria_label("More")
-            .tooltip(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
+            .key_tipped(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
             .pressable(
                 format!("kyubi.panel.timeline.{p}.more"),
                 move |event, window, cx| {
@@ -929,7 +930,7 @@ impl Workspace {
             Some(p),
             action,
         );
-        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
+        Some(keeps_keys(button).key_tipped(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -1233,7 +1234,7 @@ impl Workspace {
                 .debug_selector(|| format!("composer-{name}-{p}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip)
+                .key_tipped(tip)
                 .pressable(format!("kyubi.panel.{view}.{p}.{name}"), click_all(p, then))
                 .cursor_pointer()
                 .flex_none()
@@ -2255,9 +2256,12 @@ impl Workspace {
                 .id(SharedString::from(format!("row-{name}-{p}-{row}")))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(self.key_tip_for(Words::say(label), Some(p), move |cx| {
-                    act.action(cx).into_iter().collect()
-                }))
+                .tooltip(
+                    self.key_tip_for(Words::say(label), Some(p), move |cx| {
+                        act.action(cx).into_iter().collect()
+                    })
+                    .alone(),
+                )
                 .pressable(
                     format!("kyubi.panel.timeline.{p}.row.{row}.{name}"),
                     move |_, window, cx| {

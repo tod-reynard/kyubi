@@ -5950,3 +5950,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy `if_not_else` in the proof of the key badges, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, in the cloud
+  container, after the proof was accepted.
+- **Change under test**: component 154, the key badges (D861).
+- **What failed**: an `if !..` with an `else` in `keys/badges.rs`.
+- **Cause**: Verus accepts what clippy does not.
+- **Bug**: none.
+- **Follow-up**: the branches were swapped and the module proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, first run of the key badges' and the wheel's view tests, test wrong
+
+- **Check**: the new view tests in `badge_tests.rs`, `timeline_look.rs`
+  and `media.rs`, in the cloud container.
+- **Change under test**: key badges and scrolling with a modifier (D861,
+  D862).
+- **What failed**: five of twelve.
+- **Cause**: the tests alone. Two rooms opened one after the other land
+  in two groups, neither of which draws a tab (D17, D200); the test
+  window is not the active one until it is told to be; the bottom dock
+  has no button while it is empty; a list's offset counts rows it has
+  not measured yet, so the way scrolled is measured from its end; and
+  the zoom is refused without a settings file.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
