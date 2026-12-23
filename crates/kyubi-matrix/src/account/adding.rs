@@ -329,9 +329,10 @@ impl AddError {
                 BuildError::Tor(_) => AddFailure::TorDown,
                 BuildError::Unsupported => AddFailure::NoSlidingSync,
                 // The stores are opened before the server is asked.
-                BuildError::Http(_) | BuildError::Build(ClientBuildError::SqliteStore(_)) => {
-                    AddFailure::Local
-                }
+                BuildError::Http(_)
+                | BuildError::Databases(_)
+                | BuildError::DatabaseShut
+                | BuildError::Build(ClientBuildError::SqliteStore(_)) => AddFailure::Local,
                 BuildError::Versions(_) | BuildError::Build(_) => AddFailure::NoServer,
             },
             Self::Login(LoginError::Rejected(error)) => {

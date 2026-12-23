@@ -7,7 +7,7 @@
 //! filtered as typed, to open, rename, save over or delete one, or to save the
 //! workspace as a new one. It has the profile switcher's form and shares the
 //! palette's keys, and the core's `kyubi_core::keys::rank` orders what fits
-//! the query (KT-9 to KT-11).
+//! the query (KT-23 to KT-27).
 //!
 //! A row's accessibility ID has the layout's number and never its name.
 
@@ -281,7 +281,7 @@ impl LayoutList {
             Vec::new()
         };
         let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.order = crate::matching::best(&query, &folded);
         self.selected = 0;
         cx.notify();
     }

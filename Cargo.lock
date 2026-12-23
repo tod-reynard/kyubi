@@ -4880,6 +4880,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_tokio",
+ "image",
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
@@ -4897,6 +4898,7 @@ dependencies = [
  "kyubi-ui",
  "miette",
  "serde_json",
+ "skrifa 0.44.0",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -5112,6 +5114,7 @@ dependencies = [
  "kyubi-media",
  "kyubi-net",
  "kyubi-platform",
+ "kyubi-sqlite",
  "matrix-sdk",
  "matrix-sdk-base",
  "matrix-sdk-test",
@@ -5213,6 +5216,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-sqlite"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "kyubi-core",
+ "libsqlite3-sys",
+ "rusqlite",
+ "thiserror 2.0.21",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "kyubi-ui"
 version = "0.0.0"
 dependencies = [
@@ -5220,6 +5236,7 @@ dependencies = [
  "anyhow",
  "emojis",
  "eyeball-im",
+ "futures-channel",
  "gpui",
  "gpui-base",
  "gpui-component",
@@ -5243,6 +5260,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa 0.44.0",
+ "smallvec",
  "syntect",
  "thiserror 2.0.21",
  "tokio",
@@ -5321,12 +5339,9 @@ dependencies = [
 [[package]]
 name = "libsqlite3-sys"
 version = "0.39.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
  "cc",
- "pkg-config",
- "vcpkg",
+ "sqlite3mc-src",
 ]
 
 [[package]]
@@ -8288,6 +8303,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ruma"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8470,6 +8494,7 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -9239,6 +9264,22 @@ dependencies = [
  "base64ct",
  "der",
 ]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
+]
+
+[[package]]
+name = "sqlite3mc-src"
+version = "208.0.0+sqlite3mc-2.8.0-sqlite-3.54.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f66b8c77e5e072e11de15aabd96ca0569f57dd0f405cb12a63460f7e695d503d"
 
 [[package]]
 name = "stable_deref_trait"
@@ -10318,12 +10359,6 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
-name = "vcpkg"
-version = "0.2.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

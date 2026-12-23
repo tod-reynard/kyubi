@@ -7941,6 +7941,94 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+// Encrypted databases (DB-1 to DB-7): variants and flags, which name no
+// file.
+debug_variants!(crate::database::FileSeen {
+    Missing,
+    Empty,
+    Plain,
+    Other,
+    Unreadable
+});
+
+debug_variants!(crate::database::FirstStep {
+    OpenWithKey,
+    MoveFirst,
+    DoNotOpen
+});
+
+debug_variants!(crate::database::Beside {
+    Absent,
+    Empty,
+    Filled,
+    Unknown
+});
+
+debug_variants!(crate::database::Unmet {
+    NotAlone,
+    LeftBeside,
+    BesideNotFlushed,
+    CopyNotIntact,
+    CopyDiffers,
+    CopyNotFlushed,
+    CopyNotEncrypted
+});
+
+debug_variants!(crate::database::OpenWith {
+    WithKey,
+    WithoutKey,
+    NotAtAll
+});
+
+debug_variants!(crate::database::Registered {
+    WithKey,
+    Moving,
+    WithoutKey
+});
+
+debug_variants!(crate::database::Place {
+    Outside,
+    Inside,
+    Unknown
+});
+
+debug_variants!(crate::database::ConnectionStep {
+    LeaveAlone,
+    UseKey,
+    OpenWithoutKey,
+    Refuse
+});
+
+impl fmt::Debug for crate::database::MoveFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MoveFacts")
+            .field("original_held", &self.original_held)
+            .field("log", &self.log)
+            .field("journal", &self.journal)
+            .field("beside_flushed", &self.beside_flushed)
+            .field("copy_intact", &self.copy_intact)
+            .field("copy_same", &self.copy_same)
+            .field("copy_flushed", &self.copy_flushed)
+            .field("copy_seen", &self.copy_seen)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::database::ReplacePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ReplacePermit")
+    }
+}
+
+impl fmt::Debug for crate::database::MoveEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Replace(permit) => f.debug_tuple("Replace").field(permit).finish(),
+            Self::Keep(unmet) => f.debug_tuple("Keep").field(unmet).finish(),
+        }
+    }
+}
+
 // Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
 // a room, a state key or a name.
 impl fmt::Debug for crate::image_packs::PackSeen {
@@ -8182,3 +8270,21 @@ debug_model!(
     crate::tasks::Act => "Act",
     crate::tasks::WorkModel => "WorkModel",
 );
+
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
+// nothing.
+debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
+debug_variants!(crate::room_sidebar::SidebarPlace {
+    Beside,
+    Over,
+    Hidden
+});
+
+impl fmt::Debug for crate::room_sidebar::RoomSidebar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSidebar")
+            .field("list", &self.list)
+            .field("keys", &self.keys)
+            .finish()
+    }
+}

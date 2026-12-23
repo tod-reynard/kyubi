@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side};
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::manager::WindowsRead;
 use kyubi_matrix::account::rows::RoomKey;
@@ -592,28 +593,34 @@ fn a_room_that_was_left_drops_out(cx: &mut TestAppContext) {
     assert_eq!(centre(&workspace, cx).concat(), [room(0, 2)]);
 }
 
-/// A timeline's member list comes back with the previous layout and with a
-/// saved one.
+/// The list at a timeline's side comes back with the previous layout and
+/// with a saved one.
 #[gpui::test]
-fn a_member_list_comes_back(cx: &mut TestAppContext) {
+fn the_list_at_a_timelines_side_comes_back(cx: &mut TestAppContext) {
     let (workspace, cx) = alone(cx);
-    open(&workspace, 0, 1, cx);
-    let panel = focused(&workspace, cx).raw();
-    workspace.update(cx, |ws, cx| {
-        ws.show_member_sidebar(panel, 0, RoomKey(1), cx);
-    });
     let shown = |cx: &mut VisualTestContext| {
         let panel = focused(&workspace, cx).raw();
-        cx.update(|_, cx| workspace.read(cx).members_shown(panel))
+        cx.update(|_, cx| workspace.read(cx).sidebar_to_save(panel))
     };
-    save(cx, "with members");
-    run(cx, actions::ResetLayout);
-    assert!(!shown(cx));
-    open_named(cx, "previous");
-    assert!(shown(cx), "previous");
-    run(cx, actions::ResetLayout);
-    open_named(cx, "with members");
-    assert!(shown(cx), "saved");
+    for (list, name) in [
+        (SidebarList::Members, "with members"),
+        (SidebarList::Threads, "with threads"),
+    ] {
+        open(&workspace, 0, 1, cx);
+        let panel = focused(&workspace, cx).raw();
+        workspace.update(cx, |ws, cx| {
+            ws.show_sidebar(panel, list, 0, RoomKey(1), cx);
+        });
+        save(cx, name);
+        run(cx, actions::ResetLayout);
+        assert_eq!(shown(cx), None);
+        open_named(cx, "previous");
+        assert_eq!(shown(cx), Some(list), "previous");
+        run(cx, actions::ResetLayout);
+        open_named(cx, name);
+        assert_eq!(shown(cx), Some(list), "saved");
+        run(cx, actions::ResetLayout);
+    }
 }
 
 /// An account that leaves the profile takes its panels out of every kept

@@ -1,0 +1,35 @@
+# Vendored from rusqlite/rusqlite at commit
+# fb7c711f4e988db149f43cac68f7865b25d0b10e, libsqlite3-sys/, published as
+# libsqlite3-sys 0.39.1, and changed to compile SQLite3 Multiple Ciphers.
+# Upstream licence kept: MIT. See README.md.
+[package]
+name = "libsqlite3-sys"
+version = "0.39.1"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+links = "sqlite3"
+build = "build.rs"
+
+# The workspace lint levels do not apply to vendored code, which also asks for
+# features left out below.
+[lints.rust]
+unexpected_cfgs = "allow"
+
+[lib]
+doctest = false
+test = false
+
+# Of upstream's features those kyubi's SQLite can have. Cargo refuses a crate
+# that asks for another.
+[features]
+default = []
+bundled = ["bundled_bindings"]
+bundled_bindings = []
+column_metadata = []
+unlock_notify = []
+
+[build-dependencies]
+cc.workspace = true
+sqlite3mc-src.workspace = true

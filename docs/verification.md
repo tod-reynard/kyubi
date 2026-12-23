@@ -130,6 +130,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
+  - [128. The room's sidebar](#128-the-rooms-sidebar)
+  - [130. Encrypted databases](#130-encrypted-databases)
   - [138. Background tasks](#138-background-tasks)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -169,7 +171,7 @@ attempt, successful or not, is recorded in
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-9 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22; the selected row of the list with the focus has a wedge while keys are used, and always an outline in a high-contrast theme, and a text field an outline where a key put the focus there or the theme is a high-contrast one (AP-7 to AP-9, [D495](architecture.md#decision-records), specified and proved 2026-12-23) |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-10 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule, and closing the gates voids every opening scheduled before it (RS-10, specified and proved 2026-12-22) ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
-| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-27 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; a list ranked for what is typed holds exactly the entries it fits, loosely scattered letters only where nothing fits better, in the order of twelve steps over a name and what else finds it ([D551](architecture.md#decision-records), KT-23 to KT-27, which replace KT-9 to KT-11, specified and proved 2026-12-23); the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-41 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
@@ -224,7 +226,7 @@ attempt, successful or not, is recorded in
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 | 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
-| 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
@@ -239,6 +241,8 @@ attempt, successful or not, is recorded in
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
+| 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-15 | A task is one step for each person, room or setting; a step whose end is known never changes again; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done and what the rules refused; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most ([D680, D681, D682](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
@@ -392,7 +396,8 @@ the proofs:
    route out of the machine, `AttachmentPermit` for an upload,
    `HierarchyPermit` for a page of a space's hierarchy,
    `SpaceEditPermit` for an edit of a space's children, `LeavePermit`
-   for leaving a room, `Authorized` for a SOCKS connection. It has
+   for leaving a room, `ReplacePermit` for renaming an encrypted copy
+   over its database, `Authorized` for a SOCKS connection. It has
    private fields, no public constructor and no `Clone`, and the shell's
    effect function takes it by value. Its type invariant records the
    facts that held when it was issued.
@@ -646,10 +651,10 @@ table and the saved-file name rule into
 account-state transitions into [18. Account state](#18-account-state);
 the keymap conflict findings into
 [15. Keyboard tools](#15-keyboard-tools), where palette ranking landed
-on 2026-11-29 (KT-9 to KT-11) and they did on 2026-12-07 (KT-12 to
-KT-18). The rest need sections of their own; the last of them, what was
-left of module-side aggregation, got its section on 2026-12-07
-(component 39). Nothing of
+on 2026-11-29 (KT-9 to KT-11, since replaced by KT-23 to KT-27) and they
+did on 2026-12-07 (KT-12 to KT-18). The rest need sections of their own;
+the last of them, what was left of module-side aggregation, got its
+section on 2026-12-07 (component 39). Nothing of
 [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides)'s table
 is on the list since 2026-12-07: its last entries landed as components
 34 and 36, as SL-6 to SL-11 of component 32, as component 37 and as
@@ -12224,7 +12229,12 @@ and frozen, and was proved the same day (ledger entry "Keyboard tools
 (hint rows), verified"): `hint_labels` orders by rows. On 2026-12-23 the
 second pass of `rank` became `highest_first`, which component 122
 shares, and `rank` was proved again under the same contract (ledger
-entry "The palette's order, verified").
+entry "The palette's order, verified"). The same day
+[D551](architecture.md#decision-records) replaced the ranking's score:
+KT-23 to KT-27, over `rank` and the new `rank_named`, were specified,
+audited (D89) and proved that day (ledger entry "How well a text fits
+what is typed, verified"). `highest_first` is component 122's alone
+since.
 
 *As verified (2026-12-05), hint mode:*
 
@@ -12274,30 +12284,127 @@ the readings after KT-11 say what they give.
   error and hint mode does not start (proposed).
 - KT-8. Totality. No function panics, and label lengths cannot overflow.
 
-Palette and switcher ranking (added 2026-11-29 for M1, the proposed home
-named under
-[Decisions without a section yet](#decisions-without-a-section-yet)).
-The shell case-folds each entry's name and the query into sequences of
-code points (EX-3) and passes them in; the score is integer, after Zed's
-`fuzzy` as D24 item 5 names it:
+**How well a text fits what is typed** (KT-9 to KT-11, added 2026-11-29
+for M1 and proved then, are replaced since 2026-12-23 by KT-23 to KT-27
+for [D551](architecture.md#decision-records), whose choices are
+proposed). The shell case-folds the query and each entry's texts into
+code points (EX-3) and passes them in:
 
 ```rust
-pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>);   // indices into `entries`
+pub struct Named { pub name: Vec<u32>, pub other: Vec<u32> }
+pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>)   // indices into `entries`
+    ensures spec_ranking(query@, spec_alone(entries@), r@), /* and the clauses below */;
+pub fn rank_named(query: &[u32], entries: &[Named]) -> (r: Vec<usize>)
+    ensures spec_ranking(query@, spec_named(entries@), r@), /* and the clauses below */;
 ```
 
-- KT-9. Matches. Index `i` is in the result exactly when `query` is a
-  subsequence of `entries[i]`; an empty query matches every entry. Each
-  index appears at most once.
-- KT-10. Order. The result is sorted by the spec function
-  `score(query, entries[i])` from highest to lowest, ties broken by the
-  lower index first, so the order depends only on the inputs and not on
-  any hash or iteration order.
-- KT-11. Score. `score` is the best total over the ways of matching
-  `query` as a subsequence: one point per matched code point, plus a
-  bonus of 2 for each matched code point directly after the previous
-  matched one, plus 3 when the first matched code point is the entry's
-  first. An entry equal to the query, or having it as a prefix, scores
-  at least as high as any entry that only contains it scattered.
+`rank` is `rank_named` with an empty other text. **The callers**, all in
+`kyubi-ui`: `rank` for the pickers of rooms, layouts and profiles, the
+navigator's filter and the broadcast's tree; `rank_named` in D551's
+change for the people to mention, whose other text is the local part of
+the user ID, without its `@` and without the server; for the slash
+commands, a command's name and its aliases; and for the emoji, a short
+code and the Unicode name. `switcher_order` (component 104) uses the
+same steps and `command_order` (component 122) the same ranking.
+
+*Replaced:* KT-9 (every entry the query is a subsequence of is listed)
+by KT-25, KT-10 (by score, then index) by KT-26, and KT-11 (one point a
+letter, two for a neighbour, three for the start) by KT-23 and KT-24.
+
+- KT-23. How a text fits. The best of these that holds: it is the query;
+  it starts with it; one of its later words starts with it; it has it in
+  one piece somewhere else; it has its code points in their order with
+  others between them (KT-24). A later word starts after an ASCII code
+  point that is no letter or digit, and after one of U+2010 to U+206F or
+  U+3000 to U+303F. An empty query fits every text the best way, so the
+  list is by index. Second statements: `spec_reaches`, which says each
+  way code point by code point, in the clause on order of both
+  functions; the clause for nothing typed; and
+  `lemma_kt23_where_a_word_starts_in_values`, every code point there is
+  between `a` and `b`.
+
+- KT-24. How far scattered letters stand apart is the least span: over
+  all ways of placing the query's code points in their order, the fewest
+  from the first to the last, both counted. At most twice the query's
+  length is close, and more is loose. Second statement: `spec_within`,
+  by which a text has the letters in a piece of so many code points, in
+  the clauses of `rank` on what is listed and on every two entries, for
+  every number.
+
+- KT-25. What is listed. Exactly the entries of which one text fits,
+  each once, and the loose ones only when no entry fits better, that is,
+  when none is in one of the first ten steps of KT-27. Second
+  statements: the clause of each function on what is listed, in the
+  words of `spec_within` and `spec_reaches`; that every index is an
+  entry's and no two are equal; and `lemma_kt25_logs_in_values`, "lost
+  images" beside "server logs" and alone.
+
+- KT-26. The order. By the step, then among scattered letters of one
+  step by the smaller span in the text of that step, then by the lower
+  index. The arguments leave one answer:
+  `lemma_kt26_the_ranking_is_the_only_one`. Second statements: the
+  clause of `rank` that no entry has the letters closer together than
+  one before it; and the ties and spans of the two lemmas of KT-27.
+
+- KT-27. A name and what else finds it. Twelve steps, the best first:
+
+  | | is it | starts with it | later word | inside | close | loose |
+  |---|---|---|---|---|---|---|
+  | the name | 1 | 2 | 4 | 6 | 9 | 11 |
+  | the other text | 3 | 5 | 7 | 8 | 10 | 12 |
+
+  An entry has the better step of its two texts. Second statements:
+  `spec_reaches`, one line for each step, in the clause that whatever
+  step an entry has, those before it have it or a better one;
+  `lemma_kt27_the_steps_in_values`, `ann` over fifteen entries, one or
+  two for each step; and `lemma_kt27_loose_steps_in_values`, the loose
+  ones alone.
+
+KT-8 covers both functions: no precondition and no panic, whatever the
+lengths are.
+
+**Readings chosen** (2026-12-23), where D551 is silent:
+
+- An empty query fits every entry equally, an entry with empty texts
+  too, so none is "it" before the others.
+- Fewer than two code points are never scattered. Two are close when at
+  most two others stand between them.
+- "Better than loose" means a step of the first ten, in any entry and in
+  either text: a close match in one user ID hides every loose name.
+- A word is what the code points before it say. A digit does not end one
+  (`team2ann` has `ann` inside), nor does a letter of any script or a
+  mark outside the two ranges. An apostrophe ends one. A Japanese or
+  Chinese name without spaces is one word.
+- What is typed is one piece, spaces included: `mary a` starts "mary
+  ann".
+- The length of a text decides nothing. "annette" given before "anna"
+  stays before it for `ann`.
+- Letters are looked for in one text at a time, never some in the name
+  and some in the other.
+- An `@` before a user ID makes its name a later word (step 7, behind
+  the names that have it inside). For a typed ID to be step 3 or 5, the
+  shell passes the ID's local part without its `@`.
+- A mark before a name, as in "#general", or an emoji, keeps what
+  follows from being the start: `general` finds "#general" as a later
+  word, in step 4. The audit asked about it. The shell passes the names
+  without such leading signs when what is typed starts with a letter or
+  a digit.
+- U+30FB, U+00A0 and the marks outside the two ranges end no word. The
+  audit asked about these too; it stays so, since the harm is that a
+  later word counts as inside one, two steps lower.
+
+**Body.** `keys::fits` looks for the query in one piece at each place of
+a text, and only where it is in none goes over the text once with one
+row, the latest start for each beginning of the query, which gives the
+least span. An entry's other text is read only where it can do better
+than the name. `keys::sorting`, a merge sort that `switcher_order`
+shares, puts the listed entries in order in n log n comparisons. No
+proof says how long it takes; the ledger entry gives the measurement,
+under 2 ms for 5,000 entries with two texts of 20 letters each.
+
+**Not proved.** That the shell folds query and texts alike, gives the
+entries in the order that ties keep (by recent use, D551), and which
+text it passes as the other.
 
 Readings fixed by proof (2026-12-05, ledger entry "Keyboard tools (hint
 mode)"), each for the owner to confirm:
@@ -29482,8 +29589,13 @@ panels and views the window could go to, and typing narrows it
 proposed). Which places a query lists and in which order is a choice
 over plain data, so under D15 the core makes it:
 `kyubi-core::switcher::switcher_order`, specified on 2026-12-22 by the
-verus-specifier, audited (D89) and proved the same day. Which text a
-query finds and how well it does is component 15's (KT-9, KT-11).
+verus-specifier, audited (D89) and proved the same day. Which place a
+query finds and how well it does is component 15's (KT-23 to KT-27).
+QS-2, QS-5 and QS-6 were amended on 2026-12-23 for
+[D551](architecture.md#decision-records), which replaces D370's order of
+the places found by name before those found by other words, and proved
+again that day (ledger entry "How well a text fits what is typed,
+verified").
 
 *Sketch (as frozen):*
 
@@ -29518,10 +29630,12 @@ since, may be passed as any index past the end or left out.
   the answer, one for `#`, one for `@` and one for any other query, and
   `lemma_qs1_what_is_matched_in_values`.
 - QS-2. What is listed. A place is in the answer exactly when it is
-  admitted and what is matched is a subsequence of its name or of its
-  words, and it is there once. Second statements: the same three
-  clauses, that every index is a place's, that no two are equal, and
-  that nothing typed lists as many as there are.
+  admitted and what is matched fits its name or its words, the words as
+  what else finds it (KT-27); one that fits loosely only when no
+  admitted place fits better (KT-25). It is there once. Second
+  statements: the same three clauses, in the literal words of
+  `spec_reaches`, that every index is a place's, that no two are equal,
+  and that nothing typed lists as many as there are.
 - QS-3. The front. First in the base order stand the five places focused
   last, the latest first: `been` is read from its end, and each place
   counts once, unless it is `here`, the query does not admit it, or it
@@ -29538,13 +29652,13 @@ since, may be passed as any index past the end or left out.
   `lemma_qs4_the_rest_stand_by_what_waits_in_them`, for every two places
   behind the front; the clause that `here` is last; and ten places in
   `lemma_qs4_the_base_order_in_values`.
-- QS-5. Typing. With something to match, every place whose name has it
-  stands before every place found by its words alone; among the first
-  the name's score falls, among the second the words'. Second
-  statements: the literal clause on every two places of the answer, and
-  `lemma_qs5_typing_in_values`.
-- QS-6. Ties. Two places found the same way with the same score stand in
-  the base order. Second statement:
+- QS-5. Typing. With something to match, the places stand by the twelve
+  steps of KT-27, and in a step of scattered letters by the smaller span
+  (KT-26). Second statements: the literal clause on every two places of
+  the answer, by which whatever step one has, those before it have it or
+  a better one; and `lemma_qs5_typing_in_values`.
+- QS-6. Ties. Two places found in one step and as close stand in the
+  base order. Second statement:
   `lemma_qs6_ties_stand_as_with_nothing_typed`, which compares the
   answer with the one for the sigil alone or for nothing typed.
 - QS-7. One answer. The arguments leave no choice:
@@ -29562,7 +29676,16 @@ answer without the specification functions.
   so typing never changes the order of two places that tie. A place the
   sigil does not admit takes none.
 - `here` is last in the base order only. With something typed it stands
-  where its score puts it, last among those it ties with.
+  where its step puts it, last among those it ties with.
+- A place that the sigil does not admit hides no loose match: "nothing
+  fits better" is asked of the admitted places alone (2026-12-23).
+- The shell joins a place's `words` from its alias, its name and its
+  account's label, in this order, with spaces between them; without an
+  alias they begin with the name. So an alias typed in full or in part
+  starts the words and finds the room in step 5, behind the names that
+  have it as a later word and before those that have it inside. It is
+  not step 3, since more follows it. A label finds its rooms in step 7
+  or 8, behind the names that have it inside, as D551 asks (2026-12-23).
 - A place in front keeps its place there also when it has a mention, and
   one with both a mention and something unread stands once, by the
   mention.
@@ -29577,16 +29700,18 @@ answer without the specification functions.
   last is second in front, behind the one left before it; and a room
   opened then drops from the list the places that were ahead (LT-35).
 
-**Body.** Each place is matched and scored once, its words only where
-its name has not what is matched, by `keys::best_total`, the scorer of
-`rank`. What decides its place, the way it is found, the score, the part
-of the base order and the place within that, is kept beside its index,
-and a merge sort puts the listed places in order, in n log n steps.
+**Body.** What decides a place's place, the step it is found in, the
+span, the part of the base order and the place within that, is kept
+beside its index, and a merge sort puts the listed places in order, in n
+log n steps. A first pass reads the step and the span of each admitted
+place and whether one is found better than loosely, and the second takes
+the loose ones out if so. The sort is `keys::sorting`, which component
+15 shares.
 
 **Not proved.** That the shell gives every place once and in the order
 D370 names, folds query and texts alike, sets the flags from the room
-list, and finds the right places for `been` and `here`. That `words`
-begins with the name, which nothing here relies on.
+list, and finds the right places for `been` and `here`. What `words`
+begins with, which nothing here relies on.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -33228,7 +33353,10 @@ over plain data, so under D15 the core makes it:
 `kyubi-core::command_search::command_order`, specified on 2026-12-23 by
 the verus-specifier, amended the same day after its audit (D89), and
 proved the same day (ledger entry "The palette's order, verified"). What
-scattered letters find, and how well, is component 15's (KT-9 to KT-11).
+scattered letters find, and how well, is component 15's (KT-23 to
+KT-26). PA-6 was amended the same day, when
+[D551](architecture.md#decision-records) changed that rule, and proved
+again (ledger entry "How well a text fits what is typed, verified").
 
 *Sketch (as frozen):*
 
@@ -33306,9 +33434,11 @@ for the whole of it in the texts, which hold the full name.
 
 - PA-6. The last resort. Where no command fits, or there are no terms,
   the answer is that of `keys::rank` for `typed` over the commands'
-  texts. Second statements: `lemma_pa6_the_last_resort_is_rank`, by
-  which it is any list that meets `rank`'s contract; the clause for
-  terms that find no command; and the clause that nothing typed lists
+  texts (KT-23 to KT-26), so a text that has the letters loosely is
+  listed only when no text fits better. Second statements:
+  `lemma_pa6_the_last_resort_is_rank`, by which it is any list that
+  meets `rank`'s contract; the clause for terms that find no command, in
+  the words of `spec_within`; and the clause that nothing typed lists
   every command by index.
 
 - PA-7. One answer, always given. The arguments leave no choice:
@@ -33356,6 +33486,418 @@ terms for a query with `::`, and passes the commands in the table's
 order. Nor what a word is: whether the shell cuts `OpenLog` in an
 action's name into two words, or leaves one whose second part finds
 nothing, is not the core's to see.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 128. The room's sidebar
+
+**Purpose.** A timeline panel has one sidebar, which lists its room's
+members or its room's threads
+([D610](architecture.md#decision-records)). Whether it is drawn beside
+the messages, over them or not at all, and what the lists' buttons and
+keys leave of it, are choices over plain data
+([D611](architecture.md#decision-records)), so under D15 the core makes
+them: `kyubi-core::room_sidebar`. So is the width a thread gets in a new
+split beside a room ([D613](architecture.md#decision-records)), which
+may take the sidebar its place. Verified since 2026-12-23 (ledger
+entries "The room's sidebar" and "The width of a thread's split").
+
+*Sketch:*
+
+```rust
+pub enum SidebarList { Members, Threads }
+pub struct RoomSidebar { pub list: SidebarList, pub keys: bool }
+pub enum SidebarPlace { Beside, Over, Hidden }
+pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace);
+pub fn button_on(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (on: bool);
+pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool)
+    -> (left: Option<RoomSidebar>);
+pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar);
+pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>);
+pub fn thread_width(held: Option<RoomSidebar>, room: u32, both: u32, least: u32)
+    -> (width: Option<u32>);
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. A
+timeline panel holds an `Option<RoomSidebar>`, so two lists at once
+cannot be said. What the shell is to do:
+
+- **`fits`** is whether the panel is wide enough for the messages beside
+  a sidebar, from pixels (EX-1), and the same for either list. A press
+  is asked about with the `fits` the panel was last drawn with, or it
+  could show the list whose button was drawn as on.
+- **`held` is what the panel held before the press.** A press of the
+  mouse on a button of the header must not take the keys from the
+  sidebar first: in a narrow panel the list would be gone by the time
+  the button acts, and its button would show it again instead of hiding
+  it.
+- **`keys` is the panel's own.** It stays while another panel has the
+  focus, so a sidebar over the messages is not gone while the user looks
+  elsewhere. When a thread is opened from the list, the shell calls
+  `give_keys` with `false`, or the list would go on covering the room
+  the thread belongs to, which D611 is there to prevent.
+- **`thread_width` is asked when a thread's split is made**, and not of
+  one that is there, with the width the room had before the split, the
+  messages' and the held list's together with the line between the two
+  panels, and the least width of a thread, all in whole logical pixels.
+  That width of both must be no less than where `fits` begins: the
+  function takes `room >= both` for a sidebar that stood beside the
+  messages. A panel that is zoomed is not asked about, since the thread
+  splits what it is without the zoom. Its answer is the thread's share;
+  with `None` the split stays at half each.
+- **Every other way the messages or the composer get the panel's keys**
+  is a `give_keys` with `false` too, and a press in the sidebar one with
+  `true`.
+
+**Properties.**
+
+- RB-1. How a sidebar is drawn. Beside the messages exactly when one is
+  held and both fit, whoever has the keys; over them exactly when one is
+  held that has the keys and they do not both fit; not at all otherwise.
+  So a sidebar that is held and not drawn never has the keys. Second
+  statements: the literal clauses of `placement`, one for each place,
+  and `lemma_rb1_room_and_keys`.
+- RB-2. When a button is on. A list's button is drawn as on exactly when
+  the panel holds that list and draws it, so at most one of the two is.
+  Second statements: the literal clause of `button_on`, which speaks of
+  the room and the keys and not of the place, and
+  `lemma_rb2_one_list_at_most`.
+- RB-3. What a press on a button leaves. Nothing, if its list is drawn;
+  otherwise that list, whatever was held, with the keys exactly when
+  both do not fit. Its list is drawn after the press exactly when it was
+  not before. Second statements: the literal clauses of `press_button`
+  (when it hides, which list it shows, and the keys at each width),
+  `lemma_rb3_a_press_turns_its_list`,
+  `lemma_rb3_a_narrow_panel_in_values` and
+  `lemma_rb3_a_wide_panel_in_values`.
+- RB-4. The keys' own action. It leaves its list with the keys, whatever
+  the panel held and however wide it is. The contract says so literally;
+  second statement: `lemma_rb4_the_keys_show_their_list`, that the list
+  is then drawn at any width and a press on its button hides it.
+- RB-5. Giving and taking the keys. The list stays, none is opened and
+  none closed. Second statements: the literal clauses of `give_keys`,
+  and `lemma_rb5_the_keys_draw_where_it_is_narrow`: this changes what is
+  drawn only where both do not fit, and there it decides it.
+- RB-6. Totality. The six functions have no precondition and never
+  panic. Second statement: the signatures.
+- RB-7. The width of a thread's new split. It is not half the room
+  exactly when a sidebar stood beside the room's messages, half the room
+  would not hold both, and what they leave is at least `least`; it is
+  then what they leave, so the room keeps exactly their width. Second
+  statements: the literal clauses of `thread_width`, which speak of the
+  widths and not of the place; `lemma_rb7_the_split_keeps_the_sidebar`,
+  that the sidebar is beside the messages after such a split, whoever
+  has the keys, that the thread gets the smaller part, and why a sidebar
+  that stood there was given up; and `lemma_rb7_widths_in_values`.
+
+*Determinacy.* The literal clauses alone allow one answer for each
+input. The stubs (never drawn, never on, a press that changes nothing, a
+list without the keys, keys that stay where they are) each fail their
+contract.
+
+**Readings chosen**, where D610 and D611 are silent:
+
+- **A list that takes the other's place beside the messages has not got
+  the keys**, also where the other had them: they go back to the
+  messages. D611 says a press shows a list there "without taking the
+  keys" and does not speak of keys the sidebar already has.
+- **A press on the button of a list that is drawn hides it whether or
+  not it has the keys**, and the keys go to the messages, since nothing
+  is held any more.
+- **A press on the other list's button never only closes**: it puts that
+  list in the place of the one held, drawn or not.
+- **A sidebar with the keys keeps them when its panel gets narrower**,
+  and then lies over the messages; one without is not drawn until there
+  is room again or it gets the keys.
+- **`focus_list` takes neither what is held nor `fits`**: "in every
+  case" leaves nothing for them to decide.
+- **Half the room is asked of without rounding**: `room < 2 * both`. A
+  room one pixel short of twice `both` gets the split that keeps it.
+
+**Not proved.** What the caller is to do, as listed above; that a
+restored panel holds the list it was saved with, and with which `keys`:
+D610 saves the list and says nothing of the keys.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
+
+### 130. Encrypted databases
+
+**Purpose.** The files matrix-sdk keeps for an account are encrypted
+page by page, and those from before are moved once
+([D630, D631](architecture.md#decision-records)). How a file is opened,
+whether a copy may take the original's place, and what a new connection
+does are choices over plain data, so under D15 the core makes them:
+`kyubi-core::database`, specified on 2026-12-23 by the verus-specifier
+and revised twice the same day, for the findings of its two audits
+(D89). Proved the same day, all of DB-1 to DB-7, against the third
+freeze, which was not audited again: its changes are the second audit's
+findings.
+
+*Sketch (as specified):*
+
+```rust
+pub enum FileSeen { Missing, Empty, Plain, Other, Unreadable }
+pub enum FirstStep { OpenWithKey, MoveFirst, DoNotOpen }
+pub enum Beside { Absent, Empty, Filled, Unknown }
+pub struct MoveFacts { original_held: bool, log: Beside, journal: Beside, beside_flushed: bool,
+    copy_intact: bool, copy_same: bool, copy_flushed: bool, copy_seen: FileSeen }
+pub enum Unmet { NotAlone, LeftBeside, BesideNotFlushed, CopyNotIntact, CopyDiffers,
+    CopyNotFlushed, CopyNotEncrypted }
+pub struct ReplacePermit { /* private */ }
+pub enum MoveEnd { Replace(ReplacePermit), Keep(Unmet) }
+pub enum OpenWith { WithKey, WithoutKey, NotAtAll }
+pub enum Registered { WithKey, Moving, WithoutKey }
+pub enum Place { Outside, Inside, Unknown }
+pub enum ConnectionStep { LeaveAlone, UseKey, OpenWithoutKey, Refuse }
+pub fn first_step(seen: FileSeen, leftover: bool) -> (r: FirstStep);
+pub fn end_of_move(facts: MoveFacts) -> (r: MoveEnd);
+pub fn open_after_move(seen: FileSeen, flushed: bool) -> (r: OpenWith);
+pub fn connection_step(place: Place, registered: Option<Registered>, has_bytes: bool,
+    moves_own: bool) -> (r: ConnectionStep);
+```
+
+**The caller** is `kyubi-sqlite` (D631), in the same feature. As an
+account starts, and before matrix-sdk opens anything, it reads the first
+16 bytes of each of the account's databases, looks for a copy left over
+beside it, and asks `first_step`. On `OpenWithKey` it registers
+`WithKey` for the database; on `DoNotOpen` nothing. On `MoveFirst` it
+registers `Moving` and moves it: it deletes a copy left over, holds the
+original, copies, checks, asks `end_of_move`, and renames with the
+`ReplacePermit` of `Replace` alone. Then it syncs the directory, looks
+at the file again and asks `open_after_move`, registers `WithKey` or
+`WithoutKey` as that says, and nothing on `NotAtAll`. The function
+SQLite calls for every new connection asks `connection_step` with what
+is registered. What the shell is to do beside that:
+
+- **`Plain`** is SQLite's 16 bytes, all of them. A file of 1 to 15 bytes
+  is `Unreadable`, and so is one of which the shell cannot tell whether
+  it is there: only the answer "not found" is `Missing`.
+- **A copy is left over** when anything has the copy's name, whole or
+  not, empty or not, and when the shell cannot tell. Whoever deletes an
+  account's databases on purpose deletes the copies too, or the next
+  database of that name is not opened.
+- **A database's file is not opened and closed while a connection to it
+  is open.** On Unix that gives up the locks this process has on it. So
+  the first bytes are read before the move holds the original and after
+  it let go, and `has_bytes` comes from the file system's record of the
+  file. One the shell cannot tell of is given as a file without bytes.
+- **A check that was not made is not passed.** The shell may stop at the
+  first that fails, and gives those after it as `false`, `Unknown` or
+  `Unreadable`. The reason named is then the one that failed, if the
+  checks are made in the order of `Unmet`.
+- **The log's removal is flushed before the rename.** SQLite deletes the
+  log without a flush of the directory when a database leaves that mode
+  (`sqlite3WalClose` in 3.54.1), so the shell syncs the directory after
+  that, and after any change of the journal. A sync that the system
+  refuses is one that failed, on every system alike. A log or a journal
+  that is there and empty is synced itself too, since a sync of the
+  directory does not cover what a file holds; or it is deleted.
+- **The copy is one file when it is checked.** A log or a journal of its
+  own does not go with the rename, so `copy_intact` is true only of a
+  copy read back with neither beside it.
+- **The permit is for the two files it was asked about.** It names none,
+  so the shell uses it at once and for them alone.
+- **Nothing is written to the original once it is compared**, and the
+  connection that holds it touches nothing by its path after the rename,
+  since the log and the journal of that name are the new database's
+  then.
+- **The original's bytes are not overwritten before the rename is on the
+  disk**, that is, before the directory was synced after it. Until then
+  a stopped machine can give the name back to them.
+- **After a move the shell asks with what it sees then**, and `flushed`
+  is whether the directory was synced after the last attempt to rename,
+  whatever that reported. A sync that failed is not made good by a later
+  one that succeeds: the system may report a lost write only once.
+- **A start flushes the directory before it asks `first_step`**, for
+  each database it sees begin with other bytes than the plain header. A
+  kyubi that was stopped between its rename and its flush leaves such a
+  one, and the rename can still be undone. The question is asked with
+  what was seen before the flush, or the flush is made again: another
+  kyubi may have renamed since.
+- **What is registered lasts until the account starts again.** Each
+  start looks at the files anew and registers anew, so a database that
+  stayed plain is tried again, and one created since is encrypted.
+- **Finding the place is the shell's**, since it takes the file system
+  (canonical names). It says `Outside` only where it could tell.
+
+**Properties.** DB-1 to DB-6 are the ones for the owner to read: a wrong
+DB-2 loses an account's encryption keys, a wrong DB-1 or DB-4 hides that
+they are lost behind a new, empty database, and a wrong DB-5 writes a
+database that is not encrypted.
+
+- DB-1. What a start does first. A database that begins with SQLite's
+  plain header is moved first, and only such a one. A name that holds
+  nothing, no file or an empty one, is not opened while a copy is left
+  over beside it, and neither is one that could not be read: the copy
+  may be all that is left of the database, and a new one would hide
+  that. Any other is opened with the key: one with other bytes, copy or
+  not; and, with no copy beside it, a name that holds nothing, where the
+  database is created, and one that could not be read, which fails
+  there. What could not be read is never moved. Second statements: the
+  three literal clauses of `first_step`, `lemma_db1_each_file_in_values`
+  over all ten inputs, and `lemma_db5_an_account_opens_as_answered`.
+
+- DB-2. When a copy replaces the original. Exactly when all of these
+  hold: one connection has held the original alone from before the
+  copying until now; the log and the journal beside it are each absent
+  or empty; that is on the disk, so that neither comes back when the
+  machine stops; the copy was read back whole with the key and passed
+  the integrity check; it holds what the original holds; it was flushed
+  to the disk; and it begins with 16 bytes that are not the plain
+  header. What the shell does not know counts as not holding. The answer
+  is then a `ReplacePermit`, which nothing else makes, which cannot be
+  copied, and which was issued for these facts. Second statements: the
+  clause of `end_of_move` on `Replace`,
+  `lemma_db3_each_reason_in_values`, and DB-6, which fails for each of
+  the eight facts left out.
+
+- DB-3. What the log is told. When the original stays, the reason given
+  is the first of these that does not hold, in the order of DB-2. Second
+  statements: the clause of `end_of_move` that says that the reason
+  named does not hold, and `lemma_db3_each_reason_in_values`, with each
+  fact missing alone and, for the order, with all after it missing too.
+
+- DB-4. How a database is opened after its move, from what its file
+  begins with then and whether the directory was flushed since. Without
+  a key exactly when it is plain: the original is there. With the key
+  exactly when it begins with other bytes and the directory was flushed:
+  the copy is there, and stays. Not at all otherwise: when the copy is
+  there and the rename may still be undone, since what the account wrote
+  to it would be lost with the name; and when the name holds nothing, no
+  file or an empty one, or cannot be read, since before the move there
+  was a database and a new one would hide the loss. Second statements:
+  the three literal clauses of `open_after_move`,
+  `lemma_db4_each_end_in_values` over all ten inputs,
+  `lemma_db5_an_account_opens_as_answered`, and DB-6.
+
+- DB-5. What a new connection does. One of a database known to be
+  outside the accounts' directories is left alone, and no other; where
+  the shell cannot tell, it is treated as inside. Inside:
+  - with nothing registered it is refused, a move's own connection
+    included;
+  - registered with the key, it takes the key, and a move's own
+    connection is refused;
+  - being moved, it opens without a key for the move's own connection,
+    as long as the file has bytes, and is refused for every other;
+  - registered without a key, it opens without while the file has bytes,
+    and is refused when it has none: a database that vanished during the
+    run is not made anew. A move's own connection is refused.
+
+  So no connection creates a database that is not encrypted. Second
+  statements: the four literal clauses of `connection_step`;
+  `lemma_db5_each_connection_in_values` over all sixteen inputs inside,
+  with `lemma_db5_a_place_that_cannot_be_told` for the other thirty-two;
+  and `lemma_db5_an_account_opens_as_answered`, which joins it to DB-1
+  and DB-4: an account's own connection is without a key exactly for a
+  file with bytes that was plain before the move and after it, is with
+  the key after a move only once the directory was flushed, and is
+  refused where the name holds nothing, or cannot be read, although a
+  database was there or a copy is left over.
+
+- DB-6. Nothing is lost at any step. The model is a directory with the
+  file that has the database's name, what the original's log and journal
+  hold and whether that is on the disk, and the copy. Any run of steps
+  may happen to it: the copy becomes any file, the log and the journal
+  change, the shell asks `end_of_move` with facts and renames on
+  `Replace`, the directory is flushed, or the machine stops, which
+  leaves whatever was not flushed as any other, a deleted log that is
+  back included. A rename leaves the name undecided until the directory
+  is flushed: a machine that stops before may leave the original under
+  it, as it was, or the copy. A log or journal of the original that
+  holds something beside a renamed copy ruins it. After every such run
+  that began with a plain database and whose questions were asked with
+  true facts, the name holds the original, unchanged, or a copy that is
+  encrypted, on the disk and its equal, to which no log or journal of
+  the original's can come back. While the rename can still be undone no
+  connection of the account's opens the database, so it neither reads
+  nor writes there. Otherwise what the account reads through DB-1, DB-4
+  and DB-5 is what was kept, in that run of kyubi once the directory was
+  flushed, and after the next start, which flushes it first, with a copy
+  left over or without; and while the move lasts its own connection
+  reads the original and no other reads anything. Nothing is asked of
+  the copy the run begins with, so a copy left over is never what is
+  opened. Second statements: the property is a relation between the
+  answers and the directory,
+  `lemma_db6_the_name_never_loses_the_database`, and so is itself a
+  second statement of DB-1 to DB-5; and `lemma_db6_a_move_in_values`
+  walks one move in values, with a copy of another database left over,
+  with a machine that stops between the rename and the flush, with a
+  write made in between, which is lost, and with a log whose removal did
+  not reach the disk.
+
+- DB-7. Totality. None of the four has a precondition, none panics, and
+  each depends on its arguments alone.
+
+**Readings chosen**, where D630 is silent or leaves room:
+
+- **The order of the reasons** is that of the checks a move makes, and
+  the copy's own header comes last.
+- **The copy's first bytes come as what was seen**, not as a yes or no,
+  so that a copy that is missing, empty or unreadable is refused by the
+  core and not by the shell's reading of "not plain".
+- **"Nothing left beside" comes as what was seen too**, for the log and
+  the journal each, and one that cannot be looked at counts as holding
+  something.
+- **"Plain for this run"** (D630's "used as it is") lasts until the
+  account starts again, in the same run of kyubi or the next.
+- **"Whole" is relative to what the original gives.** A plain database
+  that is damaged is copied only as far as it can be read and compared;
+  where that fails, it stays as it is.
+- **A name that holds nothing where a database was is not opened**, and
+  the account does not start with it (since the audit). D630 wants no
+  user kept from their account by a move that failed; there the database
+  is still whole, here it is gone, and opening would replace it with an
+  empty one. D630 says that a copy left over is never used, so nothing
+  puts it back. What becomes of an account at `DoNotOpen` or `NotAtAll`
+  is [Q920](open-questions.md#for-the-user); until it is answered the
+  account does not start, says so, and leaves the files as they are.
+- **A copy left over beside a database that is there** stops nothing.
+- **The new database is used from the flush on, not from the rename on**
+  (since the second audit). D630 says "from then on the new one" of the
+  rename; until the flush the rename can be undone, and then the log of
+  the new database could be played into the original that came back,
+  since the cipher's log carries checksums that hold without the key.
+- **A file that could not be read** is not opened after a move, nor
+  beside a copy left over (since the second audit): opening it could
+  only fail, or make a new database if it vanished meanwhile. At a start
+  with no copy beside it, it is opened with the key, which fails.
+- **A plain database that vanished during the run** is not made anew
+  (since the second audit). An encrypted one that vanishes is: what is
+  registered with the key may be a database that does not exist yet, and
+  the core is not told which.
+
+**Not proved.**
+
+- That the facts are true when the shell gives them: DB-6 rests on it.
+  In particular that the comparison sees every table, that SQLite's
+  exclusive mode keeps every other process out, and that a flush reaches
+  the disk.
+- What happens between the answer and the rename. On Unix the connection
+  can hold the original over the rename. On Windows SQLite 3.54.1 opens
+  its files without allowing others to rename them (`winOpen` shares
+  reading and writing alone), so the connection has to be closed first,
+  and the shell answers for the moment between. Kyubi has no lock that
+  keeps a second one from the same data yet ([TODO.md](../TODO.md)).
+- That the permit is used for the files it was asked about, and before
+  anything about them changes: nothing in it names them.
+- That a process which opened the original's file before the rename, and
+  waited for its lock, does not go on writing to the file that has lost
+  its name.
+- That a rename is one step, which the operating system promises or does
+  not, and that a machine that stops leaves the name with the one file
+  or the other. That the original is whole if it comes back rests on the
+  shell, which overwrites its bytes only after the flush.
+- That a start flushes the directory before it asks. `first_step` is not
+  told whether it did, nor whether the flush failed: DB-6 speaks only of
+  a start whose flush succeeded.
+- That the shell asks before every open, that the place it gives is that
+  of the file SQLite opens, that the file does not lose its bytes
+  between the answer and the open, and that it passes a refusal on, as
+  SQLite then does from `sqlite3_open_v2`. SQLite calls the function for
+  a connection's own database, not for one that is attached to it later;
+  matrix-sdk-sqlite 0.20.1 attaches none.
+- What the cipher does, and that a file that begins with other bytes is
+  a database of this key.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -33749,7 +34291,7 @@ island lands.
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left out; in the actor (2026-12-22, `tests/space_edits.rs`), an add sends one event, or two where the user asked for the parent, a level that dropped since the permit sends none, and a removal sends one. Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
-| Keyboard tools | `kyubi-ui` | For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again) and is proved. Twelve faults planted in the proved body on 2026-12-23, the planned misreadings and slips among them, each fail two of its tests or more. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
+| Keyboard tools | `kyubi-ui` | For how well a text fits what is typed (KT-23 to KT-27; `src/name_rank_tests.rs`, built 2026-12-23 by the implementer of the lists, by neither Verus role, from [D551](architecture.md#decision-records)'s prose; the implementer had read the specification, so only partly independent, [D77](architecture.md#decision-records)): an entry for each of the twelve steps by hand, and up to eight random entries of a name and another text over `a`, `b`, `1`, `é`, a space and two dashes, with `rank` and `rank_named` against a list made with the standard library, every piece of a text tried for the span, and a stable sort (4,000 cases). For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again) and is proved. Twelve faults planted in the proved body on 2026-12-23, the planned misreadings and slips among them, each fail two of its tests or more. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-matrix` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_matrix::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own, and since 2026-12-23 spoilers up to 200 levels deep and round every kind of block, and bodies with nothing to show, have theirs in `workspace/rich_rows.rs` (HS-8, HS-9). The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; since 2026-12-23 every type the PNG and WebP registers name with any one byte changed, random others, and every GIF introducer and label, dropped unless the design names them ("never by deny-list"); the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode is clean and gets one with no question; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Through the real decoder and encoder since 2026-12-22, `tests/pipeline.rs` and the row "What a re-encoded picture is written with". Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)). For AT-33 to AT-39 (2026-12-22, `tests/saved.rs`), by the shell's author, who had read the specification ([D77](architecture.md#decision-records)), so only partly independent: the two lists of D300's section and the names left out on purpose, written out apart from the prose, with every listed and left-out extension in both cases, before and after another, alone behind a full stop and without one, under every sniffed type and none, against the rule written with the standard library; no extension on two lists; every listed extension behind a name of 400 bytes; and D300's cases. Not yet: AT-40, a name behind spaces, and AT-41, a name with a percent sign, for which neither file holds a case |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
@@ -33819,8 +34361,9 @@ island lands.
 | Message edits and deletions | `kyubi-ui`, `kyubi-matrix` | Built 2026-12-22 (`message_edit_tests.rs`), by the implementer of the composer's edits, neither Verus role ([D77](architecture.md#decision-records)), from the bullets of D250: `may_edit`, `edit_draft`, `submit_edit` and `deletion` over every input, built through a `match` with no wildcard arm; `last_editable` over every list of up to eight rows against the standard library's `rposition`; and random runs of writing, begins and ends against a model that keeps the first draft. These six fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at the spec's commit). Built the same day by an agent that wrote neither the spec nor the proof and read neither, from D251, D252 and the prose of [section 93](#93-message-edits-and-deletions): in the same file, `forwarded_as` over all sixteen inputs and `place_forward` over all forty, built through a `match` with no wildcard arm, and the two together over all 128 (ME-11, ME-12), five tests that fail on the frozen spec's stubs and pass on the proved bodies; and in `kyubi-matrix`'s `tests/held_by.rs`, `held_by` over every list of up to six requests, refused or not, each with no failed one, one at every place and one past the end, and the queue on and off, against the standard library's `position`, that no request is named that never failed, and the design's cases by hand (ME-10), three tests that pass on the proved body and fail on one that answers only `Nothing`, only `Unknown` or the first of the list |
 | Completion, the emoji grid and stored drafts | `kyubi-ui` | Built 2026-12-22 by neither Verus role ([D77](architecture.md#decision-records)), in `completion_property_tests.rs`, from D410 to D412, the prose of CM-1 to CM-13 and the signatures: `completion_at` over the design's examples, every draft of up to four of twelve characters, 12,000 random drafts with well-formed and malformed mention lists and drafts near the 128 bytes, at every caret and under both flags, against a model that searches the draft's characters backwards from the caret, and over arbitrary bytes for the absence of a panic; `menu_move` against an iterator that goes round; `space_after` over every byte; `grid_move` over all 341 grids of up to four rows of up to three cells against the list of their cells; and the three steps of the draft over every input. All 17 fail on the frozen spec's stubs and pass on the proved bodies. Four readings of the prose are asserted and agree with the code: an empty draft with none stored writes nothing, a caret inside a character is answered bytewise, a second `/` behind the caret counts as following, and CM-4's 128 bytes are counted without the leading marks. Which menu opens for bytes that are not UTF-8 is not said, and not tested |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
-| The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
+| The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)), and its model changed 2026-12-23 for [D551](architecture.md#decision-records). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text fits is taken from the model of `src/name_rank_tests.rs`); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Message heads | `kyubi-ui` | Built 2026-12-22 (`workspace/runs.rs`), by the implementer of the shell's part, neither Verus role ([D77](architecture.md#decision-records)), from D264's sentences; two of the specification's helper functions had been seen before. Lists of up to eleven rows as the shell gives them, made of day dividers and of messages by nobody known or by two senders, one of whom has two names, with or without a quote, plain, a thread's root or a thread's reply, drawn or not, with no time and with times around the ends of five minutes and of the clock: the shell's answer against D264 read sentence by sentence, whether the row above is told that the next one goes on, and for every row without a head the name that a reader meets first when looking up. It passes on the proved body and fails on the frozen spec's stub. Unit tests hold which rows open and close a run, for every quote, place in a thread and kind of message, and a view test the drawing |
+| The room's sidebar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D610 and D611 without reading `room_sidebar`'s specification functions, and exhaustive: the five functions over no sidebar and each list with and without the keys, each list asked for, and both widths, the lists built through a `match` with no wildcard, against D611 read sentence by sentence; and that the button drawn as on, a press on it and the place agree over every run of up to four presses, focus actions, changes of the keys and changes of width |
 | Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |
 | Moderation | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of moderation"), by neither Verus role ([D77](architecture.md#decision-records)), from D470 to D473 and the authorization rules of room version 12: every act by an account of each standing on a person of each membership, power and entry, against ruma-events' `RoomPowerLevels::user_can_do_to_user` and the memberships the rules name; the questions, and agreements given for another pair, act or membership; the settings and their warnings; the changed levels, `users_default` among them, against the rules, what everyone newly may do and the fall of the account's own level; agreements to these and to servers given for another room; `admits` against ruma's `RoomServerAclEventContent::is_allowed` over random lists and names, and in bounded time for entries of many `*`; `entry_fault` against the names `ServerName` accepts; and that no list that shuts the account's own server out is sent, against the mock homeserver |
@@ -33829,6 +34372,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Background tasks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of background tasks and of a broadcast that is held"), by neither Verus role and by an agent that has not read the specification functions of `tasks` ([D77](architecture.md#decision-records)), from D680 to D682 and the prose of section 138: `gate` over the three wishes and the pause at its ends, and `spoken` over every pair of phases, each list built through a `match` with no wildcard; random runs of the five things that happen to a task of up to five steps against a list of words kept apart, with what is offered compared to what the three presses then take, and what was kept at any point read back; and random entries on a clock that moves on, against a list made with the standard library's stable sort, where the moment `turns_in` names is found by asking `on_list` for every millisecond before it |
