@@ -5629,6 +5629,17 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of previews of rooms not joined (RV-1 to RV-11,
+      component 143;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::room_preview`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D730 and D731](docs/architecture.md#decision-records). What they
+      cover is in the row "Previews of rooms not joined". Done when
+      those of the functions fail on the frozen spec's stub bodies, and
+      all pass on the proved ones.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the

@@ -58061,3 +58061,124 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Previews of rooms not joined, not verified
+
+- **Component and properties**:
+  [143. Previews of rooms not joined](verification.md#143-previews-of-rooms-not-joined),
+  RV-1 to RV-11, in the new module `kyubi-core::room_preview`, for
+  [D730 and D731](architecture.md#decision-records). Specified and
+  frozen; the four deciding functions have stub bodies. Not proved: all
+  eleven.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: counted without blank and comment lines, `room_preview.rs`
+  has 624 lines: ten types, one of them a permit with a type invariant,
+  four ghost types, four deciding functions with stub bodies and the
+  permit's two readers, 24 specification functions, the views and the
+  invariant included, and six lemmas, two of them worked examples proved
+  by computation.
+
+- **Effort**: one session. Verus ran on CI alone. The run on this
+  commit's push checks that the text is well formed; its result is added
+  here in the commit that follows. verusfmt is not installed in the
+  container either. Before that a script outside the tree, in Python,
+  modelled `spec_rows`, `spec_next_request` and `spec_sent`: over 60,000
+  random lists of up to four events the literal clauses of `drawn` held
+  of the model's rows, and over the 48,000 of up to three no other rows
+  met them; over 300,000 random runs `lemma_rv5_one_act_sends_little`
+  held, and the longest reached its bound. The script is not kept, since
+  it was written from the specification and checks only that its two
+  forms agree.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RV-1: the literal clauses of `next_request` on
+  `busy`, `joined` and `Summary`, and
+  `lemma_rv1_what_a_permit_stands_for`. RV-2: the clause on `Newest`,
+  and RV-5. RV-3: the clause on `Older`, and
+  `lemma_rv3_the_bounds_in_values`. RV-4: the three clauses on `limit`,
+  and the same lemma. RV-5: itself a relation over a run,
+  `lemma_rv5_one_act_sends_little`, with `lemma_rv5_one_act_in_values`.
+  RV-6: the literal clause, and
+  `lemma_rv6_what_is_offered_is_what_is_asked_for`. RV-7: three literal
+  clauses of `drawn` and `lemma_rv7_to_rv9_by_example`. RV-8: the
+  literal clause and the example. RV-9: three literal clauses and the
+  example. RV-10: the nine literal clauses of `preview_says`. RV-11 is
+  the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together. RV-1: (1) opening asks for the summary again although one
+  came; (2) a request may go out while another is under way, or (3) once
+  the account has joined, as long as the user asked: each by the literal
+  clauses. RV-2: (4) the newest messages are asked for when the summary
+  came, whatever it says, or (5) unless it says that the room is closed,
+  so also where it says nothing: the literal clause,
+  `lemma_rv1_what_a_permit_stands_for` and RV-5's lemma. RV-3: (6) older
+  messages are asked for without looking at `readable`, for the user
+  alone: the literal clause and RV-5; (7) "at most 10 found" for "fewer
+  than 10", (8) "at most 5 sent" for "fewer than 5", (9) "at most 2,000
+  held" for "fewer than 2,000": the literal clause and the values, (8)
+  by RV-5 too; (10) the bounds of 10 and 5 hold back the user as well:
+  the literal clause and the values; (11) `more` is not looked at, or
+  counts as yes where no page came: the literal clause. RV-4: (12) 20
+  are always asked for: the clause on `limit` and the values. RV-6: (13)
+  nothing is offered while a request is under way: the literal clause
+  and `lemma_rv6_what_is_offered_is_what_is_asked_for`; (14) the bound
+  of 2,000 is left out: the same two. RV-7: (15) the last place of an ID
+  counts and not the first; (16) a deletion that another page brought is
+  not looked at; (17) the messages of ignored people are drawn: each by
+  the literal clauses and the example. RV-8: (18) newest first: the
+  literal clause and the example. RV-9: (19) the oldest edit is taken;
+  (20) an edit by anybody applies; (21) a deleted edit applies where an
+  earlier place still has it; (22) only an edit that stands before its
+  message applies: each by the literal clauses and the example. RV-10:
+  (23) the summary is looked at before `joined`; (24) a refusal says
+  that only members may read; (25) `Empty` and `NoneYet` are swapped:
+  each by the literal clauses. Slips, the body alone: (26) `found` and
+  `asked` swapped; (27) the permit issued with the facts of another ask,
+  or with the limit of a full page; (28) the search for an edit starts
+  behind the message's place, or stops before it; (29) the loop over the
+  events leaves out the first or the last; (30) an edit's text taken for
+  the next row too; (31) `drawn >= 1` read as `drawn > 1`.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of previews
+  of rooms not joined", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D730, D731,
+  ruma-client-api 0.26.0's `get_summary` and `get_message_events`, and
+  matrix-sdk-ui 0.20.1's `resolve_edits`. Each stub fails its contract.
+  The shell that calls it was being written at the same time, so the
+  contract was checked against its plan and not its code. Three things
+  were added to what the plan asked for: the permit's `limit`, without
+  which D731's 2,000 events could be passed by 19; `older_left`, without
+  which the panel would decide for itself when to offer older messages;
+  and that a deletion counts from whichever page it comes. The
+  verus-auditor (D89) has not read it yet. The component is on the
+  high-stakes list, for RV-1 to RV-5; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the induction of RV-5 and the loop of
+  `drawn`, the verus-prover's; what section 143 lists under
+  *Not proved*.
+
+- **Notes**: until the proof lands no preview asks for anything, none
+  draws a message, and every one says that it is loading.

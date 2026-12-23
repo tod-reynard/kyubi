@@ -132,6 +132,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [122. The palette's order](#122-the-palettes-order)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [130. Encrypted databases](#130-encrypted-databases)
+  - [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -242,6 +243,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 143 | Previews of rooms not joined | `kyubi-core::room_preview` | RV-1 to RV-11 | A preview sends one request at a time, by a permit, and none once the account is in the room; the room's summary first, and only for the user's act, and messages only while the last summary says that anyone may read them; at most 20 events a request, five requests for messages an act and 2,000 events in all; older messages are offered exactly where asking for them would send a request; a message is drawn once, oldest first, unless its sender is ignored or it was deleted on any page, with the newest edit by its own sender; and what keeps a preview empty is named: a failed request, a room for members only, a homeserver that gave nothing, no message so far or none at all ([D730, D731](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -587,6 +589,7 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| Which request a preview of a room not joined may send, which of the events that came it draws and with which text, and what it says when it draws none | [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined) | [D730, D731](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -33862,6 +33865,210 @@ database that is not encrypted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 143. Previews of rooms not joined
+
+**Purpose.** A room whose history is open to everyone can be read before
+it is joined ([D730](architecture.md#decision-records)). What a preview
+asks tells the homeserver what interests the user
+([D731](architecture.md#decision-records)), so which request may go out
+is the core's. So is which of the events that come are drawn and with
+which text, and which of the reasons for an empty panel is the one:
+`kyubi-core::room_preview`, specified on 2026-12-23 by the
+verus-specifier. The exec functions have stub bodies; the proof is the
+verus-prover's (ledger entry "Previews of rooms not joined").
+
+*Sketch (as specified):*
+
+```rust
+pub const MOST_EVENTS: u64 = 2_000;
+pub const PAGE_EVENTS: u32 = 20;
+pub const ENOUGH_FOUND: u64 = 10;
+pub const MOST_REQUESTS: u8 = 5;
+
+pub enum Request { Summary, Newest, Older }
+pub enum Ask { Opened, Refreshed, SummaryCame, OlderWanted, PageCame }
+pub struct Held { pub joined: bool, pub busy: bool, pub readable: Option<bool>, pub events: u64,
+    pub more: Option<bool>, pub found: u64, pub asked: u8 }
+pub struct PreviewPermit { /* private */ }   // token
+impl PreviewPermit {
+    pub fn request(&self) -> (request: Request);
+    pub fn limit(&self) -> (limit: u32);
+}
+pub fn next_request(ask: Ask, held: Held) -> (permit: Option<PreviewPermit>);
+pub fn older_left(held: Held) -> (left: bool);
+
+pub enum Kind { Message, Deleted, Edit { of: u64 }, Other }
+pub struct Seen { pub id: u64, pub sender: u64, pub kind: Kind, pub ignored: bool }
+pub struct Drawn { pub event: usize, pub text: usize }
+pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>);
+
+pub enum SummaryNow { Waiting, Failed, Closed, Open }
+pub enum MessagesNow { Waiting, Refused, Failed, Loaded { drawn: u64, more: bool } }
+pub enum Says { Joined, Loading, SummaryFailed, MembersOnly, NotGiven, MessagesFailed, Empty,
+    NoneYet, Shown }
+pub fn preview_says(joined: bool, summary: SummaryNow, messages: MessagesNow) -> (says: Says);
+```
+
+**What the shell supplies.** The callers are the account's actor in
+`kyubi-matrix`, for `next_request` and `drawn`, and the preview's panel
+in `kyubi-ui`, for `older_left` and `preview_says`, all in the same
+feature and not written when this was specified. What is said of ruma
+was read in ruma-client-api 0.26.0, of matrix-sdk-ui in 0.20.1, on
+2026-12-23.
+
+- **Every request of a preview** goes out through one function, which
+  takes the `PreviewPermit` by value, sends the request it names, and
+  gives `limit()` as the `limit` of a request for messages. Its default
+  in the specification is 10, so it is always sent.
+- **`joined`** is read from the account's client just before the
+  question.
+- **`busy`** is true from a request's sending until its answer was taken
+  in, a failure included. So it is false again when `SummaryCame` or
+  `PageCame` is asked about that answer.
+- **`readable`** is the summary's `world_readable`, which ruma requires
+  in every answer. Another answer without it is a failed request.
+- **`more`** is whether the last page had an `end` token. A page with no
+  events may have one, since the homeserver filters after it reads.
+- **`events`** counts every event held, drawn or not. The page a
+  `Newest` brings replaces what was held, or a gap would stand between
+  the old and the new.
+- **`found` and `asked`** go to 0 with each act of the user's: opening,
+  loading again and asking for older messages. `asked` counts requests
+  for messages alone, from their sending.
+- **A request that failed** leads to no question. The user asks again.
+- **`seen`** holds the events as `/messages` gave them with `dir=b`,
+  page behind page, so the newest first. A page may repeat an event.
+  `kind` is `Deleted` for an event with `redacted_because`, whatever it
+  was; `Edit` for an `m.replace` relation whose new content can stand
+  for a message; and `Message` for what a timeline draws as one.
+- **`id` and `sender`** are one number for each event ID and user ID.
+- **`Refused` and `Failed`** of the messages are said only while no page
+  is held. When a request for older messages fails, the shell passes
+  `Loaded` on and says the failure elsewhere. While what is held is
+  loaded again it passes on what it passed before.
+
+**Properties.** RV-1 to RV-5 are the ones for the owner to read: they
+say what leaves the machine.
+
+- RV-1. Nothing while another request of the preview is under way, and
+  nothing once the account is in the room. The summary is asked for
+  exactly when the user opened the preview and none came yet, or asked
+  for it to be loaded again. Every request takes a `PreviewPermit`,
+  which only `next_request` makes and nothing copies, and whose type
+  invariant says that the facts it was issued under lead to it. Second
+  statements: the literal clauses of `next_request`, and
+  `lemma_rv1_what_a_permit_stands_for`.
+- RV-2. The newest messages are asked for exactly when the summary came
+  and says that anyone may read them. Second statements: the literal
+  clause, and RV-5.
+- RV-3. Older messages are asked for exactly where the last summary said
+  that, the last page named more and fewer than 2,000 events are held;
+  and then when the user asked for them, or when a page came, fewer than
+  10 messages were found since the user's act and fewer than 5 requests
+  for messages were sent since. Second statements: the literal clause,
+  and `lemma_rv3_the_bounds_in_values`, with each bound at its edge.
+- RV-4. How much is asked for. A request for the newest messages asks
+  for 20 events, one for older ones for 20 or for as many as are left up
+  to 2,000, and never for none. Second statements: the three literal
+  clauses on `limit`, and `lemma_rv3_the_bounds_in_values`.
+- RV-5. What one act of the user's sends, whatever the homeserver
+  answers, as long as `asked` is counted. Opening and loading again send
+  the summary, then the newest messages, then older ones up to four
+  times, and stop somewhere on the way; asking for older ones sends up
+  to five requests for these and nothing else. No message is asked for
+  unless the last summary said that anyone may read the room. The
+  property is a relation over a run, `lemma_rv5_one_act_sends_little`,
+  and so is itself a second statement of RV-1 to RV-3;
+  `lemma_rv5_one_act_in_values` walks three runs, one of which reaches
+  the bound.
+- RV-6. Older messages are offered exactly when the last summary said
+  that anyone may read the room, the last page named more and fewer than
+  2,000 events are held. Second statements: the literal clause, and
+  `lemma_rv6_what_is_offered_is_what_is_asked_for`: that is when asking
+  for them sends a request, once none is under way.
+- RV-7. Which messages are drawn. A row for each event that is a
+  message, whose sender the account does not ignore, whose ID came
+  nowhere as a deleted event's, and which is the first with its ID; and
+  no other row. Second statements: the three literal clauses, two on
+  what a row is and one that none is left out, and
+  `lemma_rv7_to_rv9_by_example`.
+- RV-8. The rows stand oldest first: in the order of the events, turned
+  round. Second statements: the literal clause and the example.
+- RV-9. The text of a row is that of the newest event that edits the
+  message, is by its sender, came nowhere as deleted and is the first
+  with its ID; and the message's own where there is none. So an edit by
+  somebody else changes nothing. Second statements: the three literal
+  clauses and the example.
+- RV-10. What the panel says. That the account is in the room, before
+  all else; then that the summary is awaited, failed, or names a room
+  for members only; and only for an open room what became of the
+  messages: awaited, refused, failed, shown when at least one is drawn,
+  and without one that there is none so far or that there is none.
+  Second statement: a literal clause for each of the nine answers.
+- RV-11. Totality. No function has a precondition, none panics, and each
+  depends on its arguments alone.
+
+The literal clauses of `next_request`, `older_left` and `preview_says`
+leave one answer for each input without the specification functions. So
+do those of `drawn`: a script outside the tree compared them with a
+model of `spec_rows` over some 48,000 short lists, repeated and deleted
+IDs among them, and found the model's rows the only ones that meet them.
+
+**Readings chosen**, where D730 and D731 are silent or leave room:
+
+- **At most 2,000 events** is kept to the event: the last request asks
+  for fewer than 20. A homeserver that gives more than it was asked for
+  can still go past it, by that page alone.
+- **Enough messages for one act** are 10, half of what one page holds.
+  D731 says only that the requests go on "where the messages are few".
+- **A second *Load again* while the first is under way** does nothing,
+  and so does asking for older messages meanwhile. Neither is kept for
+  later.
+- **Opening a preview that has its summary** asks nothing, even where
+  the messages failed: *Load again* does that, and asks for the summary
+  again first.
+- **A summary that no longer says "open"** ends the asking, for the user
+  too, though older messages are held.
+- **An ID that comes twice** counts at its first place, which is the
+  newest. If any of its places has it as deleted, it is drawn nowhere,
+  and an edit does not apply: the deletion is the newer news, whichever
+  page brought it.
+- **The newest edit** is the first in the homeserver's order, as
+  matrix-sdk-ui's timeline takes the one with the last place. The Matrix
+  specification compares `origin_server_ts` instead, which its sender
+  chooses.
+- **An edit counts wherever it stands**, also behind the message it
+  edits, where no honest order has it. An edit of an edit, and one of a
+  message that is not held, change nothing.
+- **`ignored` is read of a message alone.** An edit that applies has the
+  message's sender, so a flag of its own says nothing new.
+- **`NoneYet` does not say that asking brings more.** At 2,000 events
+  the homeserver has more and the preview takes none, and "no messages
+  that anyone may read" (`Empty`) would be false. Whether the panel
+  offers older ones is `older_left`'s to say.
+- **`older_left` does not read `busy` or `joined`**, so the offer does
+  not blink with each request.
+- **The permit names no room and no account.** The function that sends
+  is the preview's own and takes both from it.
+
+**Not proved.**
+
+- That the actor asks before each request, sends what the permit names
+  and nothing else, and passes on what is so: RV-5 rests on the counting
+  of `asked`, on `readable` being the summary's, and on `Opened`,
+  `Refreshed` and `OlderWanted` being asked for the user's acts alone.
+- That the account does not join between the answer and the request.
+- That a homeserver keeps to `limit`, to an order and to the room's
+  history visibility.
+- That an event's kind is what the shell says, and that the sender of an
+  event is who the homeserver says: a preview checks no signatures.
+- What the panel shows with each answer, and in which words.
+- The cost of `drawn`: with the frozen contract each message is compared
+  with every event, some millions of comparisons at 2,000 events, once
+  for each page. Not measured.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -34085,6 +34292,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Previews of rooms not joined | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of previews of rooms not joined"), by neither Verus role and by somebody who has not read `room_preview`'s specification functions ([D77](architecture.md#decision-records)), from D730, D731 and the prose of RV-1 to RV-11: `next_request` and `older_left` over every ask and every combination of flags, with the counts at and beside each bound; random acts against a homeserver that answers at random, for what one act sends; `drawn` over random lists of events, repeated, edited by their senders and by others, deleted on one page and not on another, against a reference made with the standard library's maps; `preview_says` over every state, the lists built through a `match` with no wildcard; and, against a mock homeserver, that no request for messages goes out unless the summary says `world_readable`, that each carries the permit's limit, and that nothing goes out before the user's act |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 

@@ -110,6 +110,9 @@
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
 //! ([`command_search`]).
+//! For the preview of a room the account has not joined: which request may go
+//! out, which of the events that came are drawn and with which text, and what
+//! the panel says ([`room_preview`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -258,6 +261,8 @@ pub mod rich_text;
 pub mod room_list;
 
 pub mod room_order;
+
+pub mod room_preview;
 
 pub mod room_sidebar;
 
