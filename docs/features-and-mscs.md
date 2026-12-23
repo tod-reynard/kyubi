@@ -1827,7 +1827,11 @@ is true when `threads.subscriptions` is on. The SDK still checks
 leave the main timeline. Each root item shows its `thread_summary`:
 reply count, latest reply sender and snippet, and an unread dot. With
 threads off, the focus is `hide_threaded_events: false` and thread
-replies appear inline, with a "in thread" link to the root.
+replies appear inline, with a "in thread" link to the root. A room
+opened before the account knows whether the module is active is built
+again once it does (B612). matrix-sdk 0.20.1 stores an event without its
+summary and makes none for a thread it reads back, so a root without one
+shows the replies the store holds (B611).
 
 **Thread panel.** A thread opens as a panel of view *thread*. The view
 is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
