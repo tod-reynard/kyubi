@@ -66,6 +66,7 @@ const NAVIGATOR: &str = "Navigator";
 const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
+const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
 
@@ -79,6 +80,8 @@ const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
+const IN_SEARCH: &str = "MessageSearch";
+const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_SETTINGS: &str = "SettingsEditor";
 const IN_VERIFICATION: &str = "Verification";
 
@@ -327,6 +330,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
+        IN_TIMELINE,
+        "timeline::GoToUnread",
+        "Go to the first unread message",
+    ),
+    one(
+        ROOM,
         "Timeline || MembersSidebar",
         "timeline::ToggleMembers",
         "Show or hide the member list",
@@ -409,12 +418,69 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::GoToPinned",
         "Go to the selected pinned message",
     ),
+    one(
+        ROOM,
+        ANYWHERE,
+        "search::InRoom",
+        "Search the messages of this room",
+    ),
+    one(ROOM, ANYWHERE, "room_info::Open", "Show room info"),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
+        "room_info::CopyAddress",
+        "Copy the room's address",
+    ),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
+        "room_info::CopyId",
+        "Copy the room's ID",
+    ),
     each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
     one(
         MESSAGE,
         "Timeline && confirming",
         "pooled_row::OpenInDecrypter",
         "Open the room as the account that decrypted the message",
+    ),
+    // The search.
+    one(
+        SEARCH,
+        ANYWHERE,
+        "search::InAccount",
+        "Search the messages of every room",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::Open",
+        "Go to the selected message",
+    ),
+    one(SEARCH, IN_SEARCH, "search::FocusField", "Type a new search"),
+    one(
+        SEARCH,
+        "MessageSearch || (SearchField > Input)",
+        "search::ToggleScope",
+        "Search every room, or only this one",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::LoadOlder",
+        "Load older messages and search them",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::SelectFirst",
+        "Select the newest message found",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::SelectLast",
+        "Select the oldest message shown",
     ),
     // The member list.
     one(

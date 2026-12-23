@@ -6,8 +6,8 @@
 //! (`timeline_list.rs`; verification.md §36, readings 38 and 40 to 44):
 //! after a layout that drew other rows on screen, for every panel of the
 //! timeline after a loaded page, the requests of one frame for several
-//! accounts one after another, `j` after a batch, and a focused row the
-//! list draws off screen. The expected answers come from the design's text
+//! accounts one after another, `j` and the paging keys after a batch, how
+//! far a paging key goes, and a focused row the list draws off screen. The expected answers come from the design's text
 //! ("within 10 items of the oldest loaded item", TL-11, TL-18, TL-19 and
 //! D11), not from the core's specification functions.
 
@@ -17,9 +17,9 @@ use std::time::Duration;
 use eyeball_im::VectorDiff;
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_core::timeline_list::Move;
+use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_matrix::account::actor::{AccountHandle, PageAnswer};
-use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::{PanelKind, Workspace};
@@ -432,4 +432,71 @@ fn a_focused_row_scrolled_off_screen_is_not_counted(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, cx| ws.move_row(Move::Newest, cx));
     cx.run_until_parked();
     assert_eq!(asked(&pages), 0, "the move reads the screen at the end");
+}
+
+/// The paging keys (TL-15 to TL-17): with nothing selected the first press
+/// selects on screen, as `j` and `k` do; then `ctrl-d` and `ctrl-u` move
+/// half as many rows as stand on screen, `pagedown` and `pageup` all of
+/// them, and none wraps.
+#[gpui::test]
+fn the_paging_keys_move_by_what_is_on_screen(cx: &mut TestAppContext) {
+    let (workspace, cx, panel, _pages, _opened) = paging_timeline(cx, 1..=200);
+    cx.simulate_keystrokes("escape");
+    // Presses `key` with row `from` in the middle of the screen, and gives
+    // how many rows the selection moved, with the rows on screen.
+    let mut moved = |key: &str, from: u64| {
+        let key_row = usize::try_from(from).expect("small") - 1;
+        workspace.update(cx, |ws, cx| {
+            let at = ws.layout.focused_panel();
+            assert!(ws.select_key(at, RowKey(from), cx));
+        });
+        scroll_to(&workspace, cx, panel, key_row - 2);
+        let (first, end) = screen(&workspace, cx, panel);
+        assert!((first..end).contains(&key_row));
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        let to = selected_and_items(&workspace, cx, panel).0.expect("a row");
+        (to.cast_signed() - from.cast_signed(), end - first)
+    };
+    for (key, whole, sign) in [
+        ("ctrl-d", false, 1),
+        ("ctrl-u", false, -1),
+        ("pagedown", true, 1),
+        ("pageup", true, -1),
+    ] {
+        let (by, on_screen) = moved(key, 100);
+        let rows = if whole { on_screen } else { on_screen / 2 };
+        assert!(rows > 1, "the screen holds a few rows: {on_screen}");
+        assert_eq!(by, sign * i64::try_from(rows).expect("small"), "{key}");
+    }
+    assert_eq!(moved("pageup", 3).0, -2, "stops at the oldest");
+    assert_eq!(moved("pagedown", 199).0, 1, "stops at the newest");
+}
+
+/// A paging key pressed before the list was laid out with new rows waits
+/// for that layout, as `j` does (reading 44), and a key after it waits
+/// behind it.
+#[gpui::test]
+fn a_paging_key_waits_for_the_layout(cx: &mut TestAppContext) {
+    let (workspace, cx, panel, _pages, _opened) = paging_timeline(cx, 1..=100);
+    scroll_to(&workspace, cx, panel, 40);
+    workspace.update(cx, |ws, cx| {
+        let batch = ws.accounts.get_mut(0).map(|m| {
+            let value = message_row(1001, false);
+            m.apply_timeline(RoomKey(1), vec![VectorDiff::PushFront { value }], &[])
+        });
+        if let Some(batch) = batch {
+            ws.timeline_batch(0, RoomKey(1), &batch, cx);
+        }
+        ws.move_row(PageMove::Down, cx);
+        ws.move_row(Move::Next, cx);
+        let selected = ws.timeline_ui.get(&panel).and_then(|u| u.selected);
+        assert_eq!(selected, None, "both wait");
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel).0,
+        Some(42),
+        "the oldest row on screen, then the one after it"
+    );
 }

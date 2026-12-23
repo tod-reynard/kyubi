@@ -191,6 +191,12 @@ impl Workspace {
         );
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
+        // Before the receipt goes out, which moves on.
+        let reading = facts
+            .panel
+            .filter(|_| facts.window_active)
+            .map(|context| (context, newest.is_some()));
+        self.follow_reading(reading, cx);
         // Which permits go out, and which typing notice ends first, is the
         // core's (SA-13, SA-14).
         let asks = self.receipts.watch.step(facts, newest, draft_changed);

@@ -322,6 +322,8 @@ impl Workspace {
         match kind {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
+            PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
+            PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
@@ -331,6 +333,7 @@ impl Workspace {
             | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
+            | PanelKind::Search(_, None)
             | PanelKind::Kept(_) => self.title_for(Reader::Eye, panel),
         }
     }
@@ -743,6 +746,8 @@ impl Workspace {
             PanelKind::ThreadList(..) => "Threads",
             PanelKind::Event(..) => "Message",
             PanelKind::Members(..) => "Members",
+            PanelKind::Search(..) => "Search",
+            PanelKind::RoomInfo(..) => "Room info",
             PanelKind::Verification(_) => "Verification",
             PanelKind::Source(..) => "Source",
             PanelKind::Kept(_) => "Unavailable",

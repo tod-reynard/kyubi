@@ -45,6 +45,7 @@ use kyubi_feature_api::host::{
     HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
 use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
 };
@@ -157,6 +158,9 @@ enum ThreadWaiting {
     /// `PendingSend::Text` without a reply target, or a module's send held
     /// in it, such as a poll vote (`PendingSend::Module`).
     Send(PendingSend),
+    /// What `composer.confirm_send` asks about once the user has confirmed
+    /// this reply to a pooled root, which it carries again.
+    PooledSend(String),
     /// A reply the actor refused because the thread's root is one the key
     /// pool shows from another account's keys and the user has not
     /// confirmed replying to it (the core's `needs_confirmation`, KS-24;
@@ -169,6 +173,16 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
+}
+
+/// A thread reply as it was sent to the actor, for its answer.
+struct SentReply {
+    body: String,
+    /// Whether it carried the user's confirmation that
+    /// `composer.confirm_send` asked for.
+    send_confirmed: bool,
+    /// Whether the user confirmed this reply to a pooled root.
+    root_confirmed: bool,
 }
 
 /// Puts `arriving`, a thread panel's send that has to wait for the user,
@@ -1356,9 +1370,13 @@ impl Workspace {
         super::row_actions::Dispatched::Chosen {
             modules,
             resolutions: self.features.resolutions(account, Some(room)),
-            setting: self
-                .features
-                .unsupported_events(account, room, &model.acct.to_string(), cx),
+            setting: self.features.unsupported_events(
+                account,
+                room,
+                LookupFor::Thread,
+                &model.acct.to_string(),
+                cx,
+            ),
         }
     }
 
@@ -1728,8 +1746,9 @@ impl Workspace {
         Ok(())
     }
 
-    /// Sends a threaded read receipt for the thread, public or private as
-    /// the account's actor reads `privacy.receipts.public` for the room (MSC3771). The
+    /// Sends a threaded read receipt for the thread (MSC3771), public or
+    /// private as `privacy.receipts.public` resolves for the thread's room:
+    /// the actor reads it, as it does for an automatic receipt (D54). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).
     fn mark_read(
@@ -1842,6 +1861,7 @@ impl Workspace {
             return;
         };
         let acct = model.acct;
+        let asked_root = root_confirmed;
         let root_confirmed = root_confirmed
             || self
                 .threads
@@ -1872,7 +1892,12 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
             let _updated = this.update_in(cx, |this, window, cx| {
-                this.thread_sent(panel, body, confirmed, outcome, window, cx);
+                let sent = SentReply {
+                    body,
+                    send_confirmed: confirmed,
+                    root_confirmed: asked_root,
+                };
+                this.thread_sent(panel, sent, outcome, window, cx);
             });
         })
         .detach();
@@ -1886,12 +1911,16 @@ impl Workspace {
     fn thread_sent(
         &mut self,
         panel: PanelId,
-        body: String,
-        send_confirmed: bool,
+        sent: SentReply,
         outcome: Result<(), ThreadError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let SentReply {
+            body,
+            send_confirmed,
+            root_confirmed,
+        } = sent;
         self.threads.panels.entry(panel.raw()).or_default().sending = false;
         match outcome {
             Ok(()) => {
@@ -1908,7 +1937,11 @@ impl Workspace {
                     .entry(panel.raw())
                     .or_default()
                     .send_confirm;
-                let arriving = ThreadWaiting::Send(PendingSend::Text { body, reply: None });
+                let arriving = if root_confirmed {
+                    ThreadWaiting::PooledSend(body)
+                } else {
+                    ThreadWaiting::Send(PendingSend::Text { body, reply: None })
+                };
                 if hold_thread(slot, arriving).is_some() {
                     self.status = Some(SEND_WAITS.into());
                 }
@@ -1982,7 +2015,10 @@ impl Workspace {
                 PendingSend::Text { .. }
                 | PendingSend::React { .. }
                 | PendingSend::Attachment { .. },
-            ) => Some(("thread_reply", super::send_as::confirm_text(label))),
+            )
+            | ThreadWaiting::PooledSend(_) => {
+                Some(("thread_reply", super::send_as::confirm_text(label)))
+            }
             ThreadWaiting::PooledRoot { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
@@ -2075,6 +2111,9 @@ impl Workspace {
         match pending {
             ThreadWaiting::Send(PendingSend::Text { body, .. }) => {
                 self.send_thread_reply(panel, body, true, false, window, cx);
+            }
+            ThreadWaiting::PooledSend(body) => {
+                self.send_thread_reply(panel, body, true, true, window, cx);
             }
             ThreadWaiting::Send(PendingSend::Module { held, .. }) => {
                 let taken = held.borrow_mut().take();

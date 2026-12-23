@@ -450,6 +450,57 @@ async fn two_accounts_in_one_room_never_both_send() {
     assert_eq!(r.requests("/receipt/").await.len(), 1);
 }
 
+/// The automatic receipt and typing notice of a thread panel are looked up
+/// for a thread, and those of a room's panel are not, so a `[thread]` block
+/// decides for the first alone (audit finding S-2, bug B261).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
+    let r = room().await;
+    let thread = ThreadKey(7);
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            // On everywhere, and off in a `[thread]` block.
+            let answer = vec![Some(json!(!lookup.facts.thread)); lookup.keys.len()];
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    let acct = AcctId::from_u128(u128::from(PANEL_ACCOUNT));
+    let mut receipts = Receipts::new(r.client.clone(), acct, Some(route));
+    let main = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .await;
+    let in_thread = r
+        .timeline(TimelineFocus::Thread {
+            thread_id: owned_event_id!("$root:hs.test"),
+        })
+        .await;
+    for (panel, public) in [(Some(thread), false), (None, true)] {
+        let ours = context(PANEL_ACCOUNT, r.room, panel);
+        let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
+        let done = send(&mut receipts, read, Some(&main), Some(&in_thread)).await;
+        assert!(
+            matches!(done, Ok(Done::Read { public: p, .. }) if p == public),
+            "{done:?}"
+        );
+        let typing =
+            receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+        let done = send(&mut receipts, typing, Some(&main), Some(&in_thread)).await;
+        assert!(
+            matches!(
+                (&done, public),
+                (Ok(Done::Typing), true) | (Ok(Done::TypingOff), false)
+            ),
+            "{done:?}"
+        );
+    }
+}
+
 /// An account's actor takes only what names its own `acct-id` (SA-16,
 /// SA-17): a permit of the other account sends nothing, though its timeline
 /// is open, and the end of the other account's typing notice leaves this

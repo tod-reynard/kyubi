@@ -80,11 +80,11 @@ impl Workspace {
     }
 
     /// Opens the settings editor for the focused panel's context (D11): its
-    /// account for a timeline or an account's or a room's editor, the
-    /// browsed account for the navigator, and the window otherwise.
+    /// account for a timeline, room info or an account's or a room's editor,
+    /// the browsed account for the navigator, and the window otherwise.
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let of = match self.panel_kind(self.layout.focused_panel()) {
-            PanelKind::Timeline(a, _) => SettingsOf::Account(a),
+            PanelKind::Timeline(a, _) | PanelKind::RoomInfo(a, _) => SettingsOf::Account(a),
             PanelKind::Settings(of) => of.account().map_or(of, SettingsOf::Account),
             PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
                 SettingsOf::Account(self.nav.account)

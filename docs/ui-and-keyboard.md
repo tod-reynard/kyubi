@@ -1500,8 +1500,8 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member, or offers `room::StartDm` when there is none (built 2026-12-13) |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
-| Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
-| Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
+| Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
+| Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
@@ -1853,7 +1853,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
-| `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
+| `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
+| `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
 | `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
@@ -2097,7 +2098,8 @@ new space, and an address, which is a room's, a space's or a user's, or
 a Matrix link. A new room is encrypted unless that is turned off; the
 dialog says that the name is not. An address goes the way of a link in a
 message (LA-8 to LA-10), and the button says whether it joins or starts
-a chat. Nothing is sent before the button is pressed. What was made or
+a chat. Nothing is joined or made before the button is pressed; an alias
+that a joined room claims is looked up first (B263). What was made or
 joined opens, if the dialog still has the keys, and the navigator shows
 it once the account lists it; otherwise the status line says that it is
 there. A failure is told in the dialog, which keeps what was typed.
@@ -2234,10 +2236,11 @@ never applied to another. A feature module's settings name it; an
 `Experimental` module's come last, under "Experimental"
 (`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
 an account's client is built says that it takes effect at the account's
-next start, and `network.require_tor` and `network.direct.ipv4_only`,
-read when kyubi starts, that they take effect when kyubi is restarted.
-In an account's editor a module whose gate is closed for the account
-marks its settings "inactive here"
+next start; `network.direct.ipv4_only`, read when kyubi starts, that it
+takes effect when kyubi is restarted; and `network.require_tor`, which
+stops the accounts it rules out as soon as it is on, that turning it off
+waits for a restart. In an account's editor a module whose gate is
+closed for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |
@@ -2405,12 +2408,12 @@ selection on the newest row stays there as messages arrive
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | select next / previous event | yes |
-| `ctrl-d` / `ctrl-u`, `pagedown` / `pageup` | half a page / a page | yes |
+| `ctrl-d` / `ctrl-u`, `pagedown` / `pageup` | move the selection half a page down / up, a page down / up (`timeline::HalfPageDown`, `HalfPageUp`, `PageDown`, `PageUp`) | yes |
 | `shift-g`, `end` | select the newest event and resume following the tail | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
-| `g u` | jump to the first unread event (the read marker) | yes |
+| `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
 | `i`, `a` | focus the composer | yes |
-| `/` | search this room | yes |
+| `/` | search this room (`search::InRoom`; [Search](#search)) | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
 | `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded; else open it in an event panel (D68) (`timeline::GoToPinned`) | yes |
@@ -2464,6 +2467,19 @@ timeline's account, read with the core's `MatrixUri::parse` and sent as
 a link in a message is, never confirmed, so a join or a new chat asks
 first; the operating system's hand-over of a URI is not built
 ([TODO.md](../TODO.md), Matrix links in the shell).
+
+*Built (2026-12-22):* the paging keys and `g u`, on the readings that
+[Q272](open-questions.md#for-the-user) and
+[Q470](open-questions.md#for-the-user) recommend, which stay the owner's
+to confirm. A page is as many rows as stand on screen, half a page half
+of that, and the list follows the selection (`page_selection`, TL-15 to
+TL-17). `g u` selects the first message after the one the account's own
+read receipt stood on when the room last came into focus, since the
+receipt itself moves on as soon as the newest message is on screen
+(`workspace/unread.rs`). Coming back to a room with nothing new keeps
+the place, so a look at another window does not lose it. A place the
+timeline has not loaded opens in an event panel (D68). Nothing is sent
+for it, and no line is drawn.
 
 *Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
 `shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
@@ -2543,8 +2559,7 @@ longer than the panel scrolls, in the `EventSource` context: `j` or
 `down` and `k` or `up` a line (`source::ScrollDown`,
 `source::ScrollUp`), `g g` or `home` to its start and `shift-g` or `end`
 to its end (`source::ScrollToTop`, `source::ScrollToBottom`). Each panel
-keeps its own scroll position. The paging keys are not bound there, as
-on a timeline ([Q272](open-questions.md#for-the-user))
+keeps its own scroll position. The paging keys are not bound there
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls
@@ -2805,6 +2820,79 @@ when one of the account's verifications moves on. The snapshot's
 `members` model carries it as `identity` (`reading`, `verified`,
 `unverified`, `unknown` or `failed`; automation protocol 20).
 
+#### Search
+
+*Built (2026-12-22):* the message search
+([D360, D361](architecture.md#decision-records), `workspace/search.rs`,
+`kyubi-matrix`'s `account/search.rs`). `search::InRoom` opens it for the
+room in focus: the focused panel's, or the one selected in the
+navigator. `search::InAccount` opens it for every joined room of the
+account in focus. In an open search both only narrow or widen it.
+
+| Keys | Where | Action |
+|---|---|---|
+| `/` | a timeline, room info | search this room (`search::InRoom`) |
+| `space o /` | outside text | search every room of the account (`search::InAccount`) |
+| `secondary-f` / `secondary-shift-f` | the `kyubi` preset, text too | the two of them |
+| `j` / `down`, `k` / `up` | the messages found | the next / previous one (`search::SelectNext`, `SelectPrev`) |
+| `g g` / `home`, `shift-g` / `end` | the messages found | the newest / the oldest shown (`search::SelectFirst`, `SelectLast`) |
+| `enter`, `o`, `l` | the messages found | go to the message (`search::Open`), as a click does |
+| `/` | the messages found | back to the field (`search::FocusField`) |
+| `a`; `alt-a` in the field | the search | every room, or the one room again (`search::ToggleScope`), as its button does |
+| `b` | the messages found | load older messages of the room and search them (`search::LoadOlder`), as its button does |
+| `enter`, `down` | the field | go to the messages found (`search::LeaveField`) |
+| `escape` | the field | clear the search and go to the list (`search::ClearField`) |
+
+- **It searches while the user types**, and shows what it finds newest
+  first, with the words found marked, the sender, the time and, in a
+  search of every room, the room. At most 200 are shown, with how many
+  there are.
+- **A line under the field** says how many messages it looked through,
+  how far back they go, and how many could not be decrypted. A search
+  finds only what this computer holds, so a search of one room can load
+  older messages.
+- **Every word has to be in the message**, anywhere in it and in any
+  case. `from:hana` finds one person's messages, and `has:image` those
+  with an image; `has:` also takes `video`, `audio`, `file`, `link`,
+  `poll` and `sticker`. The view says so while the field is empty.
+- **Opening a message** selects it in its room's timeline, and opens it
+  in an event panel (D68) where the timeline has not loaded it. The
+  search stays open.
+- **Kept with the layout** are the panel and its room, never what was
+  typed.
+
+Key contexts `Navigation MessageSearch` and, in the field,
+`SearchField > Input`. Accessibility IDs `kyubi.panel.search.<p>`, its
+`.field`, `.scope`, `.state` (a `Status`), `.list` (a `List`),
+`.result.<k>` (each a `ListItem`) and `.older`. The snapshot's `search`
+model (automation protocol 43) has the counts and, for each message
+found, a `found:<k>` reference and its room by number; the query and the
+messages are redacted unless values are asked for.
+
+#### Room info
+
+*Built (2026-12-22):* what a room is
+([D362](architecture.md#decision-records), `workspace/room_info.rs`,
+`kyubi-matrix`'s `account/room_info.rs`). `room_info::Open`
+(`space o i`, a timeline's info button, a room's menu, the palette)
+opens it for the room in focus. It shows the avatar, name and whole
+topic, how many members there are, whether messages are encrypted, who
+can join and who can read earlier messages, the account's own role, the
+room's version, its address and its room ID. Buttons lead to the search,
+the members and the settings. It follows the room while it is open and
+sends nothing but, at most, the fetch of the room's avatar.
+
+| Keys | Action |
+|---|---|
+| `y` | copy the room's address (`room_info::CopyAddress`), as its button does |
+| `shift-y` | copy the room ID (`room_info::CopyId`), as its button does |
+| `/` | search this room |
+| `j` / `k`, `down` / `up` | scroll by a line, with the source panel's actions (`source::ScrollDown`, `source::ScrollUp`) |
+| `g g` / `shift-g`, `home` / `end` | scroll to the start or the end (`source::ScrollToTop`, `source::ScrollToBottom`) |
+
+Key context `Navigation RoomInfo`. The address and the room ID are drawn
+and copied, and are in no label, accessibility ID or snapshot (D92).
+
 #### Verification panel
 
 *Built (2026-12-07):* the verification panel of one account
@@ -2898,6 +2986,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | select the next / previous row (`event::SelectNextRow` / `SelectPrevRow`) | yes |
+| `ctrl-d` / `ctrl-u`, `pagedown` / `pageup` | half a page down / up, a page down / up (`event::HalfPageDown`, `HalfPageUp`, `PageDown`, `PageUp`; built 2026-12-22) | yes |
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
 | `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
@@ -2910,10 +2999,7 @@ reveals the row, and steps the panel's `PageWatch` with its place, so a
 move among the first rows asks for older ones as a scroll there does
 (TL-11). The watch reads the selected row's place, the event's until a
 row is selected. The snapshot (protocol 20) gives the panel's `selected`
-row beside its `target`. The paging keys a timeline lists (`ctrl-d`,
-`pagedown`) are not built in either panel; they wait on the rows on
-screen (TODO.md, "The owner's answers to Q158 and Q170 in the core and
-the timeline").
+row beside its `target`.
 
 #### Palette
 
@@ -2959,6 +3045,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `P-1` … `P-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
+| `secondary-f` / `secondary-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account (`search::InRoom`, `search::InAccount`; [Search](#search)) |
 | `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
@@ -2982,15 +3069,15 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
 
 *Built 2026-12-20* (`keymap.rs`, `kyubi_rows`;
-[D119](architecture.md#decision-records)). `secondary-f` waits for a
-search action, as D101 binds a key once its action exists. `secondary-0`
-was kept free for resetting the zoom, which it does since 2026-12-21
-(D170). `ctrl-tab` stays `ctrl` on macOS too, as browsers there have it,
-since `cmd-tab` is the system's application switcher. The dialogs' own
-`alt` keys (the attachment review's `alt-n`, the account form's `alt-h`,
-the removal dialog's `alt-r` and `alt-k`) are bound deeper and win
-inside their dialogs. `alt-left` and `alt-right` are kept outside text,
-where they do not move by word; D119 does not name them. The composer's
+[D119](architecture.md#decision-records)). `secondary-f` and
+`secondary-shift-f` search messages since 2026-12-22. `secondary-0` was
+kept free for resetting the zoom, which it does since 2026-12-21 (D170).
+`ctrl-tab` stays `ctrl` on macOS too, as browsers there have it, since
+`cmd-tab` is the system's application switcher. The dialogs' own `alt`
+keys (the attachment review's `alt-n`, the account form's `alt-h`, the
+removal dialog's `alt-r` and `alt-k`) are bound deeper and win inside
+their dialogs. `alt-left` and `alt-right` are kept outside text, where
+they do not move by word; D119 does not name them. The composer's
 planned `secondary-shift-a` for send as collides with the account
 manager's chord here ([Q395](open-questions.md#for-the-user)).
 
@@ -3376,6 +3463,8 @@ mouse must reach by itself, is in
 | The mouse's back and forward buttons (D205) | `alt-left` and `alt-right`, `ctrl-o` and `ctrl-i` in the vim-like preset |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
+| Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Drag over a message's text to select it, double-click a word, triple-click a line ([Selecting text](#selecting-text)) | `shift-v` opens the text read-only; select with `shift`+arrows, and `y` or `enter` copies |
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
@@ -3407,12 +3496,12 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
-| An invitation or a request to join | open and its places; accept and decline, or withdraw |
+| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
+| An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
 | A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
-| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
+| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | A member | open direct chat, verify |
@@ -3444,12 +3533,14 @@ names the subject by its per-process key and `at` a place in the window.
 **Decided** ([D206](architecture.md#decision-records)), built on
 2026-12-22.
 
-- **Buttons.** The message under the pointer shows its buttons at its
-  top right corner, as icons, each with its name and key in the tooltip.
-  Nothing is selected by pointing. A press on one acts on its message
-  and selects it. The selected message keeps its own, with their names
-  and keys drawn. After a key press the message pointed at shows none
-  until the pointer moves.
+- **Buttons.** The message under the pointer shows its buttons on the
+  line of its sender's name, before its notes and its time, as icons,
+  each with its name and key in the tooltip. They cover no note and take
+  the pointer from none, so that a shield's reason opens under it (`g n`
+  says it by key). Nothing is selected by pointing. A press on one acts
+  on its message and selects it. The selected message keeps its own,
+  with their names and keys drawn. After a key press the message pointed
+  at shows none until the pointer moves.
 - **Scroll bars.** The timeline, a thread, an event panel, the thread
   list, the member list, the navigator's rooms, its rail and its
   *On screen* list, the log and a record's details, the settings, the

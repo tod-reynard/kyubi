@@ -7,7 +7,7 @@
 //! It decides nothing about the layout itself (D8, D15, D17): where a panel
 //! goes, which group takes focus and what is drawn are the core's answers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{
@@ -29,10 +29,11 @@ use kyubi_core::layout::{
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
-use kyubi_core::timeline_list::Move;
+use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
 use crate::a11y::Pressable as _;
@@ -146,7 +147,9 @@ mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
+mod require_tor;
 mod rich_rows;
+mod room_info;
 mod room_picker;
 mod room_settings;
 #[cfg(test)]
@@ -154,6 +157,7 @@ mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod search;
 mod select;
 #[cfg(test)]
 mod select_tests;
@@ -181,6 +185,7 @@ mod timeline_list;
 mod timeline_view;
 mod trust_mark;
 mod typing;
+mod unread;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
@@ -224,8 +229,10 @@ pub use quiet::actions as quiet_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
+pub use room_info::actions as room_info_actions;
 pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
+pub use search::actions as search_actions;
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
@@ -289,6 +296,11 @@ enum PanelKind {
     Event(usize, RoomKey, u64),
     /// The members view of (account, room) (`members.rs`).
     Members(usize, RoomKey),
+    /// A search of an account's messages, in one room or in every room
+    /// (`search.rs`, D360).
+    Search(usize, Option<RoomKey>),
+    /// What the room of (account, room) is (`room_info.rs`, D362).
+    RoomInfo(usize, RoomKey),
     /// The verification panel of an account, by its index in
     /// `Workspace::accounts` (`verification.rs`).
     Verification(usize),
@@ -417,6 +429,9 @@ pub struct Workspace {
     threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
+    /// The accounts the status line said were disconnected or not started
+    /// because of `network.require_tor`.
+    tor_told: HashSet<kyubi_matrix::storage::AcctId>,
     /// Recoveries in flight (`account_manager::Recover`), for the idle
     /// signal.
     pending_recoveries: usize,
@@ -458,6 +473,10 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The search views (`search.rs`).
+    search: search::SearchUi,
+    /// The room info views (`room_info.rs`).
+    room_info: room_info::RoomInfoUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
     /// The log panels (`log_view.rs`, D108).
@@ -494,6 +513,8 @@ pub struct Workspace {
     removal: removal::RemovalUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
+    /// Where the account stopped reading each open room (`unread.rs`).
+    unread: unread::UnreadUi,
     /// The desktop notifications this window posted (`notifier.rs`).
     notifier: notifier::Notifier,
     /// The window title last set, from the badge total (`notifier.rs`).
@@ -534,6 +555,7 @@ impl Workspace {
             this.apply_appearance(window, cx);
         });
         let dnd_end = notifier::observe_dnd_end(cx);
+        let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
         let keystrokes = held_keys::listen(&held_keys, window, cx);
         // The layout is saved when kyubi quits, as at every edit (D110),
@@ -599,6 +621,7 @@ impl Workspace {
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
+            tor_told: HashSet::new(),
             pending_recoveries: 0,
             recoveries: HashMap::new(),
             data_revision: 0,
@@ -616,6 +639,8 @@ impl Workspace {
             pins: pins::PinsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            search: search::SearchUi::default(),
+            room_info: room_info::RoomInfoUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
@@ -631,12 +656,13 @@ impl Workspace {
             adding: add_account::AddForms::default(),
             removal: removal::RemovalUi::default(),
             receipts: receipts::ReceiptsUi::default(),
+            unread: unread::UnreadUi::default(),
             notifier: notifier::Notifier::default(),
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
             lost_rooms: std::collections::BTreeSet::new(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved, settings],
+            _subscriptions: vec![appearance, dnd_end, tor, keystrokes, quit, moved, settings],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -908,6 +934,11 @@ impl Workspace {
             cx.notify();
             return false;
         };
+        // The manager was given the setting when kyubi started; it may have
+        // been turned on since.
+        if require_tor::profile_requires_tor(self.window_profile(), cx) {
+            manager.require_tor(self.window_profile());
+        }
         let reply = manager.add_password(PasswordLogin {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
@@ -1581,6 +1612,12 @@ impl Workspace {
         if let Some(kind) = self.members.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.search.kind(raw) {
+            return kind;
+        }
+        if let Some(kind) = self.room_info.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.source.kind(raw) {
             return kind;
         }
@@ -1607,6 +1644,8 @@ impl Workspace {
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
+            PanelKind::Search(..) => search::SEARCH_VIEW,
+            PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
             PanelKind::Source(..) => source::SOURCE_VIEW,
             PanelKind::Kept(_) => session::KEPT_VIEW,
@@ -1633,6 +1672,8 @@ impl Workspace {
             PanelKind::ThreadList(account, room) => self.thread_list_title(reader, account, room),
             PanelKind::Event(account, room, _) => self.focused_title(reader, account, room),
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
+            PanelKind::Search(account, room) => self.search_title(reader, account, room),
+            PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
             PanelKind::Verification(account) => self.verification_title(reader, account),
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
@@ -1826,6 +1867,7 @@ impl Workspace {
         all.extend(self.lists.panel_keys());
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
+        all.extend(self.search.panel_keys());
         all.extend(self.receipts.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.reports.panel_keys());
@@ -2297,9 +2339,13 @@ impl Workspace {
                 // A module's or the fallback's row says what the panel
                 // draws of it, as the core chooses for the room.
                 let modules = row_actions::modules_or_none(cx);
-                let setting =
-                    self.features
-                        .unsupported_events(account, room, &model.acct.to_string(), cx);
+                let setting = self.features.unsupported_events(
+                    account,
+                    room,
+                    LookupFor::Room,
+                    &model.acct.to_string(),
+                    cx,
+                );
                 let resolutions = self.features.resolutions(account, Some(room));
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     let (places, _) = self.drawn_positions(account, room, &modules, setting);
@@ -2394,6 +2440,8 @@ impl Workspace {
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
+            PanelKind::Search(..) => self.search_model(panel, cx),
+            PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
             }
@@ -2670,6 +2718,8 @@ impl Workspace {
                     "Navigation Members chat_asking"
                 }
                 PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Search(..) => "Navigation MessageSearch",
+                PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Verification(account) => self.verification_key_context(account),
                 PanelKind::Source(..) => source::SOURCE_CONTEXT,
                 PanelKind::Kept(_) => "KeptPanel",
@@ -2691,14 +2741,16 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, a timeline, the members and the settings
-                // run to the panel's edges.
+                // The navigator, a timeline, the members, a search, a room's
+                // info and the settings run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
                         PanelKind::View(ViewKind::Navigator)
                             | PanelKind::Timeline(..)
                             | PanelKind::Members(..)
+                            | PanelKind::Search(..)
+                            | PanelKind::RoomInfo(..)
                             | PanelKind::Settings(_)
                     ),
                     |d| d.gap_1().p_3(),
@@ -2772,6 +2824,12 @@ impl Workspace {
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus, cx)),
                 PanelKind::Members(account, room) => {
                     body.child(self.render_members(panel, account, room, cx))
+                }
+                PanelKind::Search(account, room) => {
+                    body.child(self.render_search(panel, account, room, cx))
+                }
+                PanelKind::RoomInfo(account, room) => {
+                    body.child(self.render_room_info(panel, account, room))
                 }
                 PanelKind::Verification(account) => {
                     body.child(self.render_verification(panel, account))
@@ -3114,6 +3172,8 @@ impl Render for Workspace {
         self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
+        self.reconcile_search(window, cx);
+        self.reconcile_room_info();
         self.reconcile_verification();
         self.reconcile_browsers();
         self.reconcile_source();
@@ -3815,6 +3875,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::SelectNewestRow, _, cx| {
                 this.move_row(Move::Newest, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::HalfPageDown, _, cx| {
+                this.move_row(PageMove::HalfDown, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::HalfPageUp, _, cx| {
+                this.move_row(PageMove::HalfUp, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::PageDown, _, cx| {
+                this.move_row(PageMove::Down, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::PageUp, _, cx| {
+                this.move_row(PageMove::Up, cx);
+            }))
             .on_action(cx.listener(|this, a: &accounts::SelectRow, _, cx| {
                 this.select_row(a.row, cx);
             }))
@@ -3996,11 +4068,68 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &pins::actions::PrevPinned, _, cx| {
                 this.step_pinned(Step::Prev, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::GoToUnread, w, cx| {
+                this.go_to_unread(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);
             }))
             .on_action(cx.listener(|this, a: &pins::actions::SelectPinned, _, cx| {
                 this.select_pinned(a.entry, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::InRoom, w, cx| {
+                this.open_search(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::InAccount, w, cx| {
+                this.open_search(true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::SelectNext, _, cx| {
+                this.step_search(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::SelectPrev, _, cx| {
+                this.step_search(Step::Prev, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &search::actions::SelectFirst, _, cx| {
+                    this.step_search(Step::First, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &search::actions::SelectLast, _, cx| {
+                this.step_search(Step::Last, cx);
+            }))
+            .on_action(cx.listener(|this, a: &search::actions::Select, _, cx| {
+                this.select_found(a.result, cx);
+            }))
+            .on_action(cx.listener(|this, a: &search::actions::Open, w, cx| {
+                this.open_found(a.result, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::FocusField, w, cx| {
+                this.focus_search_field(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::ClearField, w, cx| {
+                this.leave_search_field(true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::LeaveField, w, cx| {
+                this.leave_search_field(false, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &search::actions::ToggleScope, _, cx| {
+                    this.toggle_search_scope(cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &search::actions::LoadOlder, _, cx| {
+                this.load_older_found(cx);
+            }))
+            .on_action(cx.listener(|this, _: &room_info::actions::Open, w, cx| {
+                this.open_room_info(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &room_info::actions::CopyAddress, _, cx| {
+                    this.copy_room_name(true, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &room_info::actions::CopyId, _, cx| {
+                this.copy_room_name(false, cx);
             }))
             .on_action(cx.listener(|this, a: &members::actions::Select, _, cx| {
                 this.select_member(a.member, cx);
@@ -4044,6 +4173,22 @@ impl Render for Workspace {
                     this.move_event_row(Move::Newest, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &focused::actions::HalfPageDown, _, cx| {
+                    this.move_event_row(PageMove::HalfDown, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &focused::actions::HalfPageUp, _, cx| {
+                    this.move_event_row(PageMove::HalfUp, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &focused::actions::PageDown, _, cx| {
+                this.move_event_row(PageMove::Down, cx);
+            }))
+            .on_action(cx.listener(|this, _: &focused::actions::PageUp, _, cx| {
+                this.move_event_row(PageMove::Up, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &members::actions::OpenMembers, w, cx| {
                     this.open_members(w, cx);
@@ -4489,6 +4634,14 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Members(event) => {
                 this.members_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Search(event) => {
+                this.search_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {
+                this.room_info_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Focused(event) => {

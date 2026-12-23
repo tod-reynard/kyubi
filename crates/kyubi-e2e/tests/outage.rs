@@ -9,7 +9,8 @@
 //! in the same actor, on the same client and service, without a restart of
 //! kyubi: the done condition of the `TODO.md` items "Accounts come back
 //! after a lost network or a sleep" and "A network outage is shown as an
-//! error" (`Offline`, then `Syncing`).
+//! error" (`Offline`, then `Syncing`). What the account's send queue kept
+//! after a failure goes out again, once (D320, bug B39).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,11 +30,13 @@ use kyubi_matrix::account::{
 };
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{owned_device_id, user_id};
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, room_id, user_id};
+use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
-use matrix_sdk::{SessionMeta, SessionTokens};
+use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 
@@ -50,7 +53,17 @@ impl Drop for TempRoot {
 struct Account {
     handle: ActorHandle,
     events: mpsc::UnboundedReceiver<AccountEvent>,
-    _root: TempRoot,
+    /// The client the actor runs on, to put requests in its send queue.
+    client: Client,
+    disk: Disk,
+}
+
+/// What an account leaves on disk between two runs of kyubi.
+struct Disk {
+    root: TempRoot,
+    acct: AcctId,
+    store: Arc<dyn SecretStore>,
+    key: Arc<StoreKey>,
 }
 
 impl Account {
@@ -66,6 +79,24 @@ impl Account {
         let store: Arc<dyn SecretStore> =
             Arc::new(FileStore::new(&root.0.join("secrets")).expect("fixture store"));
         let key = Arc::new(StoreKey::create(store.as_ref(), acct).expect("store key"));
+        let disk = Disk {
+            root,
+            acct,
+            store,
+            key,
+        };
+        Self::start_from(homeserver, bounds, disk).await
+    }
+
+    /// The same, from what an earlier run left on `disk`.
+    async fn start_from(homeserver: &str, bounds: RestartBounds, disk: Disk) -> Self {
+        let Disk {
+            root,
+            acct,
+            store,
+            key,
+        } = &disk;
+        let acct = *acct;
         let dirs = AccountDirs::new(&root.0.join("data"), &root.0.join("cache"), acct);
         let client = build_client(&ClientSpec {
             homeserver,
@@ -74,7 +105,7 @@ impl Account {
             env: Environment::Plain,
             harness: &[url_parts(homeserver, "harness").expect("harness URL")],
             dirs: &dirs,
-            store_key: &key,
+            store_key: key,
             socks: None,
             tor: None,
             ipv4_only: false,
@@ -95,29 +126,31 @@ impl Account {
                     device_id: owned_device_id!("ALICEDEV"),
                 },
                 tokens: SessionTokens {
-                    access_token: "A0".to_owned(),
+                    // The token the mock server's endpoints ask for.
+                    access_token: "1234".to_owned(),
                     refresh_token: None,
                 },
             })
             .await
             .expect("restore");
         let writer = SessionWriter {
-            store,
+            store: Arc::clone(store),
             data: root.0.join("data"),
             acct,
-            key,
+            key: Arc::clone(key),
         };
         let options = Options {
             restart_bounds: Some(bounds),
             ..Options::default()
         };
-        let (handle, events) = actor::start_with(acct, client, writer, options)
+        let (handle, events) = actor::start_with(acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
         Self {
             handle,
             events,
-            _root: root,
+            client,
+            disk,
         }
     }
 
@@ -157,7 +190,47 @@ impl Account {
         seen
     }
 
-    async fn stop(self) {
+    /// Queues a message and waits until the queue has heard that the server
+    /// took it. A network cut before that would have it sent again, under
+    /// the same transaction ID.
+    async fn send(&self, body: &str) {
+        let mut updates = self.client.send_queue().subscribe();
+        self.queue(body).await;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let update = updates.recv().await.expect("the queue's updates");
+                if let RoomSendQueueUpdate::SentEvent { .. } = update.update {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("the server takes the message");
+    }
+
+    /// Puts a message in the send queue of the test's room, as the
+    /// composer does through a timeline. The room is there soon after the
+    /// account shows `Syncing`, not always at once.
+    async fn queue(&self, body: &str) {
+        let room = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(room) = self.client.get_room(kept_room()) {
+                    return room;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the room is synced");
+        let _handle = room
+            .send_queue()
+            .send(RoomMessageEventContent::text_plain(body).into())
+            .await
+            .expect("the message is queued");
+    }
+
+    /// Stops the actor, and hands back what it leaves on disk.
+    async fn stop(self) -> Disk {
         let (done, stopped) = oneshot::channel();
         self.handle
             .command(Command::Stop { done })
@@ -166,6 +239,7 @@ impl Account {
             .await
             .expect("the stop within the time")
             .expect("the actor stopped");
+        self.disk
     }
 }
 
@@ -251,7 +325,7 @@ async fn an_account_syncs_again_after_its_network_comes_back() {
         syncs(&server).await > before,
         "sync requests reach the server again"
     );
-    account.stop().await;
+    let _disk = account.stop().await;
 }
 
 /// How many polls the room of [`PollRoom`] holds. Each draws a wait of its
@@ -444,7 +518,7 @@ async fn an_account_syncs_again_after_its_server_refused_a_sync() {
     let _back = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    account.stop().await;
+    let _disk = account.stop().await;
 }
 
 /// D107: a wake brings an offline account back within its short delay,
@@ -469,15 +543,26 @@ async fn a_wake_brings_an_offline_account_back_before_its_delay() {
         .await;
     relay.cut(false);
     // The failure's restart is a minute away at least; the wake's comes
-    // within 50 ms.
-    account
-        .handle
-        .command(Command::Wake)
-        .expect("the actor runs");
-    let _back = account
-        .until(AccountState::Syncing, Duration::from_secs(20))
-        .await;
-    account.stop().await;
+    // within 50 ms. The actor publishes `Offline` before it hands the
+    // failure to its command loop, and a wake served between the two is
+    // replaced by the failure's delay, so the test wakes again every 2 s,
+    // as the next one does.
+    let mut seen = Vec::new();
+    for _ in 0..10 {
+        account
+            .handle
+            .command(Command::Wake)
+            .expect("the actor runs");
+        seen = account.during(Duration::from_secs(2)).await;
+        if seen.contains(&AccountState::Syncing) {
+            break;
+        }
+    }
+    assert!(
+        seen.contains(&AccountState::Syncing),
+        "no sync within 20 s of the wakes: {seen:?}"
+    );
+    let _disk = account.stop().await;
 }
 
 /// D107, the platform's hooks: a resume and a network change, as
@@ -526,7 +611,7 @@ async fn a_reported_resume_and_network_change_bring_an_offline_account_back() {
             "{cause:?}: no sync within 20 s of the wakes: {seen:?}"
         );
     }
-    account.stop().await;
+    let _disk = account.stop().await;
 }
 
 /// D107: a signed-out account is never started again. The server rejects
@@ -578,7 +663,7 @@ async fn a_signed_out_account_is_not_started_again() {
         later.iter().all(|state| *state == AccountState::SignedOut),
         "it stays signed out: {later:?}"
     );
-    account.stop().await;
+    let _disk = account.stop().await;
 }
 
 /// D107, SY-3: once the account's room list runs again, its count of
@@ -630,5 +715,339 @@ async fn a_recovered_account_starts_its_delays_over() {
         took < Duration::from_millis(1_200),
         "back after {took:?}, as from a count that did not start over"
     );
-    account.stop().await;
+    let _disk = account.stop().await;
+}
+
+/// The room the kept sends go to.
+fn kept_room() -> &'static RoomId {
+    room_id!("!kept:hs.test")
+}
+
+/// A sliding-sync answer with [`kept_room`], joined and not encrypted, from
+/// a server that says the account has `rooms` rooms.
+fn synced_room(rooms: usize) -> serde_json::Value {
+    let state = |kind: &str, key: &str, id: &str, content: serde_json::Value| {
+        json!({
+            "type": kind,
+            "state_key": key,
+            "event_id": id,
+            "sender": "@alice:hs.test",
+            "origin_server_ts": 1_000,
+            "content": content,
+        })
+    };
+    json!({
+        "pos": "0",
+        "lists": { "all_rooms": { "count": rooms } },
+        "rooms": {
+            kept_room().as_str(): {
+                "initial": true,
+                "membership": "join",
+                "required_state": [
+                    state("m.room.create", "", "$create:hs.test", json!({ "room_version": "11" })),
+                    state(
+                        "m.room.member",
+                        "@alice:hs.test",
+                        "$member:hs.test",
+                        json!({ "membership": "join" }),
+                    ),
+                ],
+                "timeline": [],
+            },
+        },
+    })
+}
+
+/// The bodies of the messages that reached the server, in their order.
+async fn sent(server: &MatrixMockServer) -> Vec<String> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .expect("wiremock records requests")
+        .iter()
+        .filter(|request| request.url.path().contains("/send/m.room.message/"))
+        .map(|request| {
+            let content: serde_json::Value =
+                serde_json::from_slice(&request.body).expect("a JSON body");
+            content["body"].as_str().expect("a body").to_owned()
+        })
+        .collect()
+}
+
+/// Waits until `want` messages reached the server, at most `limit`.
+async fn until_sent(server: &MatrixMockServer, want: usize, limit: Duration) -> Vec<String> {
+    let end = tokio::time::Instant::now() + limit;
+    loop {
+        let bodies = sent(server).await;
+        if bodies.len() >= want || tokio::time::Instant::now() >= end {
+            return bodies;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The server's answers to a sync, to the encryption state of [`kept_room`] and,
+/// when `takes` is set, to a message.
+async fn answers(server: &MatrixMockServer, takes: bool) {
+    server
+        .mock_sliding_sync()
+        .ok_json(synced_room(1))
+        .mount()
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    if takes {
+        server
+            .mock_room_send()
+            .ok(event_id!("$sent:hs.test"))
+            .mount()
+            .await;
+    }
+}
+
+/// B39, D320: two messages sent while the network is down stay in the
+/// queue, and once the account syncs again each reaches the server in one
+/// request, in their order. The mock server takes every request it hears,
+/// so a request whose answer is lost is not tried here.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_sent_during_an_outage_go_out_once_after_it() {
+    let (server, relay) = server().await;
+    answers(&server, true).await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    account.send("before").await;
+    assert_eq!(sent(&server).await, ["before"]);
+
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    account.queue("first").await;
+    account.queue("second").await;
+    // Long enough for the send to fail and for several of the timer's
+    // windows, whose switches an offline account drops.
+    let _down = account.during(Duration::from_secs(5)).await;
+    assert_eq!(sent(&server).await, ["before"], "the network is down");
+
+    relay.cut(false);
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    assert_eq!(
+        until_sent(&server, 3, Duration::from_secs(20)).await,
+        ["before", "first", "second"]
+    );
+    let _later = account.during(Duration::from_secs(2)).await;
+    assert_eq!(sent(&server).await.len(), 3, "none goes out twice");
+    let _disk = account.stop().await;
+}
+
+/// B39, D320: a message whose send fails while the account goes on syncing
+/// goes out by the timer, with no step of the account's state to ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_the_server_failed_to_take_is_sent_again() {
+    let (server, relay) = server().await;
+    answers(&server, false).await;
+    let failing = server.mock_room_send().error500().mount_as_scoped().await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let mut updates = account.client.send_queue().subscribe();
+    account.queue("kept").await;
+    // The queue's own quick tries are over once it reports the failure.
+    let (recoverable, error) = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let update = updates.recv().await.expect("the queue's updates");
+            if let RoomSendQueueUpdate::SendError {
+                is_recoverable,
+                error,
+                ..
+            } = update.update
+            {
+                return (is_recoverable, error);
+            }
+        }
+    })
+    .await
+    .expect("the send fails within the time");
+    assert!(
+        recoverable,
+        "a server's own failure is one the queue recovers from: {error:?}"
+    );
+
+    drop(failing);
+    server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let taken = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let update = updates.recv().await.expect("the queue's updates");
+            if let RoomSendQueueUpdate::SentEvent { .. } = update.update {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(
+        taken.is_ok(),
+        "the message goes out once the server takes it"
+    );
+    let states = account.during(Duration::from_millis(200)).await;
+    assert!(
+        states.iter().all(|state| *state == AccountState::Syncing),
+        "the account synced all along: {states:?}"
+    );
+    let _disk = account.stop().await;
+}
+
+/// D320: what an earlier run of kyubi left unsent goes out with the first
+/// sync of the next one, with its room not opened.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_left_unsent_goes_out_in_the_next_run() {
+    let (server, relay) = server().await;
+    answers(&server, true).await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    account.send("sent").await;
+    assert_eq!(sent(&server).await, ["sent"]);
+    relay.cut(true);
+    account.queue("left").await;
+    let _down = account.during(Duration::from_secs(3)).await;
+    let disk = account.stop().await;
+    relay.cut(false);
+    // The room's sending task may outlive the actor; it takes no request.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        sent(&server).await,
+        ["sent"],
+        "nothing goes out after a stop"
+    );
+
+    let mut account = Account::start_from(relay.url(), QUICK, disk).await;
+    let _again = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    assert_eq!(
+        until_sent(&server, 2, Duration::from_secs(20)).await,
+        ["sent", "left"]
+    );
+    let _later = account.during(Duration::from_secs(2)).await;
+    assert_eq!(sent(&server).await.len(), 2, "it goes out once");
+    let _disk = account.stop().await;
+}
+
+/// D320: what an earlier run left unsent waits until this run's room list
+/// is complete, so that it goes out by what its room is now and not by what
+/// the store last knew of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_left_unsent_waits_for_this_runs_rooms() {
+    let (server, relay) = server().await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let whole = server
+        .mock_sliding_sync()
+        .ok_json(synced_room(1))
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    account.send("sent").await;
+    assert_eq!(sent(&server).await, ["sent"]);
+    relay.cut(true);
+    account.queue("left").await;
+    let _down = account.during(Duration::from_secs(3)).await;
+    let disk = account.stop().await;
+    drop(whole);
+    relay.cut(false);
+
+    // In the next run the server counts a second room, which it has not
+    // sent yet, and later no more.
+    let partly = server
+        .mock_sliding_sync()
+        .ok_json(synced_room(2))
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start_from(relay.url(), QUICK, disk).await;
+    let _again = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let _waiting = account.during(Duration::from_secs(3)).await;
+    assert_eq!(
+        sent(&server).await,
+        ["sent"],
+        "the room list is not complete"
+    );
+
+    drop(partly);
+    server
+        .mock_sliding_sync()
+        .ok_json(synced_room(1))
+        .mount()
+        .await;
+    assert_eq!(
+        until_sent(&server, 2, Duration::from_secs(20)).await,
+        ["sent", "left"]
+    );
+    let _disk = account.stop().await;
+}
+
+/// NP-4, B266: a stop does not wait behind the command being carried out,
+/// here a sign-out the server does not answer, and no sync follows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_an_account_in_the_middle_of_a_request() {
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+    use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    Mock::given(method("POST"))
+        .and(path_regex("/logout$"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .mount(server.server())
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let (done, signed_out) = oneshot::channel();
+    account
+        .handle
+        .command(Command::SignOut { done })
+        .expect("the actor runs");
+    let asked = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let requests = server.server().received_requests().await;
+            if requests
+                .expect("wiremock records requests")
+                .iter()
+                .any(|request| request.url.path().ends_with("/logout"))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    asked.await.expect("the sign-out reaches the server");
+
+    let stopping = tokio::time::Instant::now();
+    let _disk = account.stop().await;
+    let took = stopping.elapsed();
+    assert!(took < Duration::from_secs(10), "stopped after {took:?}");
+    assert!(signed_out.await.is_err(), "the sign-out was dropped");
+    let before = syncs(&server).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(syncs(&server).await, before, "no sync after the stop");
 }

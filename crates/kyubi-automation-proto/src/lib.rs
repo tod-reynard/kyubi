@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 43;
+pub const PROTOCOL_VERSION: u32 = 44;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -562,15 +562,15 @@ pub enum PanelModel {
         /// `acct:<n>` for an account's editor; none for the window's.
         account: Option<String>,
         /// `room:<k>` for the editor of a room or a space, where a list or a
-        /// panel names it too (protocol 39).
+        /// panel names it too (protocol 44).
         #[serde(default)]
         room: Option<String>,
         /// Whether it asks before it resets everything the room sets of its
-        /// own (protocol 39).
+        /// own (protocol 44).
         #[serde(default)]
         resetting: bool,
         /// The scopes it can edit: `application`, `profile:<name>` and
-        /// `account`, or `room` or `space` alone (protocol 39).
+        /// `account`, or `room` or `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,
@@ -701,6 +701,69 @@ pub enum PanelModel {
         /// waits (`room::StartDm`; protocol 23).
         #[serde(default)]
         chat: Option<ChatAskSnapshot>,
+    },
+    /// A search view (D360, protocol 43): the messages of one room, or of
+    /// every room of the account, that hold what is typed, newest first.
+    Search {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`: the room searched; none for every room.
+        room: Option<String>,
+        /// That room's name, or a length marker.
+        room_name: Option<String>,
+        /// What is typed, or a length marker; empty for nothing.
+        query: String,
+        /// `searching`, `shown` or `failed`.
+        state: String,
+        /// How many messages were found, shown or not.
+        found: usize,
+        /// How many messages were looked through.
+        looked: usize,
+        /// How many could not be decrypted.
+        unreadable: usize,
+        /// Whether older messages can be loaded: `never`, `can`,
+        /// `loading`, `failed` or `start`, when the whole room is loaded.
+        older: String,
+        /// The messages shown.
+        results: Vec<FoundSnapshot>,
+        /// `found:<n>`: the selected message.
+        selected: Option<String>,
+    },
+    /// A room info view (D362, protocol 43). The room's address and ID are
+    /// not here.
+    RoomInfo {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `loading`, `shown` or `unknown`.
+        state: String,
+        /// The room's topic, or a length marker.
+        topic: Option<String>,
+        /// Whether it has an address to copy.
+        has_address: bool,
+        /// How many members have joined it.
+        joined: u64,
+        /// How many are invited.
+        invited: u64,
+        /// Whether it is encrypted, once the account knows.
+        encrypted: Option<bool>,
+        /// Who can join it: `public`, `invite`, `knock`, `restricted`,
+        /// `knock_restricted`, `private` or `other`.
+        join_rule: Option<String>,
+        /// Who can read it: `world_readable`, `shared`, `invited`,
+        /// `joined` or `other`.
+        history: Option<String>,
+        /// The account's own role, as a member's.
+        role: Option<String>,
+        /// The room version.
+        version: Option<String>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account. Read-only.
@@ -1574,6 +1637,26 @@ pub struct ReportSnapshot {
     pub row: Option<String>,
     /// How many characters the reason holds.
     pub reason_chars: usize,
+}
+
+/// One message a search found (protocol 43): no user ID and no event ID.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FoundSnapshot {
+    /// `found:<n>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// The sender's display name, or a length marker; none when they set
+    /// none.
+    pub sender: Option<String>,
+    /// When it was sent, in milliseconds since the epoch.
+    pub time: u64,
+    /// What it has besides text: `image`, `video`, `audio`, `file`, `poll`
+    /// or `sticker`.
+    pub has: Option<String>,
+    /// The part of its text shown, or a length marker.
+    pub text: String,
 }
 
 /// One member of a members view, named by the app's interned key: no user

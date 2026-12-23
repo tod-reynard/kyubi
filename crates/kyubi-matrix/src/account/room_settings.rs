@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kyubi_core::send::PrivacyRead;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
@@ -46,6 +47,29 @@ use super::rows::RoomKey;
 use crate::log_events;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
+
+/// What a room-scope lookup is for: the panel's own kind, which the
+/// `[thread]` condition reads
+/// ([configuration.md](../../../docs/configuration.md#the-initial-set)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookupFor {
+    /// The room: its main timeline, or anything that is not a thread's.
+    Room,
+    /// A thread of the room.
+    Thread,
+}
+
+impl LookupFor {
+    /// The lookup for the thread `thread` of a room, or for the room
+    /// itself for none.
+    #[must_use]
+    pub const fn of<T>(thread: Option<&T>) -> Self {
+        match thread {
+            Some(_) => Self::Thread,
+            None => Self::Room,
+        }
+    }
+}
 
 /// One room-scope lookup: the room's inputs, the keys wanted and where the
 /// values go. It carries a room ID, so it has no `Debug` that prints one,
@@ -457,6 +481,29 @@ impl RoomSettingsLookups {
     }
 }
 
+/// What reading the boolean room-scope setting `key` for `room` gave: its
+/// value; a read that failed, when nothing answers or the value is no
+/// boolean; or no settings to read, when `route`, the account's `acct-id`
+/// and its settings route, is none.
+pub(crate) async fn privacy(
+    client: &Client,
+    route: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    target: LookupFor,
+    key: &str,
+) -> PrivacyRead {
+    let Some((account, lookups)) = route else {
+        return PrivacyRead::Absent;
+    };
+    let inputs = read_inputs_for(client, room, target).await;
+    let value = lookups
+        .ask(account, &inputs, &[key.to_owned()])
+        .await
+        .and_then(|values| values.into_iter().next().flatten())
+        .and_then(|value| value.as_bool());
+    value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
+}
+
 /// The resolved values of a watched room's room-scope settings, as the UI
 /// receives them: each key with its value, `None` where the lookup could
 /// not resolve it. The keys are setting names kyubi declares.
@@ -507,6 +554,13 @@ pub(crate) struct RoomInputs {
 }
 
 impl RoomInputs {
+    /// The same inputs, for a thread of the room.
+    pub(crate) fn in_thread(&self) -> Self {
+        let mut inputs = self.clone();
+        inputs.facts.thread = true;
+        inputs
+    }
+
     /// The graph in the core's types. `settings_parent` is the store's to
     /// fill from the account file.
     fn graph(&self) -> SpaceGraph {
@@ -535,8 +589,15 @@ impl RoomInputs {
     }
 }
 
-/// Reads a room's inputs from the client's local state: nothing is sent.
+/// Reads the inputs of a lookup for `room` itself, where no thread can be
+/// meant; see [`read_inputs_for`].
 pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
+    read_inputs_for(client, room, LookupFor::Room).await
+}
+
+/// Reads the inputs of a lookup for `room`, or for a thread of it, from the
+/// client's local state: nothing is sent.
+pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: LookupFor) -> RoomInputs {
     let facts = Facts {
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
@@ -550,7 +611,7 @@ pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
         },
         low_priority: room.is_low_priority(),
         favourite: room.is_favourite(),
-        thread: false,
+        thread: target == LookupFor::Thread,
     };
     let mut nodes = vec![node(client, room).await];
     for space in client.joined_space_rooms() {

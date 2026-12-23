@@ -657,9 +657,12 @@ fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
     let markdown = |cx: &mut VisualTestContext, on: bool| {
         workspace.update_in(cx, |ws, _, cx| {
             let handle = Arc::clone(&ws.accounts.first().expect("the account").handle);
+            let values =
+                || RoomSettingValues(vec![("composer.markdown".to_owned(), Some(on.into()))]);
             let event = AccountEvent::RoomSettings {
                 room: RoomKey(1),
-                values: RoomSettingValues(vec![("composer.markdown".to_owned(), Some(on.into()))]),
+                values: values(),
+                in_thread: values(),
             };
             let syncing = AccountState::Syncing;
             ws.features

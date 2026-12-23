@@ -20,6 +20,7 @@ use kyubi_core::attachment::{
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::attachments::{RoomAttachments, settings, upload};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
@@ -122,6 +123,7 @@ impl Room {
                 &self.keys,
                 SendAs::new(self.acct),
                 self.room,
+                LookupFor::Room,
                 None,
             )
             .await

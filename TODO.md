@@ -737,6 +737,40 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
 
+- [ ] Late answers that move the focus (B301 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
+      message (`go_to_pinned`) and following a link to a message ask the
+      account where it is and go there when the answer comes, wherever
+      the user is by then. Done when both give up once the panel they
+      were asked from has lost the focus, as `search::Open` and
+      `timeline::GoToUnread` do, each with a view test whose account
+      answers late.
+
+- [ ] What the message search and the room info view leave out
+      ([D360 to D362](docs/architecture.md#decision-records), built
+      2026-12-22). Proposed, each on its own:
+  - a search of every account of the profile at once, whose requests and
+    results keep the accounts apart (D11);
+  - messages only the key pool can decrypt (D46), which a search counts
+    as not decrypted, and stable polls (`m.poll.start`), which it does
+    not read;
+  - `before:`, `after:` and `in:` filters;
+  - an index of kyubi's own if a search of a large account is slow. The
+    time was not measured on one: measure first, on an account with at
+    least 100,000 stored messages;
+  - the paging keys in the list of messages found, and in the source
+    panel;
+  - a session on real accounts, which the automation endpoint refuses to
+    start on (AG-1, AG-2; D156): its snapshot and its accessibility tree
+    would give how many messages a search found with the words redacted,
+    so guesses typed one letter after another would tell what they say.
+    The same holds for the member list's filter;
+  - the place where reading stopped in a thread panel, and the line
+    above the first unread message
+    ([Q470](docs/open-questions.md#for-the-user));
+  - changing a room's name, topic and avatar from room info, where the
+    account may.
+
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
       preparing an attachment waits for the homeserver, so a mute set
@@ -1518,6 +1552,32 @@ What M6 built is under Done. What is left of the rules in
       against D150's sentence on the nearest scope that may hold a
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] Message search, component 103 (MS-1 to MS-11;
+      [verification.md §103](docs/verification.md#103-message-search),
+      [D360, D361](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::message_search` (`message_found`, `hit_put`,
+      `text_spans`, `excerpt`, `standing_edit` and `loads_on`) was
+      frozen on 2026-12-22 (ledger entry "Message search"). The
+      verus-auditor audited it that day
+      ([D89](docs/architecture.md#decision-records)), and MS-10 was
+      amended: a search loads on by what a page brought, by no time a
+      sender states, and stops at a page that failed. The shell's caller
+      is `kyubi-matrix`'s `account/search.rs`. The six bodies and every
+      lemma are proved, the gate at 5,611 verified and 0 errors, after
+      the verus-specifier restated one literal clause of `text_spans`
+      with its meaning kept (2026-12-22, ledger entry "Message search,
+      verified"); the `Debug` impls are in `fmt.rs`. A verus-specifier
+      ran the 39 planned mutants the same day, and Verus rejected each.
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), by an agent that
+      is neither specifier nor prover, with misreadings of its own; and
+      the proof of `hit_put`, which takes from 4 to over 30 million
+      rlimit units, the default's limit, as unrelated lines of the
+      module change, so that an edit elsewhere can fail the gate: for
+      the verus-prover to split. Done when the mutation pass has run
+      with each survivor fixed or explained, and `hit_put` stays well
+      under the limit when unrelated functions are added to the module.
 
 - [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
       [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
@@ -2364,11 +2424,10 @@ What M6 built is under Done. What is left of the rules in
   timeline panel reads its rows on screen from its list's latest
   layout"; [verification.md §36](docs/verification.md#36-timeline-list),
   TL-15 and reading 44). Two parts of that item wait on other work:
-  - the paging keys (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`) have no
-    actions yet ([Q272](docs/open-questions.md#for-the-user)); once they
-    have, a press while the list's record is stale waits for the next
-    layout and then calls `page_selection` with its screen, as `j` and
-    `k` do;
+  - done 2026-12-22: a press of `ctrl-d`, `ctrl-u`, `pagedown` or
+    `pageup` while the list's record is stale waits for the next layout,
+    as `j` and `k` do
+    (`view_tests::paging::a_paging_key_waits_for_the_layout`);
   - the view test of two accounts' panels shown again by undoing a zoom
     needs a zoom the shell draws: `render` walks the centre's tree
     whatever `zoomed` says (the L2-6 render step of "The layout in the
@@ -2651,28 +2710,6 @@ What M6 built is under Done. What is left of the rules in
   Tor outage run and the resume-without-keys-then-unlock run in
   `tests/account_edges.rs`, and the shell's order once it exists.
 
-- [ ] Re-enable a room's send queue once sync is back. matrix-sdk 0.20.0
-      disables a room's send queue on a network or transient send error
-      and leaves re-enabling it to the caller
-      (`SendQueue::set_enabled(true)`); kyubi never does, so a message
-      sent during an outage stays unsent for the run (bug B39). When to
-      re-enable is a decision over plain data (D15): specify it in
-      `kyubi-core` (for example "on each step into `Syncing`", which
-      covers D107's restart, a wake and a Tor outage's start alike) with
-      the verus-specifier, then have the actor call
-      `client.send_queue().set_enabled(true)` on it. That call also
-      respawns the sending tasks of rooms with requests left from
-      earlier sessions (`SendQueue::set_enabled`, matrix-sdk 0.20.0,
-      which calls `respawn_tasks_for_rooms_with_unsent_requests`), so
-      the call belongs in the core's decision, not in a loop over rooms.
-      Check against the locked source whether a room that never sent
-      anything needs it too, and whether D11 needs a per-account delay
-      (each account's recovery is already its own). Done when an
-      end-to-end test cuts the network during a send (`Relay::cut`) and
-      sees the message sent once after the restore, and
-      testing-and-automation.md's "Tor helper killed mid-request" row is
-      met for the send.
-
 - [ ] Property tests for a restored session's focus and for the docks
       under a zoom (LT-23, LT-37 as amended 2026-12-19 for L2-5 and
       L2-6). The row "Workspace and layout tree" of
@@ -2693,39 +2730,6 @@ What M6 built is under Done. What is left of the rules in
       the tests are in `kyubi-ui`'s layout tests, fail on the frozen
       spec's old bodies and pass on the proved ones.
 
-- [ ] Encrypted text and keys: where the key pool's shell departs from
-      the design (audit batch
-      [K](docs/audits/2026-12-16-core-specs/K.md)). K-1: a result that
-      arrived after `key_pool.enabled` was turned off was shown and
-      stayed shown, because `settle` checked only that both accounts
-      run; since 2026-12-19 `settle` asks `keeps_result` before
-      `show_pooled` (Fable's second look, HS3-1), and the test below is
-      still to be written. K-4: a pooled event that is not a message,
-      such as a poll or a sticker, disappears from the timeline.
-      Smaller: K-7 (a reply can ask about a root the account decrypted
-      itself) and K-8 (an account is still asked after the row was
-      decrypted). HS9-5 of
-      [Fable's second look](docs/audits/2026-12-19-fable-second-look/HS-9.md)
-      (bug B57): the send paths ask the send-as check before
-      `act_on_row` asks `needs_confirmation`, where
-      accounts-and-crypto.md has the key-pool answer asked first, so
-      under `first-in-session` the user confirms a send that is then
-      refused, and the session counts as confirmed. Done when a test
-      turns the pool off during an ask and sees nothing shown, one pools
-      a poll and a sticker and sees a row for each, and one replies to a
-      row pooled after its target was set and sees the key pool's
-      question come before the send-as question.
-
-- [ ] A public read receipt is sent where the room's settings say not to
-      (audit batch [S](docs/audits/2026-12-16-core-specs/S.md)). S-1:
-      marking a thread read does not read the room's own
-      `privacy.receipts.public`, so a room set to private receipts still
-      gets a public one. S-2: a `[thread]` condition block never
-      applies, because the shell never says the context is a thread.
-      Done when a test marks a thread read in such a room and sees a
-      private receipt, and one resolves a setting through a `[thread]`
-      block.
-
 - [ ] `kyubi-ctl fixture reset` deletes whatever directory
       `KYUBI_DATA_ROOT` names (audit batch
       [KT](docs/audits/2026-12-16-core-specs/KT.md), KT-1). The refusal
@@ -2739,40 +2743,16 @@ What M6 built is under Done. What is left of the rules in
       instance.
 
 - [ ] Storage and removal, the shell's part (audit batch
-      [D](docs/audits/2026-12-16-core-specs/D.md)). D-2: "Remove
-      account" gives no warning of lost history when recovery is set up
-      but key backup is switched off. D-3: on Windows `<data>` is in the
-      roaming profile, against the design; the fix must move an existing
-      installation's data. D-1: the "portable data root" indicator is
-      never shown. D-4: a harness file that does not parse counts as
-      none, so a development build uses the real keyring. D-5: a
-      registry that was set aside is told on stderr only. D-11:
+      [D](docs/audits/2026-12-16-core-specs/D.md)). D-2 is done (below,
+      "The known privacy bugs of the audits"). D-3: on Windows `<data>`
+      is in the roaming profile, against the design; the fix must move
+      an existing installation's data. D-1: the "portable data root"
+      indicator is never shown. D-4: a harness file that does not parse
+      counts as none, so a development build uses the real keyring. D-5:
+      a registry that was set aside is told on stderr only. D-11:
       `session_place` has no caller. D-12: the SOCKS5 table's reply
       codes disagree with the proved ones, which fit RFC 1928 better.
       Done when each is fixed with a test or the document is corrected.
-
-- [ ] Desktop notifications, what the audit found (audit batch
-      [M](docs/audits/2026-12-16-core-specs/M.md)). M-1: on Linux a
-      message's text and a display name reach the notification daemon
-      unescaped, where the specification allows markup with links. M-2:
-      on Linux a merged notification stands beside the first, since GPUI
-      gives no ID to replace. M-3: an account that has not started yet
-      is missing from the list of own accounts, so its messages notify.
-      M-4: a thread reply that is not `m.room.message`, an undecryptable
-      one included, skips the thread rule. Also M-8, recorded under "The
-      owner's answers of 2026-12-12 in the core": at `full` an encrypted
-      room's text is shown, which the egress inventory says never
-      happens, so it comes first. Done when each has a test, and the
-      inventory says what the code does.
-
-- [ ] A link to an alias opens a joined room that only claims it (audit
-      batch [N](docs/audits/2026-12-16-core-specs/N.md), N-3).
-      `link_opens` takes a room's `m.room.canonical_alias` at its word,
-      alternative aliases included, so a room can make links to another
-      room's alias open itself. Intended outcome: the alias is resolved
-      at its server, or the claim is checked before the room opens. Done
-      when a test with two joined rooms, one claiming the other's alias,
-      opens the right one or asks.
 
 - [ ] The Tor gates close late when the helper dies (audit batch
       [N](docs/audits/2026-12-16-core-specs/N.md), N-5). The supervisor
@@ -2846,14 +2826,12 @@ What M6 built is under Done. What is left of the rules in
       region's tree; otherwise it asks `dock_extents` for the docks.
       Done when view tests show each.
 
-- [ ] A vote can drop an earlier answer (audit batch
-      [P](docs/audits/2026-12-16-core-specs/P.md)). P-4: between the
-      echo of the first toggle, or the end of the back-fill, and
-      `publish`, `PollWatch::vote` reads relations older than the notes
-      beside them, so a second toggle sends a ballot without the first
-      answer (D67). P-7: a back-fill that held undecryptable events
-      counts as complete. Read in the source, not reproduced. Done when
-      a test holds `publish` back, toggles twice and sees both answers.
+- [ ] A poll's back-fill that held events it could not decrypt counts as
+      complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
+      P-7). Whether it should is
+      [Q620](docs/open-questions.md#for-the-user). Read in the source,
+      not reproduced. Done when Q620 is answered and a test holds the
+      answer.
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
@@ -4731,18 +4709,18 @@ What M6 built is under Done. What is left of the rules in
       entry "Timeline list (the paging keys)"): the body and the five
       lemmas. The mutants it plans were not run (D84).
 
-      Open for the shell (plan task 7B), once the proof has landed and
-      the owner has answered: four actions (`ctrl-d`, `ctrl-u`,
-      `pagedown`, `pageup`, D25) that ask `page_selection` and do with
-      the answer what the panel does with `move_selection`'s. Every call
-      builds in readings the owner has not confirmed
+      Built in the shell on 2026-12-22, for timelines and event panels:
+      four actions (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`, D25) that
+      ask `page_selection` and do with the answer what the panel does
+      with `move_selection`'s
+      (`view_tests::paging::the_paging_keys_move_by_what_is_on_screen`).
+      They build in readings the owner has not confirmed
       ([Q272](docs/open-questions.md#for-the-user)): that the keys move
       the selection and do not scroll under it, that a page is the rows
       on screen the selection may rest on, that half a page rounds down
       to at least one row, that an unknown screen moves one row, and
       that from no selection a paging key does what `j` or `k` does.
-      Nothing of this function rests on no reading, so no call is built
-      before the answer.
+      An answer that differs changes the specification first.
 
       Open for a test (D77, written from ui-and-keyboard.md and §36's
       properties by an agent that has not read `spec_page_move`): in
@@ -8054,10 +8032,7 @@ What is left:
     place, which the pointer path now reads too (the selected row's, the
     event's until one is selected); tested by
     `view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`.
-    Left: its green run (CI), and paging keys by the screen (`ctrl-d`,
-    `pagedown`), which a timeline panel lacks too until the rows on
-    screen are passed ("The owner's answers to Q158 and Q170 in the core
-    and the timeline");
+    The paging keys were added on 2026-12-22. Left: its green run (CI);
 
   - newer rows than the context brought are never asked for
     (`paginate_forwards`): when to ask is a decision with no core rule,
@@ -8978,10 +8953,8 @@ What is left:
     - rows hold no focus handle, so the selected row does not take GPUI
       focus and `Replace` splices with none (ui-and-keyboard.md,
       Keyboard selection and focusable rows);
-    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action,
-      and `g u` no rule (§36 reading 13); the four paging keys are
-      specified since 2026-12-12 (TL-15 to TL-17) and are the open item
-      "The timeline's paging keys";
+    - done 2026-12-22: `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and
+      `g u` have their actions (§36 reading 13);
     - a page whose rows arrive before its answer stops `g g`'s loading
       until the next move ([Q170](docs/open-questions.md#for-the-user));
     - scrolling, revealing and the tail state run only in a live
@@ -9097,17 +9070,6 @@ What is left:
       Left: that check; `session/windows.enc`; the passphrase fallback
       with `keys.enc`; and the size of an `OAuthSession` (Q37). Done
       when those are.
-
-- [ ] Turning `network.require_tor` on leaves connected accounts
-      connected. The setting is read when kyubi starts ("The "require
-      Tor" setting was never read", under Done), so `direct` and `proxy`
-      accounts keep their connections, and another `direct` account can
-      be added, until kyubi is restarted; the settings editor says so.
-      Intended outcome: turning it on disconnects every account that
-      does not use Tor at once and refuses new ones, by the core's
-      answer (NP-4). Turning it off again can wait for a restart. Done
-      when a test turns it on under a running `direct` account and sees
-      its sync end with no further request.
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
@@ -10636,6 +10598,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Message search, room info, paging keys and the first unread
+      message ([D360 to D362](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#search)). Done
+      2026-12-22: a search of a room or of every room of an account over
+      the messages its encrypted event cache holds, with nothing new
+      stored and tantivy gone; a view that says what a room is;
+      `ctrl-d`, `ctrl-u`, `pagedown` and `pageup` in timelines and event
+      panels; and `g u`. `kyubi-core::message_search` (component 103,
+      MS-1 to MS-11) is proved. Automation protocol 43. Tested:
+      `kyubi-matrix`'s `tests/search.rs`, `account/search_tests.rs` and
+      `account/unread_tests.rs`, and `kyubi-ui`'s `view_tests::search`,
+      `unread` and `paging`; and looked at in the running app against a
+      test homeserver, in both appearances.
+
 - [x] Timed mutes, quiet hours and "Did this notify?"
       ([D340 to D342](docs/architecture.md#decision-records), proposed;
       [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
@@ -10795,6 +10771,59 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [Q580](docs/open-questions.md#for-the-user), whether an invitation
       notifies.
 
+- [x] A message that could not be sent goes out by itself (bug B39,
+      [D320](docs/architecture.md#decision-records), proposed). Done
+      2026-12-22: matrix-sdk switches a room's send queue off after a
+      recoverable error and leaves the rest to its caller. The core says
+      when it is switched on again (`kyubi_core::send_queue`, "Kept
+      sends" in [verification.md](docs/verification.md), verified): with
+      each step of the account into `Syncing`, and after a growing delay
+      of its own (1–2 s up to 30–60 s) where a send fails while the
+      account syncs. The account's actor does it
+      (`account/actor/resend.rs`). What an earlier run left unsent goes
+      once this run's room list is complete. Tested: `kyubi-matrix`'s
+      `send_queue` (from D320, by neither Verus role), and `kyubi-e2e`'s
+      `outage` module, which cuts the network and sees each message sent
+      once, in order. Whether a server's own `retry_after` should be
+      honoured is [Q621](docs/open-questions.md#for-the-user). The row
+      "Tor helper killed mid-request" of testing-and-automation.md still
+      has no test of its own.
+
+- [x] The known privacy bugs of the audits
+      ([K](docs/audits/2026-12-16-core-specs/K.md),
+      [S](docs/audits/2026-12-16-core-specs/S.md),
+      [M](docs/audits/2026-12-16-core-specs/M.md),
+      [N](docs/audits/2026-12-16-core-specs/N.md) N-3,
+      [P](docs/audits/2026-12-16-core-specs/P.md),
+      [D](docs/audits/2026-12-16-core-specs/D.md) D-2; bugs B57 and B260
+      to B269, whose entries name the tests). Done 2026-12-22: every
+      settings lookup says its room and whether it is for a thread, so a
+      room set to private receipts gets no public one and `[thread]`
+      blocks apply; the key pool's question comes before the send-as
+      question; a pooled sticker or poll keeps its row; a result that
+      arrives after the pool was turned off is not shown (K-1 has its
+      test); a second vote no longer loses the first; an alias a joined
+      room claims is asked of the homeserver when its link is followed;
+      "Remove account" warns where key backup is off; on Linux a
+      notification's body is escaped
+      ([D321](docs/architecture.md#decision-records), NT-26, verified)
+      and a merged one is not posted beside the first; own accounts that
+      have not started count as own; and a thread's rule covers replies
+      of every type. K-7 and K-8 had been fixed with the pool's
+      own-answer rules (KS-44): the ask reads what the row's own account
+      decrypted. Open above: P-7.
+
+- [x] Turning `network.require_tor` on ends connections that do not use
+      Tor (bug B266). Done 2026-12-22: once the setting resolves to
+      `true` for a profile, its `direct` and `proxy` accounts stop at
+      once, by the core's answer (NP-4), and a login into it is refused
+      or, under way, ended
+      ([D322](docs/architecture.md#decision-records), proposed); the
+      status line says why. Turning it off waits for a restart, which
+      the settings editor says. Tested: `kyubi-ui`'s
+      `view_tests/require_tor.rs`, `kyubi-matrix`'s `restore` and
+      `kyubi-e2e`'s `outage`, with a stop during a request.
+
 - [x] The end-to-end tests
       `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
       and
@@ -10910,6 +10939,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       over a message's text selects it for `ctrl-c`, `y` and the menu.
       Tested with the mouse alone in `workspace/mouse_tests.rs`, and
       tried with a real pointer in the app on Linux CI.
+
+- [x] The message search's property test (MS-1 to MS-10;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). Done 2026-12-22:
+      `crates/kyubi-matrix/tests/message_search_rules.rs`, against the
+      standard library's own `split`, `contains`, `starts_with` and
+      sort, and the shell's three obligations in
+      `account/search_tests.rs`. Every test of the core fails on the
+      frozen spec's stubs and passes on the proved bodies.
 
 - [x] The copied text's property test (PC-1 to PC-7;
       [verification.md](docs/verification.md#property-tests-in-the-shell),

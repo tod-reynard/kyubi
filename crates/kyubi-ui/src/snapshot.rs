@@ -399,6 +399,67 @@ pub enum ModelSnap {
         /// waits (`room::StartDm`).
         chat: Option<ChatAskSnap>,
     },
+    /// A search view (D360): the messages of one room, or of every room of
+    /// the account, that hold the query, newest first.
+    Search {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room searched, by its interned key; none for every room.
+        room: Option<u64>,
+        /// That room's display name.
+        room_name: Option<String>,
+        /// What is typed; empty for nothing.
+        query: String,
+        /// `searching`, `shown` or `failed`.
+        state: &'static str,
+        /// How many messages were found, shown or not.
+        found: usize,
+        /// How many messages were looked through.
+        looked: usize,
+        /// How many could not be decrypted.
+        unreadable: usize,
+        /// Whether older messages can be loaded: `never`, `can`,
+        /// `loading`, `failed` or `start`, when the whole room is loaded.
+        older: &'static str,
+        /// The messages shown.
+        results: Vec<FoundSnap>,
+        /// The selected result's number.
+        selected: Option<u64>,
+    },
+    /// A room info view (D362). The room's address and ID are not here
+    /// (D92).
+    RoomInfo {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `loading`, `shown` or `unknown`.
+        state: &'static str,
+        /// The room's topic.
+        topic: Option<String>,
+        /// Whether it has an address to copy.
+        has_address: bool,
+        /// How many members have joined it.
+        joined: u64,
+        /// How many are invited.
+        invited: u64,
+        /// Whether it is encrypted, once the account knows.
+        encrypted: Option<bool>,
+        /// Who can join it, by the rule's name.
+        join_rule: Option<&'static str>,
+        /// Who can read it, by the rule's name.
+        history: Option<&'static str>,
+        /// The account's own role.
+        role: Option<&'static str>,
+        /// The room version.
+        version: Option<String>,
+    },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
     Event {
@@ -606,6 +667,24 @@ pub struct MemberSnap {
     /// `creator`, `administrator`, `moderator` or `user`: the SDK's reading
     /// of the power level.
     pub role: &'static str,
+}
+
+/// One message a search found. No user ID and no event ID: the message is
+/// named by the actor's number for the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundSnap {
+    /// The result's number.
+    pub result: u64,
+    /// The room's interned key.
+    pub room: u64,
+    /// The sender's display name, if they set one.
+    pub sender: Option<String>,
+    /// When it was sent, in milliseconds since the epoch.
+    pub time: u64,
+    /// What it has besides text.
+    pub has: Option<&'static str>,
+    /// The part of its text shown.
+    pub text: String,
 }
 
 /// One thread of a thread list.

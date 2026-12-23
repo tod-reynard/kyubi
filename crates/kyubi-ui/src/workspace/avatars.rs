@@ -117,14 +117,19 @@ impl AvatarsUi {
 
     /// The image, or none, having asked for it.
     fn image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
-        if let Some(image) = self.images.get(&(account, want.avatar)) {
-            return Some(Rc::clone(image));
+        if let Some(image) = self.held(account, want.avatar) {
+            return Some(image);
         }
         if self.asked.borrow_mut().insert((account, want)) {
             // The task ends only with the workspace.
             let _closed = self.wants.send((account, want));
         }
         None
+    }
+
+    /// The image, if it is here; it is not asked for.
+    fn held(&self, account: usize, avatar: AvatarKey) -> Option<Rc<Picture>> {
+        self.images.get(&(account, avatar)).map(Rc::clone)
     }
 
     /// Whether `account`'s image of `avatar` is here.
@@ -219,6 +224,28 @@ impl Workspace {
             with_picture(frame, Shape::Person, size, image)
         } else {
             let (back, ink) = self.fallback_tile(element, face.seed);
+            lettered(frame, initials(name), size, back, ink)
+        }
+    }
+
+    /// A person's avatar as [`Self::person_avatar`] draws it, with the image
+    /// only where it was loaded for another view: the initials stand
+    /// otherwise, and nothing is asked for.
+    pub(super) fn person_avatar_held(
+        &self,
+        account: usize,
+        face: Face,
+        name: &str,
+        size: f32,
+    ) -> Div {
+        let frame = frame(Shape::Person, size);
+        let image = face
+            .avatar
+            .and_then(|avatar| self.avatars.held(account, avatar));
+        if let Some(image) = image {
+            with_picture(frame, Shape::Person, size, image)
+        } else {
+            let (back, ink) = self.fallback_tile(None, face.seed);
             lettered(frame, initials(name), size, back, ink)
         }
     }
