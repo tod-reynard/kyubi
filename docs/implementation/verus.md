@@ -233,8 +233,7 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `KW-` (the operating system in a key
-  binding's `when`, in `keys`), `IP-` (image packs), `PA-` (the
+  `CL-` (the command language), `IP-` (image packs), `PA-` (the
   palette's order). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
@@ -244,6 +243,8 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
