@@ -31,6 +31,53 @@ pub(crate) fn fit(image: (u32, u32), stage: Pair, display: f32) -> u32 {
     }
 }
 
+/// The longest side the viewer gets of an image, which is shrunk to it
+/// (`kyubi_matrix`'s `downloads.rs`).
+const LONGEST: u32 = 4096;
+
+/// A preview this wide or this high was most likely shrunk: no side of one
+/// is longer than 640 pixels, and the thumbnail homeservers are asked for is
+/// no higher than 600 (`kyubi_matrix`'s `previews.rs`).
+const SHRUNK: (u32, u32) = (640, 600);
+
+/// The pixels an image most likely has, of which there is only a `preview`
+/// yet, so that the preview stands where the image will be: as many as its
+/// sender `declared`, also where they named its sides before it was turned
+/// upright. Where they declared none, or a size of another shape, it is taken
+/// to be larger than any stage if the preview is a shrunk one, and the
+/// preview's own size otherwise.
+pub(crate) fn expected(declared: Option<(u32, u32)>, preview: (u32, u32)) -> (u32, u32) {
+    let shaped = |of: (u32, u32)| {
+        // Rounded once by the server and once here, each side of a thumbnail
+        // is up to two pixels off: is there a scale that gives both?
+        let (is, said) = (sides(preview), sides(of));
+        let least = ((is.0 - 2.) / said.0).max((is.1 - 2.) / said.1);
+        let most = ((is.0 + 2.) / said.0).min((is.1 + 2.) / said.1);
+        least <= most
+    };
+    let turned = declared.map(|(width, height)| (height, width));
+    match [declared, turned]
+        .into_iter()
+        .flatten()
+        .find(|of| shaped(*of))
+    {
+        Some(size) if size.0.max(size.1) > LONGEST => longest(size),
+        Some(size) => size,
+        None if preview.0 >= SHRUNK.0 || preview.1 >= SHRUNK.1 => longest(preview),
+        None => preview,
+    }
+}
+
+/// `width` by `height` with [`LONGEST`] as the longer side.
+fn longest((width, height): (u32, u32)) -> (u32, u32) {
+    let long = u64::from(width.max(height).max(1));
+    let scaled = |side: u32| {
+        let side = u64::from(side) * u64::from(LONGEST) / long;
+        u32::try_from(side).unwrap_or(LONGEST).max(1)
+    };
+    (scaled(width), scaled(height))
+}
+
 /// The size an image of `image` pixels is drawn at `scale`.
 pub(crate) fn drawn((width, height): (u32, u32), scale: u32, display: f32) -> Pair {
     let display = if display.is_finite() && display > 0. {
@@ -140,7 +187,7 @@ mod model_check {
 mod tests {
     use proptest::prelude::*;
 
-    use super::{Pair, drawn, fit, kept, on_image, zoomed};
+    use super::{Pair, drawn, expected, fit, kept, on_image, zoomed};
 
     #[test]
     fn an_image_is_fitted_and_never_enlarged() {
@@ -170,6 +217,24 @@ mod tests {
         assert!(!on_image((0., 6.), (0., 0.), (10., 10.)));
     }
 
+    /// A preview stands where its image will be.
+    #[test]
+    fn a_preview_stands_where_its_image_will_be() {
+        let thumbnail = (640, 427);
+        assert_eq!(expected(Some((3000, 2000)), thumbnail), (3000, 2000));
+        assert_eq!(expected(Some((400, 200)), (40, 20)), (400, 200));
+        assert_eq!(
+            expected(Some((2000, 3000)), thumbnail),
+            (3000, 2000),
+            "declared before it was turned"
+        );
+        assert_eq!(expected(Some((6000, 4000)), thumbnail), (4096, 2730));
+        assert_eq!(expected(None, thumbnail), (4096, 2732));
+        assert_eq!(expected(None, (40, 20)), (40, 20));
+        assert_eq!(expected(Some((100, 100)), (40, 20)), (40, 20));
+        assert_eq!(expected(Some((0, 0)), (0, 0)), (0, 0));
+    }
+
     fn within(most: f32) -> impl Strategy<Value = Pair> {
         (-most..most, -most..most)
     }
@@ -183,6 +248,20 @@ mod tests {
     }
 
     proptest! {
+        /// The thumbnail of a declared image is drawn in the very place the
+        /// image is, whichever way its sides were rounded.
+        #[test]
+        fn a_thumbnail_has_its_images_size(image in image(), up in any::<bool>()) {
+            let long = image.0.max(image.1);
+            let side = |side: u32| {
+                let scaled = side * 640;
+                let whole = if up { scaled.div_ceil(long) } else { scaled / long };
+                whole.max(1)
+            };
+            prop_assume!(long > 640);
+            prop_assert_eq!(expected(Some(image), (side(image.0), side(image.1))), image);
+        }
+
         /// A fitted image is held by the stage, but for a sliver whose scale
         /// would be under a thousandth, and is as large as the stage or its
         /// own pixels let it be.
