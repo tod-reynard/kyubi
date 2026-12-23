@@ -51,6 +51,7 @@ use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
 use kyubi_settings::shape::{Shape, one_line};
@@ -110,9 +111,6 @@ gpui::actions!(
         LeaveSearch,
         /// Empty the search field and go back to the settings.
         ClearSearch,
-        /// Open the settings file shown, or the profile's, in your text
-        /// editor, and make it first if there is none.
-        OpenFile,
     ]
 );
 
@@ -464,7 +462,7 @@ const FILE_SCOPES: [Scope; 5] = [
 fn refused(meta: &SettingMeta, scope: Scope) -> Option<&'static str> {
     let slot = Slot {
         scope,
-        condition: None,
+        condition_block: false,
     };
     match kyubi_settings::convert::file_permits(meta, slot) {
         SlotPermit::Never(reason) => Some(reason.code()),
@@ -799,15 +797,6 @@ fn target_file(target: &Target) -> FileId {
     }
 }
 
-/// The file that `subject`'s editor edits in with its `target`th scope
-/// chosen, if the user may open it as text: the application's or a
-/// profile's.
-pub fn file_of(subject: &Subject, target: usize) -> Option<FileId> {
-    let targets = subject.targets();
-    let edited = targets.get(target.min(targets.len().saturating_sub(1)))?;
-    Some(target_file(edited)).filter(|id| matches!(id, FileId::Application | FileId::Profile(_)))
-}
-
 /// A file section's name for "Also set in", without an identifier.
 fn section_name(id: &FileId, section: &kyubi_settings::read::Section, subject: &Subject) -> String {
     let file = match id {
@@ -1044,14 +1033,10 @@ impl Found {
         let targets = subject.targets();
         let inspection = stack.inspect(meta.key)?;
         let occurrences = settings.occurrences(meta.key);
-        // The plain values of a scope's file, or the file's block for this
-        // system where that sets the setting (D530).
-        let place = |target: &Target| {
-            let file = target_file(target);
-            let section = settings.own_section(&file, meta.key);
-            (file, section)
+        let holds = |target: &Target| {
+            let place = (target_file(target), FileSection::top());
+            occurrences.contains(&place)
         };
-        let holds = |target: &Target| occurrences.contains(&place(target));
         let permitted: Vec<bool> = targets
             .iter()
             .map(|t| refused(meta, target_scope(t)).is_none())
@@ -1064,18 +1049,18 @@ impl Found {
             .into_iter()
             .flatten()
             .find(|i| targets.get(*i).is_some_and(holds));
-        let shown_section = reset_in.and_then(|i| targets.get(i)).map(place);
         let own = reset_in
             .and_then(|i| targets.get(i))
             .and_then(target_origin)
-            .zip(shown_section.as_ref())
-            .and_then(|(origin, (_, section))| {
-                let conditions = section.condition.as_deref().unwrap_or_default();
+            .and_then(|origin| {
                 inspection
                     .layers
                     .iter()
-                    .position(|l| l.origin == origin && l.conditions == conditions && !l.unread)
+                    .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
             });
+        let shown_section = reset_in
+            .and_then(|i| targets.get(i))
+            .map(|t| (target_file(t), FileSection::top()));
         let mut also_set_in: Vec<String> = occurrences
             .iter()
             .filter(|place| shown_section.as_ref() != Some(*place))
@@ -1269,12 +1254,6 @@ pub struct EditorState {
     reveal: Cell<Reveal>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
-    /// Whether the user scrolled the list since it last went to the
-    /// selected row: the list of sections then marks the one in view
-    /// (D661).
-    scrolled: Rc<Cell<bool>>,
-    /// The section last drawn as marked.
-    marked: Cell<Option<&'static str>>,
     /// The change that waits for the account, by the value field it was
     /// typed in ([`Self::opened`]). Another one is refused until the row
     /// shows what the first did.
@@ -1313,10 +1292,6 @@ impl EditorState {
         search: Entity<InputState>,
         searching: Subscription,
     ) -> Self {
-        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
-        let scrolled = Rc::new(Cell::new(false));
-        let wheel = Rc::clone(&scrolled);
-        list.set_scroll_handler(move |_, _, _| wheel.set(true));
         Self {
             selected: None,
             tab,
@@ -1324,12 +1299,10 @@ impl EditorState {
             message: None,
             input,
             search,
-            list,
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             items: RefCell::default(),
             reveal: Cell::default(),
             sections: ScrollHandle::new(),
-            scrolled,
-            marked: Cell::default(),
             saving: None,
             opened: 0,
             resetting: false,
@@ -1370,12 +1343,6 @@ impl EditorState {
             }
             Err(why) => self.fail(saved.key, why),
         }
-    }
-
-    /// The section the list of sections last marked.
-    #[cfg(test)]
-    pub(crate) fn marked(&self) -> Option<&'static str> {
-        self.marked.get()
     }
 
     /// Measures the rows again: every height changed with the interface zoom
@@ -1601,12 +1568,7 @@ pub fn act(
         },
         EditorAction::Section(step) => {
             let sections = view.sections();
-            // From the section that is marked, so from the one in view after
-            // a scroll (D661).
-            let marked = state.marked.get().filter(|_| state.scrolled.get());
-            let now = marked
-                .and_then(|name| sections.iter().position(|s| s.name == name))
-                .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)));
+            let now = place.and_then(|p| sections.iter().rposition(|s| s.first <= p));
             let to = move_in(now, sections.len(), step).and_then(|i| sections.get(i));
             state.select(key_at(to.map(|s| s.first)));
             state.reveal.set(Reveal::Section);
@@ -1866,7 +1828,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the store loads");
+        .expect("the store loads")
+        .with_memory_accounts();
         settings.set_account(
             ACCT,
             AccountInfo {
@@ -1962,37 +1925,6 @@ mod tests {
             "[dm] for this account (could not be read)"
         );
         assert_eq!(row(&view, "composer.send_key").origin, "default");
-    }
-
-    /// A value in the file's block for this system is the file's own: the row
-    /// shows it, names the block and offers to reset it. One in another
-    /// system's block changes nothing here (D530).
-    #[test]
-    fn rows_show_the_block_for_this_system() {
-        use kyubi_core::keys::System;
-        let text = "{ \"composer.send_key\": \"enter\", \
-            \"[os=linux]\": { \"composer.send_key\": \"ctrl-enter\" }, \
-            \"[os=macos]\": { \"timeline.show_membership_events\": false } }";
-        let dir = config("systems", &[("profiles/default/settings.jsonc", text)]);
-        let mut settings = load(&dir);
-        let subject = window();
-        let shown = |settings: &Settings| {
-            let view = shown_in(settings, &subject, 1, "");
-            let send = row(&view, "composer.send_key");
-            let events = row(&view, "timeline.show_membership_events");
-            [send, events].map(|r| (r.value.clone(), r.origin.clone(), r.reset_in))
-        };
-        settings.set_system(System::Linux);
-        let [send, events] = shown(&settings);
-        assert_eq!(send.0, "\"ctrl-enter\"");
-        assert_eq!(send.1, "[os=linux] in profile:default");
-        assert_eq!(send.2, Some(1), "it can be reset here");
-        assert_eq!((events.1.as_str(), events.2), ("default", None));
-        settings.set_system(System::MacOs);
-        let [send, events] = shown(&settings);
-        assert_eq!(send.0, "\"enter\"");
-        assert_eq!(send.1, "profile:default");
-        assert_eq!(events.1, "[os=macos] in profile:default");
     }
 
     /// The rows follow the registry; each shows its value, its origin, the

@@ -16,7 +16,6 @@ use std::ops::Range;
 
 use serde_json::{Map, Value};
 
-use crate::convert;
 use crate::schema::{PermitFn, Refusal, Slot, SlotPermit};
 use crate::tree::{Entry, LineCol, Node, NodeValue, line_col};
 use crate::{Registry, Scope, SettingMeta};
@@ -263,13 +262,7 @@ pub fn parse_condition_key(key: &str) -> Option<Vec<String>> {
         let inner = rest.strip_prefix('[')?;
         let close = inner.find(']')?;
         let id = inner.get(..close)?;
-        let word =
-            !id.is_empty() && id != "os" && id.chars().all(|c| c.is_ascii_lowercase() || c == '_');
-        let system = || {
-            id.strip_prefix(convert::SYSTEM_CONDITION)
-                .is_some_and(|name| convert::system(name).is_some())
-        };
-        if !word && !system() {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
             return None;
         }
         ids.push(id.to_owned());
@@ -285,23 +278,6 @@ pub fn parse_condition_key(key: &str) -> Option<Vec<String>> {
 
 fn looks_like_block(key: &str) -> bool {
     key.starts_with('[')
-}
-
-/// What is wrong with a key that starts as a block key does and is none.
-fn no_block_message(key: &str) -> String {
-    let asks_system = |id: &str| {
-        id.trim_start().strip_prefix("os").is_some_and(|rest| {
-            !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-                && rest
-                    .strip_prefix('=')
-                    .is_none_or(|name| convert::system(name).is_none())
-        })
-    };
-    if key.split(['[', ']']).any(asks_system) {
-        format!("`{key}` names no system; write `[os=linux]`, `[os=macos]` or `[os=windows]`")
-    } else {
-        format!("`{key}` is not a condition block such as `[dm]`")
-    }
 }
 
 fn pointer_escape(segment: &str) -> String {
@@ -544,7 +520,7 @@ impl Reader<'_, '_> {
                         Severity::Error,
                         "unknown-key",
                         None,
-                        no_block_message(&e.key),
+                        format!("`{}` is not a condition block such as `[dm]`", e.key),
                     ),
                 }
             } else {
@@ -788,10 +764,7 @@ fn slot(kind: FileKind, section: &Section) -> Slot {
     };
     Slot {
         scope,
-        condition: section
-            .condition
-            .as_ref()
-            .map(|names| convert::conditions(names).unwrap_or_else(convert::no_conditions)),
+        condition_block: section.condition.is_some(),
     }
 }
 
@@ -944,7 +917,7 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
 fn refusal_message(reason: Refusal, key: &str, meta: &SettingMeta, slot: Slot) -> String {
     match reason {
         Refusal::BlockContent => format!(
-            "`{key}` cannot be set in this condition block; only a block of `[os=…]` alone holds settings a room may not set"
+            "`{key}` cannot be set in a condition block; blocks hold only settings a room may set"
         ),
         Refusal::OnHomeserver => {
             format!("`{key}` is stored on your homeserver, not in a settings file")

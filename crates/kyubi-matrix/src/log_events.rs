@@ -120,9 +120,16 @@ pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`; `active`
+/// `seed`, `keys`, `require_tor`, `databases`, `build`, `session` or `actor`; `active`
 /// is a profile that was already active.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
+/// A database that was not encrypted was to be moved into an encrypted one
+/// (D630). `store` is `state`, `crypto`, `events`, `media` or `other`;
+/// `outcome` is `encrypted`, `kept` (it is used as it is in this run) or
+/// `shut` (the account does not start); `reason` is what the move failed at,
+/// or `none`, and `code` SQLite's or the operating system's number for why,
+/// or 0.
+pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
@@ -311,9 +318,6 @@ pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image was fetched for the media viewer, or not; `outcome` is as
 /// `account.preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
-/// The schemas a text editor reads beside the settings and keymap files
-/// could not be written at the start.
-pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -644,6 +648,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("step", "string")],
     },
     EventDecl {
+        name: ACCOUNT_DATABASE_MOVED,
+        level: "info",
+        fields: &[
+            ("store", "string"),
+            ("outcome", "string"),
+            ("reason", "string"),
+            ("code", "number"),
+        ],
+    },
+    EventDecl {
         name: ACCOUNT_INVITE_SENT,
         level: "info",
         fields: &[("history", "boolean"), ("ok", "boolean")],
@@ -922,11 +936,6 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_MARK_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
-    },
-    EventDecl {
-        name: CONFIG_SCHEMAS_NOT_WRITTEN,
-        level: "warn",
-        fields: &[],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,

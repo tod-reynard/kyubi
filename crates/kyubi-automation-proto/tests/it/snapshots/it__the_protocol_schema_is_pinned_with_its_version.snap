@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 61,
+  "protocol_version": 64,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1129,7 +1129,19 @@ expression: schema
                 "default": null
               },
               "members": {
-                "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "description": "The member sidebar, while it is drawn: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelModel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "threads": {
+                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 62).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/PanelModel"
@@ -1160,7 +1172,7 @@ expression: schema
                 "const": "settings"
               },
               "account": {
-                "description": "`acct:<n>` for the account whose tab is shown (protocol 61), or\nwhose room or space it is; none for the other tabs.",
+                "description": "`acct:<n>` for the account whose tab is shown (protocol 64), or\nwhose room or space it is; none for the other tabs.",
                 "type": [
                   "string",
                   "null"
@@ -1180,7 +1192,7 @@ expression: schema
                 "default": false
               },
               "targets": {
-                "description": "Its scope tabs: `application`, `profile:<name>` and `acct:<n>`\nfor each account of the profile (protocol 61), or `room` or\n`space` alone (protocol 44).",
+                "description": "Its scope tabs: `application`, `profile:<name>` and `acct:<n>`\nfor each account of the profile (protocol 64), or `room` or\n`space` alone (protocol 44).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SettingsTargetSnapshot"
@@ -3828,7 +3840,7 @@ expression: schema
             ]
           },
           "overridden_by": {
-            "description": "Later layers that win over the edited scope's value; on the tabs of\nall profiles and of the profile, also `acct:<n>` for each account\nof the profile whose own value does (protocol 61).",
+            "description": "Later layers that win over the edited scope's value; on the tabs of\nall profiles and of the profile, also `acct:<n>` for each account\nof the profile whose own value does (protocol 64).",
             "type": "array",
             "items": {
               "type": "string"
@@ -3849,7 +3861,7 @@ expression: schema
             ]
           },
           "also_set_in": {
-            "description": "Other file sections that set it: `acct:<n>` for another account of\nthe profile, and `elsewhere`, once, for all accounts outside it\n(protocol 61).",
+            "description": "Other file sections that set it: `acct:<n>` for another account of\nthe profile, and `elsewhere`, once, for all accounts outside it\n(protocol 64).",
             "type": "array",
             "items": {
               "type": "string"
@@ -4332,7 +4344,7 @@ expression: schema
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`.",
+            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side\n`kyubi.panel.timeline.<p>.thread_list.entry.<k>`.",
             "type": "string"
           },
           "root_sender": {
@@ -4380,6 +4392,11 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "open": {
+            "description": "Whether a thread panel shows the thread (protocol 62).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -4440,10 +4457,6 @@ expression: schema
             "description": "`remove` (sign the device out, then delete) or `forget_locally`.",
             "type": "string"
           },
-          "keep_settings": {
-            "description": "Whether the account's settings are kept.",
-            "type": "boolean"
-          },
           "stage": {
             "description": "`confirm`, `reading` (the key-loss facts), `key_loss` (the warning\nwaits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.",
             "type": "string"
@@ -4459,7 +4472,6 @@ expression: schema
         "required": [
           "account",
           "kind",
-          "keep_settings",
           "stage"
         ]
       },

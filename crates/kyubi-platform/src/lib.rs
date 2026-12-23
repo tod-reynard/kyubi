@@ -21,7 +21,6 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-mod opener;
 mod received;
 #[cfg(unix)]
 mod unix;
@@ -29,7 +28,6 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
-pub use opener::{Opened, open_text};
 pub use received::{InternetMark, Writes, write_received};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 

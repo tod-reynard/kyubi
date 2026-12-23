@@ -250,7 +250,6 @@ pub(crate) const ROWS: &[Row] = &[
         "smaller text font size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
-    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     found_by(
         APP,
         ANYWHERE,
@@ -270,6 +269,13 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::OpenInbox",
         "Open the inbox",
         "notifications notification center unread mentions missed catch up",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::ToggleInbox",
+        "Show or hide the inbox",
+        "notifications notification center toggle",
     ),
     found_by(
         GO,
@@ -334,6 +340,13 @@ pub(crate) const ROWS: &[Row] = &[
     each(APP, ANYWHERE, "verification::Open", verify),
     each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "workspace::ToggleLog",
+        "Show or hide the log",
+    ),
+    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     one(APP, ANYWHERE, "features::Open", "See which features are on"),
     one(
         APP,
@@ -1113,32 +1126,17 @@ pub(crate) const ROWS: &[Row] = &[
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
     ),
-    found_by(
-        SETTINGS,
-        ANYWHERE,
-        "settings_editor::OpenFile",
-        "Edit the settings file",
-        "open config configuration toml jsonc yaml text editor",
-    ),
-    found_by(
-        SETTINGS,
-        ANYWHERE,
-        "keymap::OpenFile",
-        "Edit keyboard shortcuts",
-        "open keymap keybindings keys hotkeys file text editor",
-    ),
-    found_by(
-        SETTINGS,
-        ANYWHERE,
-        "keymap::Reload",
-        "Read the keyboard shortcuts file again",
-        "reload keymap keybindings keys hotkeys",
-    ),
     one(
         SETTINGS,
         ANYWHERE,
         "workspace::DiscardUnreadRoomSettings",
         "Discard unread room settings",
+    ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadAccountSettings",
+        "Discard unread account settings",
     ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),

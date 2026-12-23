@@ -28,8 +28,11 @@ use gpui::{
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
+use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{FileKind, Membership, RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
@@ -41,7 +44,8 @@ use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
-use super::timeline_view::{OPEN_THREADS, THREADS};
+use super::threads::wants_reading;
+use super::timeline_view::{SHOW_THREADS, THREADS};
 use super::unsent::actions as unsent;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
@@ -117,6 +121,14 @@ pub mod actions {
             panel: u64,
             /// The member's interned key, as in their `.member.<k>` ID.
             member: u64,
+        },
+        /// A thread of a thread list, in a panel of its own or at a
+        /// timeline's side.
+        Thread {
+            /// The panel's number.
+            panel: u64,
+            /// The thread's interned key, as in its `.entry.<k>` ID.
+            thread: u64,
         },
         /// A row of the inbox: a room's, or a message's under it.
         Inbox {
@@ -343,6 +355,7 @@ impl Workspace {
             Subject::Row { .. }
                 | Subject::Room { .. }
                 | Subject::Member { .. }
+                | Subject::Thread { .. }
                 | Subject::Inbox { .. }
         );
         if selects && !self.choose(&subject, window, cx) {
@@ -417,12 +430,20 @@ impl Workspace {
                 member: member.0,
             })
         };
+        let thread = || {
+            let thread = self.threads.selected_entry(p)?.0;
+            Some(Subject::Thread { panel: p, thread })
+        };
         match self.panel_kind(focused) {
             PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
             PanelKind::View(ViewKind::Notifications) => self.selected_in_inbox().unwrap_or(panel),
-            PanelKind::Timeline(..) if self.active_sidebar(p).is_some() => {
+            PanelKind::Timeline(..) if self.active_list(p) == Some(SidebarList::Members) => {
                 member().unwrap_or(panel)
             }
+            PanelKind::Timeline(..) if self.active_list(p) == Some(SidebarList::Threads) => {
+                thread().unwrap_or(panel)
+            }
+            PanelKind::ThreadList(..) => thread().unwrap_or(panel),
             PanelKind::Timeline(..) => {
                 self.timeline_ui
                     .get(&p)
@@ -520,6 +541,13 @@ impl Workspace {
                 if self.status.is_none() {
                     self.keep_marks_with(*panel, *member);
                     self.select_member(*member, cx);
+                }
+            }
+            Subject::Thread { panel, thread } => {
+                self.activate_sidebar(*panel, true);
+                self.activate_panel(*panel, window, cx);
+                if self.status.is_none() {
+                    let _listed = self.select_thread_entry(*thread, cx);
                 }
             }
             Subject::Inbox { room, message } => {
@@ -642,6 +670,10 @@ impl Workspace {
                 }
                 "Member"
             }
+            Subject::Thread { panel, thread } => {
+                self.thread_items(&mut items, *panel, ThreadKey(*thread), window, cx);
+                "Thread"
+            }
             Subject::Inbox { room, message } => {
                 self.inbox_items(&mut items, *room, *message);
                 if message.is_some() { "Message" } else { "Room" }
@@ -713,6 +745,43 @@ impl Workspace {
     ) -> Vec<&'static str> {
         let (_, items) = self.menu_items(subject, window, cx);
         items.into_iter().map(|item| item.id).collect()
+    }
+
+    /// The entries of a listed thread: what its list's keys do with the
+    /// selected one.
+    fn thread_items(
+        &self,
+        items: &mut Items,
+        panel: u64,
+        thread: ThreadKey,
+        window: &Window,
+        cx: &App,
+    ) {
+        let Some((account, info)) = self.listed_thread(panel, thread) else {
+            return;
+        };
+        items.module("open", "Open thread", THREAD, window, cx);
+        // Beside its timeline a thread has two places to open in.
+        if self.threads_shown(panel) {
+            let label = if self.threads_open_in_tab(account, cx) {
+                "Open in a split"
+            } else {
+                "Open in a tab"
+            };
+            items.module("open_other", label, "threads::OpenOther", window, cx);
+        }
+        items.line();
+        if wants_reading(thread_rules::thread_badge(info.facts())) {
+            items.module("read", "Mark as read", "threads::MarkRead", window, cx);
+        }
+        if thread_rules::subscription_offered(info.subscription) {
+            let label = if info.subscription == thread_rules::Subscription::Subscribed {
+                "Stop following"
+            } else {
+                "Follow"
+            };
+            items.module("follow", label, "threads::ToggleSubscription", window, cx);
+        }
     }
 
     /// The entries of a message: those of its row buttons, and the rest of
@@ -1107,7 +1176,7 @@ impl Workspace {
                     items.on_chosen("pins", "Pinned messages", super::pins_actions::ShowPinned);
                 }
                 if self.features.account_active(account, THREADS) == Some(true)
-                    && let Ok(open) = cx.build_action(OPEN_THREADS, None)
+                    && let Ok(open) = cx.build_action(SHOW_THREADS, None)
                 {
                     items.push("threads", "Threads", open, true);
                 }
@@ -1231,6 +1300,10 @@ impl Workspace {
             Subject::Member { panel, member } => {
                 of(*panel);
                 ("kyubi.panel.", format!(".member.{member}"))
+            }
+            Subject::Thread { panel, thread } => {
+                of(*panel);
+                ("kyubi.panel.", format!(".entry.{thread}"))
             }
             Subject::Inbox { room, message } => {
                 let end = match (room, message) {

@@ -12,14 +12,14 @@
 //! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
-//! `keys::rank`. This file gathers what there is to offer, shows it, and
-//! puts an entry in the draft.
+//! `keys::rank_named` (D551). This file gathers what there is to offer,
+//! shows it, and puts an entry in the draft.
 //!
 //! A person or a room goes in as one inline token (`draft_text.rs`). The
 //! people are the room's members as the panel's account has them: from its
 //! store, and from its homeserver where the store does not hold them all.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use emojis::Emoji;
 use gpui::{
@@ -313,12 +313,23 @@ impl CompletionUi {
     }
 }
 
-/// The entries of `all` in the order of the core's `rank` of `query` over
-/// `names`.
+/// The entries of `all` that `query` finds by their name, the best first
+/// (D551).
 fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
-    let names: Vec<Vec<u32>> = all.iter().map(|one| fold(&name(one))).collect();
+    ranked_by(query, all, |one| (name(one), String::new()))
+}
+
+/// As [`ranked`], for entries that another text finds beside their name.
+fn ranked_by<T>(query: &str, all: Vec<T>, texts: impl Fn(&T) -> (String, String)) -> Vec<T> {
+    let texts: Vec<_> = all
+        .iter()
+        .map(|one| {
+            let (name, other) = texts(one);
+            (fold(&name), fold(&other))
+        })
+        .collect();
     let mut all: Vec<Option<T>> = all.into_iter().map(Some).collect();
-    kyubi_core::keys::rank(&fold(query), &names)
+    crate::matching::best_named(&fold(query), texts)
         .into_iter()
         .filter_map(|at| all.get_mut(at)?.take())
         .collect()
@@ -713,15 +724,15 @@ impl Workspace {
                 if commands.iter().any(whole) {
                     return Vec::new();
                 }
-                let names = |spec: &CommandSpec| {
-                    let names = std::iter::once(spec.name).chain(spec.aliases.iter().copied());
-                    names.collect::<Vec<_>>().join(" ")
-                };
+                let names = |spec: &CommandSpec| (spec.name.to_owned(), spec.aliases.join(" "));
                 // `enter` accepts what is chosen, so a name is only found by
                 // letters that stand together in it.
                 let typed = query.to_lowercase();
-                commands.retain(|spec| names(spec).contains(&typed));
-                ranked(query, commands, names)
+                commands.retain(|spec| {
+                    let mut names = std::iter::once(&spec.name).chain(spec.aliases);
+                    names.any(|name| name.contains(&typed))
+                });
+                ranked_by(query, commands, names)
                     .into_iter()
                     .map(Choice::Command)
                     .collect()
@@ -753,9 +764,9 @@ impl Workspace {
         all
     }
 
-    /// The people to mention for `query`, and `@room`: those whose name it
-    /// matches, and then those whose user ID does. Those who wrote last in
-    /// what the panel has loaded stand first among equals.
+    /// The people to mention for `query`, and `@room`, by how well it fits
+    /// their name or the local part of their user ID (D551). Those who wrote
+    /// last in what the panel has loaded stand first among equals.
     fn people_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
         self.people_among(at, at.room, false, query)
     }
@@ -800,22 +811,20 @@ impl Workspace {
         if people.known.everyone {
             all.push(Choice::Everyone);
         }
-        let named = ranked(query, all.clone(), |choice| match choice {
-            Choice::Everyone => mentions::ROOM.trim_start_matches('@').to_owned(),
-            Choice::Person(person) => person_name(person).unwrap_or_default(),
-            _ => String::new(),
+        let mut found = ranked_by(query, all, |choice| match choice {
+            Choice::Person(person) => {
+                let id = local_part(&person.user_id);
+                let name = person_name(person).unwrap_or_else(|| id.to_owned());
+                (name, id.to_owned())
+            }
+            Choice::Everyone => {
+                let name = mentions::ROOM.trim_start_matches('@');
+                (name.to_owned(), String::new())
+            }
+            _ => Default::default(),
         });
-        let key = |choice: &Choice| match choice {
-            Choice::Person(person) => Some(person.user),
-            _ => None,
-        };
-        let seen: HashSet<Option<UserKey>> = named.iter().map(key).collect();
-        all.retain(|choice| key(choice).is_some_and(|user| !seen.contains(&Some(user))));
-        let by_id = ranked(query, all, |choice| match choice {
-            Choice::Person(person) => local_part(&person.user_id).to_owned(),
-            _ => String::new(),
-        });
-        named.into_iter().chain(by_id).take(SHOWN.into()).collect()
+        found.truncate(SHOWN.into());
+        found
     }
 
     /// Asks whom account `account` may mention in `room`: its store, or with

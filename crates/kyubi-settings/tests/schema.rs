@@ -83,50 +83,6 @@ fn condition_blocks_hold_only_what_the_answer_permits() {
     ));
 }
 
-/// A block of systems alone holds what the plain values may, and one that
-/// asks for anything else does not, wherever it names the system.
-#[test]
-fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
-    let application = schema(SchemaFile::Application);
-    let broad = json!({ "log.filter": "debug" });
-    for key in [
-        "[os=linux]",
-        "[os=macos]",
-        "[os=windows]",
-        "[os=linux][os=macos]",
-    ] {
-        assert!(valid(&application, &json!({ key: broad })), "{key}");
-        assert!(
-            !valid(&application, &json!({ key: { "log.filter": 3 } })),
-            "{key}"
-        );
-    }
-    for key in [
-        "[dm][os=linux]",
-        "[os=linux][dm]",
-        "[os=linux][dm][os=macos]",
-        "[os=macosx]",
-        "[os]",
-        "[os=]",
-        "[os==linux]",
-        "os=linux",
-    ] {
-        assert!(!valid(&application, &json!({ key: broad })), "{key}");
-    }
-    assert!(valid(
-        &application,
-        &json!({ "[dm][os=linux]": { "composer.send_key": "enter" } })
-    ));
-    let account = schema(SchemaFile::Account);
-    assert!(valid(
-        &account,
-        &json!({ "[os=macos]": { "accounts.marker_tag": "W" } })
-    ));
-    assert!(!valid(&account, &json!({ "[os=macos]": broad })));
-    let policy = schema(SchemaFile::Policy);
-    assert!(!valid(&policy, &json!({ "[os=macos]": broad })));
-}
-
 #[test]
 fn account_files_have_room_and_space_tables() {
     let s = schema(SchemaFile::Account);
@@ -256,15 +212,14 @@ fn the_generated_schemas_are_pinned() {
     ] {
         let mut s = schema(file);
         let marked = platform_neutral(&mut s, "");
-        let expected = match file {
-            SchemaFile::Account => 0,
-            SchemaFile::Application | SchemaFile::Profile => 6,
-            SchemaFile::Policy => 3,
+        let expected = if matches!(file, SchemaFile::Account) {
+            0
+        } else {
+            3
         };
         assert_eq!(
             marked, expected,
-            "{name}: the platform default should be marked flat, under its group and nested, \
-             in the plain values and in the block of a system"
+            "{name}: the platform default should be marked flat, under its group and nested"
         );
         insta::assert_json_snapshot!(name, s);
     }

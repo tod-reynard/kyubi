@@ -106,7 +106,7 @@ pub fn parse(text: &str) -> Result<Node, SyntaxError> {
     })
 }
 
-pub(crate) fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
+fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
     Ok(match value {
         Value::Null => return Err(EditError::Unwritable),
         Value::Bool(b) => (*b).into(),
@@ -312,6 +312,21 @@ pub fn edit(
             let table = table_at(doc.as_table_mut(), &container)?;
             table.insert(first, item);
         }
+    }
+    Ok(finish(&doc, crlf, bom))
+}
+
+/// `text` without the entries of its top level named in `keys`, and what is
+/// under them.
+pub(crate) fn without_keys(text: &str, keys: &[&str]) -> Result<String, EditError> {
+    let (bom, body) = split_bom(text);
+    let crlf = body.contains("\r\n");
+    let mut doc: DocumentMut = body
+        .replace("\r\n", "\n")
+        .parse()
+        .map_err(|_parse| EditError::Syntax)?;
+    for key in keys {
+        doc.remove(key);
     }
     Ok(finish(&doc, crlf, bom))
 }

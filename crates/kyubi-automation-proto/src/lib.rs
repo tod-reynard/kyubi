@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 61;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -762,15 +762,19 @@ pub enum PanelModel {
         /// protocol 39).
         #[serde(default)]
         leaving: Option<Box<LeavingSnapshot>>,
-        /// The member sidebar, while it is shown: a `Members` model of the
+        /// The member sidebar, while it is drawn: a `Members` model of the
         /// panel's room, whose report dialog is the panel's `report`
         /// (protocol 24).
         #[serde(default)]
         members: Option<Box<PanelModel>>,
+        /// The room's threads at the timeline's side, while they are drawn: a
+        /// `ThreadList` model of the panel's room (protocol 62).
+        #[serde(default)]
+        threads: Option<Box<PanelModel>>,
     },
     /// A settings editor: the window's, or one of a room or a space.
     Settings {
-        /// `acct:<n>` for the account whose tab is shown (protocol 61), or
+        /// `acct:<n>` for the account whose tab is shown (protocol 64), or
         /// whose room or space it is; none for the other tabs.
         account: Option<String>,
         /// `room:<k>` for the editor of a room or a space, where a list or a
@@ -782,7 +786,7 @@ pub enum PanelModel {
         #[serde(default)]
         resetting: bool,
         /// Its scope tabs: `application`, `profile:<name>` and `acct:<n>`
-        /// for each account of the profile (protocol 61), or `room` or
+        /// for each account of the profile (protocol 64), or `room` or
         /// `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
@@ -1459,8 +1463,6 @@ pub struct RemovalSnapshot {
     pub account: String,
     /// `remove` (sign the device out, then delete) or `forget_locally`.
     pub kind: String,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading` (the key-loss facts), `key_loss` (the warning
     /// waits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.
     pub stage: String,
@@ -1588,7 +1590,8 @@ pub struct RenameSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ThreadEntrySnapshot {
     /// `thread:<k>`; its accessibility ID is
-    /// `kyubi.panel.thread_list.<p>.entry.<k>`.
+    /// `kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side
+    /// `kyubi.panel.timeline.<p>.thread_list.entry.<k>`.
     #[serde(rename = "ref")]
     pub reference: String,
     /// The root's sender, or a length marker.
@@ -1611,6 +1614,9 @@ pub struct ThreadEntrySnapshot {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether a thread panel shows the thread (protocol 62).
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// One child of a space browser.
@@ -1770,7 +1776,7 @@ pub struct SettingRowSnapshot {
     pub refusal: Option<String>,
     /// Later layers that win over the edited scope's value; on the tabs of
     /// all profiles and of the profile, also `acct:<n>` for each account
-    /// of the profile whose own value does (protocol 61).
+    /// of the profile whose own value does (protocol 64).
     pub overridden_by: Vec<String>,
     /// Layers that made the value safer or clamped it.
     pub limited_by: Vec<String>,
@@ -1778,7 +1784,7 @@ pub struct SettingRowSnapshot {
     pub managed_by: Option<String>,
     /// Other file sections that set it: `acct:<n>` for another account of
     /// the profile, and `elsewhere`, once, for all accounts outside it
-    /// (protocol 61).
+    /// (protocol 64).
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,

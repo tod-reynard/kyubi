@@ -201,7 +201,8 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the store loads");
+        .expect("the store loads")
+        .with_memory_accounts();
         while let Some(request) = served.blocking_recv() {
             serve(&mut settings, request);
         }

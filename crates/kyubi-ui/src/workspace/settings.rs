@@ -570,15 +570,6 @@ impl Workspace {
                     tabs: self.tab_views(of, tab, cx),
                     gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),
-                    open_file: self.edited_file(p, of, cx).map(|_| {
-                        self.text_button(
-                            p,
-                            format!("kyubi.panel.settings.{p}.open_file"),
-                            "Edit as text",
-                            false,
-                            Box::new(settings_editor::OpenFile),
-                        )
-                    }),
                 };
                 settings_editor::render(view, state, p, &heading, asked, t, cx)
             }

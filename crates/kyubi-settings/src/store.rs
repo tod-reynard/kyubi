@@ -25,12 +25,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings as core;
 use serde_json::Value;
 
+use crate::accounts::{AccountVault, LeftPlain, Lost};
 use crate::convert::{self, ConvertError};
 use crate::read::{
     Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, Unread, read,
@@ -46,7 +48,9 @@ pub enum FileId {
     Application,
     /// `<config>/profiles/<name>/settings.*`.
     Profile(String),
-    /// `<config>/accounts/<acct-id>/settings.*`.
+    /// An account's own settings, which an
+    /// [`AccountVault`] keeps sealed (D620).
+    /// Before that they were `<config>/accounts/<acct-id>/settings.*`.
     Account(String),
     /// An account's own room and space settings, which its actor keeps in a
     /// sealed file under `<data>` (D146). The store holds what the actor
@@ -120,6 +124,21 @@ pub struct ScopeFile {
     /// Whether this is a profile's file at which some profile's chain lost a
     /// base (SR-24).
     pub base_lost: bool,
+}
+
+impl ScopeFile {
+    /// A scope without a file.
+    pub(crate) fn empty(id: FileId) -> Self {
+        Self {
+            id,
+            path: None,
+            format: None,
+            text: String::new(),
+            read: ReadFile::default(),
+            diagnostics: Vec::new(),
+            base_lost: false,
+        }
+    }
 }
 
 /// What stands where a scope's file may be.
@@ -247,8 +266,7 @@ pub enum Place<'a> {
     Room {
         /// The room ID.
         id: &'a str,
-        /// Its condition facts. The store puts its own system in the place
-        /// of theirs.
+        /// Its condition facts.
         facts: core::Facts,
         /// The account's space facts, from which the core selects the chain.
         graph: &'a core::SpaceGraph,
@@ -282,10 +300,9 @@ pub enum Context<'a> {
     },
 }
 
-/// The facts of a lookup with no room on `os`: no condition of a room holds.
-fn no_room_facts(os: core::System) -> core::Facts {
+/// The facts of a lookup with no room: no condition holds.
+fn no_room_facts() -> core::Facts {
     core::Facts {
-        os,
         direct: false,
         encrypted: false,
         join_rule: core::JoinRule::Invite,
@@ -460,8 +477,14 @@ impl Inspection {
 pub struct Settings {
     registry: Registry,
     options: Options,
-    files: BTreeMap<FileId, ScopeFile>,
-    accounts: BTreeMap<String, AccountInfo>,
+    pub(crate) files: BTreeMap<FileId, ScopeFile>,
+    pub(crate) accounts: BTreeMap<String, AccountInfo>,
+    /// Where the accounts' own settings are, once it is open.
+    pub(crate) vault: Option<Arc<dyn AccountVault>>,
+    /// The accounts nothing certain is known of, and why.
+    pub(crate) lost: BTreeMap<String, Lost>,
+    /// What was found in plain text and left there.
+    pub(crate) left_plain: LeftPlain,
     /// Each account's sealed room settings, as its actor last gave them. No
     /// entry: they were not given yet.
     pub(crate) rooms: BTreeMap<String, ScopeFile>,
@@ -471,8 +494,6 @@ pub struct Settings {
     /// The hash of each file's text as the store last wrote it, so a
     /// watcher can skip the change event of its own write.
     own_writes: BTreeMap<FileId, u64>,
-    /// The operating system every lookup is for (D530).
-    system: core::System,
 }
 
 impl Settings {
@@ -484,17 +505,6 @@ impl Settings {
     /// The machine policy directory, if there is one.
     pub fn machine_dir(&self) -> Option<&Path> {
         self.options.machine_policy.as_deref()
-    }
-
-    /// The operating system whose `[os=…]` blocks hold.
-    pub fn system(&self) -> core::System {
-        self.system
-    }
-
-    /// Answers every later lookup, and places every later edit, as kyubi on
-    /// `system` would, in the place of the system it was built for.
-    pub fn set_system(&mut self, system: core::System) {
-        self.system = system;
     }
 
     /// The format of files kyubi creates.
@@ -591,24 +601,7 @@ fn pinned<'a>(files: &[&'a ScopeFile], table: &Table) -> Option<&'a String> {
         .find_map(|file| file.read.settings_parents.get(table))
 }
 
-/// The warning on an account's settings file that names rooms or spaces: it
-/// still applies, but it keeps their IDs in plain text (D146).
-fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
-    let named = |table: &Table| *table != Table::Top;
-    let held = file.read.sections.keys().any(|s| named(&s.table))
-        || file.read.settings_parents.keys().any(named);
-    held.then(|| Diagnostic {
-        severity: Severity::Warning,
-        ..file_diagnostic(
-            "",
-            0..0,
-            "unsealed-rooms",
-            "this file names rooms or spaces in plain text; Kyubi keeps their settings sealed",
-        )
-    })
-}
-
-pub(crate) fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
+fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
     move |source| SettingsError::Io { step, source }
 }
 
@@ -616,27 +609,6 @@ pub(crate) fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsE
 fn dangling(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
         && std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-}
-
-/// The files of `dir` whose name is `stem` with the extension of a format, or
-/// what stands in their place.
-pub(crate) fn locate(dir: &Path, stem: &str) -> Result<Located, SettingsError> {
-    let mut found = Located {
-        files: Vec::new(),
-        blocked: dangling(dir),
-    };
-    for (ext, format) in EXTENSIONS {
-        let path = dir.join(format!("{stem}.{ext}"));
-        match std::fs::metadata(&path) {
-            Ok(m) if m.is_file() => found.files.push((path, format)),
-            Ok(_) => found.blocked = true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                found.blocked |= dangling(&path);
-            }
-            Err(e) => return Err(io("file lookup")(e)),
-        }
-    }
-    Ok(found)
 }
 
 /// The names of the subdirectories of `dir`, sorted; none if it is missing.
@@ -706,12 +678,14 @@ impl Settings {
             options,
             files: BTreeMap::new(),
             accounts: BTreeMap::new(),
+            vault: None,
+            lost: BTreeMap::new(),
+            left_plain: LeftPlain::default(),
             rooms: BTreeMap::new(),
             session: BTreeMap::new(),
             command_line: BTreeMap::new(),
             validators,
             own_writes: BTreeMap::new(),
-            system: convert::host_system(),
         };
         settings.reload()?;
         Ok(settings)
@@ -735,11 +709,6 @@ impl Settings {
                 .filter(|n| valid_profile_name(n))
                 .map(FileId::Profile),
         );
-        ids.extend(
-            subdirectories(&config.join("accounts"))?
-                .into_iter()
-                .map(FileId::Account),
-        );
         let mut files = BTreeMap::new();
         for id in ids {
             let file = self.read_file(&id)?;
@@ -747,7 +716,12 @@ impl Settings {
         }
         self.files = files;
         self.check_chains();
-        Ok(())
+        self.read_accounts()
+    }
+
+    /// The accounts whose old plain settings folder is still there.
+    pub(crate) fn plain_accounts(&self) -> Result<Vec<String>, SettingsError> {
+        subdirectories(&self.options.config.join("accounts"))
     }
 
     /// Puts an `extends-chain` diagnostic on each profile's `extends` at
@@ -788,7 +762,8 @@ impl Settings {
         }
     }
 
-    /// The directory a file of `id` lives in.
+    /// The directory a file of `id` lives in; for an account, the one its old
+    /// plain file was in.
     pub fn directory(&self, id: &FileId) -> Option<PathBuf> {
         let config = &self.options.config;
         match id {
@@ -802,10 +777,23 @@ impl Settings {
 
     /// The scope file's path and format, or what competes for its place.
     pub(crate) fn located(&self, id: &FileId) -> Result<Located, SettingsError> {
-        match self.directory(id) {
-            Some(dir) => locate(&dir, id.stem()),
-            None => Ok(Located::default()),
+        let mut found = Located::default();
+        let Some(dir) = self.directory(id) else {
+            return Ok(found);
+        };
+        found.blocked = dangling(&dir);
+        for (ext, format) in EXTENSIONS {
+            let path = dir.join(format!("{}.{ext}", id.stem()));
+            match std::fs::metadata(&path) {
+                Ok(m) if m.is_file() => found.files.push((path, format)),
+                Ok(_) => found.blocked = true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    found.blocked |= dangling(&path);
+                }
+                Err(e) => return Err(io("file lookup")(e)),
+            }
         }
+        Ok(found)
     }
 
     fn read_file(&self, id: &FileId) -> Result<ScopeFile, SettingsError> {
@@ -825,15 +813,7 @@ impl Settings {
                 ..ReadFile::default()
             })
         };
-        let mut file = ScopeFile {
-            id: id.clone(),
-            path: None,
-            format: None,
-            text: String::new(),
-            read: ReadFile::default(),
-            diagnostics: Vec::new(),
-            base_lost: false,
-        };
+        let mut file = ScopeFile::empty(id.clone());
         let found = self.located(id)?;
         if found.blocked {
             file.diagnostics.push(file_diagnostic(
@@ -873,11 +853,6 @@ impl Settings {
             return Ok(file);
         };
         self.read_into(&mut file, text, format, not_parsed)?;
-        if matches!(id, FileId::Account(_)) {
-            file.diagnostics.extend(plain_rooms(&file));
-            file.diagnostics
-                .sort_by_key(|d| (d.range.start, d.range.end));
-        }
         Ok(file)
     }
 
@@ -923,20 +898,12 @@ impl Settings {
             file.diagnostics
                 .push(file_diagnostic(&file.text, e.range, "syntax", &e.message));
         }
-        // A condition block whose names the core does not know, or that asks
-        // for two systems, never applies; the file says so.
+        // A condition block whose names the core does not know never
+        // applies; the file says so.
         for (section, paths) in &file.read.block_paths {
-            let Some(names) = &section.condition else {
-                continue;
-            };
-            let why = match convert::conditions(names) {
-                None => Some(("unknown-key", "names a condition Kyubi does not know")),
-                Some(set) => core::block_never_holds(set).then_some((
-                    "never-holds",
-                    "asks for two systems at once, so it never holds; write one block for each",
-                )),
-            };
-            if let Some((code, why)) = why {
+            if let Some(names) = &section.condition
+                && convert::conditions(names).is_none()
+            {
                 let range = file
                     .read
                     .occurrences
@@ -953,9 +920,9 @@ impl Settings {
                     start: line_col(&file.text, range.start),
                     range,
                     severity: Severity::Warning,
-                    code,
+                    code: "unknown-key",
                     key: None,
-                    message: format!("`{written}` {why}"),
+                    message: format!("`{written}` names a condition Kyubi does not know"),
                 });
             }
         }
@@ -991,24 +958,26 @@ impl Settings {
     }
 
     /// Records an account from the account registry: the profile it belongs
-    /// to and its network policy.
+    /// to and its network policy; and reads its own settings, which count as
+    /// unread until [`Settings::open_accounts`].
     pub fn set_account(&mut self, account: &str, info: AccountInfo) {
         self.accounts.insert(account.to_owned(), info);
+        if self.read_account(account).is_err() {
+            let mut file = ScopeFile::empty(FileId::Account(account.to_owned()));
+            file.read.unread.file = true;
+            self.files.insert(file.id.clone(), file);
+        }
     }
 
     /// Forgets an account the registry no longer holds, the inverse of
-    /// [`Settings::set_account`]: its profile and network policy, the file
-    /// read from its settings directory and the record of the store's own
-    /// last write there. Its context then resolves nothing
-    /// ([`SettingsError::UnknownAccount`]). A directory the removal kept on
-    /// disk is read again by the next [`Settings::reload`], as a file no
-    /// account context reaches until an account is recorded under its name.
+    /// [`Settings::set_account`]: its profile and network policy and what was
+    /// read of its settings. Its context then resolves nothing
+    /// ([`SettingsError::UnknownAccount`]).
     pub fn forget_account(&mut self, account: &str) {
         self.accounts.remove(account);
         self.rooms.remove(account);
-        let id = FileId::Account(account.to_owned());
-        self.files.remove(&id);
-        self.own_writes.remove(&id);
+        self.lost.remove(account);
+        self.files.remove(&FileId::Account(account.to_owned()));
     }
 
     /// The accounts recorded from the account registry, by their `acct-id`,
@@ -1056,56 +1025,15 @@ impl Settings {
     /// says. What another profile's file or the application's says is not its
     /// name, so nothing is inherited.
     pub fn profile_label(&self, name: &str) -> Option<&str> {
-        let read = &self.files.get(&FileId::Profile(name.to_owned()))?.read;
-        read.sections
-            .get(&self.edit_section(&[read], &Table::Top, "profile.label"))?
+        self.files
+            .get(&FileId::Profile(name.to_owned()))?
+            .read
+            .sections
+            .get(&Section::top())?
             .get("profile.label")?
             .as_str()
             .map(str::trim)
             .filter(|label| !label.is_empty())
-    }
-
-    /// The section of `table` that an edit of `key` goes to, given what was
-    /// read of the files that hold the table (D530; SR-27): the block for this
-    /// system if one of them sets the key there, readable or not, and else the
-    /// plain values.
-    pub(crate) fn edit_section(&self, read: &[&ReadFile], table: &Table, key: &str) -> Section {
-        let blocks: Vec<core::CondSet> = read
-            .iter()
-            .flat_map(|read| read.occurrences.keys().chain(&read.unread.keys))
-            .filter(|(section, set)| *set == key && section.table == *table)
-            .filter_map(|(section, _)| convert::conditions(section.condition.as_deref()?))
-            .collect();
-        Section {
-            table: table.clone(),
-            condition: core::edit_block(&blocks, self.system).map(|set| {
-                convert::condition_names(set)
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect()
-            }),
-        }
-    }
-
-    /// The section at the top level of the file `id` that an edit of `key`
-    /// goes to: where the file sets the key for this system, if it does.
-    pub fn own_section(&self, id: &FileId, key: &str) -> Section {
-        self.files.get(id).map_or_else(Section::top, |file| {
-            self.edit_section(&[&file.read], &Table::Top, key)
-        })
-    }
-
-    /// Whether the values of a section with `conditions` are its table's own
-    /// on this system: the plain ones, or those of the block for the system.
-    pub(crate) fn is_own<T: AsRef<str>>(&self, conditions: &[T]) -> bool {
-        match conditions {
-            [] => true,
-            [one] => one
-                .as_ref()
-                .strip_prefix(convert::SYSTEM_CONDITION)
-                .is_some_and(|name| convert::system(name) == Some(self.system)),
-            _ => false,
-        }
     }
 
     /// Every file section that sets `key`: the "also set in" line.
@@ -1499,7 +1427,7 @@ impl Settings {
                 &mut layers,
             )?;
         }
-        let mut facts = no_room_facts(self.system);
+        let mut facts = no_room_facts();
         let mut chain = core::SpaceChain::none();
         let mut network = None;
         if let Some((account, info, place)) = account {
@@ -1552,13 +1480,8 @@ impl Settings {
                     )?;
                 }
             }
-            // The system is the store's to say, whoever gathered the facts of
-            // the room.
             if let Some(f) = room_facts {
-                facts = core::Facts {
-                    os: self.system,
-                    ..f
-                };
+                facts = f;
             }
         }
         self.memory_layer(
@@ -1820,7 +1743,7 @@ impl Settings {
         let own_in = |space: &str| {
             set.iter().any(|(file, section)| {
                 matches!(file, FileId::Account(a) | FileId::Rooms(a) if a == account)
-                    && self.is_own(section.condition.as_deref().unwrap_or_default())
+                    && section.condition.is_none()
                     && matches!(&section.table, Table::Space(id) if id == space)
             })
         };
@@ -1861,7 +1784,7 @@ impl Settings {
             .layers
             .into_iter()
             .rev()
-            .filter(|l| !l.unread && self.is_own(&l.conditions))
+            .filter(|l| !l.unread && l.conditions.is_empty())
             .find(|l| matches!(&l.origin, Origin::Space(id) if id == space))
             .and_then(|l| l.value);
         (own, Some(found.value))

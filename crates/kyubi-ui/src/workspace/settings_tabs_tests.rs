@@ -29,7 +29,7 @@ use crate::snapshot::{ModelSnap, SettingRowSnap};
 const TYPING: &str = "privacy.typing.send";
 
 /// Signs in an account of `profile` whose user ID is `user`, and gives the
-/// name of its settings file.
+/// name its settings are kept under.
 fn sign_in(
     ws: &Entity<Workspace>,
     profile: &str,
@@ -52,7 +52,7 @@ fn sign_in(
         acct
     });
     cx.run_until_parked();
-    format!("accounts/{acct}/settings.jsonc")
+    acct
 }
 
 /// What the focused settings editor reports.
@@ -151,24 +151,24 @@ fn set(key: &str, value: &str) -> Set {
 }
 
 /// A window of the default profile with two accounts and its settings open,
-/// and the names of the accounts' files.
+/// and the names the accounts' settings are kept under.
 fn two<'a>(
     cx: &'a mut TestAppContext,
     config: &Config,
 ) -> (Entity<Workspace>, [String; 2], &'a mut VisualTestContext) {
     let (stage, cx) = staged(cx, config, None);
     let ws = show(&stage, cx, "default");
-    let files =
+    let accounts =
         ["@ada:example.org", "@bob:example.org"].map(|user| sign_in(&ws, "default", user, cx));
     cx.simulate_resize(size(px(1100.), px(700.)));
     run(cx, actions::OpenSettings);
-    (ws, files, cx)
+    (ws, accounts, cx)
 }
 
 /// The settings are the window's: they are called "Settings", open on the
 /// profile's tab, and have one for each account. By mouse alone, a press on
 /// an account's tab shows it, and what is changed there is written to that
-/// account's file and to no other.
+/// account's settings and to no other's.
 #[gpui::test]
 fn a_change_goes_to_the_account_whose_tab_is_pressed(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
@@ -198,8 +198,8 @@ fn a_change_goes_to_the_account_whose_tab_is_pressed(cx: &mut TestAppContext) {
     cx.simulate_click(value, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(shown(&ws, cx).here(TYPING), Some("true"));
-    assert!(config.read(&bob).contains(TYPING));
-    assert_eq!(config.read(&ada), "");
+    assert!(config.sealed(&bob).contains(TYPING));
+    assert_eq!(config.sealed(&ada), "");
 
     click_tab(cx, "account.1");
     assert_eq!(shown(&ws, cx).here(TYPING), None);
@@ -238,10 +238,10 @@ fn the_tabs_are_walked_by_key(cx: &mut TestAppContext) {
         },
     );
     press(cx, "enter");
-    assert!(config.read(&ada).contains(TYPING));
+    assert!(config.sealed(&ada).contains(TYPING));
     press(cx, "x");
-    assert!(!config.read(&ada).contains(TYPING));
-    assert_eq!(config.read(&bob), "");
+    assert!(!config.sealed(&ada).contains(TYPING));
+    assert_eq!(config.sealed(&bob), "");
 }
 
 /// `SetTarget` asks which account where there are several, and refuses one
@@ -271,7 +271,7 @@ fn an_account_is_named_where_there_are_several(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_typed_value_stays_with_its_tab(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
-    let (ws, files, cx) = two(cx, &config);
+    let (ws, accounts, cx) = two(cx, &config);
     let key = "accounts.marker_tag";
     run(cx, to_account(Some(1)));
     run(
@@ -287,13 +287,13 @@ fn a_typed_value_stays_with_its_tab(cx: &mut TestAppContext) {
     let now = shown(&ws, cx);
     assert_eq!((now.editing, &*now.tab), (false, "acct:2"));
     press(cx, "j");
-    for file in &files {
-        assert_eq!(config.read(file), "");
+    for account in &accounts {
+        assert_eq!(config.sealed(account), "");
     }
     // Typed again, it is the second account's.
     run(cx, set(key, "W"));
-    assert!(config.read(&files[1]).contains(key));
-    assert_eq!(config.read(&files[0]), "");
+    assert!(config.sealed(&accounts[1]).contains(key));
+    assert_eq!(config.sealed(&accounts[0]), "");
 }
 
 /// The keys a user may still be typing when the tab goes: among the rows
@@ -307,7 +307,7 @@ const TYPED: [&str; 7] = ["x", "e", "a", "enter", "j", "enter", "delete"];
 #[gpui::test]
 fn a_tab_goes_with_its_account(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
-    let (ws, files, cx) = two(cx, &config);
+    let (ws, accounts, cx) = two(cx, &config);
     for key in ["accounts.marker_tag", TYPING] {
         run(cx, set(key, if key == TYPING { "true" } else { "P" }));
     }
@@ -340,8 +340,8 @@ fn a_tab_goes_with_its_account(cx: &mut TestAppContext) {
     run(cx, select(TYPING));
     gone(cx);
     assert_eq!(config.read("profiles/default/settings.jsonc"), profile);
-    for file in files.iter().map(String::as_str) {
-        assert_eq!(config.read(file), "");
+    for account in &accounts {
+        assert_eq!(config.sealed(account), "");
     }
     press(cx, "right");
     let now = shown(&ws, cx);
@@ -357,7 +357,7 @@ fn a_tab_goes_with_its_account(cx: &mut TestAppContext) {
 }
 
 /// From the moment a removal closes the account's panels its settings have
-/// no tab, so that no change makes its deleted file again; an account whose
+/// no tab, so that no change makes them again once deleted; an account whose
 /// removal failed has it back. So does moving an account close its tab.
 #[gpui::test]
 fn an_account_that_is_leaving_has_no_tab(cx: &mut TestAppContext) {
@@ -375,7 +375,7 @@ fn an_account_that_is_leaving_has_no_tab(cx: &mut TestAppContext) {
     let now = shown(&ws, cx);
     assert_eq!(now.tabs, ["application", "profile:default", "acct:2"]);
     assert_eq!(&*now.tab, "");
-    assert_eq!(config.read(&ada), "");
+    assert_eq!(config.sealed(&ada), "");
     ws.update(cx, |ws, cx| {
         ws.removal.leaving.clear();
         cx.notify();
@@ -389,7 +389,7 @@ fn an_account_that_is_leaving_has_no_tab(cx: &mut TestAppContext) {
     cx.run_until_parked();
     run(cx, set(TYPING, "true"));
     assert_eq!(shown(&ws, cx).tab, "");
-    assert_eq!(config.read(&bob), "");
+    assert_eq!(config.sealed(&bob), "");
     assert_eq!(config.read("profiles/default/settings.jsonc"), "");
 }
 
@@ -446,8 +446,8 @@ fn a_profiles_settings_have_its_accounts_alone(cx: &mut TestAppContext) {
     assert_eq!(&*now.tab, "profile:work");
     run(cx, to_account(None));
     run(cx, set(TYPING, "true"));
-    assert!(config.read(&at_work).contains(TYPING));
-    assert_eq!(config.read(&at_home), "");
+    assert!(config.sealed(&at_work).contains(TYPING));
+    assert_eq!(config.sealed(&at_home), "");
 
     let home = show(&stage, cx, "default");
     assert_eq!(shown(&home, cx).tab, "acct:1");

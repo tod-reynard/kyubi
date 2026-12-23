@@ -1105,7 +1105,8 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
@@ -1184,7 +1185,8 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| {
         cx.set_global(SettingsGlobal(settings));
         crate::notify::init(cx, crate::notify::Delivery::Withheld);
@@ -1949,6 +1951,9 @@ mod spaces;
 /// workspace hands out (`view_tests/threads.rs`).
 mod threads;
 
+/// The members or the threads at a timeline's side (`room_sidebar.rs`).
+mod room_sidebar;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
@@ -2043,6 +2048,8 @@ mod page_turns;
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Emoji typed in the fields.
+mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
 

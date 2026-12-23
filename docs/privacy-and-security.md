@@ -99,6 +99,7 @@ convert inputs and carry out the answer.
   - [Store encryption and the keyring](#store-encryption-and-the-keyring)
   - [Passphrase fallback](#passphrase-fallback)
   - [kyubi's own caches](#kyubis-own-caches)
+  - [The SDK's databases](#the-sdks-databases)
   - [What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)
   - [File permissions](#file-permissions)
   - [Secrets in memory](#secrets-in-memory)
@@ -1901,7 +1902,7 @@ is open.
 | 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications, and on Linux a body with no markup, so no sender's link or image (D321, NT-26); saved files get a Mark-of-the-Web without `HostUrl`; keeping them out of the recent documents (`FOS_DONTADDTORECENT`) is not built, since GPUI's dialog has no switch for it (D300) ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
 | 26 | OS network traffic: connectivity checks, time sync, OS updates, and launch-time reputation checks (macOS Gatekeeper's Developer ID and notarization lookups, Windows SmartScreen) | the operating system | outside kyubi | The real address, and that the machine is online. Launch-time checks can tell the OS vendor, from the real address, that kyubi and `kyubi-tor` are run, even when every account uses Tor (inferred) | not prevented | not prevented | not prevented | not prevented | n/a | out of scope |
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
-| 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): room IDs in settings files and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
+| 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): the application's and the profiles' settings, and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
 | 29 | Requests the homeserver makes to other servers on the user's behalf: joining over `via` servers a link chose or `/join --via` names (since 2026-12-23), looking up the alias of a link that a joined room claims (since 2026-12-22, bug B263), room previews and `/hierarchy` of remote rooms, remote room directories, remote profile and key queries | another homeserver reached through the account's homeserver | TCP, server to server | The account's homeserver and the time, to the remote server; a link's author can choose `via` servers to learn when it was followed | account slot | account slot | proxy | direct | joins, alias lookups, previews and directory browsing only on the user's action; key and profile queries as the protocol needs them | P |
 | 30 | The automation endpoint (development builds only): actions, view models, the semantic snapshot, the redacted log, screenshots ([D25](architecture.md#decision-records), which keeps D19's rules) | a local process: `kyubi-ctl`, run by an agent or a script, which prints what it reads as JSON and writes screenshots to files. From the agent's shell it may reach the agent's model provider, a third party outside kyubi | a listening local socket opened by `kyubi-automation`, not `kyubi-net`: a named pipe admitting only the current user on Windows, a Unix socket in a `0700` directory elsewhere, `127.0.0.1` only where neither is possible. It is the one exception to fail-closed rule 5, limited to builds with the `automation` feature | What the endpoint returns, redacted by default: identifiers become automation aliases and text is redacted. Unredacted text and screenshots only when every account in the session is on the local test homeserver. Log values follow D22: names and types, values only by name, and those values are synthetic because the endpoint runs only on harness accounts ([Logs](#logs-and-the-verified-redactor)) | same for every policy | same | same | same | compiled out of release builds (the crate fails to compile without `debug_assertions`); off unless a development build is started with `--automation` (D25) on an isolated data root set through the data-root override (D26) that carries a harness file and holds no account outside its allowlist, as `kyubi-ctl launch` sets up; every connection presents the token from the owner-only discovery file | D19's rules, kept by D25; D26 |
 | 31 | Route 1 (MSC4268 history sharing on invite), step 3: the inviter downloads its backed-up keys for the room (`download_room_keys_for_room`) unless it already has ([accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite)) | the inviting account's homeserver | TCP | To A's homeserver: that A fetches every backed-up key for the room just before an invite. Part of row 1, listed because it starts a share | account slot | account slot | proxy | direct | on, on every invite kyubi sends to any user, when A has a cross-signing identity and the room's current history visibility is neither `joined` nor `invited`: the SDK default, kept by D12 (below) | D12 (proposed) |
@@ -3350,6 +3351,11 @@ that name accounts, homeservers, rooms or contexts are sealed.
   settings for rooms and spaces
   ([D146](architecture.md#decision-records)), is sealed the same way
   under the account's store key.
+- `<data>/accounts/<acct-id>/settings.enc`, the account's own settings
+  ([D620](architecture.md#decision-records)), is sealed under the state
+  key, because they are read before the account starts. Its associated
+  data names the `acct-id`, so that one account's file does not open in
+  another's place.
 - The state key is a random 32-byte key in the keyring under service
   `kyubi`, user `app/state-key`, created on first start; under the
   passphrase fallback it is wrapped in `keys.enc` like the account keys.
@@ -3357,11 +3363,12 @@ that name accounts, homeservers, rooms or contexts are sealed.
   registry is kept untouched beside a fresh one, and the session layout
   is handled as a rejected file
   ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)).
-- Files the user edits stay plain text with owner-only permissions:
-  settings, keymaps and themes. Named layouts were to be such files;
-  since [D480](architecture.md#decision-records) they are sealed in
-  their profile's entry of `windows.enc`, and none was ever written
-  under `<config>`.
+- Files the user edits stay plain text with owner-only permissions: the
+  application's and the profiles' settings, keymaps and themes. Named
+  layouts were to be such files; since
+  [D480](architecture.md#decision-records) they are sealed in their
+  profile's entry of `windows.enc`, and none was ever written under
+  `<config>`.
 
 *Built, 2026-11-30 (M2), in `kyubi_matrix::storage::sealed`; the format
 is proposed:*
@@ -3454,13 +3461,47 @@ is proposed:*
   neither the homeserver, the label nor the `acct-` prefix appears in
   `accounts.enc`.
 
+### The SDK's databases
+
+Since 2026-12-23 every page of an account's four databases, of their
+logs and of their journals is encrypted
+([D630](architecture.md#decision-records)), beside matrix-sdk's own
+encryption of the values in them. Their schema, row counts, timestamps
+and value sizes, which that one leaves readable, are no longer visible.
+
+- **The key** is derived from the account's store key. It is handed to
+  SQLite for each connection as it opens, by `kyubi-sqlite`, and is in
+  no file.
+- **No database opens without it.** Under `<data>/accounts` and
+  `<cache>/accounts`, a connection for which no key was given is
+  refused, and so writes nothing.
+- **A database of an earlier kyubi is moved** when its account first
+  starts: into an encrypted copy, which replaces it only once it was
+  read back, compared and flushed to the disk
+  ([verification.md, Encrypted databases](verification.md#130-encrypted-databases)).
+  The first start takes longer by about 3 s for 270 MB (measured
+  2026-12-23, a debug build on Linux with SQLite optimised). On Linux
+  and macOS the original's space is overwritten afterwards, but not that
+  of its log, a few megabytes at most; on Windows both are only given
+  back. An SSD or a file system that writes elsewhere may keep old
+  blocks in both cases, which only the encryption of the whole disk
+  covers.
+- **A database that cannot be moved** is used as it is until the next
+  start, which tries again. The log's `account.database_moved` says so
+  and why.
+- **An account whose database is gone** beside a copy of it does not
+  start, and leaves the files alone
+  ([Q920](open-questions.md#for-the-user)).
+- **The cost:** a small write transaction takes 0.12 ms instead of 0.08
+  ms and a read by key 8 µs instead of 5 µs (the same machine).
+
 ### What value-level encryption leaves visible
 
-Neither matrix-sdk-sqlite nor kyubi's caches use page-level encryption
-such as SQLCipher. A thief with the disk can still see:
+A thief with the disk can still see:
 
-- the SQLite schema, table names, row counts and value sizes, and which
-  hashed keys repeat within a table;
+- of a database that could not be moved yet, the SQLite schema, table
+  names, row counts and value sizes, and which hashed keys repeat within
+  a table;
 - file sizes and modification times, including WAL activity, so roughly
   when each account was last used;
 - the number of accounts, from the `acct-…` directories;
@@ -3469,12 +3510,13 @@ such as SQLCipher. A thief with the disk can still see:
 - the size of `accounts.enc` and `session/windows.enc`, which are sealed
   under the installation's state key (D32), and so roughly how many
   accounts and windows there are;
-- the size of `rooms.enc` in steps of 4 KiB, and so whether an account
-  has settings of its own for many rooms;
-- plain-text settings files. Room and space tables written there by hand
-  before 2026-12-22 are keyed by room ID, which shows which rooms the
-  user customised. They still apply, with a warning; kyubi writes none
-  ([D146](architecture.md#decision-records));
+- the size of `rooms.enc` and `settings.enc` in steps of 4 KiB, and so
+  whether an account has many settings of its own;
+- plain-text settings files of the application and the profiles, with
+  the profiles' names. An account's, which could say who the user is, is
+  sealed since 2026-12-23 ([D620](architecture.md#decision-records));
+  blocks of a deleted file can stay on the disk until they are used
+  again, and in backups;
 - OS-level artefacts outside kyubi: notification history, swap and
   hibernation files, and the file manager's thumbnails of files saved
   out of kyubi.

@@ -284,6 +284,9 @@ impl Default for InboxUi {
 /// The handlers of the inbox's actions.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::OpenInbox, w, cx| this.open_inbox(w, cx)))
+        .on_action(cx.listener(|this, _: &actions::ToggleInbox, w, cx| {
+            this.toggle_view(ViewKind::Notifications, w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::OpenNextUnread, w, cx| {
             this.open_next_unread(w, cx);
         }))
@@ -483,6 +486,13 @@ impl InboxUi {
             self.deleted.truncate(MAX_NOTES);
         }
         self.change(|notes| inbox::note_removed(notes, event));
+    }
+
+    /// When something last happened in a room of account `account`, in
+    /// milliseconds; 0 where the account has not said.
+    pub(super) fn last_active(&self, account: usize, room: RoomKey) -> u64 {
+        let place = (account, room);
+        self.activity.get(&place).map_or(0, |room| room.at)
     }
 
     /// What an account said of its rooms beside their entries.

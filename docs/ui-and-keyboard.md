@@ -530,7 +530,9 @@ too small or lies too deep, the thread opens as a tab in the timeline's
 own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
 at its default, and no thread place is set (**proposed**, D330; for the
 owner in [open-questions.md](open-questions.md#for-the-user)). A thread
-that is open already is focused, and the thread place stays as it was.
+that is open already is focused, and the thread place stays as it was. A
+new split halves the timeline's group, unless that would take a list
+from beside its messages ([The room's sidebar](#the-rooms-sidebar)).
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -1767,10 +1769,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   the selected account (`account_manager::RemoveAccount`), `shift-f` the
   same dialog without the sign-out (`account_manager::ForgetAccount`), a
   `Dialog` (`kyubi.panel.account_manager.<p>.removal`); the panel's
-  context then says `removing`. Its `CheckBox`
-  (`.removal.keep_settings`) says whether the account's settings are
-  kept, deleted by default; `alt-k` toggles it
-  (`account_removal::KeepSettings`). `enter`
+  context then says `removing`. The account's settings go with it (until
+  2026-12-23 a `CheckBox` offered to keep them, D620). `enter`
   (`account_removal::Confirm`) has the account's own actor read whether
   this is its last device and whether recovery is set up, and asks the
   core whether the removal begins. With the keys at stake an `Alert`
@@ -1829,8 +1829,9 @@ again. The fields publish no value.
 The view `Notifications`, titled "Inbox"
 ([D430, D431](architecture.md#decision-records)). It answers "what did I
 miss" over every account of the window's profile. `space o n`,
-`secondary-shift-m`, the palette and the button in the status line open
-it as a tab of the bottom dock.
+`secondary-shift-m` and the palette open it as a tab of the bottom dock,
+and the button in the [status bar](#the-status-bar) shows it there and
+puts it away again.
 
 - **The head** holds the filters (All, Mentions, Direct, Threads,
   Invites), "Show read" and "Mark all read".
@@ -2097,6 +2098,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
+| `space d n` / `d g` | `notifications::ToggleInbox` / `workspace::ToggleLog`: show the inbox / the log viewer, or hide its dock while it is on screen there (built 2026-12-23, D436) | yes |
 | `space d <` / `d >` | `workspace::ResizeDock`: the focused side dock, or from the centre the most recent side dock in `mru`, narrower / wider by 2 em | yes |
 | `space d -` / `d +` | `workspace::ResizeDock`: the bottom dock shorter / taller by 1 line | yes |
 | `space m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the right / bottom dock / centre; the left dock is the navigator's (D94) | yes |
@@ -2289,8 +2291,8 @@ rooms are a tree.
   (`room_list_unread`).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
-  flat, each once and from folded subspaces too, in the palette's order
-  (KT-9 to KT-11).
+  flat, each once and from folded subspaces too, the best match first
+  (D551, KT-23 to KT-27).
 - **Reveal** (`navigator::RevealFocused`) shows the room in view: the
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
@@ -2473,16 +2475,14 @@ rail's order. The tabs go on in further lines where they need to, and
 scroll past four. The editor opens on the profile. Below them is one
 scrolling list of every registered setting under a heading for each
 section, and at its left, where the panel is at least 640 px wide, the
-sections. The one in view is marked there as the settings are scrolled,
-and the selected setting's after a move or a press
-([D661](architecture.md#decision-records)). The list keeps the selected
-setting in view. A row has the setting's title, description, widget and
-key, and notes in plain words: whom a change applies to where that is
-not the tab's scope, the default, and what overrides, limits or manages
-it, on the first two tabs each account of the profile that has a value
-of its own among them, from `inspect`, `occurrences` and the core's
-`permits`. A bar at its left edge and a reset button mark a setting the
-edited file sets. The widget follows the value's type
+sections. The list keeps the selected setting in view. A row has the
+setting's title, description, widget and key, and notes in plain words:
+whom a change applies to where that is not the tab's scope, the default,
+and what overrides, limits or manages it, on the first two tabs each
+account of the profile that has a value of its own among them, from
+`inspect`, `occurrences` and the core's `permits`. A bar at its left
+edge and a reset button mark a setting the edited file sets. The widget
+follows the value's type
 ([configuration.md](configuration.md#the-settings-ui)). The search's
 words and filters are D150's, and the core decides which settings it
 lists (SE-1 to SE-8).
@@ -2509,7 +2509,7 @@ for the account marks its settings "inactive here"
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
 | `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
-| `}` / `pagedown`, `{` / `pageup` | the first setting of the section after / before the marked one (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `}` / `pagedown`, `{` / `pageup` | the first setting of the next / previous section (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
@@ -2571,7 +2571,7 @@ the form, 2026-12-17.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
-| `enter` / `ctrl-enter` / `alt-r` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
+| `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### Features view
 
@@ -2716,6 +2716,8 @@ selection on the newest row stays there as messages arrive
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
 | `i`, `a` | focus the composer | yes |
 | `/` | search this room (`search::InRoom`; [Search](#search)) | yes |
+| `m` / `shift-m` | show or hide the room's members at the right of the messages (`timeline::ToggleMembers`) / show them and go there (`timeline::FocusMembers`); [The room's sidebar](#the-rooms-sidebar) | yes |
+| `shift-t` | show the room's threads at the right of the messages and go there (`threads::FocusList`, where the threads module is active for the account); there, hide them | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
 | `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded; else open it in an event panel (D68) (`timeline::GoToPinned`) | yes |
@@ -3088,18 +3090,52 @@ its read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
-*Built (2026-12-22, [D260](architecture.md#decision-records)):* a strip
-under each one's header. The thread panel's names who started the thread
-and how it begins, and has the buttons `.read` (`threads::MarkRead`,
+*Built (2026-12-22, [D260](architecture.md#decision-records); in one
+header since 2026-12-23, [D612](architecture.md#decision-records)):*
+each one's head. It is part of the panel's header, or a strip under the
+tabs where these take the header's place. The thread panel's says how
+the thread begins, and has the buttons `.read` (`threads::MarkRead`,
 while something is unread), `.follow` (`threads::ToggleSubscription`,
-where the account can follow threads), `.threads` (`threads::OpenList`)
-and `.room` (`threads::FocusParent`). The thread list's has its count
-and the filter's answers `.all` and `.mine` (`threads::ToggleFilter`);
-under the entries `.more` (`threads::LoadMore`) stands while the server
-has more. An entry shows the avatar and the name of who started the
-thread, when it was last active, its text, its number of replies and the
-latest one. A click opens it, as `enter` does; a press from the
-accessibility tree selects it, as in every list.
+where the account can follow threads), `.threads` (`threads::FocusList`)
+and `.room` (`threads::FocusParent`); its tab is "Thread · " and how the
+thread begins. The thread list's has its count and the filter's answers
+`.all` and `.mine` (`threads::ToggleFilter`); under the entries `.more`
+(`threads::LoadMore`) stands while the server has more. An entry shows
+the avatar and the name of who started the thread, when it was last
+active, up to two lines of its text, its number of replies and, on a
+line of its own, the latest one. A click opens it, as `enter` does; a
+press from the accessibility tree selects it, as in every list. An entry
+whose thread is on screen or in a tab carries a mark at its left. A
+right click, or `.`, opens its menu: open, open in the other place
+(split or tab), follow or stop following, mark as read. A thread draws
+the same day rules as a room, and says "Loading the thread…" until its
+messages are there.
+
+<a id="the-rooms-sidebar"></a>
+
+*Built (2026-12-23, [D610, D611](architecture.md#decision-records)):*
+the room's sidebar. At the right of a timeline's messages stands one
+list, the room's members or the room's threads; showing one puts it in
+the other's place. The header's Members and Threads buttons
+(`timeline::ToggleMembers`, `threads::ToggleList`) show and hide their
+list, and `shift-m` and `shift-t` (`timeline::FocusMembers`,
+`threads::FocusList`) send the keys to it, showing it first. In the
+threads, every key of the thread list works; `shift-enter`
+(`threads::OpenOther`) opens the selected thread in a tab where
+`threads.open_in` says a split, and in the split where it says a tab;
+`shift-t` hides the list and `escape` goes back to the messages. A
+thread opens where `threads.open_in` says, and the list stays, with the
+thread marked. A new split gives the thread less than half where that
+keeps the list beside the messages and leaves the thread 320 px
+([D613](architecture.md#decision-records)). In a panel too narrow for
+both, a list lies over the messages while it has the keys, and hides
+once a thread is opened from it or the messages get them. Which list a
+timeline shows is saved with the window and with a layout. What is drawn
+and what a press leaves is `kyubi_core::room_sidebar`
+([verification.md §128](verification.md#128-the-rooms-sidebar)); the
+view is `workspace/room_sidebar.rs`. Accessibility IDs: the buttons
+`.members` and `.threads` of `kyubi.panel.timeline.<p>`, and under the
+latter the thread list's own suffixes.
 
 *Built (2026-12-04):* the main timeline's thread rows. Under a thread
 root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says
@@ -3123,8 +3159,8 @@ under its role headings, with the same order, filter and actions, and
 its accessibility IDs are `kyubi.panel.timeline.<p>.members…`. Since
 2026-12-23, in a panel too narrow for both, it lies over the right part
 of the messages, which keep their width, and covers neither a dialog nor
-the composer; the same keys and buttons hide it (`BESIDE_MEMBERS` in
-`workspace/timeline_view.rs`).
+the composer; the same keys and buttons hide it. It shares its place
+with the room's threads ([The room's sidebar](#the-rooms-sidebar)).
 
 *Built (2026-12-23):* a narrow room header. As the panel gets narrower
 the header leaves out, in this order, the words beside the lock (its
@@ -3846,7 +3882,8 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   also with a plural `s` too many. Of equal commands those whose title
   begins with what is typed stand first, then the table's order. Only
   when nothing fits so, those that have the typed letters scattered over
-  them, by the core's `rank` (KT-9 to KT-11).
+  them, those with the letters closest together first (D551, KT-23 to
+  KT-27).
 - **The list** scrolls, twelve entries in view, and the selection wraps
   from the last to the first. An entry draws its title, its group and
   its key. The action's name is its accessible description. A query
@@ -3892,8 +3929,12 @@ half, "Run a command", opens the palette.
   With nothing typed: the five places focused last, the latest first, so
   `secondary-k` `enter` goes back to the room left last; then rooms with
   a mention, rooms with something unread and the rest; and last where
-  the focus is. With something typed, places found by their name come
-  before those found by their account's label or their alias.
+  the focus is. The rest are the rooms of all accounts together, the one
+  written in last first. With something typed, the places whose name or
+  alias fits best come first: it is what is typed, starts with it, has a
+  word that does, has it inside, or has its letters close together
+  ([D551](architecture.md#decision-records)). The order with nothing
+  typed decides between two that fit equally well.
 - **`#` and `@`.** A query that starts with `#` lists only rooms that
   are not direct messages, one that starts with `@` only direct
   messages.
@@ -4072,7 +4113,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
-| The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
+| The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
 
@@ -4318,100 +4359,109 @@ is quieter on purpose: its colour is mixed 40% into the theme's
 
 ### User keymap files
 
-**Decided** ([D531](architecture.md#decision-records)). The user keymap
-is `<config>/keymap.{jsonc|yaml|toml}`
+**Proposed.** The user keymap is `<config>/keymap.{jsonc|yaml|toml}`
 ([architecture.md](architecture.md#on-disk-layout)), in any of the three
-formats. `keymap::OpenFile` ("Edit keyboard shortcuts") makes it, with
-examples in comments, and opens it in the user's editor.
-
-```toml
-#:schema ./schemas/keymap.schema.json
-
-# This is <config>/keymap.toml.
-# Ctrl+J on Windows and Linux, Command+J on macOS.
-[[bindings]]
-keys = "secondary-j"
-action = "timeline::SelectNextRow"
-when = "Timeline"
-
-# Two keys for one action, on one system only.
-[[bindings]]
-keys = ["f4", "ctrl-alt-n"]
-action = "workspace::ToggleDock"
-args = { side = "left" }
-when = "Workspace && os=macos"
-
-# Take a key away.
-[[bindings]]
-keys = "l"
-action = false
-when = "Timeline"
-```
+formats, read and edited through `kyubi-settings`' adapters
+([configuration.md](configuration.md)). GPUI has no keymap-file loader,
+so kyubi writes its own. Zed's `keymap_file` is GPL-3.0-or-later, and
+under D21 its code may be adapted, keeping its notices and recording its
+origin ([research/gpui.md](research/gpui.md) §3). kyubi still needs its
+own loader, because the file format is kyubi's, in three formats, with
+feature-module layers and kyubi's diagnostics:
 
 ```jsonc
-// <config>/keymap.jsonc: the first entry again
+// <config>/keymap.jsonc
 {
   "$schema": "./schemas/keymap.schema.json",
-  "bindings": [
-    { "keys": "secondary-j", "action": "timeline::SelectNextRow", "when": "Timeline" }
-  ]
+  "groups": { "space g": "Go to" },             // which-key labels for prefixes
+  "sections": [
+    {
+      "context": "Timeline && !Input",
+      "bindings": {
+        "ctrl-j": "timeline::SelectNext",
+        "space g u": "timeline::JumpToFirstUnread",
+        "q": false                              // remove the default binding of q here
+      }
+    },
+    {
+      "context": "TabGroup && !Input",
+      "bindings": {
+        "ctrl-w |": { "action": "workspace::Split", "args": { "axis": "horizontal", "side": "after" } }
+      }
+    }
+  ],
+  "unbind": [ { "keys": "ctrl-w o", "action": "workspace::ToggleZoom" } ]
 }
 ```
 
-- **`keys`** is one binding or a list of them, each a keystroke or
-  several pressed in turn, separated by spaces (`"g g"`). Modifiers are
-  `ctrl`, `alt`, `shift`, `cmd` (`super` and `win` are the same key) and
-  `secondary`, which is Command on macOS and Ctrl elsewhere.
-- **`action`** is an action's name, as the palette's actions are named
-  in the schema, or `false`. `false` takes the keys away where `when`
-  holds: it becomes GPUI's `zed::NoAction`, which disables every binding
-  of those keys that is not in a deeper context.
-- **`args`** are the action's arguments.
-- **`when`** says where the entry holds; without it, everywhere, text
-  fields included. It is GPUI's predicate language: a
-  [key context](#key-contexts) such as `Timeline`, a value such as
-  `mode=switcher`, `!`, `&&`, `||`, parentheses, and `A > B` for a B
-  somewhere inside an A. `context` is accepted for `when`, as Zed names
-  it.
-- **The operating system** is `os=linux`, `os=macos` or `os=windows`.
-  Its answer is put in when the file is read
-  ([verification.md §120](verification.md#120-the-operating-system-in-when)):
-  the rest of the condition is what GPUI is given, and an entry that can
-  only hold on another system is checked and not bound. `os != macos`
-  and `!(os=macos)` work. The system may stand on a side of `>` only
-  where some other condition is left there on every system on which the
-  side can hold: `(Timeline && os=macos) > Input` is right, while
-  `os=macos > Input` and `(Timeline || os=macos) > Input` are errors on
-  every system.
-- **Which entry wins.** GPUI prefers the binding whose context is
-  deepest at the focus, then the later one. The layers are the component
-  library's bindings, the preset, the modules' fragments and the user
-  file, so the file wins at equal depth. An entry for `Workspace` does
-  not win over a preset's key for `Timeline`; give the entry the deeper
-  context.
-- **Problems.** An entry with an error is left out, and the rest of the
-  file applies. Errors are an unknown action, arguments the action does
-  not take, keys or a condition that do not parse, an unknown system,
-  and a member no entry has. Warnings are keys the operating system
-  takes before kyubi sees them
-  ([Conflict detection](#conflict-detection)), a bare letter that would
-  act while text is typed, an old name of an action, and a key name GPUI
-  does not know. The status bar says how many problems a read found and
-  names the first; `kyubi config check` lists all.
-- **When it is read.** At the start, and by `keymap::Reload` ("Read the
-  keyboard shortcuts file again"). A file that no longer parses leaves
-  the keys of its last good read, and the status bar says what is wrong.
-  Of two keymap files neither is used.
-- **Loading.** After `gpui_component::init`, the preset and the modules'
-  fragments are bound, kyubi keeps a copy of every binding in the
-  keymap. Each read of the user file clears the keymap and binds that
-  copy, then the file's entries. So the component library's own bindings
-  survive, although its `init` functions are private
+```toml
+# <config>/keymap.toml: the same file
+[groups]
+"space g" = "Go to"
+
+[[sections]]
+context = "Timeline && !Input"
+[sections.bindings]
+"ctrl-j" = "timeline::SelectNext"
+"space g u" = "timeline::JumpToFirstUnread"
+"q" = false
+```
+
+- **Values.** A binding is an action name, an `{ action, args }` table,
+  or `false`. `false` is used instead of `null` because TOML has no
+  null. It becomes GPUI's `zed::NoAction`, which disables
+  lower-precedence bindings for those keys in that context. An `unbind`
+  entry becomes `zed::Unbind(action)`, which removes the named action
+  from those keys in every context. Both actions exist in `gpui-pre`
+  0.3.14 (`src/action.rs`).
+- **Loading.** For each entry the loader builds the action with
+  `App::build_action(name, args)`, parses the predicate with
+  `KeyBindingContextPredicate::parse`, and builds the binding with the
+  fallible `KeyBinding::load`. Each binding is tagged with a
+  `KeyBindingMetaIndex` naming its source layer (defaults, a feature
+  module by ID, or the user file). An invalid entry becomes a diagnostic
+  with file, line and reason, and the rest of the file still applies.
+- **Layers.** `App::clear_key_bindings` removes every binding, including
+  the ones `gpui_component::init` installed, and `gpui-base`'s
+  per-component `init` functions are `pub(crate)`. So right after
+  `gpui_component::init`, kyubi snapshots that layer:
+  `App::key_bindings()` returns the `Keymap`, whose `bindings()`
+  iterator yields `KeyBinding`s, which are `Clone` (`gpui-pre` 0.3.14
+  `src/app.rs`, `src/keymap.rs`). On every reload the keymap is rebuilt
+  with `clear_key_bindings` and `bind_keys` in a fixed order: the
+  snapshot, kyubi defaults, feature modules in ID order, the user file.
+  Because later bindings win at equal depth, the user file overrides
+  everything at the same context depth. A test asserts that the snapshot
+  is non-empty and that `Input` editing keys still work after a reload.
+  The snapshot approach is untried
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Not built:** profile keymaps
-  ([Q366](open-questions.md#for-the-user)), names for key groups, the
-  keymap editor, and the whole conflict checker on the user's file
-  ([TODO.md](../TODO.md)).
+- **Schema.** `kyubi-settings` generates
+  `<config>/schemas/keymap.schema.json` at startup and whenever the set
+  of active modules changes. It is built from GPUI's action registry:
+  `App::all_action_names()`, `App::action_schemas(&mut generator)` for
+  argument schemas, `App::action_documentation()` for descriptions, and
+  `App::deprecated_actions_to_preferred_actions()` for deprecation
+  messages ([research/gpui.md](research/gpui.md) §3). A binding value
+  validates against a `oneOf` of `false`, the string names of actions
+  that take no arguments, and one `{ action, args }` object per action
+  with arguments. `context` is a string with the registered key-context
+  names offered as completions; the expression itself is checked by the
+  loader, since JSON Schema cannot parse it. The same schema validates
+  all three formats after parsing, as for settings
+  ([configuration.md](configuration.md)).
+- **Profiles.** A profile may carry `profiles/<name>/keymap.*`, layered
+  after the user file (proposed; [configuration.md](configuration.md)
+  owns the profile scope). Whether a profile's binding over one of the
+  user file is a clash or an override, and how one GPUI keymap serves
+  windows of different profiles, is
+  [Q366](open-questions.md#for-the-user).
+
+The **keymap editor** view lists every binding with its source layer,
+context and action, edits the user file losslessly, and shows the
+conflict checker's findings. A YAML keymap file is read-only there:
+yaml-edit failed the lossless test
+([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-01).
 
 ### Feature-module bindings
 
@@ -5323,11 +5373,15 @@ handling, and stable accessibility IDs.
   account sees them, `#` over the rooms it has joined, `:` over the
   emoji by short code and `/` at the start over the room's slash
   commands. The menu lies over the composer and shows up to eight
-  entries at once, the best match selected; the keys above move in it,
-  `enter`, `tab` or a click takes an entry, and a closing colon takes
-  the emoji whose whole short code was typed (`:tada:`). What the menu
-  completes, which bytes an entry replaces and whether a space follows
-  it are the core's `completion` module's.
+  entries at once, the best match selected
+  ([D551](architecture.md#decision-records)): a name or a user ID typed
+  in full stands before one that only has the letters, and of people who
+  fit equally well the one who wrote last in what the panel has loaded
+  comes first. The keys above move in it, `enter`, `tab` or a click
+  takes an entry, and a closing colon takes the emoji whose whole short
+  code was typed (`:tada:`). What the menu completes, which bytes an
+  entry replaces and whether a space follows it are the core's
+  `completion` module's.
 - **Mentions** ([D410](architecture.md#decision-records), built
   2026-12-22). A chosen person, room or `@room` is one inline token of
   the text field, drawn as a pill, deleted as a unit and kept in place
@@ -5558,7 +5612,8 @@ documents is the message in it, the text an action leaves.
 | Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
-| Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | opens the inbox | `notifications::OpenInbox` |
+| Log | a scroll | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
+| Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
 - **How long a message stays.** 60 ms for each character, at least 6 s
@@ -5570,19 +5625,30 @@ documents is the message in it, the text an action leaves.
   before.
 - **Which keys.** Those of the place the keyboard is in: `write` and
   `reply` (with a message selected) on a timeline's rows, `send` and
-  `messages` in a composer, `open` and `filter` in the navigator, and
+  `messages` in a composer, `open` and `filter` in the navigator, `open`
+  in a list of threads (with one selected), `write` in a thread, and
   `hints` everywhere. An action no key reaches there is left out.
+- **The view's name** is the list's while a room's members or threads
+  have the keys.
 - **An account's words.** Connecting, waiting for Tor and paused are
   muted. Offline, sync error, locked, unsupported server, sign in again,
   signed out and stopped are in the warning colour. Nobody needs a
   colour to tell: a syncing account has no word but its route.
-- **A right click** on the bar offers to hide the keys, the accounts or
-  the bar, and to keep messages until they are dismissed. The same are
-  palette entries (`status_bar::Toggle`) and settings
-  (`appearance.status_bar.{shown,keys,accounts,keep_messages}`).
+- **The inbox's and the log's buttons** show a view and put it away
+  again ([D436](architecture.md#decision-records)). Where the bottom
+  dock is hidden or shows something else, a press brings the view to the
+  front and gives it the keyboard. Where the view is on screen in a
+  dock, the button has a ground of its own, and a press hides that dock;
+  one that hides itself is left instead. In the centre a press only goes
+  to the view.
+- **A right click** on the bar offers to hide the keys, the log's
+  button, the accounts or the bar, and to keep messages until they are
+  dismissed. The same are palette entries (`status_bar::Toggle`) and
+  settings
+  (`appearance.status_bar.{shown,keys,log,accounts,keep_messages}`).
 - **In a narrow window** the keys go first, whole ones at a time, then
-  the user ID is cut, then the room's name. The view, "Do not disturb"
-  and the accounts stay.
+  the user ID is cut, then the room's name. The view, "Do not disturb",
+  the log, the inbox and the accounts stay.
 
 ## Themes and appearance
 
@@ -6365,9 +6431,10 @@ snapshot (protocol 21) gives each row its `time` in milliseconds and
 each room entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows
 the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
-timeline's `members`, the model of its member sidebar while it is shown.
-The wording is pinned by unit tests and the data by view tests; no tier
-reads the labels from the OS tree yet.
+timeline's `members`, the model of its member sidebar while it is shown;
+protocol 62 (2026-12-23) its `threads`, the thread list's model, and an
+entry's `open`. The wording is pinned by unit tests and the data by view
+tests; no tier reads the labels from the OS tree yet.
 
 Not built yet (TODO.md, Accessibility):
 

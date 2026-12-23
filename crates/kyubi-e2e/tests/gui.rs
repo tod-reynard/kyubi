@@ -666,7 +666,7 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let file = config.join("settings.toml");
+    let file = config.join("settings.jsonc");
     let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
     let row = setting(&editor, "composer.send_key").expect("a row");
@@ -676,9 +676,12 @@ fn edit_settings(ctl: &Ctl) {
     let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
-    assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
     assert!(
-        before.contains("show_membership_events = false"),
+        before.contains("\"composer.send_key\": \"ctrl-enter\""),
+        "{before}"
+    );
+    assert!(
+        before.contains("\"timeline.show_membership_events\": false"),
         "{before}"
     );
     let editor = set_in_editor(ctl, "composer.send_key", "enter");
@@ -706,19 +709,22 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "accounts.marker_tag").expect("a row");
     assert_eq!(row["value"], "\"A1\"");
     assert_eq!(row["origin"], "account");
-    let accounts: Vec<PathBuf> = std::fs::read_dir(config.join("accounts"))
-        .expect("the accounts directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
+    // Sealed, in the account's data directory, and nothing beside the
+    // application's file (D620).
+    assert!(!config.join("accounts").exists());
+    let sealed: Vec<PathBuf> = std::fs::read_dir(config.with_file_name("data").join("accounts"))
+        .expect("the accounts' data directories")
+        .filter_map(|e| e.ok().map(|e| e.path().join("settings.enc")))
+        .filter(|file| file.exists())
         .collect();
-    assert_eq!(accounts.len(), 1, "only account 1's file was written");
-    let text = std::fs::read_to_string(accounts[0].join("settings.toml"))
-        .expect("account 1's settings file");
-    assert!(text.contains("marker_tag = \"A1\""), "{text}");
+    assert_eq!(sealed.len(), 1, "only account 1's settings were written");
+    let bytes = std::fs::read(&sealed[0]).expect("account 1's settings");
+    let shown = String::from_utf8_lossy(&bytes);
+    assert!(!shown.contains("marker_tag") && !shown.contains("composer"));
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is
     // untouched and the field stays open with the typed text.
-    let bytes = std::fs::read(accounts[0].join("settings.toml")).expect("the file");
     ctl.act(
         "settings_editor::Select",
         Some(json!({ "key": "accounts.marker_tag" })),
@@ -739,7 +745,7 @@ fn edit_settings(ctl: &Ctl) {
         "the value does not fit the setting's schema"
     );
     assert_eq!(
-        std::fs::read(accounts[0].join("settings.toml")).expect("the file"),
+        std::fs::read(&sealed[0]).expect("the file"),
         bytes,
         "a refused write leaves the file as it was"
     );
@@ -767,7 +773,7 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "log.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(text.contains("filter = \"info\""), "{text}");
+    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -777,7 +783,7 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["error"], false, "{editor}");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(!text.contains("filter ="), "{text}");
+    assert!(!text.contains("log.filter"), "{text}");
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
@@ -2163,8 +2169,9 @@ fn announcer(ctl: &Ctl, fixture: &Fixture) {
 /// Threads): in account 1's timeline, select the peer's message, open its
 /// thread with `threads::Open`, see the thread panel bound to the same
 /// account with the message as its root, reply in it through its own
-/// composer, close it again, and see the root's row in the room timeline
-/// carry the thread with its reply count.
+/// composer, close it again, see the root's row in the room timeline
+/// carry the thread with its reply count, and list the room's threads
+/// beside its messages and in a panel of their own.
 fn thread_panel(ctl: &Ctl, root: &str) {
     // Account 1's composer has focus, from its last send.
     ctl.act("composer::Leave", None);
@@ -2221,6 +2228,19 @@ fn thread_panel(ctl: &Ctl, root: &str) {
             .as_str()
             .is_some_and(|t| t.starts_with("thread:"))
     );
+
+    // The room's threads at the side of its messages, with the keys, and
+    // hidden again (D610).
+    let listed = |s: &Value| timeline_of(s, "acct:1").map(|a| a["threads"].clone());
+    ctl.act("threads::FocusList", None);
+    ctl.until("the threads in the room", Duration::from_secs(30), |s| {
+        (!listed(s)?["entries"].as_array()?.is_empty()).then_some(())
+    });
+    contract_with_view(ctl, "the threads in the room", "thread-entry-");
+    ctl.act("threads::ToggleList", None);
+    ctl.until("the room without them", Duration::from_secs(10), |s| {
+        listed(s)?.is_null().then_some(())
+    });
 
     // The room's thread list, with the thread in it, under the contract;
     // then account 1's timeline is focused again.

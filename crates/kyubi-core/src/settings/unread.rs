@@ -123,9 +123,6 @@ pub open spec fn example_at(
                             favourite: false,
                             invite: false,
                             low_priority: false,
-                            linux: false,
-                            macos: false,
-                            windows: false,
                             public: false,
                             thread: false,
                         },
@@ -861,8 +858,8 @@ pub proof fn lemma_sr24_the_place_of_the_base(a: LayerKey, b: LayerKey)
         key_rank(a) < key_rank(b) ==> key_rank(moved_up(a)) < key_rank(moved_up(b)),
 {
     reveal(key_rank);
-    assert(0 <= cond_rank(a.condition) <= 10241);
-    assert(0 <= cond_rank(b.condition) <= 10241);
+    assert(0 <= cond_rank(a.condition) <= 1024);
+    assert(0 <= cond_rank(b.condition) <= 1024);
 }
 
 } // verus!

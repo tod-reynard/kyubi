@@ -127,13 +127,14 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, opening a text file in the user's editor (D532), and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
+| `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -233,7 +234,6 @@ MXID, a room ID or a homeserver name.
   keymap.{jsonc|yaml|toml}       user keymap
   profiles/<name>/settings.*     profile scope
   profiles/<name>/keymap.*       optional per-profile keymap
-  accounts/<acct-id>/settings.*  account scope, with its space and room tables
   themes/                        theme files
   schemas/                       generated JSON Schemas: application, profile,
                                  account (space and room as $defs), policy,
@@ -246,7 +246,9 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/media/      kyubi's own encrypted caches
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
   accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed (D146)
-  accounts/<acct-id>/rooms.enc.rejected-N ones that failed to load and the user discarded
+  accounts/<acct-id>/settings.enc the account's own settings; sealed (D620)
+  accounts/<acct-id>/{rooms,settings}.enc.rejected-N ones that failed to load and the user discarded
+  accounts/<acct-id>/settings.lock held while settings.enc is changed; empty
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
@@ -1155,7 +1157,7 @@ reviewable, and the termination rules protect the totality properties.
 (Rule 17's reason, the API-safety check, is replaced by D75's source
 scan; the rule stays.)
 
-### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted; room and space tables in settings files superseded by D146 on 2026-12-21)
+### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted; room and space tables in settings files superseded by D146 on 2026-12-21, accounts' settings files by D620 on 2026-12-23)
 
 The owner chose it on 2026-11-30 (Q22). A file that only kyubi writes
 and that names accounts, homeservers, rooms or contexts is encrypted at
@@ -4921,7 +4923,8 @@ by key; where one of the two is lost, the room takes the safest values.
 This supersedes the part of D32 that leaves the room IDs of an account's
 room tables readable, and narrows D9 and R7: room and space values are
 edited in the app, not in the files
-([Q422](open-questions.md#for-the-user) asks what text editing remains).
+([Q422](open-questions.md#for-the-user), answered by D622, asked what
+text editing remains).
 [plans/settings-scopes.md](plans/settings-scopes.md) has the options and
 the work.
 
@@ -5880,7 +5883,8 @@ scrolling. With a room open that was about 320 entries, and of the first
 - **Order** (**proposed**). With nothing typed, the table's order: what
   a newcomer looks for (find a room, open settings, open a new tab, open
   accounts, add an account), then the focused panel's commands, then the
-  layout's. A query is ranked by the core as before (KT-9 to KT-11).
+  layout's. A query is ranked by the core as before (KT-9 to KT-11;
+  superseded by D550 and D551).
 - **Appearance** (**proposed**). The list scrolls, with twelve entries
   in view. An entry shows its title, its group and its key; the action's
   name is no longer drawn, but still finds the entry and is its
@@ -5946,7 +5950,7 @@ back.
 Reason: a newcomer who only clicks should see one conversation, and find
 their way back through it, without a tab they did not ask for.
 
-### D210. The interface's icons are Lucide's (accepted)
+### D210. The interface's icons are Lucide's (accepted; the heavier stroke superseded by D601 on 2026-12-23)
 
 The owner chose it on 2026-12-22, from the comparison of icon sets in
 [the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
@@ -7810,7 +7814,8 @@ made so that they can be changed after the owner has used it.
   the ones ahead of it. With something typed, the places whose *name*
   has the query stand before those found by other words (the account's
   label and the room's alias), each part by the core's `rank` score
-  (KT-11), and equal scores in the order above.
+  (KT-11), and equal scores in the order above. (Superseded by D551:
+  names and other words stand in one order, by how well they fit.)
 - **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
   lists only rooms that are not direct messages, and one that starts
   with `@` only direct messages, as Discord has it; what follows is the
@@ -9281,6 +9286,38 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+
+The owner asked for both on 2026-12-23: a click on the inbox in the
+status bar shows the inbox, also where the bottom dock shows something
+else, and a click while it is shown hides the dock; and the log viewer
+gets a button that does the same.
+
+- **One rule for both.** The view counts as shown while its panel is in
+  front in its tab group and its dock is on screen. Then a press puts
+  the dock away. Otherwise the press does what "open" does: it brings
+  the view to the front where it is, or opens it in the bottom dock, and
+  gives it the keyboard.
+- **The dock it is in**, not always the bottom one: a user may have
+  moved the view to the right dock, and then that one is hidden.
+- **Hidden docks keep their panels.** The next press brings the same
+  view back as it was.
+- **A dock that hides itself** is on screen while it has the keyboard. A
+  press then gives the keyboard back to the centre, so that the dock
+  slides away and stays one that hides itself (**proposed**).
+- **In the centre** there is no dock to hide, and closing a panel there
+  would lose its place, so a press only goes to it (**proposed**).
+- **Named actions** (D25): `notifications::ToggleInbox`, with
+  `space d n`, and `workspace::ToggleLog`, with `space d g`, both in the
+  palette. `space o n`, `secondary-shift-m` and `space o l` still only
+  open and focus: whoever presses them wants to be there.
+- **The log's button can be hidden** from the bar's menu
+  (`appearance.status_bar.log`, shown by default), since few people read
+  a log. It carries no count.
+- **The core decides** what a press does
+  (`kyubi_core::status_bar::view_press`,
+  [verification.md §109](verification.md#109-the-status-bar)).
+
 ### D440. The person panel (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for a view of one user: the avatar in full
@@ -9971,100 +10008,6 @@ Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
 
-### D530. A condition block may ask for the operating system (accepted as a feature; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-23 for one configuration that works on every
-computer, whatever its system.
-[Condition blocks](configuration.md#condition-blocks) gain three
-conditions, `[os=linux]`, `[os=macos]` and `[os=windows]`.
-
-- **What holds.** Exactly the one that names the system kyubi runs on,
-  in every lookup, with a room or without one. FreeBSD counts as Linux,
-  as GPUI has it. Two of them in one block never hold together, and the
-  file's diagnostics say so.
-- **What such a block may set.** A block that asks for the system alone
-  may set whatever the plain values around it may set, an
-  application-only setting such as `privacy.attachments.ffmpeg_path`
-  included, since no member of a room can make the condition hold. As
-  soon as a block also has a condition of a room or a panel, the old
-  rule stands and it holds only settings a room may set.
-- **Trust.** The condition is trusted. A block with an untrusted
-  condition beside it stays untrusted.
-- **Precedence** (**proposed**). As every block: over the plain values
-  of its own section and under the next scope, with ties broken by name.
-- **The editor writes where the value is** (**proposed**). Where a
-  file's own block for this system sets a setting, an edit or a reset of
-  that setting in that file goes to the block, since a plain value
-  beneath it would change nothing here. The other systems' values stay.
-- **Policy files** still hold plain values only.
-
-Reason: a file that a user keeps in a repository and shares between
-computers otherwise needs a copy for each system, only because a
-program's path or the zoom that suits its screens differs there.
-
-### D531. Your own keys are a list in one keymap file, and it is the same file on every system (accepted as a feature; the choices listed as proposed are proposed)
-
-The user keymap was designed as sections of a key context with a table
-of keys ([ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files)),
-and as a list of rules in
-[the keybindings plan](plans/keybindings-and-actions.md). On 2026-12-23
-the owner asked for it with the operating system in `when`. The list is
-built; the sections are dropped.
-
-- **One file,** `<config>/keymap.jsonc`, `.yaml` or `.toml`, for every
-  profile and account. An entry of its `bindings` has `keys` (one or a
-  list), `action` (a name, or `false` to take the keys away), and may
-  have `args` and `when`. Accounts, rooms and profiles have no keys of
-  their own yet (Q366 stays open).
-- **`when` may ask for the system,** as `os=macos`, anywhere beside
-  other conditions, with `!`, `&&`, `||` and parentheses. The answer is
-  put in when the file is read, so it is the same at every depth of the
-  focus; GPUI would find it only on an element that carries it. `=` and
-  `==` mean the same. A side of `>` that on some system holds by the
-  system alone is refused on all of them, since it is no place to be
-  inside of.
-- **`secondary-`** is Command on macOS and Ctrl elsewhere, as in the
-  built-in presets, so most entries need no condition.
-- **Every entry is checked on every system,** also one for another
-  system, so a mistake in it is seen where the file is written. An entry
-  with a mistake is left out and the rest applies.
-- **Order.** The file's entries come after the preset's and the
-  modules', in file order, so at one depth the later one wins.
-- **When it is read** (**proposed**). At the start and by
-  `keymap::Reload`. A file that stops parsing leaves the keys of its
-  last good read. `keymap::OpenFile` makes the file if there is none and
-  opens it in the user's editor.
-
-Reason: with a list, two keys for one action and one key with two
-conditions are each one entry, and `when` is the word VS Code's users
-know. The conditions of settings and of keys use the same names for the
-systems, so one word is learned once.
-
-### D532. New files are TOML, and Kyubi opens them in the user's own editor (accepted as a feature; the choices listed as proposed are proposed)
-
-The owner said on 2026-12-23 that TOML was meant to be the default, that
-the schemas the files name were missing, and that the settings view
-should have a button that opens the file.
-
-- **TOML** is the format of every settings and keymap file kyubi makes,
-  and of `kyubi config defaults`. A file that exists stays as it is.
-- **`kyubi config convert`** writes a file in another format with its
-  comments, and never leaves two that count for one scope
-  ([configuration.md](configuration.md#another-format)). The old file is
-  kept beside it as `.bak` (**proposed**).
-- **The schemas are written at every start** where they differ, and a
-  start goes on without them.
-- **"Edit as text"** opens the file of all profiles or of a profile in
-  the program the system opens it with, else in the plain text editor,
-  else shows its folder
-  ([configuration.md](configuration.md#opening-the-files)). An account's
-  settings, a room's and a space's have none, since they say whom the
-  user talks to.
-
-Reason: TOML has comments, no commas to forget and one way to write a
-section. A text editor completes the keys and marks a mistake only where
-the schema is there.
-
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner said on 2026-12-23 that the palette's search order was broken:
@@ -10111,7 +10054,7 @@ order with nothing typed stands.
   shell folds case and cuts the texts into words (EX-3).
 - **Other lists keep their order.** The quick switcher, the navigator's
   filter and the pickers match one short name, where a name that has the
-  letters together already comes first (KT-11).
+  letters together already comes first (KT-11). (Superseded by D551.)
 
 Reason: the owner's report. VS Code's palette also matches words and
 runs of letters and not scattered ones. Hidden words were added so that
@@ -10126,10 +10069,11 @@ kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
 asks for it. `appearance.icon_stroke` now says which. D210 stands, and
 its stroke of 2.4 is the default.
 
-- **A percentage of the set's own thickness**, 120 by default. 100 is
-  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
-  gets the settings editor's number field with its bounds, and keeps its
-  meaning if icons ever come from another set that is drawn in lines.
+- **A percentage of the set's own thickness**, 120 by default
+  (*superseded by D601 on 2026-12-23: 100*). 100 is the stroke of 2 on a
+  grid of 24 that Lucide draws with. A whole number gets the settings
+  editor's number field with its bounds, and keeps its meaning if icons
+  ever come from another set that is drawn in lines.
 - **From 50 to 200.** Thinner lines are fainter than one pixel on most
   icons, and thicker ones fill the gaps of small icons.
 - **At once.** GPUI keeps a drawn icon by its path and size, and asks
@@ -10149,6 +10093,461 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D551. One rule says how well a name fits what is typed: exact, start, word, inside, then scattered letters by how close they stand (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that exact matches stand before fuzzy ones
+in the `@` menu, the palette and the room switcher, that close fuzzy
+matches stand before far ones, and that people to mention are listed by
+who was active last. Until now one point for each letter found, two for
+one directly after the letter before it and three for a match at the
+start made the score (KT-11): a gap cost nothing however long it was,
+the start of a later word counted for nothing, and an exact name scored
+as one that only starts so. This replaces that score, and what D370 says
+of names standing before other words whatever the match is worth.
+
+- **How a text fits** (**proposed**), the best way first: it is what is
+  typed; it starts with it; one of its later words starts with it; it
+  has it in one piece inside a word; it has its letters in their order
+  with others between them. Of two texts with scattered letters the one
+  whose letters stand closer together comes first: the fewer characters
+  from the first letter to the last.
+- **Loose matches** (**proposed**). Scattered letters that take more
+  than twice the length of what is typed are loose. They are listed only
+  when nothing fits better, so that a slip of the finger still finds
+  something.
+- **A name and what else finds it** (**proposed**). A person has a user
+  ID beside the name, a room its alias and its account's label. The
+  order is: the name is it; the name starts with it; the other text is
+  it; a later word of the name starts with it; the other text starts
+  with it; it is inside the name; a later word of the other text starts
+  with it; it is inside the other text; then scattered letters, close
+  before loose and the name before the other text in each. So a user ID
+  typed in full stands before a name that has the letters somewhere, and
+  an account's label, which finds all its rooms, stands behind the names
+  that hold what is typed.
+- **Signs before a name** (**proposed**). When what is typed begins with
+  a letter or a digit, a name is read from its first letter or digit on,
+  so that `gen` starts "#general" and a name with an emoji before it.
+- **Equal matches** keep the order they are given in, which is by recent
+  use: people by when they last wrote, rooms as with nothing typed
+  (QS-4). There "the rest as given" is the rooms of all accounts
+  together, the one written in last first, where it was each account's
+  rooms after another's.
+- **When somebody last wrote** is read from the messages the panel has
+  loaded, as before. The owner confirmed this on 2026-12-23. People who
+  wrote nothing there follow by name.
+- **Where it holds.** Every list that asks `kyubi_core::keys`: the
+  switcher, the new-tab panel, the navigator's filter, the pickers of
+  rooms, layouts and profiles, the composer's menus, the emoji, and the
+  palette where no command fits by words (D550).
+- **Not done.** Letters typed in the wrong order find nothing.
+
+Reason: the owner's request. Classes instead of points, because points
+let a long scattered match outweigh a short exact one, and because each
+class can be said in a sentence and checked by eye.
+
+### D601. Icons are as thick as Lucide draws them by default (accepted)
+
+The owner chose it on 2026-12-23, once the thickness could be set and
+six values were side by side. `appearance.icon_stroke` is 100 by
+default, Lucide's stroke of 2 on a grid of 24. It supersedes D210's
+heavier stroke of 2.4, which was a default of 120 in D600; the rest of
+both stands. Whoever set a value keeps it.
+
+Reason: the owner's preference. Lucide's icons are designed at that
+weight, and a user who finds them faint can make them thicker.
+
+### D610. A room's sidebar holds one list, its members or its threads (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the room's threads to be listed inside
+the room, in the sidebar the member list uses, and for a thread itself
+to open in a split or in a tab, as the setting says.
+
+- **One sidebar, one list.** A timeline panel has one sidebar, at the
+  right of its messages. It holds the room's members or the room's
+  threads, never both: showing one puts it in the other's place. Each
+  timeline panel has its own, and which list it shows is saved with the
+  window and with a saved layout, as the member list's was (D118, D480).
+- **The Threads button** of the room's header shows and hides the
+  threads (`threads::ToggleList`), as the Members button does the
+  members. `shift-t` (`threads::FocusList`) shows them and sends the
+  keys there, as `shift-m` does for the members; there `shift-t` hides
+  the list again and `escape` goes back to the messages. (The keys are
+  proposed.)
+- **A thread opens where `threads.open_in` says** (D17, D60, D330), from
+  the sidebar as from its root's row, since both are the timeline's: in
+  the split beside the room, which is the default, or in a tab of the
+  room's group. The setting is not a new one. The list stays, with the
+  thread that was opened marked in it.
+- **The thread list keeps its own panel too** (proposed). `space o h`
+  (`threads::OpenList`) opens it as `space o m` opens the members, for a
+  user who wants it in a dock or beside several rooms (D17).
+
+Reason: a list in a panel of its own took the room's place or half the
+window, and left the room it belongs to. Someone from another chat app
+looks for the threads in the room (D200).
+
+### D611. In a narrow panel the sidebar shows while it has the keys (proposed)
+
+A thread that opens in a split halves its room's panel, which then has
+often no room for the messages beside a sidebar. Since 2026-12-23 a
+sidebar there lies over the messages. A list that stays over them after
+a thread was chosen from it would cover the room the thread belongs to.
+
+- **Where both fit**, the sidebar stands beside the messages, whoever
+  has the keys.
+- **Where they do not**, it lies over the messages while it has the
+  panel's keys, and is not drawn otherwise. It is not closed: it is back
+  as soon as the panel is wide enough, or gets the keys.
+- **A press on a list's button** hides that list if it is drawn, and
+  otherwise shows it: beside the messages without taking the keys, and
+  over them with the keys, since it would not be seen without. A list
+  that is held and not drawn is therefore shown by its button, not
+  closed by it. The button is drawn as on only while its list is drawn.
+- **The keys' own action** (`FocusList`, `FocusMembers`) shows its list
+  with the keys in every case.
+
+What a press leaves and whether the sidebar is drawn are the core's to
+say (D15), in `kyubi_core::room_sidebar`; whether both fit is the
+shell's, from pixels.
+
+Reason: a dock that does not fit does the same: it yields and comes back
+when it is asked for ([ui-and-keyboard.md](ui-and-keyboard.md#regions)),
+so there is one behaviour to learn.
+
+### D612. A thread has one header (proposed)
+
+A thread stood under two bars: the panel's header, which named the room
+once more, and a strip of the thread's own with its buttons.
+
+- **Where a panel has a header**, the thread's part is in it: "Thread",
+  the first line of the message it hangs on, and the thread's own
+  buttons (follow, mark read, show in the room, the room's threads).
+  Where tabs take the header's place, the same stands in one bar under
+  them. The list of threads in a panel of its own does the same.
+- **A thread's tab says which thread it is**: "Thread · " and the first
+  line of that message, or the room's name until it is known. Several
+  threads of a room side by side had one title.
+- **The writer's name is not in the header**, but in its accessible
+  label: the thread's first message says it right below, and in a narrow
+  split it left no room for the text.
+
+Reason: two bars took a tenth of a small window's height and said less
+than one.
+
+### D613. A thread's split keeps the room's list beside its messages (proposed)
+
+By D611, a list of threads would be gone from beside the messages as
+soon as a thread was opened from it, in a window of common size: the
+split halves the room, and half is too narrow for both. Going through a
+room's threads one by one is what the list is for.
+
+- **A new split for a thread** gives the room the width of its messages
+  and its list, and the thread the rest, if a list stood beside the
+  messages, half the room would not hold it, and the thread gets at
+  least 320 px. Otherwise each gets half, as before.
+- **Only a new split.** One that is there already keeps the widths the
+  user gave it, and every split can be dragged as before.
+- The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
+  RB-7); the widths are the shell's.
+
+### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that nothing on the disk say in plain text
+which accounts kyubi has. The registry was sealed already (D32), but an
+account's own settings were a plain file beside a random `acct-id`, and
+some of them say who the user is: a device name, a marker tag, an
+identity server, command aliases.
+
+- **The file** is `<data>/accounts/<acct-id>/settings.enc`, one document
+  padded to a multiple of 4 KiB. No settings file of an account stands
+  under `<config>` any more, and `<config>` keeps the application's, the
+  profiles' and the policy's files, which D32 leaves plain.
+- **The state key, not the account's store key** (**proposed**). Kyubi
+  reads an account's settings before that account starts: whether it may
+  connect without Tor or over IPv6 (`network.*`), whether it waits
+  before it connects (`privacy.timing.within_profile`), whom it encrypts
+  to. The account's store key is fetched by its actor, which is too
+  late. The state key is there as soon as the registry is open, and
+  nothing about an account is asked before that. What the choice gives
+  up is erasing the settings of a removed account by deleting its key
+  alone; the file is deleted with the account, as its registry entry is.
+- **Bound to its account.** The `acct-id` is part of the sealed file's
+  associated data, since all accounts share the key: one account's file
+  put in another's place does not open.
+- **Never looser than the file** (D147). Until the settings are opened,
+  and where the file does not open, every setting of the account counts
+  as its safest value, and changes are refused, since they would lose
+  what the file holds. The file stays until the user discards it
+  (`workspace::DiscardUnreadAccountSettings`), which sets it aside.
+- **The old plain file** is sealed at the next start, both files are
+  looked at again, and only then is the plain one deleted. One that does
+  not parse stays where it is and counts as unread until it is repaired.
+  Where a plain file stands beside a sealed one that says something
+  else, nobody can say which is meant, so the account's settings count
+  as unread, as two files of one scope do, until the user has the old
+  one deleted.
+- **Only for accounts the registry holds.** A folder of another account
+  stays as it is, and the window says that it is there. It may be
+  another computer's that shares `<config>`, whose settings would be
+  lost there, or belong to a registry that did not open this time.
+- **Removing an account deletes its settings** (**proposed**). The
+  removal dialog offered to keep them, for the user to move to the
+  account's next `acct-id`. A sealed file bound to the old one is of no
+  use there, so the option is gone; D622 gives the user the text to copy
+  before the removal.
+- **What decides** which of the files counts, and when the plain one may
+  go, is the core (`kyubi_core::sealed_settings`).
+
+This supersedes the part of D32 that leaves an account's settings file
+plain, and narrows R7 and D9 for accounts as D146 did for rooms: they
+are edited in the app, or as text by D622.
+
+Reason: the owner's requirement. A plain file in a folder named by a
+random ID does not name the account, but its values can.
+
+### D621. A sealed scope keeps its text as typed, and what identifies anyone apart from it (accepted as a feature; the form proposed)
+
+The owner asked that comments and formatting survive when sealed
+settings are edited as text (D622). So the text itself is what is
+sealed.
+
+- **An account's** `settings.enc` holds one text, in the format it was
+  written in. A change made in the app edits that text as a file's is
+  edited (D9), so it moves nothing else.
+- **A room's or a space's** text is what stands between the braces of
+  its table in `rooms.enc`, which stays the one JSONC text of D146. It
+  is taken out and put back byte for byte, comments included, so those
+  texts are always JSONC. A room's pinned space (`settings_parent`)
+  stays in the table and is left out of the text.
+- **What identifies someone is not in the text.** A setting's metadata
+  says whether its value can say who the user is or name a room or a
+  person (`identifies`). An account's such values are kept beside its
+  text in the same sealed document. They are read by the same rules as
+  if they stood in it, and only the app shows and changes them. A text
+  that sets one is refused. An old file whose values cannot be taken out
+  (one written twice, or behind a YAML alias) is sealed whole, so that
+  no setting is lost; its text is then not given out.
+- **Every setting has to say so.** A setting that takes free text and
+  may be set on an account, a space or a room declares `identifies`,
+  true or false; a test of the registry fails otherwise.
+- **The room tables in an old account file** (from before D146) go into
+  `rooms.enc`, under what is there already, key by key. Until that is
+  built they apply from the account's sealed text.
+
+Reason: a text shown outside kyubi would otherwise have to be searched
+for names each time, and a room's comments would have no place.
+
+### D622. Sealed settings can be edited in the user's editor, through a temporary file without names (accepted; the choices listed as proposed are proposed)
+
+This answers [Q422](open-questions.md#for-the-user). The owner asked on
+2026-12-23 for something like `git commit` without `-m`, and was told of
+the plan below before it was built.
+
+- **One scope at a time**: an account, a room or a space. The settings
+  editor of that scope has a button, `settings::EditAsText`, which
+  writes the scope's text to a file with a random name and opens it in
+  the user's editor.
+- **The file names nobody.** It says whether it is for an account, a
+  room or a space, never which. The values of D621 are left out, and a
+  comment at its top lists the ones that can only be changed in kyubi. A
+  comment the user writes is shown again as it was typed.
+- **Each save applies at once.** A save with a mistake changes nothing,
+  and the settings editor says what is wrong and in which line, as for
+  the other files kyubi watches. A change made in the app meanwhile is
+  written to the file as soon as that holds no save kyubi has not taken.
+  A save that comes first wins, since it is a whole text, and kyubi says
+  that it replaced the change.
+- **The end.** "Done", closing the settings editor, the account's stop
+  and kyubi's end each take the last save and delete the file. "Done"
+  with a mistake in the last save keeps the file, so that nothing typed
+  is lost unasked; the other ends drop that save.
+- **Where.** `<cache>/edit/`, which does not roam on Windows and is not
+  the shared temporary directory, in a directory of this run with
+  owner-only permissions. Kyubi holds a lock in it while it runs. At its
+  start it deletes each such directory whose lock is free, so what a
+  crash left goes with the next start.
+- **What stays outside kyubi's reach**, and is said when it opens: the
+  editor's own copies, such as backups, unsaved text and the list of
+  recent files. They hold settings, not whose they are. While the file
+  is open, programs running as the user can read it, as they can read
+  kyubi's keys.
+- **All rooms at once** would need their IDs in the text. Not built; a
+  text view inside kyubi is the way if it is ever wanted.
+- **What decides** what becomes of a save, and when the file may go, is
+  the core (`kyubi_core::sealed_settings`).
+
+Reason: the settings that D146 and D620 took out of reach of a text
+editor stay editable in one. What is sensitive is mostly whose settings
+they are, which the file does not say.
+
+### D630. The SDK's databases are encrypted page by page (accepted; the choices listed as proposed are proposed)
+
+matrix-sdk-sqlite encrypts values and leaves the rest of each database
+readable: when every message was sent, when media was last looked at,
+how many contacts, devices and rooms there are, how long each value is,
+and the custom values kyubi does not seal itself
+([the audit](plans/on-device-data-security.md#51-whether-audit-of-what-matrix-sdk-sqlite-0200-leaks-today)).
+The owner agreed on 2026-12-23 to encrypt the whole files, and that this
+means patching the SQLite library kyubi builds with.
+
+- **The cipher.** SQLite is compiled from
+  [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers)
+  2.8.0 (SQLite 3.54.1): every page of a database, its log and its
+  rollback journal is sealed with ChaCha20-Poly1305, with a random nonce
+  at each write. It needs no OpenSSL.
+- **The patch.** `[patch.crates-io]` replaces `libsqlite3-sys` 0.39.1 in
+  the root workspace by `crates/libsqlite3-sys`, a copy whose build
+  script compiles the amalgamation that the `sqlite3mc-src` crate ships
+  byte for byte as released (its SHA-256 was compared with the release's
+  archive on 2026-12-23). `tor/` keeps its own SQLite (D5). matrix-sdk
+  is not patched.
+- **Temporary data stays in memory** (`SQLITE_TEMP_STORE=3`), and what
+  is deleted is overwritten (`SQLITE_SECURE_DELETE`). The price:
+  matrix-sdk compacts the media database after a clean-up, and SQLite
+  then holds a whole copy of it in memory, up to the 400 MiB the SDK
+  lets that database grow to.
+- **The key** of an account's four databases is derived from its store
+  key with BLAKE3 under a label of its own, and used as it is, with no
+  passphrase stretching. Nothing new is stored in the keyring or in
+  `keys.enc`.
+- **matrix-sdk's own encryption of values stays on** *(proposed)*. It
+  costs little, and a database whose pages were ever left unencrypted
+  then still holds no message in clear.
+- **A connection gets its key as it is opened**, in a function SQLite
+  calls for every new connection in the process
+  (`sqlite3_auto_extension`). It asks the core. A database inside an
+  account's directories for which no key is known does not open, so a
+  mistake cannot write one unencrypted without being noticed.
+- **Existing databases are moved once**, when their account starts, each
+  by itself and before matrix-sdk opens it. The database is copied into
+  a new encrypted file beside it, the copy is read back and compared
+  with the original, and only then renamed over it. Until the rename the
+  old database is whole and is the one used, and from then on the new
+  one, whatever moment kyubi or the machine stops at. The original must
+  be open nowhere else, by another kyubi for example, and must have
+  nothing left in its log. A copy left over from an interrupted move is
+  never used; the next move starts again.
+- **A database that could not be moved is used as it is** *(proposed)*,
+  for example because the disk is full or another kyubi has it open, and
+  the next start tries again. It is no worse protected than before,
+  while a refusal would keep the user from their account. The log says
+  so.
+- **There is no setting to turn it off** *(proposed; the plan had one)*:
+  nobody gains by a less private database, and turning it off would need
+  a second move, back to files that tell more.
+
+What stays visible: the number of accounts, and each file's size and
+time of change. An encrypted database cannot be opened by an older
+kyubi.
+
+Reason: encrypting pages closes every such leak at once, those a later
+matrix-sdk adds included. A fork of matrix-sdk-sqlite, a file system
+layer of kyubi's own and SQLCipher with OpenSSL were weighed in
+[the plan](plans/on-device-data-security.md#52-comparison-of-technical-approaches)
+and rejected.
+
+### D631. `kyubi-sqlite` gives databases their keys, and may use `unsafe` for it (accepted; details of D630)
+
+The calls into SQLite that `rusqlite` does not wrap safely, registering
+the function for new connections and handing over a raw key, are
+`unsafe`. They live in one small crate, `kyubi-sqlite`, together with
+the move of existing databases. D35 puts unsafe *operating-system* calls
+into `kyubi-platform`; these are none, and `kyubi-platform`, which small
+tools link too, would otherwise bring SQLite with it.
+
+### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
+
+The owner reported on 2026-12-23 that the composer draws the system's
+emoji, without flags on Windows, whatever `appearance.emoji` says. D133
+left the input fields out, because kyubi does not lay them out. This
+replaces the last sentence of its "Where it applies"; the rest of D133
+stands.
+
+- **Why not in the field.** The inputs of gpui-base 1.0.0, and of 1.1.0,
+  shape their text in one font. A decoration can change a range's colour
+  and weight, not its family. A font's fallbacks don't help on Windows:
+  GPUI hands them to DirectWrite, which looks for them among the
+  system's fonts and not among the bundled ones.
+- **Below GPUI's layout.** `kyubi_ui::platform` wraps the platform given
+  to GPUI and changes one thing, its text system. A view marks its font
+  with `emoji_faces()`, and everything inside inherits the mark. When a
+  line in a marked font is laid out, the wrapper cuts it into the core's
+  emoji runs (component 50) and has each drawn in its face. The width
+  that GPUI gets back is the true one, so the caret, the selection, a
+  press of the mouse and the wrap all fit what is drawn.
+- **The mark is a font fallback's name** that names the setting. GPUI
+  keeps a laid-out line by its font, so another setting is another font,
+  and every line is laid out anew. The mark never reaches the platform.
+- **Where.** The windows' root, what is dragged, the staged files and
+  the switcher. The field of the passphrase that unlocks kyubi shows no
+  letters and is left out.
+- **Text of kyubi's own elements** still gets its faces from
+  `emoji::text`, which also knows a reaction key from a text.
+
+Reason: one place serves every field, present and future, and the rule
+stays the core's. The other ways were a patched copy of gpui-base, which
+would have to follow each of its releases, and an editor of kyubi's own.
+
+### D641. On Windows emoji are drawn four times larger and averaged (accepted)
+
+The owner reported on 2026-12-23 that small emoji have coloured edges
+and asked whether the flattened fonts of [D212](#decision-records) cause
+them. They do not (B640). A COLRv0 glyph is a stack of flat shapes. The
+platform smooths the edge of each by itself and lays it over the one
+below, so where two shapes end at the same edge, the lower one shows
+through in every pixel of it. That is so in all four fonts.
+
+- **The way.** The text system of [D640](#decision-records) asks the
+  platform for the glyph at four times the size and averages each block
+  of 16 pixels, colours weighed by their opacity. GPUI keeps the result
+  in its atlas, so each glyph is drawn once for each size.
+
+- **Measured** on 2026-12-23 over every colour glyph of the four fonts
+  at 28 pixels, drawn with FreeType and compared with a drawing 16 times
+  larger. Pixels of an emoji that are off by more than 16 of 255, on
+  average:
+
+  | Set | At its size | At 4 times |
+  |---|---|---|
+  | Twemoji | 17.7 | 0.03 |
+  | OpenMoji | 30.9 | 0.09 |
+  | Noto | 31.2 | 0.21 |
+  | Blobmoji | 21.9 | 0.20 |
+
+  DirectWrite itself, on a CI runner the same day, over every seventh
+  glyph: 57 to 66 pixels of an emoji were off by more than 24 before,
+  and 0.01 to 0.24 are now.
+
+  At 3 times, 0.6 to 2.2 pixels stay off. Google's own drawings of 13
+  Noto emoji, with their gradients, come out as far off as the flattened
+  font when a renderer blends them shape by shape.
+
+- **Only where kyubi draws the bundled faces** (D133), so on Windows,
+  and there for Segoe UI Emoji too, whose glyphs are layers as well.
+
+- **The cost**, once for each glyph and size: 0.3 to 0.7 ms in an
+  optimised build on that runner, where it was 0.1 to 0.5 ms.
+
+Reason: it needs no change to the fonts, and holds for any that follow.
+Cutting the hidden part out of each lower shape would leave a gap of the
+background's colour along the same edges.
+
+### D642. Settings that choose among named sets list them by name (accepted)
+
+The owner asked on 2026-12-23 for `appearance.emoji` in alphabetical
+order, in place of the order in which the sets were built.
+
+- **`appearance.emoji`** lists `system` first, since it is no set, then
+  the sets by the name shown.
+- **`keymap.preset`** lists `kyubi`, its default, first and then the
+  others by name.
+- **Choices with an order of their own** keep it: from little to much,
+  from safe to less safe, or by time.
+
+Reason: a name is what a reader looks for in such a list.
+`named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
 ### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
 
@@ -10212,27 +10611,3 @@ so is which tab follows another. No new rule needed a proof.
 Reason: the owner's request. A tab for each account says whom a change
 applies to in the place where it is chosen, and nothing in the heading
 can contradict it.
-
-### D661. The settings' list of sections follows the scrolling (accepted; how the last sections are marked is proposed)
-
-The owner asked on 2026-12-23 that the list of sections beside the
-settings follow the settings as they are scrolled. Until then it marked
-the selected setting's section only.
-
-- **The last thing done decides.** A scroll by the wheel or the scroll
-  bar marks the section in view. A move by key, a press on a setting or
-  a section, and a search mark the selected setting's, at once and
-  without passing the sections between.
-- **The section in view** is the one at the top edge of the list. Over
-  the last screenful that line moves down to the bottom edge
-  (**proposed**), since the sections there are too short to reach the
-  top: each is marked on the way and the last one at the end. In a list
-  too short to scroll the selected setting's section stays marked.
-- **The marked entry stays in sight**: the list of sections scrolls to
-  it when it is another than before.
-- **The selected setting stays selected** through a scroll, as it was. A
-  step to the next section goes on from the marked one, and a step to
-  the next setting from the selected one.
-
-Where a heading lies against the line is pixel geometry and stays in the
-shell (EX-1).

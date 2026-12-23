@@ -11,7 +11,7 @@
 //! D50). Bindings whose first keystroke is a bare printable key carry
 //! `!Input`, and every `ctrl-w` sequence is bound `TabGroup && !Input`. They
 //! are bound after `gpui_component::init`, so they win over the components'
-//! at equal depth. The user's keymap file ([`user`]) is bound after them.
+//! at equal depth. The user keymap file and its loader come later.
 //!
 //! One table holds every row, each marked with the presets that have it:
 //! [`bind_preset`] binds a preset's rows, and [`texts`] gives the same rows
@@ -228,10 +228,10 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 }
 
 /// Where a key acts on the selected message at once. `!Input` and the others
-/// look at the whole context stack, so the keys are free again in the member
-/// list beside the messages, while a question waits for its answer and while
+/// look at the whole context stack, so the keys are free again in the members
+/// or the threads beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
-const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
+const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !confirming \
                    && !send_confirming && !link_asking && !dialog_open && !deleting \
                    && !paste_asking";
 
@@ -336,6 +336,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::ToggleDock { side: Side::Bottom },
             WS,
         ),
+        vim("space d g", actions::ToggleLog, WS),
         vim(
             "space d a h",
             actions::ToggleDockAutoHide { side: Side::Left },
@@ -817,6 +818,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-m", members::FocusMembers, TL),
             bare("m", members::ToggleMembers, SIDEBAR),
             all("escape", members::LeaveSidebar, SIDEBAR),
+            all("escape", members::LeaveSidebar, "ThreadsSidebar && !Input"),
             bare("j", members::SelectNext, MEMBERS),
             all("down", members::SelectNext, MEMBERS),
             bare("k", members::SelectPrev, MEMBERS),
@@ -1383,7 +1385,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
-            all("alt-k", removal::KeepSettings, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
             all("escape", rename::Cancel, DIALOG),
@@ -1435,7 +1436,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
-        bare("o", settings_editor::OpenFile, SET_ROWS),
         all("enter", settings_editor::Apply, SET_CHOICES),
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
@@ -1451,6 +1451,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "MarkingAllRead && !Input";
         rows.extend([
             vim("space o n", inbox::OpenInbox, WS),
+            vim("space d n", inbox::ToggleInbox, WS),
             vim("space n n", inbox::OpenNextUnread, WS),
             vim("space n d", inbox::DoNotDisturb::default(), WS),
             bare("j", inbox::SelectNext, IN),
@@ -1910,9 +1911,6 @@ const SECONDARY_TYPED: [&str; 9] = [
     "secondary-*",
     "secondary-(",
 ];
-
-pub mod schema;
-pub mod user;
 
 #[cfg(test)]
 mod tests;

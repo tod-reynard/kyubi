@@ -7,12 +7,12 @@
 //! to seal, and what cannot be read counts as the safest values.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{
-    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
-};
+use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::{RoomReport, RoomsText};
 use kyubi_settings::schema::FileFormat;
@@ -51,6 +51,9 @@ fn load(test: &str, account: &str) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -101,7 +104,6 @@ fn facts(marked: bool) -> (Facts, SpaceGraph) {
         ],
     };
     let facts = Facts {
-        os: System::Linux,
         direct: false,
         encrypted: marked,
         join_rule: JoinRule::Invite,
@@ -218,7 +220,7 @@ fn room_settings_that_cannot_be_read_count_as_the_safest() {
     assert!(settings.rooms(ACCT).is_none());
 }
 
-/// A table in the account's settings file still applies, with a warning; a
+/// A table in the account's own settings still applies until it is moved; a
 /// sealed value takes its place, also where the plain one is broken, and a
 /// broken sealed one counts as the safest over a plain one.
 #[test]
@@ -226,14 +228,6 @@ fn a_plain_table_applies_beneath_the_sealed_one() {
     let table = |inner: &str| format!(r#"{{ "rooms": {{ "{ROOM}": {{ {inner} }} }} }}"#);
     let sealed = |inner: &str| RoomsText::Text(table(inner));
     let mut settings = load("plain", &table(r#""privacy.media.autoload": "all""#));
-    let codes: Vec<_> = settings
-        .file(&FileId::Account(ACCT.to_owned()))
-        .expect("the account's file")
-        .diagnostics
-        .iter()
-        .map(|d| d.code)
-        .collect();
-    assert_eq!(codes, ["unsealed-rooms"]);
     give(&mut settings, RoomsText::Missing);
     assert_eq!(at(&settings, AUTOLOAD), Some(json!("all")));
     give(
@@ -327,7 +321,6 @@ fn orders(settings: &Settings) -> Vec<(Option<Value>, Option<Value>)> {
         ],
     };
     let facts = Facts {
-        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,

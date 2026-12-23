@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kyubi_core::settings::{
     CondSet, Facts, JoinRule, Layer, LayerKey, LayerStack, Membership, MergeKind, ParentEvent,
     RoomFacts, SafeOrder, Scope, ScopeSet, SettingMeta, Source, SpaceChain, SpaceGraph, StartKind,
-    System, Value, inspect, resolve, space_chain,
+    Value, inspect, resolve, space_chain,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -55,24 +55,14 @@ fn rank(scope: Scope) -> usize {
 }
 
 /// The conditions by name, in the order of the alphabet.
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 7] = [
     "dm",
     "encrypted",
     "favourite",
     "invite",
     "low_priority",
-    "os=linux",
-    "os=macos",
-    "os=windows",
     "public",
     "thread",
-];
-
-/// The systems and the conditions that ask for them.
-const SYSTEMS: [(System, &str); 3] = [
-    (System::Linux, "os=linux"),
-    (System::MacOs, "os=macos"),
-    (System::Windows, "os=windows"),
 ];
 
 type Names = BTreeSet<&'static str>;
@@ -84,9 +74,6 @@ fn cond_set(names: &Names) -> CondSet {
         favourite: names.contains("favourite"),
         invite: names.contains("invite"),
         low_priority: names.contains("low_priority"),
-        linux: names.contains("os=linux"),
-        macos: names.contains("os=macos"),
-        windows: names.contains("os=windows"),
         public: names.contains("public"),
         thread: names.contains("thread"),
     }
@@ -101,9 +88,6 @@ fn holds(name: &str, facts: Facts) -> bool {
         "favourite" => facts.favourite,
         "invite" => facts.membership == Membership::Invite,
         "low_priority" => facts.low_priority,
-        "os=linux" => facts.os == System::Linux,
-        "os=macos" => facts.os == System::MacOs,
-        "os=windows" => facts.os == System::Windows,
         "public" => match facts.join_rule {
             JoinRule::Public | JoinRule::Other => true,
             JoinRule::Invite
@@ -315,11 +299,8 @@ fn may_set(kind: &Kind, layer: &Drawn, value: &Plain) -> bool {
     if layer.scope <= rank(Scope::Room) && layer.scope > kind.max_scope {
         return false;
     }
-    // "A block with a condition of a room or a panel may contain only settings
-    // whose max scope is `room`. Every condition but `[os=…]` describes one."
-    if !layer.names.iter().all(|name| name.starts_with("os="))
-        && kind.max_scope != rank(Scope::Room)
-    {
+    // "A block may contain only settings whose max scope is `room`."
+    if !layer.names.is_empty() && kind.max_scope != rank(Scope::Room) {
         return false;
     }
     // "Only settings whose metadata sets `session = true` may be written at
@@ -489,7 +470,6 @@ fn layers(shape: Shape) -> impl Strategy<Value = Vec<Drawn>> {
     let conditions = prop_oneof![
         3 => Just(Names::new()),
         2 => proptest::collection::btree_set(select(NAMES.to_vec()), 1..4),
-        1 => select(SYSTEMS.to_vec()).prop_map(|(_, name)| Names::from([name])),
     ];
     let layer = (
         0_usize..8,
@@ -531,7 +511,6 @@ fn layers(shape: Shape) -> impl Strategy<Value = Vec<Drawn>> {
 
 fn facts() -> impl Strategy<Value = Facts> {
     (
-        select(SYSTEMS.to_vec()),
         any::<[bool; 5]>(),
         select(vec![
             JoinRule::Public,
@@ -547,8 +526,7 @@ fn facts() -> impl Strategy<Value = Facts> {
             Membership::Other,
         ]),
     )
-        .prop_map(|((os, _), flags, join_rule, membership)| Facts {
-            os,
+        .prop_map(|(flags, join_rule, membership)| Facts {
             direct: flags[0],
             encrypted: flags[1],
             join_rule,
@@ -678,15 +656,14 @@ fn meta(kind: &Kind) -> SettingMeta {
     }
 }
 
-/// Every two blocks of one section, on each system in a context where every
-/// other condition holds: "sorted by the number of identifiers, fewest first", and "among
+/// Every two blocks of one section, in a context where every condition
+/// holds: "sorted by the number of identifiers, fewest first", and "among
 /// blocks with the same number of identifiers, by their normalised
 /// (alphabetically sorted) identifier lists". Random stacks seldom hold two
 /// blocks of a section that both hold.
 #[test]
 fn every_two_blocks_apply_in_the_order_of_their_conditions() {
-    let on = |os| Facts {
-        os,
+    let facts = Facts {
         direct: true,
         encrypted: true,
         join_rule: JoinRule::Public,
@@ -705,24 +682,17 @@ fn every_two_blocks_apply_in_the_order_of_their_conditions() {
         default: Plain::Str("none".to_owned()),
     };
     let meta = meta(&kind);
-    // The sets whose conditions can all hold on the system.
-    let sets = |system: &str| -> Vec<Names> {
-        (1_usize..1 << NAMES.len())
-            .map(|chosen| {
-                NAMES
-                    .iter()
-                    .enumerate()
-                    .filter(|(bit, _)| chosen & (1 << bit) != 0)
-                    .map(|(_, name)| *name)
-                    .collect::<Names>()
-            })
-            .filter(|names| {
-                names
-                    .iter()
-                    .all(|name| !name.starts_with("os=") || *name == system)
-            })
-            .collect()
-    };
+    let sets: Vec<Names> = (1_usize..1 << NAMES.len())
+        .map(|chosen| {
+            NAMES
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| chosen & (1 << bit) != 0)
+                .map(|(_, name)| *name)
+                .collect()
+        })
+        .collect();
+    assert_eq!(sets.len(), 127);
     let block = |names: &Names, value: &str| Drawn {
         scope: rank(Scope::Account),
         depth: 0,
@@ -730,25 +700,20 @@ fn every_two_blocks_apply_in_the_order_of_their_conditions() {
         source: Source3::First,
         value: Some(Plain::Str(value.to_owned())),
     };
-    for (os, name) in SYSTEMS {
-        let facts = on(os);
-        let sets = sets(name);
-        assert_eq!(sets.len(), 255);
-        for (at, first) in sets.iter().enumerate() {
-            for second in sets.iter().skip(at + 1) {
-                let drawn = [block(first, "first"), block(second, "second")];
-                let listed = core_layers(&drawn, [false; 3], false);
-                let Ok(stack) = LayerStack::new(listed, &SpaceChain::none()) else {
-                    panic!("the stack is refused");
-                };
-                let (expected, _) = reference(&kind, &drawn, facts, 0);
-                let resolved = resolve(&stack, KEY, &meta, facts);
-                assert_eq!(
-                    plain(&resolved.value, false),
-                    expected,
-                    "{first:?}, {second:?}"
-                );
-            }
+    for first in &sets {
+        for second in sets.iter().filter(|second| *second != first) {
+            let drawn = [block(first, "first"), block(second, "second")];
+            let listed = core_layers(&drawn, [false; 3], false);
+            let Ok(stack) = LayerStack::new(listed, &SpaceChain::none()) else {
+                panic!("the stack is refused");
+            };
+            let (expected, _) = reference(&kind, &drawn, facts, 0);
+            let resolved = resolve(&stack, KEY, &meta, facts);
+            assert_eq!(
+                plain(&resolved.value, false),
+                expected,
+                "{first:?}, {second:?}"
+            );
         }
     }
 }

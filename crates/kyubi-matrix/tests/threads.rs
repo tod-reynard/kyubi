@@ -736,6 +736,107 @@ async fn a_root_counts_the_replies_read_back_after_its_thread_was_opened() {
     let _removed = std::fs::remove_dir_all(dir);
 }
 
+/// A root that comes from the account's store, which keeps nothing of what
+/// the homeserver said of its thread, still shows the thread, from the
+/// replies the account holds (B611); a message without one shows none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_without_its_summary_shows_the_replies_held() {
+    let server = MatrixMockServer::new().await;
+    let client = client(
+        &server,
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+    )
+    .await;
+    let room_id = room_id!("!room:hs.test");
+    let other = user_id!("@other:hs.test");
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .set_timeline_limited()
+                .set_timeline_prev_batch("before")
+                .add_timeline_event(EventFactory::new().sender(other).text_msg("the newest")),
+        )
+        .await;
+    let mut question = root("$root:hs.test", "@other:hs.test", "their question", 2);
+    question
+        .as_object_mut()
+        .expect("an event")
+        .remove("unsigned");
+    let mut newest = reply("$second:hs.test", "$root:hs.test", OWN, "the last word");
+    newest["origin_server_ts"] = serde_json::json!(1_900_000_000_000_u64);
+    let first = reply(
+        "$first:hs.test",
+        "$root:hs.test",
+        "@other:hs.test",
+        "a word",
+    );
+    server
+        .mock_room_messages()
+        .ok(RoomMessagesResponseTemplate::default().events(
+            [newest, first, question]
+                .map(|event| serde_json::from_value(event).expect("raw"))
+                .into_iter()
+                .collect::<Vec<Raw<AnyTimelineEvent>>>(),
+        ))
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, _events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-held-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let mut threads = Threads::new(client, keys.clone(), tx, key);
+    threads
+        .command(ThreadCommand::HideThreaded { hide: true }, |_| None, None)
+        .await;
+    let roots = threads.roots();
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    timeline.paginate_backwards(20).await.expect("read back");
+    let mut told = None;
+    for _ in 0..200 {
+        let items = timeline.items().await;
+        roots.refresh(&sdk_room, &items, false).await;
+        let root = items.iter().find_map(|i| {
+            i.as_event()
+                .filter(|e| e.event_id().is_some_and(|id| id == "$root:hs.test"))
+        });
+        if let Some(root) = root {
+            told = Some(root.content().thread_summary().is_some());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(told, Some(false), "the SDK knows of no thread");
+    let shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+    let of = |text: &str| {
+        shown
+            .iter()
+            .find(|r| body_of(r) == Some(text))
+            .and_then(|r| r.thread.clone())
+    };
+    let Some(RowThread::Root(summary)) = of("their question") else {
+        panic!("the root shows its thread");
+    };
+    assert_eq!(summary.replies, 2);
+    assert_eq!(summary.latest_sender.as_deref(), Some(OWN));
+    assert_eq!(summary.latest_body.as_deref(), Some("the last word"));
+    assert!(summary.info.expect("its facts").participated);
+    assert_eq!(of("the newest"), None);
+    threads.stop();
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
 /// A poll that roots a thread is a row a module's renderer draws
 /// (`RowContent::Typed`), and it carries its thread summary as a message
 /// root does, so the timeline panel draws its thread part under it.

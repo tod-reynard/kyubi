@@ -127,7 +127,8 @@ pub(crate) fn shrunk(image: RgbaImage, width: u32, height: u32, filter: FilterTy
 /// mean weighed by alpha. The rows and columns past the last whole square
 /// are cut off, fewer than `times` of them. `times` is at least 1, and at
 /// most each side.
-fn averaged(image: &RgbaImage, times: u32) -> RgbaImage {
+#[must_use]
+pub fn averaged(image: &RgbaImage, times: u32) -> RgbaImage {
     let count = u64::from(times) * u64::from(times);
     RgbaImage::from_fn(image.width() / times, image.height() / times, |x, y| {
         let mut sums = [0_u64; 3];
