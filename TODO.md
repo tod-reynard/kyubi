@@ -723,6 +723,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([D520, D521](docs/architecture.md#decision-records)). A thread has
     a receipt of its own to open at. Done when both panels have what
     `view_tests/reading.rs` asks of a room;
+  - what a feature module sends (a poll, for one) does not bring the
+    view to the end, as a message, a picture and a sticker do (D521).
+    Done when it does, asked through one function of the workspace;
   - a line above what came in while the computer slept with the room at
     its end. The rows come in as if they had just been written, and the
     room follows them (D520 waits for the first sync answers only at the
@@ -1291,6 +1294,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role. The independent test caught 32 planted faults of the code
+      (2026-12-23); whether the proof catches each of the specifier's
+      planned mutants has not been run. Done when each is killed or
+      explained.
 
 - [ ] Message text, component 112 (MT-1 to MT-8;
       [verification.md §112](docs/verification.md#112-message-text),

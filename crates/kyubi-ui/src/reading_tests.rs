@@ -847,7 +847,9 @@ impl Reader {
             .map_or(0, |place| place + 1);
         let has_first = match self.line {
             Some(who) => place_of(rows, who).is_none_or(|place| !shown_in(screen, place)),
-            None => self.mark_missing(rows),
+            // Without a receipt there is nowhere to go once the row that
+            // stood for one has gone.
+            None => self.event.is_some() && self.mark_missing(rows),
         };
         Buttons {
             first: self.search.is_none() && !self.been_at_first && has_first,
