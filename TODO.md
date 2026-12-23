@@ -1241,40 +1241,6 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
-- [ ] When a room's send queue takes a message of a broadcast
-      ([D231](docs/architecture.md#decision-records)). *Problem:*
-      `admitted`, `settled`, `standing` and `ended` in
-      `kyubi-matrix::account::broadcast` are synchronous and tested, but
-      they decide over plain data outside the core (D15): whether a
-      queue is refused or started, and what a failed send comes to.
-      *Intended outcome:* they are functions of
-      `kyubi-core::broadcast_queue` (a module of its own, since proofs
-      in `broadcast` are sensitive to additions), specified with "a room
-      gets a message once" and "every send ends in one outcome".
-      *State:* specified, audited, revised and frozen on 2026-12-23
-      ([component 91](docs/verification.md#91-a-broadcasts-message-in-the-send-queue),
-      BQ-1 to BQ-8). *Remains:* the proof, and the shell's change, with
-      what the section asks of it under *When the shell asks* and
-      *Not proved*. In particular the actor's `serve` tells the waits of
-      a broadcast that the account stops, and waits for their answers,
-      before it switches the account's queues off: today a send that
-      fails meanwhile is taken out and its queue started again, against
-      D232. And after missed reports the wait reads the reports still
-      held before it looks at the queue. *Done when:* they are proved,
-      the shell only converts the queue's reports, and a test stops an
-      account with a send in hand and finds the message in its queue and
-      the queue stopped.
-
-- [ ] The test of a broadcast's message in the send queue (BQ-1 to BQ-8,
-      component 91;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read the
-      specification functions of `kyubi-core::broadcast_queue` (D77), in
-      `kyubi-matrix`, written from
-      [D231](docs/architecture.md#decision-records). What it covers is
-      in the row. Done when it fails on the frozen spec's stub bodies
-      and passes on the proved ones.
-
 - [ ] The wrong-account guards' independent test (WA-1 to WA-7,
       component 102;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -10139,6 +10105,36 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       independent test (D77), by neither Verus role, is `kyubi-matrix`'s
       `tests/backup_refetch.rs` (2026-12-23), written from the sentences
       of verification.md §3 and Q308; six planted faults are caught.
+
+- [x] The test of a broadcast's message in the send queue (BQ-1 to BQ-8,
+      component 91;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read
+      `kyubi-core::broadcast_queue` (D77), written from
+      [D231](docs/architecture.md#decision-records) and the prose of
+      section 91. Built 2026-12-23 as
+      `crates/kyubi-matrix/tests/broadcast_queue.rs`: four tables over
+      every small input, and 20,000 random runs from a fixed seed
+      against a simulated queue. What it covers is in the row. Its five
+      tests pass on the proved bodies in about two seconds in a debug
+      build, and each of 24 wrong versions of the functions, three of
+      them answering the same whatever they are asked, made at least one
+      fail. All five fail on the frozen spec's stub bodies. It found two
+      sentences of D231 that say otherwise than the library and the
+      proof ([D234](docs/architecture.md#decision-records)).
+
+- [x] When a room's send queue takes a message of a broadcast
+      ([D231](docs/architecture.md#decision-records)). Done 2026-12-23:
+      whether a queue takes the message, and what each of its reports
+      comes to, is `kyubi-core::broadcast_queue`'s
+      ([component 91](docs/verification.md#91-a-broadcasts-message-in-the-send-queue),
+      BQ-1 to BQ-8, verified); `kyubi-matrix::account::broadcast` waits,
+      converts and calls. Nothing starts a queue again once its account
+      was told to stop (B186 in [bug-ledger.md](docs/bug-ledger.md)).
+      Tested by
+      `actor_timelines::a_stopped_account_keeps_a_broadcasts_message`
+      and `kyubi-matrix`'s `broadcast` tests. The independent property
+      test is the item above.
 
 - [x] An account still starting at exit. Done 2026-12-23
       ([D233](docs/architecture.md#decision-records)): tokio dropped the

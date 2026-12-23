@@ -311,8 +311,15 @@ impl Unsent {
             settled.restart ==> running,
             settled.restart ==> self.spec_why() is NotSent,
     {
-        let _ = (self.why, self.stopped, taken, running);
-        Settled { end: End::StillQueued, restart: false }
+        proof {
+            use_type_invariant(&self);
+        }
+        let end = match taken {
+            Taken::Out => End::Failed(Removed { why: self.why }),
+            Taken::Gone => End::Sent,
+            Taken::Refused => End::StillQueued,
+        };
+        Settled { end, restart: self.stopped && running && matches!(taken, Taken::Out) }
     }
 }
 
@@ -331,6 +338,43 @@ impl Removed {
     {
         self.why
     }
+}
+
+/// What a walk over a queue finds.
+struct Held {
+    /// Whether it holds the message asked about.
+    own: bool,
+    /// Whether it holds that message, and it failed for good.
+    own_failed: bool,
+    /// Whether some message failed for good.
+    some_failed: bool,
+}
+
+/// BQ-1, BQ-3. Walks over what a queue holds, once.
+fn walk(waiting: &[Waiting]) -> (held: Held)
+    ensures
+        held.own == spec_holds_own(waiting@),
+        held.own_failed == spec_own_failed(waiting@),
+        held.some_failed == spec_some_failed(waiting@),
+{
+    let mut held = Held { own: false, own_failed: false, some_failed: false };
+    let mut at: usize = 0;
+    while at < waiting.len()
+        invariant
+            at <= waiting@.len(),
+            held.own <==> exists|i: int| 0 <= i < at && (#[trigger] waiting@[i]).own,
+            held.own_failed <==> exists|i: int|
+                0 <= i < at && (#[trigger] waiting@[i]).own && waiting@[i].failed,
+            held.some_failed <==> exists|i: int| 0 <= i < at && (#[trigger] waiting@[i]).failed,
+        decreases waiting.len() - at,
+    {
+        let message = waiting[at];
+        held.own = held.own || message.own;
+        held.own_failed = held.own_failed || (message.own && message.failed);
+        held.some_failed = held.some_failed || message.failed;
+        at += 1;
+    }
+    held
 }
 
 /// Decides whether a room's queue takes a message of a broadcast, from what it
@@ -356,8 +400,15 @@ pub fn admit(waiting: &[Waiting], enabled: bool, again: bool) -> (admission: Adm
         admission is Take <==> enabled && forall|i: int|
             0 <= i < waiting@.len() ==> !(#[trigger] waiting@[i]).failed,
 {
-    let _ = (waiting, enabled, again);
-    Admission::Refused(Refusal::Stopped)
+    if walk(waiting).some_failed {
+        Admission::Refused(Refusal::HeldUp)
+    } else if enabled {
+        Admission::Take
+    } else if again {
+        Admission::StartAndTake
+    } else {
+        Admission::Refused(Refusal::Stopped)
+    }
 }
 
 /// Decides what follows from one thing the wait for a message met.
@@ -394,11 +445,25 @@ pub fn hear(heard: Heard) -> (step: Step)
         // BQ-4.
         step matches Step::Ended(end) ==> end is Sent || end is Cancelled || end is StillQueued,
         // BQ-5.
-        step matches Step::TakeOut(unsent) ==> (unsent.spec_stopped() <==> heard == (
-        Heard::Failed { own: true, enabled: false })),
+        step matches Step::TakeOut(unsent) ==> (unsent.spec_stopped() <==> heard == (Heard::Failed {
+            own: true,
+            enabled: false,
+        })),
 {
-    let _ = heard;
-    Step::Wait
+    match heard {
+        Heard::Sent { own: true } => Step::Ended(End::Sent),
+        Heard::Cancelled { own: true } => Step::Ended(End::Cancelled),
+        Heard::Failed { own: true, enabled } => Step::TakeOut(
+            Unsent { why: Failure::NotSent, stopped: !enabled },
+        ),
+        Heard::Failed { own: false, .. } => Step::TakeOut(
+            Unsent { why: Failure::HeldUp, stopped: false },
+        ),
+        Heard::Lost => Step::TakeOut(Unsent { why: Failure::Lost, stopped: false }),
+        Heard::Elapsed => Step::TakeOut(Unsent { why: Failure::NoAnswer, stopped: false }),
+        Heard::Stopping => Step::Ended(End::StillQueued),
+        Heard::Sent { own: false } | Heard::Cancelled { own: false } | Heard::Other => Step::Wait,
+    }
 }
 
 /// Decides what follows from what the queue holds, asked after reports were
@@ -433,8 +498,21 @@ pub fn look(waiting: &[Waiting], enabled: bool, pending: bool) -> (step: Step)
         // BQ-5.
         step matches Step::TakeOut(unsent) ==> !unsent.spec_stopped(),
 {
-    let _ = (waiting, enabled, pending);
-    Step::Wait
+    if pending {
+        return Step::Wait;
+    }
+    let held = walk(waiting);
+    if !held.own {
+        Step::Ended(End::Sent)
+    } else if held.own_failed {
+        Step::TakeOut(Unsent { why: Failure::NotSent, stopped: false })
+    } else if held.some_failed {
+        Step::TakeOut(Unsent { why: Failure::HeldUp, stopped: false })
+    } else if enabled {
+        Step::Wait
+    } else {
+        Step::TakeOut(Unsent { why: Failure::Stopped, stopped: false })
+    }
 }
 
 /// BQ-6. What a send meets: something heard, or a look at the queue.
@@ -539,6 +617,36 @@ pub open spec fn spec_moves(before: Place, taken: Taken, after: Place) -> bool {
     }
 }
 
+/// The end that a step gives a send that has none yet.
+spec fn spec_gives(step: Step, taken: Taken) -> Option<End> {
+    match step {
+        Step::Wait => None,
+        Step::Ended(end) => Some(end),
+        Step::TakeOut(unsent) => Some(spec_comes_to(unsent, taken)),
+    }
+}
+
+/// The end of a send that met one thing.
+proof fn lemma_end_of_one(met: Met, taken: Taken)
+    ensures
+        spec_end(seq![met], taken) == spec_gives(spec_met(met), taken),
+{
+    reveal_with_fuel(spec_end, 2);
+}
+
+/// The end of a send that met two things: the first's, or else the second's.
+proof fn lemma_end_of_two(first: Met, second: Met, taken: Taken)
+    ensures
+        spec_end(seq![first, second], taken) == if spec_gives(spec_met(first), taken) is Some {
+            spec_gives(spec_met(first), taken)
+        } else {
+            spec_gives(spec_met(second), taken)
+        },
+{
+    lemma_end_of_one(first, taken);
+    assert(seq![first, second].drop_last() =~= seq![first]);
+}
+
 /// BQ-1, in values.
 pub proof fn lemma_bq1_admission_in_values()
     ensures
@@ -604,6 +712,8 @@ pub proof fn lemma_bq3_a_look_in_values()
             &&& spec_look(seq![failed, own], false, true) == Step::Wait
         }),
 {
+    let own_failed = Waiting { own: true, failed: true };
+    assert(seq![own_failed][0].own);
 }
 
 /// BQ-4, BQ-5. The queue is started again exactly after the message's own
@@ -634,7 +744,13 @@ pub proof fn lemma_bq6_every_send_has_one_end(met: Seq<Met>, more: Seq<Met>, tak
         spec_end(met, taken) is None ==> spec_end(met.push(Met::Heard(Heard::Stopping)), taken)
             == Some(End::StillQueued),
         spec_end(met, taken) is Some ==> spec_end(met + more, taken) == spec_end(met, taken),
+    decreases more.len(),
 {
+    assert(met.push(Met::Heard(Heard::Stopping)).drop_last() =~= met);
+    if more.len() != 0 {
+        lemma_bq6_every_send_has_one_end(met, more.drop_last(), taken);
+        assert((met + more).drop_last() =~= met + more.drop_last());
+    }
 }
 
 /// BQ-6, in values: a message that waits behind another one until it is sent,
@@ -661,6 +777,20 @@ pub proof fn lemma_bq6_sends_in_values()
             &&& spec_end(seq![failed, stopping], Taken::Out)->0 is Failed
         }),
 {
+    let other_sent = Met::Heard(Heard::Sent { own: false });
+    let sent = Met::Heard(Heard::Sent { own: true });
+    let failed = Met::Heard(Heard::Failed { own: true, enabled: false });
+    let over = Met::Heard(Heard::Elapsed);
+    let stopping = Met::Heard(Heard::Stopping);
+    lemma_end_of_one(other_sent, Taken::Out);
+    lemma_end_of_one(failed, Taken::Out);
+    lemma_end_of_one(failed, Taken::Gone);
+    lemma_end_of_one(over, Taken::Gone);
+    lemma_end_of_one(over, Taken::Refused);
+    lemma_end_of_two(other_sent, sent, Taken::Out);
+    lemma_end_of_two(other_sent, stopping, Taken::Out);
+    lemma_end_of_two(stopping, failed, Taken::Out);
+    lemma_end_of_two(failed, stopping, Taken::Out);
 }
 
 /// BQ-7. A room keeps a message once: what the user is told of a send is so.
@@ -687,6 +817,7 @@ pub proof fn lemma_bq7_what_an_end_says_is_so(
             &&& end is Cancelled ==> after is Dropped || after is OnItsWay
         },
 {
+    lemma_end_of_one(met, taken);
 }
 
 /// BQ-7, in values: the model holds what the queue does, so that the lemma
@@ -712,7 +843,10 @@ pub proof fn lemma_bq7_ways_of_a_message_in_values()
             &&& spec_moves(Place::Queued, Taken::Out, Place::OnItsWay)
             &&& spec_moves(Place::Queued, Taken::Out, Place::Dropped)
             &&& spec_end(seq![looked], Taken::Out) is Some
-            &&& spec_end(seq![looked], Taken::Out)->0 is Failed
+            &&& spec_end(
+                seq![looked],
+                Taken::Out,
+            )->0 is Failed
             // Taken back by somebody else, the same.
             &&& spec_true_of(Met::Heard(Heard::Cancelled { own: true }), Place::OnItsWay)
             &&& spec_true_of(
@@ -724,6 +858,13 @@ pub proof fn lemma_bq7_ways_of_a_message_in_values()
             &&& !spec_moves(Place::Sent, Taken::Out, Place::Sent)
         }),
 {
+    let own = Waiting { own: true, failed: false };
+    let looked = Met::Looked { waiting: seq![own], enabled: false, pending: false };
+    let over = Met::Heard(Heard::Elapsed);
+    assert(seq![own][0].own);
+    lemma_end_of_one(looked, Taken::Gone);
+    lemma_end_of_one(looked, Taken::Out);
+    lemma_end_of_one(over, Taken::Gone);
 }
 
 } // verus!

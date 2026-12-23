@@ -6363,6 +6363,31 @@ Reason: a broadcast is watched less closely than one message, so what it
 reports must be final, and nothing it leaves behind may act later on its
 own.
 
+### D234. Which send queue a broadcast is refused by, and what stops one (proposed)
+
+Chosen on 2026-12-23. It corrects two sentences of
+[D231](#decision-records), whose other text stands, to what matrix-sdk
+0.20.1 does and `kyubi-core::broadcast_queue` was proved for
+([component 91](verification.md#91-a-broadcasts-message-in-the-send-queue)).
+
+- **What stops a queue.** D231 says that matrix-sdk stops a room's queue
+  when a send fails for good. It is the other way round: a failure that
+  may pass stops the queue. A message that failed for good is marked in
+  the store, and holds up what is behind it while the queue runs on.
+- **Which queue is refused.** D231 refuses a queue that holds other
+  unsent messages, and lets the user's retry start it. A queue is
+  refused when it is stopped, which a retry starts, or when a message in
+  it failed for good, which a retry cannot help: the user sends or drops
+  that message first. Messages that only wait refuse nothing.
+- **Known limit.** A message the user drops in the room's timeline just
+  as its broadcast's wait ends for another reason is reported as sent,
+  since the queue only says that it is no longer there. The room lacks a
+  message the user dropped, and never has one twice.
+
+Reason: the two sentences were written before the library's source was
+read for the proof. Following them would refuse a broadcast to every
+room with a message on its way.
+
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
 Chosen on 2026-12-22 for the profile switcher (D134;

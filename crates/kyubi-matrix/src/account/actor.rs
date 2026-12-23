@@ -22,6 +22,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
@@ -144,8 +145,7 @@ pub(super) mod sync;
 
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
-pub use halt::Halt;
-pub(in crate::account) use halt::Halts;
+pub use halt::{Halt, Halts};
 pub use kyubi_core::sync_restart::RestartBounds;
 use resend::Resend;
 use restart::{Restart, SyncSignal};
@@ -1833,7 +1833,7 @@ pub async fn start_prepared(
         failures: HashMap::new(),
         made: HashSet::new(),
     };
-    tasks.push(tokio::spawn(watch.run().instrument(span.clone())));
+    let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
     // requests between devices, and in-room requests from other users.
@@ -2044,6 +2044,8 @@ pub async fn start_prepared(
             timelines: HashMap::new(),
             closed: HashMap::new(),
             tasks,
+            held_watch,
+            broadcast_waits: Vec::new(),
             session_task,
             state,
             restart: Restart::new(options.restart_bounds, signals_rx),
@@ -2150,6 +2152,12 @@ struct Actor {
     /// keys with, so its rows never take the keys of the rows it had.
     closed: HashMap<RoomKey, u64>,
     tasks: Vec<JoinHandle<()>>,
+    /// What follows the send queue (`held::Watch`). It may switch a room's
+    /// queue on.
+    held_watch: JoinHandle<()>,
+    /// The waits for the messages of broadcasts. Each may switch its room's
+    /// queue on.
+    broadcast_waits: Vec<JoinHandle<()>>,
     /// The task that follows the client's session changes: it writes
     /// refreshed tokens and reports rejected ones.
     session_task: SessionTask,
@@ -3148,6 +3156,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
     }
 }
 
+/// How long a stopping actor lets the waits of broadcasts finish.
+const STOP_WAITS: Duration = Duration::from_millis(250);
+
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
 /// wait, but for the drafts given before the stop; then ends everything the
@@ -3177,10 +3188,12 @@ async fn serve(mut actor: Actor) {
             None => break,
         }
     }
-    actor.drafts.finish().await;
+    // An actor whose handles are gone counts as told to stop too.
+    actor.halts.own.give();
     // What the send queue keeps stays in the store, and a room's sending
     // task takes no further request.
-    actor.client.send_queue().set_enabled(false).await;
+    actor.switch_queues_off().await;
+    actor.drafts.finish().await;
     actor.hierarchies.close_all();
     actor.threads.stop();
     actor.polls.stop();
@@ -3249,7 +3262,7 @@ const WHOLE_LIST: usize = usize::MAX;
 /// How long the server may take over a sign-out: an OAuth server is asked
 /// without the SDK's own limits, and the actor serves nothing else
 /// meanwhile.
-const SIGN_OUT_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+const SIGN_OUT_LIMIT: Duration = Duration::from_secs(60);
 
 /// Logs a failed send by its reason, never its cause, and passes the
 /// result on.
@@ -4324,19 +4337,46 @@ impl Actor {
                     .queue_broadcast(send_as, room, thread, &body, file, again)
                     .await
                 {
-                    Ok(queued) => self.tasks.push(tokio::spawn(
-                        async move {
-                            let _answered = done.send(queued.outcome(wait).await);
-                            drop(busy);
-                        }
-                        .in_current_span(),
-                    )),
+                    Ok(queued) => {
+                        let stop = self.halts.clone();
+                        self.broadcast_waits.retain(|task| !task.is_finished());
+                        self.broadcast_waits.push(tokio::spawn(
+                            async move {
+                                let _answered = done.send(queued.outcome(wait, &stop).await);
+                                drop(busy);
+                            }
+                            .in_current_span(),
+                        ));
+                    }
                     Err(e) => {
                         let _answered = done.send(Err(e));
                     }
                 }
             }
         }
+    }
+
+    /// Switches the account's send queues off, once it was told to stop, and
+    /// ends the tasks that may switch one on. The waits of broadcasts have
+    /// heard the signal, so none takes the switch for a failure, and none
+    /// starts a queue: they answer that their messages may still go. One
+    /// that is taking its message out gets [`STOP_WAITS`] for it, since the
+    /// SDK may hold its queue for as long as a request lasts; past that its
+    /// caller hears nothing, which it takes as the same answer.
+    async fn switch_queues_off(&mut self) {
+        self.held_watch.abort();
+        let _ended = (&mut self.held_watch).await;
+        self.client.send_queue().set_enabled(false).await;
+        let end = tokio::time::Instant::now() + STOP_WAITS;
+        for mut wait in self.broadcast_waits.drain(..) {
+            if tokio::time::timeout_at(end, &mut wait).await.is_err() {
+                wait.abort();
+                let _ended = wait.await;
+            }
+        }
+        // For a wait that had found the account running just before the
+        // signal, and started its queue just after the switch.
+        self.client.send_queue().set_enabled(false).await;
     }
 
     /// Queues one message of a broadcast under the send-as check, as the
