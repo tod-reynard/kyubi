@@ -765,7 +765,13 @@ fn a_word_lists_only_the_commands_that_have_it(cx: &mut TestAppContext) {
     let (workspace, _, cx) = window_at(From::Message, cx);
     assert_eq!(
         titles(&workspace, "logs", cx),
-        ["Open the log", "Open accounts", "Add an account"]
+        [
+            "Open the log",
+            "Show or hide the log",
+            "Hide the log button in the status bar",
+            "Open accounts",
+            "Add an account"
+        ]
     );
     // Not each command whose action is `workspace::`.
     let found = titles(&workspace, "space", cx);
