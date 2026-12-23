@@ -13,7 +13,9 @@
 //! handed out, and says what to do: hand a read permit or a typing permit
 //! to the actor of the account it names, which takes it by value
 //! (`kyubi_matrix::account::receipts`), or tell an account's actor to end
-//! its typing notice. This file decides nothing (D15). Only a timeline or a
+//! its typing notice. Each names the account by its `acct-id` too, read from
+//! the account's own handle, and the actor takes only what names itself
+//! (SA-16, SA-17). This file decides nothing (D15). Only a timeline or a
 //! thread panel has a context of one account and one room; every other
 //! panel reports none, so it sends nothing. A preview without focus is
 //! never asked about, as no unfocused panel is; one with focus is a panel
@@ -39,8 +41,9 @@ use std::collections::HashMap;
 
 use gpui::{Context, Entity, Focusable as _, Subscription, Window};
 use gpui_base::input::{InputEvent, TextareaState};
+use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
-use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch};
+use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch, TypingStop};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::RowKey;
@@ -129,8 +132,10 @@ impl Workspace {
             _ => return None,
         };
         let raw = u32::try_from(account.checked_add(1)?).ok()?;
+        let acct = self.accounts.get(account)?.handle.acct();
         let context = PanelContext {
             account: AcctRef::new(raw),
+            acct: AcctId::new(acct.as_u128()),
             room: room.0,
             thread: thread.map(|t| t.0),
         };
@@ -186,6 +191,12 @@ impl Workspace {
         );
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
+        // Before the receipt goes out, which moves on.
+        let reading = facts
+            .panel
+            .filter(|_| facts.window_active)
+            .map(|context| (context, newest.is_some()));
+        self.follow_reading(reading, cx);
         // Which permits go out, and which typing notice ends first, is the
         // core's (SA-13, SA-14).
         let asks = self.receipts.watch.step(facts, newest, draft_changed);
@@ -194,8 +205,8 @@ impl Workspace {
         {
             self.receipts.watch.read_not_taken();
         }
-        if let Some(account) = asks.stop_typing {
-            self.stop_typing(account);
+        if let Some(stop) = asks.stop_typing {
+            self.stop_typing(stop);
         }
         if let Some(permit) = asks.typing
             && !self.send_permit(permit)
@@ -216,12 +227,13 @@ impl Workspace {
             .is_ok()
     }
 
-    /// Tells `account`'s actor to end the typing notice it started.
-    fn stop_typing(&self, account: AcctRef) {
-        if let Some(model) = index_of(account).and_then(|a| self.accounts.get(a)) {
+    /// Hands the end of a typing notice to the actor of the account it
+    /// names.
+    fn stop_typing(&self, stop: TypingStop) {
+        if let Some(model) = index_of(stop.account()).and_then(|a| self.accounts.get(a)) {
             let _sent = model
                 .handle
-                .command(Command::Receipts(ReceiptCommand::StopTyping));
+                .command(Command::Receipts(ReceiptCommand::StopTyping(stop)));
         }
     }
 
@@ -284,13 +296,14 @@ impl ReceiptsUi {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_core::send::{ReceiptKind, receipt_permit};
+    use kyubi_core::send::{ReceiptKind, receipt_check, receipt_permit};
 
     use super::*;
 
     fn context(account: u32, room: u64, thread: Option<u64>) -> PanelContext {
         PanelContext {
             account: AcctRef::new(account),
+            acct: AcctId::new(u128::from(account) + 0xa0),
             room,
             thread,
         }
@@ -303,6 +316,11 @@ mod tests {
             newest: None,
             at_tail: true,
         }
+    }
+
+    /// The account whose typing notice `stop` ends, by its index.
+    fn ended(stop: Option<TypingStop>) -> Option<usize> {
+        stop.and_then(|stop| index_of(stop.account()))
     }
 
     fn typing(context: PanelContext, draft: bool, active: bool) -> FocusFacts {
@@ -367,7 +385,7 @@ mod tests {
         // The draft is emptied: no permit, so the notice ends, once.
         let emptied = watch.step(typing(timeline, false, true), Some(1), true);
         assert!(emptied.typing.is_none());
-        assert_eq!(emptied.stop_typing.and_then(index_of), Some(0));
+        assert_eq!(ended(emptied.stop_typing), Some(0));
         assert!(
             watch
                 .step(typing(timeline, false, true), Some(1), false)
@@ -383,7 +401,7 @@ mod tests {
                 .is_some()
         );
         let moved = watch.step(typing(elsewhere, true, true), Some(1), false);
-        assert_eq!(moved.stop_typing.and_then(index_of), Some(0));
+        assert_eq!(ended(moved.stop_typing), Some(0));
         assert!(moved.typing.is_none());
         let there = watch.step(typing(elsewhere, true, true), Some(1), true);
         assert_eq!(there.typing.as_ref().map(account_of), Some(Some(1)));
@@ -436,8 +454,9 @@ mod tests {
         let in_thread = facts(Some(&focused(thread)), true, false, true);
         assert!(receipt_permit(in_thread, timeline, ReceiptKind::Read).is_none());
         let permit = receipt_permit(in_thread, thread, ReceiptKind::Read).expect("a permit");
-        assert_eq!(permit.thread(), Some(3));
         assert_eq!(account_of(&permit), Some(0));
+        let own = receipt_check(permit, thread.acct).expect("its own account");
+        assert_eq!(own.thread(), Some(3));
         assert!(receipt_permit(in_thread, thread, ReceiptKind::Typing).is_none());
     }
 }

@@ -27,6 +27,7 @@ use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     Divider, FileKind, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool,
     SendState, TimelineRow,
@@ -43,7 +44,8 @@ use super::navigator_view::{id_tip, id_wrap};
 use super::row_actions::PointedAt;
 use super::row_readers::{self, Group};
 use super::{
-    DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark, who_reacted,
+    DrawnRows, Workspace, labels, row_actions, row_notes, send_as, thread_rows, trust_mark,
+    who_reacted,
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
@@ -54,6 +56,7 @@ use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::list_scroll_bar;
 use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
+use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
@@ -79,7 +82,8 @@ const ROW_GAP: f32 = 3.;
 /// and its bottom on the first body line's.
 pub(super) const SENDER_AVATAR: f32 = head_line::LINE + ROW_GAP + TEXT * BODY_LINE;
 /// The width below which a selected message's buttons are icons alone.
-const ROW_BUTTONS: gpui::Rems = scaled(420.);
+/// The row's marks beside them included.
+const ROW_BUTTONS: gpui::Rems = scaled(500.);
 /// The action that opens a room's thread list, which the threads module
 /// registers.
 const OPEN_THREADS: &str = "threads::OpenList";
@@ -239,9 +243,13 @@ impl Workspace {
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).
         let modules = row_actions::modules_or_none(cx);
-        let setting = self
-            .features
-            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let setting = self.features.unsupported_events(
+            account,
+            room,
+            LookupFor::Room,
+            &model.acct.to_string(),
+            cx,
+        );
         // The list holds one item for each row of the mirror, drawn or not
         // (verification.md §36, reading 1), and draws each by its place.
         // The rows' places among those drawn, for the feed's set positions,
@@ -550,6 +558,22 @@ impl Workspace {
                     .gap(scaled(3.))
                     .children(keep)
                     .children(joined.then(|| self.threads_button(p, account)).flatten())
+                    .children(joined.then(|| {
+                        button(
+                            "search",
+                            Icon::Search,
+                            "Search messages",
+                            false,
+                            Box::new(super::search::actions::InRoom),
+                        )
+                    }))
+                    .child(button(
+                        "info",
+                        Icon::Info,
+                        "Room info",
+                        false,
+                        Box::new(super::room_info::actions::Open),
+                    ))
                     .children(joined.then(|| {
                         button(
                             "members",
@@ -1192,10 +1216,6 @@ impl Workspace {
         below.extend(self.render_row_thread(p, r));
         below.extend(self.render_reactions(p, r));
         self.row_frame(frame, below)
-            .when(
-                selected,
-                gpui::StatefulInteractiveElement::aria_active_descendant,
-            )
             .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
             .map(|d| {
                 let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
@@ -1435,7 +1455,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap_x(scaled(8.))
+                    .gap_x(scaled(MARK_GAP))
                     .debug_selector(|| format!("row-{p}-{key}-marks"))
                     // D138: the row's notes as icons, and the time last, so
                     // every row's time ends at the head's right edge.
@@ -1481,7 +1501,7 @@ impl Workspace {
             .id(SharedString::from(format!("{id}-{key}")))
             .role(role)
             .aria_label(label)
-            .aria_selected(selected)
+            .keys_on(selected)
             .when_some(at, |d, (at, of)| {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
@@ -1690,8 +1710,9 @@ impl Workspace {
     }
 
     /// What can be done with a message, selected or pointed at. The buttons
-    /// float over the row's top right corner, so neither changes the row's
-    /// height. Where they are `named` each has its key and its name; in a
+    /// float over the row's head, before its notes and its time, which they
+    /// neither cover nor take the pointer from (B216), so neither changes
+    /// the row's height. Where they are `named` each has its key and its name; in a
     /// narrow panel, and otherwise, they are icons alone.
     fn render_row_buttons(
         &self,
@@ -1708,35 +1729,48 @@ impl Workspace {
         let narrow = self.row_buttons(p, account, r, false);
         let back = t.overlay;
         let edge = t.divider;
+        // As wide as the marks the head draws there, and drawn nowhere.
+        let marks = row_notes::marks_apart(
+            self.row_notes(Reader::Eye, r).len(),
+            r.time.and_then(labels::clock),
+        );
         container_query(move |size, window, _| {
             let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
                 narrow
             } else {
                 wide
             };
-            div().w_full().flex().flex_row().justify_end().child(
-                div()
-                    .id(SharedString::from(format!("row-buttons-{p}-{row}")))
-                    .debug_selector(|| format!("row-buttons-{p}-{row}"))
-                    .occlude()
-                    .on_hover(pointed)
-                    .flex()
-                    .flex_row()
-                    .p(scaled(1.))
-                    .rounded(RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(edge)
-                    .bg(back)
-                    .relative()
-                    .child(crate::paint::overlay_mark())
-                    .children(buttons),
-            )
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(scaled(MARK_GAP))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("row-buttons-{p}-{row}")))
+                        .debug_selector(|| format!("row-buttons-{p}-{row}"))
+                        .occlude()
+                        .on_hover(pointed)
+                        .flex()
+                        .flex_row()
+                        .p(scaled(1.))
+                        .rounded(RADIUS_CONTROL)
+                        .border_1()
+                        .border_color(edge)
+                        .bg(back)
+                        .relative()
+                        .child(crate::paint::overlay_mark())
+                        .children(buttons),
+                )
+                .child(marks)
         })
         .absolute()
-        // Beside the sender's name, clear of the message's first line.
-        .top(scaled(1.))
+        // On the line of the sender's name, clear of the message's first
+        // line. Its right edge is the head's.
+        .top(scaled(5.))
         .left(scaled(16.))
-        .right(scaled(16.))
+        .right(scaled(20.))
         .w_auto()
         .h(scaled(26.))
         .into_any_element()

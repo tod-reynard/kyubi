@@ -16,8 +16,10 @@ use gpui::{
 };
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{OpenKind, Region, Visibility};
+use kyubi_core::quiet::{PushRule, RoomPush};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -80,6 +82,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::SelectPrev", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
+    ("quiet_dialog::SelectNext", &[]),
+    ("quiet_dialog::SelectPrev", &[]),
+    ("quiet_dialog::Confirm", &[]),
+    ("quiet_dialog::Close", &[]),
     ("palette::Open", &[]),
     ("switcher::OpenTab", &[]),
     ("switcher::OpenRight", &[]),
@@ -101,14 +107,26 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("navigator::Expand", &[]),
     ("navigator::Collapse", &[]),
     ("navigator::ClearFilter", &[]),
+    ("search::SelectNext", &[]),
+    ("search::SelectPrev", &[]),
+    ("search::ClearField", &[]),
+    ("search::LeaveField", &[]),
     ("timeline::SelectNextRow", &[]),
     ("timeline::SelectPrevRow", &[]),
+    ("timeline::HalfPageDown", &[]),
+    ("timeline::HalfPageUp", &[]),
+    ("timeline::PageDown", &[]),
+    ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
     ("event::SelectNextRow", &[]),
     ("event::SelectPrevRow", &[]),
     ("event::SelectOldestRow", &[]),
     ("event::SelectNewestRow", &[]),
+    ("event::HalfPageDown", &[]),
+    ("event::HalfPageUp", &[]),
+    ("event::PageDown", &[]),
+    ("event::PageUp", &[]),
     ("media_viewer::Previous", &[]),
     ("media_viewer::Next", &[]),
     ("media_viewer::ZoomIn", &[]),
@@ -350,7 +368,8 @@ enum From {
     Dock,
 }
 
-/// An account actor that only counts what it is asked.
+/// An account actor that counts what it is asked, and answers only what
+/// notifies.
 struct Counting {
     acct: AcctId,
     asked: Arc<AtomicUsize>,
@@ -361,8 +380,25 @@ impl AccountHandle for Counting {
         self.acct
     }
 
-    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        // "Does this notify?" opens nothing before it is answered.
+        match command {
+            Command::Quiet(QuietCommand::Message { done, .. }) => {
+                let _answered = done.send(Some(MessageNotifies {
+                    event: None,
+                    own: false,
+                    rule: PushRule::Notifies,
+                }));
+            }
+            Command::Quiet(QuietCommand::Room { done, .. }) => {
+                let _answered = done.send(Some(RoomNotifies {
+                    push: RoomPush::Every,
+                    settings: None,
+                }));
+            }
+            _ => {}
+        }
         Ok(())
     }
 

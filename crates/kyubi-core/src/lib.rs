@@ -54,7 +54,11 @@
 //! what an add that is not kept undoes and leaves on the server, whether a user
 //! has an account here already, what becomes of the page of a login through the
 //! browser, and what is warned of about a proxy's address ([`add_account`]).
-//! For received files: what opening a message does, whether the media viewer
+//! For what an account's send queue kept: when it is tried again
+//! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
+//! the notification decision would show, what the account's push rules mean,
+//! and why a message or a room does or does not notify ([`quiet`]). For
+//! received files: what opening a message does, whether the media viewer
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
 //! For a room an account is invited to, has joined or has asked to join: what
 //! it may do about it, which way it is left, and what leaving it warns of
@@ -143,6 +147,8 @@ pub mod logs;
 
 pub mod members;
 
+pub mod message_search;
+
 pub mod membership;
 
 pub mod navigator;
@@ -156,6 +162,8 @@ pub mod palette;
 pub mod pins;
 
 pub mod poll;
+
+pub mod quiet;
 
 pub mod readers;
 
@@ -176,6 +184,8 @@ pub mod room_order;
 pub mod room_tree;
 
 pub mod send;
+
+pub mod send_queue;
 
 pub mod settings_search;
 

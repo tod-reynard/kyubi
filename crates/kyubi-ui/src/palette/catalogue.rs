@@ -24,6 +24,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
+use crate::workspace::quiet_actions::{Mute, Unmute, Why};
 
 /// An entry made from what the workspace offers: the action with its
 /// arguments, and its title.
@@ -65,6 +66,7 @@ const NAVIGATOR: &str = "Navigator";
 const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
+const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
 
@@ -78,6 +80,8 @@ const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
+const IN_SEARCH: &str = "MessageSearch";
+const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_SETTINGS: &str = "SettingsEditor";
 const IN_VERIFICATION: &str = "Verification";
 
@@ -178,6 +182,9 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
     each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
+    each(ROOM, ANYWHERE, "notifications::Mute", mute),
+    each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
+    each(ROOM, ANYWHERE, "notifications::Why", why),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     found_by(
         APP,
@@ -330,6 +337,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
+        IN_TIMELINE,
+        "timeline::GoToUnread",
+        "Go to the first unread message",
+    ),
+    one(
+        ROOM,
         "Timeline || MembersSidebar",
         "timeline::ToggleMembers",
         "Show or hide the member list",
@@ -410,12 +423,69 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::GoToPinned",
         "Go to the selected pinned message",
     ),
+    one(
+        ROOM,
+        ANYWHERE,
+        "search::InRoom",
+        "Search the messages of this room",
+    ),
+    one(ROOM, ANYWHERE, "room_info::Open", "Show room info"),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
+        "room_info::CopyAddress",
+        "Copy the room's address",
+    ),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
+        "room_info::CopyId",
+        "Copy the room's ID",
+    ),
     each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
     one(
         MESSAGE,
         "Timeline && confirming",
         "pooled_row::OpenInDecrypter",
         "Open the room as the account that decrypted the message",
+    ),
+    // The search.
+    one(
+        SEARCH,
+        ANYWHERE,
+        "search::InAccount",
+        "Search the messages of every room",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::Open",
+        "Go to the selected message",
+    ),
+    one(SEARCH, IN_SEARCH, "search::FocusField", "Type a new search"),
+    one(
+        SEARCH,
+        "MessageSearch || (SearchField > Input)",
+        "search::ToggleScope",
+        "Search every room, or only this one",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::LoadOlder",
+        "Load older messages and search them",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::SelectFirst",
+        "Select the newest message found",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::SelectLast",
+        "Select the oldest message shown",
     ),
     // The member list.
     one(
@@ -892,6 +962,47 @@ fn do_not_disturb(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(minutes, title)| filled(DoNotDisturb { minutes }, title))
     .collect()
+}
+
+fn mute(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Mute::default(), "Mute this room for a while"));
+    let unmuted = |account: &usize| !offer.muted_accounts.contains(account);
+    let accounts = offer.accounts.iter().filter(|(a, _)| unmuted(a));
+    room.into_iter()
+        .chain(accounts.map(|(account, name)| {
+            let mute = Mute {
+                account: Some(*account),
+                length: None,
+            };
+            naming(mute, "Mute for a while all of", name)
+        }))
+        .collect()
+}
+
+fn unmute(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .muted
+        .then(|| filled(Unmute::default(), "Take the mute off this room"));
+    let muted = |account: &usize| offer.muted_accounts.contains(account);
+    let accounts = offer.accounts.iter().filter(|(a, _)| muted(a));
+    room.into_iter()
+        .chain(accounts.map(|(account, name)| {
+            let account = Some(*account);
+            naming(Unmute { account }, "Take the mute off", name)
+        }))
+        .collect()
+}
+
+fn why(offer: &Offer) -> Vec<Filled> {
+    let message = offer
+        .message
+        .then(|| filled(Why::default(), "Did this message notify, and why?"));
+    let room = offer
+        .mutable
+        .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
+    message.into_iter().chain(room).collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

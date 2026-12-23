@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-25. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-26. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -55,7 +55,7 @@ mod report;
 
 pub use report::{
     AccountNames, AsRead, FlaggedAs, ListState, NamesModel, NotifyReads, NotifySession, Passed,
-    Posted, Read, RoomEncryption, START_ALLOWANCE_MS, SessionStep, TitleReader,
+    Posted, Read, RoomEncryption, START_ALLOWANCE_MS, SessionStep, TitleReader, body_as_markup,
     counts_as_encrypted, muted_as_read, muted_for_badge, posted_text, settings_as_read,
     thread_rules_apply,
 };
@@ -1437,6 +1437,35 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
             && !s.from_own_accounts),
         spec_silence(ev, s, own) matches Some(reason) ==> spec_notify(ev, s, own, already)
             == AnswerModel::Silent(reason),
+{
+}
+
+/// NT-1, NT-4. An event the push rules let through, which is no thread
+/// reply, not one of an own account that is held back, and named by no
+/// notification shown, is silent for the first of the settings that silences
+/// it, and is shown as a new notification when none does. Component 101
+/// rests on it (QT-9).
+pub proof fn lemma_nt1_an_event_that_is_no_exception(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    requires
+        ev.push_notify,
+        ev.thread is None,
+        !own.contains(ev.sender) || s.from_own_accounts,
+        forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
+    ensures
+        spec_notify(ev, s, own, already) == if !s.enabled {
+            AnswerModel::Silent(Silence::Disabled)
+        } else if s.muted {
+            AnswerModel::Silent(Silence::Muted)
+        } else if s.do_not_disturb {
+            AnswerModel::Silent(Silence::DoNotDisturb)
+        } else {
+            AnswerModel::Show(spec_notification(ev, s, already))
+        },
 {
 }
 

@@ -3,20 +3,29 @@
 //! A device name the user typed: whether it is sent.
 //!
 //! Component 5 of [verification.md](../../../../docs/verification.md),
-//! properties DN-9 to DN-13. A device display name is public, as the spec
-//! warns
+//! properties DN-9 to DN-13 and DN-17, and DN-14 to DN-16 in the submodule `dialog`. A
+//! device display name is public, as the spec warns
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#user-agent-and-device-display-names)).
 //! Kyubi sends none by default, and "never sends an empty name, which would
-//! itself be distinctive" (D23). A name the user types in the rename
-//! dialog is sent only with a [`NamePermit`], which [`typed_permit`] issues
-//! for the name as typed, changed in nothing.
+//! itself be distinctive" (D23). A name goes out only with a [`NamePermit`],
+//! which holds the name as typed, changed in nothing.
 //!
-//! The rule, the first that fits: an empty name is refused; a name of more
+//! Two tokens stand between the field and the permit. The rename dialog
+//! ([`NameDialog`]) makes a [`NameAsk`] when the user submits a name, and
+//! only once the user went on past the warning that device names are public.
+//! [`typed_permit`] takes the ask, and answers the permit or why there is
+//! none; for a name an entry of the avoid list flags, the answer holds a
+//! [`NameFlag`]. The dialog takes the flag back, and only then can the user
+//! send that very name anyway. None of the three can be made elsewhere or
+//! copied, so a permit says that the warning was passed, and a permit for a
+//! flagged name that the dialog had shown the flag of this very text.
+//!
+//! The rule, the first that fits: an ask made in another account's dialog is
+//! refused; an empty name is refused; a name of more
 //! than [`TYPED_NAME_MAX`] bytes is refused; a name that holds white space
 //! and nothing else is refused; a name [`super::check_typed`] flags is
-//! refused unless the user confirmed sending that very name; every other
-//! name gets the permit. No confirmation sends a name of the first three
-//! kinds.
+//! refused unless the ask says that the user confirmed it; every other name
+//! gets the permit. No confirmation sends a name of the first three kinds.
 //!
 //! White space is Unicode's `White_Space` property, 25 characters in
 //! Unicode 18.0 (`PropList.txt`), which is what `char::is_whitespace`
@@ -25,8 +34,12 @@
 use super::{Verdict, check_typed};
 #[cfg(verus_only)]
 use super::{lemma_text_and_bytes_are_empty_together, spec_flags, spec_texts};
-use crate::registry::same_text;
+use crate::key_pool::AcctId;
 use vstd::prelude::*;
+
+mod dialog;
+
+pub use dialog::{DialogEvent, DialogModel, DialogStage, NameDialog, StageModel};
 
 verus! {
 
@@ -66,13 +79,6 @@ pub closed spec fn spec_flagged(name: Seq<char>, avoid: Seq<Seq<char>>) -> bool 
     exists|k: int| spec_flags(name, avoid, k)
 }
 
-/// DN-12. Whether the user's confirmation is for this very name: there is
-/// one, and the name it was given for is this name, character for
-/// character.
-pub closed spec fn spec_confirms(confirmed: Option<&str>, name: Seq<char>) -> bool {
-    confirmed matches Some(asked) && asked@ == name
-}
-
 /// DN-9 to DN-12. Whether a typed name is sent: it is not empty, not too
 /// long, not blank, and not flagged unless it was confirmed.
 pub closed spec fn spec_sent(name: Seq<char>, avoid: Seq<Seq<char>>, confirmed: bool) -> bool {
@@ -82,28 +88,114 @@ pub closed spec fn spec_sent(name: Seq<char>, avoid: Seq<Seq<char>>, confirmed: 
     &&& (spec_flagged(name, avoid) ==> confirmed)
 }
 
+/// A [`NameAsk`] as the specification reads it.
+pub ghost struct AskModel {
+    /// The account whose dialog the name was submitted in.
+    pub acct: AcctId,
+    /// The name, as typed.
+    pub name: Seq<char>,
+    /// Whether the user chose to send this very name after the dialog
+    /// showed that it was flagged.
+    pub confirmed: bool,
+}
+
+/// A [`NameFlag`] as the specification reads it.
+pub ghost struct FlagModel {
+    /// The account of the ask that was answered.
+    pub acct: AcctId,
+    /// The name that was flagged.
+    pub name: Seq<char>,
+    /// The position in the avoid list of the first entry that flags it.
+    pub entry: usize,
+}
+
+/// A name the user submitted in the rename dialog, to be asked about once.
+/// Only [`NameDialog::ask`] makes one, past the dialog's warning (DN-14), and
+/// it cannot be copied. That it was confirmed says that the dialog had shown
+/// a [`NameFlag`] of this very name (DN-15).
+pub struct NameAsk {
+    acct: AcctId,
+    name: String,
+    confirmed: bool,
+}
+
+impl View for NameAsk {
+    type V = AskModel;
+
+    closed spec fn view(&self) -> AskModel {
+        AskModel { acct: self.acct, name: self.name@, confirmed: self.confirmed }
+    }
+}
+
+impl NameAsk {
+    /// The name asked about, as typed.
+    pub fn name(&self) -> (name: &str)
+        ensures
+            name@ == self@.name,
+    {
+        self.name.as_str()
+    }
+
+    /// Whether the user confirmed this very name after it was flagged.
+    pub fn confirmed(&self) -> (confirmed: bool)
+        ensures
+            confirmed == self@.confirmed,
+    {
+        self.confirmed
+    }
+}
+
+/// The finding that an entry of the avoid list occurs in a name. Only
+/// [`typed_permit`] makes one, for the ask it was given, and it cannot be
+/// copied. The dialog that asked takes it back ([`NameDialog::flagged`]).
+pub struct NameFlag {
+    acct: AcctId,
+    name: String,
+    entry: usize,
+}
+
+impl View for NameFlag {
+    type V = FlagModel;
+
+    closed spec fn view(&self) -> FlagModel {
+        FlagModel { acct: self.acct, name: self.name@, entry: self.entry }
+    }
+}
+
+impl NameFlag {
+    /// The position in the avoid list of the first entry the name holds,
+    /// from which the shell tells the user what it is.
+    pub fn entry(&self) -> (entry: usize)
+        ensures
+            entry == self@.entry,
+    {
+        self.entry
+    }
+}
+
 /// Why a typed device name is not sent.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NameRefusal {
+    /// The ask was made in the dialog of another account.
+    OtherAccount,
     /// The name is empty.
     Empty,
     /// The name is longer than [`TYPED_NAME_MAX`] bytes.
     TooLong,
     /// The name holds white space and nothing else.
     Blank,
-    /// The entry at this position of the avoid list occurs in the name, no
-    /// earlier one does, and the user has not confirmed sending this name.
-    Flagged(usize),
+    /// An entry of the avoid list occurs in the name, and the user has not
+    /// confirmed sending it. The flag says which entry, the first that does.
+    Flagged(NameFlag),
 }
 
 /// The permission to send a typed device name. Only [`typed_permit`] makes
 /// one, and it cannot be copied. It holds the name as the user typed it,
 /// which is what is then sent.
-pub struct NamePermit<'a> {
-    name: &'a str,
+pub struct NamePermit {
+    name: String,
 }
 
-impl<'a> NamePermit<'a> {
+impl NamePermit {
     /// The name the permit is for, as a spec value.
     pub closed spec fn spec_name(&self) -> Seq<char> {
         self.name@
@@ -111,70 +203,89 @@ impl<'a> NamePermit<'a> {
 
     /// The name the permit is for: the name [`typed_permit`] was asked
     /// about, character for character.
-    pub fn name(&self) -> (name: &'a str)
+    pub fn name(&self) -> (name: &str)
         ensures
             name@ == self.spec_name(),
     {
-        self.name
+        self.name.as_str()
     }
 }
 
-/// Decides whether a device name the user typed is sent. `name` is the text
-/// of the rename dialog as typed; `avoid` is [`super::check_typed`]'s list;
-/// `confirmed` is the name the user chose to send although it was flagged,
-/// `None` when there is no such choice.
+/// Decides whether a device name the user typed is sent. `ask` holds the
+/// text of the rename dialog as typed, and whether the user chose to send it
+/// although the dialog had shown it flagged; `actor` is the account that
+/// would send it, and `avoid` is [`super::check_typed`]'s list for it.
+/// The ask is used up.
 ///
+/// - DN-17: an ask made in the dialog of another account is refused,
+///   whatever the name.
 /// - DN-9: the empty name is refused, confirmed or not.
 /// - DN-11: a name of more than 64 bytes of UTF-8 is refused, confirmed or
 ///   not.
 /// - DN-10: a name that holds white space and nothing else is refused,
 ///   confirmed or not.
 /// - DN-12: a name an entry of `avoid` flags is refused with the position
-///   of the first such entry, unless `confirmed` is that very name.
+///   of the first such entry, unless the user confirmed that very name.
 /// - DN-13: every other name gets the permit, which holds the name as
 ///   typed. No precondition, no panic.
 ///
 /// # Errors
 ///
 /// The [`NameRefusal`] that says why the name is not sent, the first of
-/// `Empty`, `TooLong`, `Blank` and `Flagged` that applies.
-pub fn typed_permit<'a>(name: &'a str, avoid: &[String], confirmed: Option<&str>) -> (answer:
-    Result<NamePermit<'a>, NameRefusal>)
+/// `OtherAccount`, `Empty`, `TooLong`, `Blank` and `Flagged` that applies.
+pub fn typed_permit(ask: NameAsk, actor: AcctId, avoid: &[String]) -> (answer: Result<
+    NamePermit,
+    NameRefusal,
+>)
     ensures
-// DN-9. The empty name is never sent.
+// DN-17. What one account's dialog asked, no other account sends.
 
-        (answer matches Err(NameRefusal::Empty)) <==> name@.len() == 0,
+        (answer matches Err(NameRefusal::OtherAccount)) <==> ask@.acct != actor,
+        // DN-9. The empty name is never sent.
+        (answer matches Err(NameRefusal::Empty)) <==> ask@.acct == actor && ask@.name.len() == 0,
         // DN-11. Nor a name over the bound.
-        (answer matches Err(NameRefusal::TooLong)) <==> vstd::utf8::encode_utf8(name@).len() > 64,
+        (answer matches Err(NameRefusal::TooLong)) <==> ask@.acct == actor
+            && vstd::utf8::encode_utf8(ask@.name).len() > 64,
         // DN-10. Nor a name of white space and nothing else.
-        (answer matches Err(NameRefusal::Blank)) <==> name@.len() > 0 && vstd::utf8::encode_utf8(
-            name@,
-        ).len() <= 64 && forall|i: int|
-            0 <= i < name@.len() ==> vstd::std_specs::char::is_white_space(#[trigger] name@[i]),
-        // DN-12. A flagged name names the first entry that flags it, and
-        // was not confirmed.
-        answer matches Err(NameRefusal::Flagged(k)) ==> {
-            &&& spec_flags(name@, spec_texts(avoid@), k as int)
-            &&& forall|j: int| 0 <= j < k ==> !spec_flags(name@, spec_texts(avoid@), j)
-            &&& !(confirmed matches Some(asked) && asked@ == name@)
+        (answer matches Err(NameRefusal::Blank)) <==> ask@.acct == actor && ask@.name.len() > 0
+            && vstd::utf8::encode_utf8(ask@.name).len() <= 64 && forall|i: int|
+            0 <= i < ask@.name.len() ==> vstd::std_specs::char::is_white_space(
+                #[trigger] ask@.name[i],
+            ),
+        // DN-12. A flagged name names the first entry that flags it, for the
+        // account and the text that were asked about, and was not confirmed.
+        answer matches Err(NameRefusal::Flagged(flag)) ==> {
+            &&& flag@.acct == ask@.acct
+            &&& flag@.name == ask@.name
+            &&& spec_flags(ask@.name, spec_texts(avoid@), flag@.entry as int)
+            &&& forall|j: int|
+                0 <= j < flag@.entry ==> !spec_flags(ask@.name, spec_texts(avoid@), j)
+            &&& !ask@.confirmed
         },
         // DN-12, DN-13. A name that is sent is the name as typed, and no
         // entry flags it unless this very name was confirmed.
         answer matches Ok(permit) ==> {
-            &&& permit.spec_name() == name@
-            &&& (forall|k: int| !spec_flags(name@, spec_texts(avoid@), k)) || (
-            confirmed matches Some(asked) && asked@ == name@)
+            &&& permit.spec_name() == ask@.name
+            &&& (forall|k: int| !spec_flags(ask@.name, spec_texts(avoid@), k)) || ask@.confirmed
         },
         // DN-13. Every name that none of the four rules refuses is sent.
-        (answer is Ok) <==> spec_sent(name@, spec_texts(avoid@), spec_confirms(confirmed, name@)),
+        (answer is Ok) <==> ask@.acct == actor && spec_sent(
+            ask@.name,
+            spec_texts(avoid@),
+            ask@.confirmed,
+        ),
 {
     proof {
-        lemma_text_and_bytes_are_empty_together(name@);
-        assert forall|i: int| 0 <= i < name@.len() implies (spec_space(#[trigger] name@[i])
-            <==> vstd::std_specs::char::is_white_space(name@[i])) by {
-            lemma_dn10_white_space(name@[i]);
+        lemma_text_and_bytes_are_empty_together(ask@.name);
+        assert forall|i: int| 0 <= i < ask@.name.len() implies (spec_space(#[trigger] ask@.name[i])
+            <==> vstd::std_specs::char::is_white_space(ask@.name[i])) by {
+            lemma_dn10_white_space(ask@.name[i]);
         }
     }
+    if !ask.acct.same(actor) {
+        return Err(NameRefusal::OtherAccount);
+    }
+    let name = ask.name.as_str();
     if name.is_empty() {
         return Err(NameRefusal::Empty);
     }
@@ -188,12 +299,12 @@ pub fn typed_permit<'a>(name: &'a str, avoid: &[String], confirmed: Option<&str>
         return Err(NameRefusal::Blank);
     }
     match check_typed(name, avoid) {
-        Verdict::Clear => Ok(NamePermit { name }),
-        Verdict::Flagged(k) => {
-            if confirms(confirmed, name) {
-                Ok(NamePermit { name })
+        Verdict::Clear => Ok(NamePermit { name: ask.name }),
+        Verdict::Flagged(entry) => {
+            if ask.confirmed {
+                Ok(NamePermit { name: ask.name })
             } else {
-                Err(NameRefusal::Flagged(k))
+                Err(NameRefusal::Flagged(NameFlag { acct: ask.acct, name: ask.name, entry }))
             }
         },
     }
@@ -220,17 +331,6 @@ fn blank(name: &str) -> (all_space: bool)
         }
     }
     true
-}
-
-/// DN-12. Whether the confirmation is for this very name.
-fn confirms(confirmed: Option<&str>, name: &str) -> (yes: bool)
-    ensures
-        yes == spec_confirms(confirmed, name@),
-{
-    match confirmed {
-        Some(asked) => same_text(asked, name),
-        None => false,
-    }
 }
 
 /// DN-11. A name has at least as many bytes as characters and at most four
@@ -312,16 +412,6 @@ pub proof fn lemma_dn12_what_a_confirmation_changes(name: Seq<char>, avoid: Seq<
             && !spec_too_long(name) && !spec_blank(name) && exists|k: int|
             spec_flags(name, avoid, k),
         avoid.len() == 0 ==> spec_sent(name, avoid, false) == spec_sent(name, avoid, true),
-{
-}
-
-/// DN-12. Which confirmation counts: one for this very name. No
-/// confirmation, and a confirmation of any other name, count for nothing.
-pub proof fn lemma_dn12_which_confirmation(name: &str, other: &str)
-    ensures
-        spec_confirms(Some(name), name@),
-        !spec_confirms(None, name@),
-        other@ != name@ ==> !spec_confirms(Some(other), name@),
 {
 }
 

@@ -515,6 +515,16 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     );
     assert_eq!(said(&heard), Vec::<String>::new(), "nothing near the start");
 
+    // The paging keys go by what is on screen, and none wraps (TL-16).
+    cx.dispatch_action(event::PageDown);
+    assert_eq!(selected(&workspace, cx), Some(129));
+    cx.dispatch_action(event::HalfPageUp);
+    let half = selected(&workspace, cx).expect("a row");
+    assert!(half < 129, "up: {half}");
+    cx.dispatch_action(event::HalfPageDown);
+    assert_eq!(selected(&workspace, cx), Some(129));
+    said(&heard);
+
     cx.dispatch_action(event::SelectOldestRow);
     assert_eq!(selected(&workspace, cx), Some(100));
     assert_eq!(

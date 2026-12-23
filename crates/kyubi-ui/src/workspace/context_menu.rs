@@ -32,6 +32,7 @@ use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
 use self::actions::{At, Subject};
 use super::membership::actions as membership;
 use super::navigator::tab_key;
+use super::quiet::actions as quiet_actions;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
@@ -291,11 +292,7 @@ impl Workspace {
         if self.viewer_covers(cx) {
             return;
         }
-        // Opened over another menu, it takes that one's place: the focus is
-        // to come back to where it was before either.
-        if let Some(back) = self.menu.take().and_then(|m| m.read(cx).back.clone()) {
-            window.focus(&back, cx);
-        }
+        self.leave_overlay(window, cx);
         let subject = open.on.clone().unwrap_or_else(|| self.selected_subject());
         // A panel's tab, an account, a space's tab and a dock are shown by a
         // click, which the menu is not.
@@ -347,6 +344,17 @@ impl Workspace {
         window.focus(&focus, cx);
         self.menu = Some(menu);
         cx.notify();
+    }
+
+    /// Closes an open menu or quiet dialog for the one that takes its place:
+    /// the focus is to come back to where it was before either.
+    pub(super) fn leave_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let menu = self.menu.take().and_then(|m| m.read(cx).back.clone());
+        let dialog = self.quiet.dialog.take();
+        let dialog = dialog.and_then(|d| d.read(cx).back());
+        if let Some(back) = menu.or(dialog) {
+            window.focus(&back, cx);
+        }
     }
 
     /// What the focused panel has selected, or the panel.
@@ -575,6 +583,7 @@ impl Workspace {
             super::link_opener::actions::CopyPermalink,
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
+        items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
         items.line();
         if row.pinned {
             items.module("unpin", "Unpin", UNPIN, window, cx);
@@ -615,8 +624,38 @@ impl Workspace {
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
         items.line();
+        self.about_room(items, account, row.room);
+        items.line();
+        // A room the account is not in yet sends it no messages.
+        let offered = self.offers_for(account, row.room);
+        if !offered.accept && !offered.withdraw {
+            if self.room_is_muted(account, row.room) {
+                items.on_chosen(
+                    "unmute",
+                    "Take the mute off",
+                    quiet_actions::Unmute::default(),
+                );
+            } else {
+                items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+            }
+            items.on_chosen(
+                "why",
+                "Does this room notify?",
+                quiet_actions::Why { room: true },
+            );
+            items.line();
+        }
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries that say more of `room`. Without a membership there are
+    /// no messages to search.
+    fn about_room(&self, items: &mut Items, account: usize, room: RoomKey) {
+        if !self.not_joined_yet(account, room) {
+            items.on_chosen("search", "Search messages", super::search::actions::InRoom);
+        }
+        items.on_chosen("info", "Room info", super::room_info::actions::Open);
     }
 
     /// What the account can do about its membership of `room`, as the core
@@ -663,6 +702,17 @@ impl Workspace {
             navigator::BrowseAccount { account },
         );
         items.named("verify", "Verification and recovery", verify);
+        let of = Some(account);
+        if self.account_mute_holds(account - 1) {
+            let unmute = quiet_actions::Unmute { account: of };
+            items.named("unmute", "Take the mute off", unmute);
+        } else {
+            let mute = quiet_actions::Mute {
+                account: of,
+                length: None,
+            };
+            items.named("mute", "Mute…", mute);
+        }
         items.line();
         items.named(
             "manage",
@@ -700,6 +750,14 @@ impl Workspace {
         if self.layout.is_preview(panel) {
             let keep = panel::KeepOpen { panel: Some(raw) };
             items.named("keep", "Keep open", keep);
+        }
+        if let PanelKind::Timeline(account, room) = kind {
+            if !self.not_joined_yet(account, room) {
+                let unread = accounts::GoToUnread;
+                items.on_chosen("unread", "Go to the first unread message", unread);
+            }
+            self.about_room(items, account, room);
+            items.line();
         }
         items.named("close", "Close", panel::Close { panel: raw });
         if dock.is_none() {
@@ -916,7 +974,7 @@ impl ContextMenu {
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
             .aria_label(item.label)
-            .aria_selected(selected)
+            .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
             .when_some(

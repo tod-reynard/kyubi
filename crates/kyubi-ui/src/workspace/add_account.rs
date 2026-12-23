@@ -60,7 +60,7 @@ use kyubi_matrix::account::tor_service::{TorService, TorStatus};
 use kyubi_matrix::storage;
 
 use super::status::StatusLine;
-use super::{AccountStart, Workspace, drain_events, link_opener, move_in};
+use super::{AccountStart, Workspace, drain_events, link_opener, move_in, require_tor};
 use crate::accounts::AccountsGlobal;
 use crate::settings::SettingsGlobal;
 use crate::views::ViewKind;
@@ -1167,6 +1167,11 @@ impl Workspace {
             cx.notify();
             return None;
         };
+        // The manager was given the setting when kyubi started; it may have
+        // been turned on since.
+        if require_tor::profile_requires_tor(&login.profile, cx) {
+            manager.require_tor(&login.profile);
+        }
         let kyubi_matrix::account::manager::AddRun {
             outcome,
             mut news,

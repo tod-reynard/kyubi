@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use kyubi_core::add_account::Undo;
 use kyubi_core::storage::{RemovalStep, RemovalTicket};
+use matrix_sdk::encryption::recovery::RecoveryState;
 use tokio::sync::oneshot;
 
 use super::actor::{AccountHandle, Command};
@@ -45,9 +46,24 @@ use crate::storage::{
 pub struct KeyLossFacts {
     /// `Recovery::is_last_device()`.
     pub last_device: Option<bool>,
-    /// Whether recovery is set up: `Some(true)` for the SDK's `Enabled`,
-    /// `Some(false)` for `Disabled` and `Incomplete`, `None` for `Unknown`.
+    /// Whether recovery is set up and brings the messages back
+    /// ([`recovery_keeps_messages`]).
     pub recovery_set_up: Option<bool>,
+}
+
+/// Whether what the SDK reports about recovery means that the account's old
+/// messages can be read again after this device is gone. `Enabled` alone
+/// does not: the SDK reports it as well when the account switched key
+/// backup off (`Recovery::all_known_secrets_available`, matrix-sdk 0.20.1),
+/// and then the recovery key brings back the identity and no message keys
+/// (bug B264). So this device must also be backing its keys up.
+#[must_use]
+pub fn recovery_keeps_messages(recovery: RecoveryState, backing_up: bool) -> Option<bool> {
+    match recovery {
+        RecoveryState::Enabled => Some(backing_up),
+        RecoveryState::Disabled | RecoveryState::Incomplete => Some(false),
+        RecoveryState::Unknown => None,
+    }
 }
 
 /// The channel a [`Command::ReadKeyLoss`] is answered on, for callers that

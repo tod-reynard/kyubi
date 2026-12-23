@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use kyubi_matrix::account::actor::SendError;
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use kyubi_matrix::storage::AcctId;
@@ -95,14 +95,28 @@ async fn only_the_actors_own_account_in_a_joined_room_is_permitted() {
     let mut checks = SendChecks::new(own, None);
 
     let not_own = checks
-        .check(&r.client, &r.keys, SendAs::new(other), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(other),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(
         not_own,
         Err(SendError::Refused(SendRefusal::NotOwnAccount))
     ));
     let not_joined = checks
-        .check(&r.client, &r.keys, SendAs::new(own), r.invited, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.invited,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(
         not_joined,
@@ -119,7 +133,14 @@ async fn only_the_actors_own_account_in_a_joined_room_is_permitted() {
         },
     ] {
         let crossed = checks
-            .check(&r.client, &r.keys, SendAs::new(own), r.joined, Some(target))
+            .check(
+                &r.client,
+                &r.keys,
+                SendAs::new(own),
+                r.joined,
+                LookupFor::Room,
+                Some(target),
+            )
             .await;
         assert!(matches!(
             crossed,
@@ -131,7 +152,14 @@ async fn only_the_actors_own_account_in_a_joined_room_is_permitted() {
         room: r.joined,
     };
     let permit = checks
-        .check(&r.client, &r.keys, SendAs::new(own), r.joined, Some(same))
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            Some(same),
+        )
         .await
         .expect("a permit");
     assert_eq!(permit.room(), r.joined.0);
@@ -149,20 +177,48 @@ async fn always_asks_before_every_send() {
     let mut checks = SendChecks::new(own, Some(confirm_send(Some("always"))));
     for _ in 0..2 {
         let asked = checks
-            .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+            .check(
+                &r.client,
+                &r.keys,
+                SendAs::new(own),
+                r.joined,
+                LookupFor::Room,
+                None,
+            )
             .await;
         assert!(matches!(asked, Err(SendError::ConfirmSend)));
         let permitted = checks
-            .check(&r.client, &r.keys, confirmed(own, own), r.joined, None)
+            .check(
+                &r.client,
+                &r.keys,
+                confirmed(own, own),
+                r.joined,
+                LookupFor::Room,
+                None,
+            )
             .await;
         assert!(permitted.is_ok(), "{:?}", permitted.err());
     }
     let wrong = checks
-        .check(&r.client, &r.keys, confirmed(own, other), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            confirmed(own, other),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(wrong, Err(SendError::ConfirmSend)));
     let refused = checks
-        .check(&r.client, &r.keys, SendAs::new(other), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(other),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(
         refused,
@@ -178,15 +234,36 @@ async fn first_in_session_asks_once() {
     let own = AcctId::new_random();
     let mut checks = SendChecks::new(own, Some(confirm_send(Some("first-in-session"))));
     let asked = checks
-        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(asked, Err(SendError::ConfirmSend)));
     let first = checks
-        .check(&r.client, &r.keys, confirmed(own, own), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            confirmed(own, own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(first.is_ok(), "{:?}", first.err());
     let later = checks
-        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(later.is_ok(), "{:?}", later.err());
 }
@@ -200,19 +277,35 @@ async fn an_unreadable_setting_refuses_and_no_store_means_never() {
     let own = AcctId::new_random();
     let mut unread = SendChecks::new(own, Some(confirm_send(None)));
     let refused = unread
-        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(matches!(refused, Err(SendError::SettingUnread)));
     let mut none = SendChecks::new(own, None);
     let permitted = none
-        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .check(
+            &r.client,
+            &r.keys,
+            SendAs::new(own),
+            r.joined,
+            LookupFor::Room,
+            None,
+        )
         .await;
     assert!(permitted.is_ok(), "{:?}", permitted.err());
 }
 
 /// The content `text` goes out as in the joined room.
 async fn content(checks: &SendChecks, r: &Rooms, text: &str) -> Result<Value, SendError> {
-    let message = checks.outgoing(&r.client, &r.keys, r.joined, text).await?;
+    let message = checks
+        .outgoing(&r.client, &r.keys, r.joined, LookupFor::Room, text)
+        .await?;
     let message = RoomMessageEventContentWithoutRelation::from(message);
     Ok(serde_json::to_value(message).expect("a content serializes"))
 }
@@ -260,7 +353,9 @@ async fn a_message_that_cannot_go_out_as_meant_is_refused() {
         ));
     }
     let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
-    let unknown = on.outgoing(&r.client, &r.keys, RoomKey(999), "hello").await;
+    let unknown = on
+        .outgoing(&r.client, &r.keys, RoomKey(999), LookupFor::Room, "hello")
+        .await;
     assert!(matches!(unknown, Err(SendError::MarkdownUnread)));
     let long = format!("||a|| {}", "word ".repeat(20_000));
     assert!(matches!(

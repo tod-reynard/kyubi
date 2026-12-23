@@ -2088,9 +2088,11 @@ document in brackets at the end of an entry is the one that raised it.
   on among the rows on screen, and half a page is half of that, rounded
   down and at least one row; no key wraps; a list whose rows on screen
   are not known moves one row; and from no selection a paging key does
-  what `j` or `k` does. Confirm, or say which differ. No action is bound
-  to these keys until this is answered. [verification.md,
-  ui-and-keyboard.md]
+  what `j` or `k` does. Confirm, or say which differ.
+  *Built on these readings, 2026-12-22,* in timelines and event panels,
+  since the owner asked that day for reversible choices to be made
+  without waiting. The question stays open until the owner has used the
+  keys. [verification.md, ui-and-keyboard.md]
 
 - **Q273. Which chords does kyubi treat as reserved by the operating
   system?** The design's conflict table names five examples (`alt-f4`
@@ -2501,6 +2503,23 @@ document in brackets at the end of an entry is the one that raised it.
      silent?
   4. Is anything said when the connection returns?
 
+  *Built meanwhile, 2026-12-22, for the owner to change* (AN-11,
+  specified and proved): (1) for a `tor` account, the change into
+  `WaitingForTor` once it has synced, also through `Offline` or `Error`,
+  and once per outage; a pause, a stop, a lock, a sign-out or a new
+  start in between makes it silent. (2) No. (3) Yes. (4) No.
+
+  The audit of that spec (2026-12-22) found it says this and nothing
+  else, and three consequences to weigh with it:
+  - "Has synced" is the state `Syncing`, which the actor enters when the
+    sync starts and not when a first answer arrives. A helper that comes
+    up and dies again before anything was fetched is heard, each time it
+    does so, at most five times in ten minutes (RS-3).
+  - A loss while another account's panel is focused is not said when the
+    focus comes to the account later, as a message's is not.
+  - A helper that keeps running while Tor itself loses its network is no
+    loss: the account shows `Offline`, and nothing is said.
+
   [TODO.md, the announcer item; verification.md §34]
 
 - **Q316. An unpin of an event pinned twice.** The homeserver's
@@ -2524,6 +2543,9 @@ document in brackets at the end of an entry is the one that raised it.
   failed that one batch carries as sending and then failed. Both are the
   specifier's readings of the announcement policy. Keep both, or say
   what the announcer should do instead.
+  *Built on both readings, 2026-12-22:* the window calls AN-10 as it is
+  frozen, since either corner can be changed after the fact and an
+  unheard failure helps nobody. Still open for the owner's word.
 
   [TODO.md, the failed-sends item; verification.md §34]
 
@@ -4546,8 +4568,44 @@ document in brackets at the end of an entry is the one that raised it.
   sees, and one more request to its own homeserver), and draw the line?
   Or should it draw a line of its own from where its receipt stood when
   the room was opened, and send nothing? Recommended: the second, which
-  adds nothing to the wire. `g u` (jump to the first unread) waits on
-  the same answer. [ui-and-keyboard.md, The timeline]
+  adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
+  the first message after where the receipt stood when the room last
+  came into focus, and sends nothing. The line itself is still for the
+  owner. [ui-and-keyboard.md, The timeline]
+
+- **Q620. What does kyubi do about poll events it cannot read?** A
+  poll's back-fill may meet events that do not decrypt, and one of them
+  may be a vote or the poll's end. Today the back-fill counts as
+  complete, so a tally can miss votes, and a second vote of the user can
+  miss an answer they gave from another device, without a word. Should
+  the poll say that some of its events could not be read, and should a
+  vote then ask first? Leaning: say it beside the tally, and ask only
+  where the unread event is the user's own. Beside it: a poll that only
+  another own account's keys decrypt shows its text and takes no vote.
+  Should it take one, asking first as a reply does (D80)? Raised
+  2026-12-22 from the audit's P-7. [features-and-mscs.md, Polls]
+
+- **Q621. Should a send wait as long as the server asks?** After a
+  recoverable send error the actor waits D320's own delay, 1–2 s at
+  first and 30–60 s at most, whatever the server said. A rate-limited
+  server names a wait (`retry_after`), which the SDK's error carries.
+  Honouring it is kinder to the server, but it is the server's value:
+  without a cap it could hold a message back as long as it likes. The
+  count of failures is also one for the whole account, so a room whose
+  server limits it is tried again after 1–2 s for as long as another
+  room's sends go through. Leaning: the longer of the two waits, capped
+  at 60 s. Raised 2026-12-22 by the specification of component 99.
+  [architecture.md, D320]
+
+- **Q640. Does a mention get through a timed mute or quiet hours?**
+  (Raised 2026-12-22 with
+  [D340 and D341](architecture.md#decision-records), which an agent
+  proposed.) As built, nothing does: a room muted for an hour is silent
+  for an hour, and a mention only shows in the room's own unread marks.
+  Other clients differ: a muted Discord channel still marks a mention.
+  The other reading is a setting, `notifications.mentions_break_quiet`,
+  off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
   with [D280](architecture.md#decision-records).) The core's NT-14
@@ -5424,7 +5482,13 @@ document in brackets at the end of an entry is the one that raised it.
   public GPUI APIs": elements registered with `.test_support()` expose
   their role, label, value, states, bounds and visibility to a test. It
   needs no test-only state in the app, so it suits kyubi's assertions.
-  Not yet used by a kyubi test.
+  Not yet used by a kyubi test. *Answered 2026-12-22:* it is not needed.
+  gpui 0.3.0's test window implements `a11y_init`, so a view test
+  connects a reader with `simulate_accessibility_activation` and reads
+  GPUI's own tree with `debug_a11y_tree_json`, for every element and
+  without a feature that `cargo deny` refuses. Built as `kyubi-ui`'s
+  `workspace/contract_tests.rs`
+  ([testing-and-automation.md §4](testing-and-automation.md#4-gpui-view-tests)).
 
 - **Q76. Revocation checks outside the proxy.** On Windows, and possibly
   macOS, the platform certificate verifier can fetch CRLs or OCSP

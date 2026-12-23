@@ -331,8 +331,8 @@ The decisions are in
 - **Blocking work.** Argon2id passphrase stretching
   ([D14](../architecture.md#decision-records)) and keyring calls go
   through `spawn_blocking` on the account's actor. CPU batches with no
-  tokio dependency (image decoding, search indexing, validating a large
-  file) run on GPUI's background executor.
+  tokio dependency (image decoding, validating a large file) run on
+  GPUI's background executor.
 - **Timing between accounts**
   ([D11](../architecture.md#decision-records), proposed;
   [accounts-and-crypto.md](../accounts-and-crypto.md#timing-linkage-d11)).

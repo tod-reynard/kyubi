@@ -1129,7 +1129,7 @@ impl Keys {
 /// The avatar of the one other person in a direct room, by how many people
 /// the account has the room as direct with and the members its summary
 /// names.
-fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
+pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
     match heroes {
         [other] if direct_targets == 1 => other.avatar_url.clone(),
         _ => None,
@@ -1441,6 +1441,7 @@ pub fn row(
         None => (item_own(undecryptable, None), None),
     };
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
+    let mut pooled_text = None;
     let (content, pool) = match (row_standing(own, result), mark) {
         // The client's own refusal, or a row whose answer is not known:
         // it shows as the client holds it.
@@ -1457,6 +1458,10 @@ pub fn row(
         ) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
+                PooledContent::Dispatched { event_type, text } => {
+                    pooled_text = Some(text);
+                    RowContent::OtherMessageLike { event_type }
+                }
                 PooledContent::Other => RowContent::Other,
             },
             Some(RowPool::Shown { by, room, shield }),
@@ -1475,15 +1480,17 @@ pub fn row(
     let source = pool
         .is_none()
         .then(|| Arc::new(with_own_answer(source(keys, event), own)));
-    let fallback = content
-        .is_dispatched()
-        .then(|| {
-            source
-                .as_deref()
-                .and_then(RowSource::latest)
-                .map(|json| Arc::new(FallbackText::from_json(json)))
-        })
-        .flatten();
+    let fallback = pooled_text.or_else(|| {
+        content
+            .is_dispatched()
+            .then(|| {
+                source
+                    .as_deref()
+                    .and_then(RowSource::latest)
+                    .map(|json| Arc::new(FallbackText::from_json(json)))
+            })
+            .flatten()
+    });
     TimelineRow {
         key,
         sender: Some(keys.user(event.sender())),

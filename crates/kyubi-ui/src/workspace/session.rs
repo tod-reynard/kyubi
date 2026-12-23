@@ -65,7 +65,8 @@ use super::session_plan::{
     SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, Workspace, focused, members, nav_tab, source, threads, verification, window_geometry,
+    PanelKind, Workspace, focused, members, nav_tab, room_info, search, source, threads,
+    verification, window_geometry,
 };
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
@@ -362,6 +363,12 @@ impl Naming<'_> {
             PanelKind::Timeline(a, room) => self.with_room(TIMELINE_VIEW, a, room),
             PanelKind::Members(a, room) => self.with_room(members::MEMBERS_VIEW, a, room),
             PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
+            PanelKind::RoomInfo(a, room) => self.with_room(room_info::ROOM_INFO_VIEW, a, room),
+            PanelKind::Search(a, Some(room)) => self.with_room(search::SEARCH_VIEW, a, room),
+            PanelKind::Search(a, None) => PanelFile {
+                account: self.account(a),
+                ..view(search::SEARCH_VIEW)
+            },
             PanelKind::Thread(a, _, thread) => {
                 let named = self
                     .ws
@@ -574,6 +581,10 @@ impl Workspace {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
             },
+            Plan::Search(a) => match self.search_facts(a, None) {
+                Some(facts) => Loaded::Shown(facts),
+                None => not_rebuilt(self, Some(a)),
+            },
             Plan::Wait { view, account } => Loaded::Shown(self.keep(
                 file,
                 Some(account),
@@ -706,6 +717,8 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
+                | PanelKind::Search(a, Some(room))
+                | PanelKind::RoomInfo(a, room)
                 | PanelKind::ThreadList(a, room)
                     if !self.session.rooms.contains_key(&(a, room)) =>
                 {
@@ -1720,6 +1733,14 @@ impl Workspace {
             }
             (RoomView::Members, ..) => {
                 self.adopt_members_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Search, ..) => {
+                self.adopt_search_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::RoomInfo, ..) => {
+                self.adopt_room_info_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
             (RoomView::ThreadList, ..) => {

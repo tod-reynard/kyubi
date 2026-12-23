@@ -77,6 +77,33 @@ pub struct NotificationsSnap {
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,
+    /// The timed mutes that hold, and the dialog about them.
+    pub quiet: QuietSnap,
+}
+
+/// Timed mutes and the dialog of mutes and of "Does this notify?" (D340,
+/// D342).
+#[derive(Debug, Default)]
+pub struct QuietSnap {
+    /// How many accounts are muted for a while.
+    pub accounts: usize,
+    /// How many rooms are, over all accounts.
+    pub rooms: usize,
+    /// The open dialog.
+    pub dialog: Option<QuietDialogSnap>,
+}
+
+/// The dialog of mutes and of "Does this notify?".
+#[derive(Debug, PartialEq, Eq)]
+pub struct QuietDialogSnap {
+    /// Its title, which may name a room or an account.
+    pub title: String,
+    /// What it says, a line for each paragraph.
+    pub text: String,
+    /// Its buttons, by ID, in order.
+    pub choices: Vec<&'static str>,
+    /// Which button is selected.
+    pub selected: usize,
 }
 
 /// One label of hint mode, and what it names.
@@ -367,6 +394,67 @@ pub enum ModelSnap {
         /// waits (`room::StartDm`).
         chat: Option<ChatAskSnap>,
     },
+    /// A search view (D360): the messages of one room, or of every room of
+    /// the account, that hold the query, newest first.
+    Search {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room searched, by its interned key; none for every room.
+        room: Option<u64>,
+        /// That room's display name.
+        room_name: Option<String>,
+        /// What is typed; empty for nothing.
+        query: String,
+        /// `searching`, `shown` or `failed`.
+        state: &'static str,
+        /// How many messages were found, shown or not.
+        found: usize,
+        /// How many messages were looked through.
+        looked: usize,
+        /// How many could not be decrypted.
+        unreadable: usize,
+        /// Whether older messages can be loaded: `never`, `can`,
+        /// `loading`, `failed` or `start`, when the whole room is loaded.
+        older: &'static str,
+        /// The messages shown.
+        results: Vec<FoundSnap>,
+        /// The selected result's number.
+        selected: Option<u64>,
+    },
+    /// A room info view (D362). The room's address and ID are not here
+    /// (D92).
+    RoomInfo {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `loading`, `shown` or `unknown`.
+        state: &'static str,
+        /// The room's topic.
+        topic: Option<String>,
+        /// Whether it has an address to copy.
+        has_address: bool,
+        /// How many members have joined it.
+        joined: u64,
+        /// How many are invited.
+        invited: u64,
+        /// Whether it is encrypted, once the account knows.
+        encrypted: Option<bool>,
+        /// Who can join it, by the rule's name.
+        join_rule: Option<&'static str>,
+        /// Who can read it, by the rule's name.
+        history: Option<&'static str>,
+        /// The account's own role.
+        role: Option<&'static str>,
+        /// The room version.
+        version: Option<String>,
+    },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
     Event {
@@ -576,6 +664,24 @@ pub struct MemberSnap {
     pub role: &'static str,
 }
 
+/// One message a search found. No user ID and no event ID: the message is
+/// named by the actor's number for the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundSnap {
+    /// The result's number.
+    pub result: u64,
+    /// The room's interned key.
+    pub room: u64,
+    /// The sender's display name, if they set one.
+    pub sender: Option<String>,
+    /// When it was sent, in milliseconds since the epoch.
+    pub time: u64,
+    /// What it has besides text.
+    pub has: Option<&'static str>,
+    /// The part of its text shown.
+    pub text: String,
+}
+
 /// One thread of a thread list.
 #[derive(Debug)]
 pub struct ThreadEntrySnap {
@@ -721,7 +827,8 @@ pub struct SettingRowSnap {
     pub title: &'static str,
     /// The name of the section it is listed under.
     pub section: &'static str,
-    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`.
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
+    /// `json` or `set`.
     pub widget: &'static str,
     /// Its effective value in the editor's context, as JSON.
     pub value: String,
@@ -805,6 +912,8 @@ pub struct EntrySnap {
     pub count: u64,
     /// The badge's unread mentions (TH-6).
     pub mentions: u64,
+    /// Whether the room is muted for a while (D340).
+    pub muted: bool,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,

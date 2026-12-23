@@ -34,6 +34,13 @@ pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
 /// The account's sync was started again; `state` is the account's state
 /// when it was (D107).
 pub const ACCOUNT_SYNC_RESTARTED: &str = "account.sync_restarted";
+/// The core armed a try of the account's kept sends after `ms`
+/// milliseconds; `failures` counts the timers armed since a request was
+/// last sent (D320).
+pub const ACCOUNT_RESEND_ARMED: &str = "account.resend_armed";
+/// Every room's send queue was switched on, which sends what a failure
+/// kept; `state` is the account's state when it was (D320).
+pub const ACCOUNT_SEND_QUEUE_ENABLED: &str = "account.send_queue_enabled";
 /// A refreshed session was written.
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
@@ -132,6 +139,12 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// A timed mute was set or taken off (D340); `written` says whether the
+/// store took it.
+pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
+/// The account's sealed mutes could not be read, and count as none;
+/// `reason` says whether the store or the seal failed.
+pub const ACCOUNT_MUTES_UNREADABLE: &str = "account.mutes_unreadable";
 /// A pin or unpin finished (`m.room.pinned_events`); `pin` says which and
 /// `changed` whether the pinned list changed.
 pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
@@ -152,6 +165,17 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// A search ended a run; `scope` is `room` or `account`, `looked` counts the
+/// messages looked through, `found` those found and `unreadable` those the
+/// account could not decrypt. The query is never logged.
+pub const ACCOUNT_SEARCH_RUN: &str = "account.search_run";
+/// A search loaded older messages of its room; `pages` counts the pages
+/// asked of the homeserver, `brought` says whether one held a message to
+/// search, and `ok` whether none failed.
+pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
+/// A search could not go on; `stage` is `room` (the account knows no such
+/// room), `read` (the event cache's store) or `older`.
+pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -207,7 +231,8 @@ pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// whether it was public, and `sent` whether a request went out.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// An automatic read receipt or typing notice failed; `kind` as for
-/// `account.receipt_sent`, `reason` a written-out word.
+/// `account.receipt_sent`, or `not_own` for a permit that names another
+/// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
@@ -241,6 +266,9 @@ pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 /// A Matrix link names a room the account has not joined, or a user it has
 /// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
 pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// A joined room claims a link's alias, so the homeserver was asked which
+/// room the alias names; `ok` whether it answered.
+pub const ACCOUNT_LINK_ALIAS_RESOLVED: &str = "account.link_alias_resolved";
 /// The user confirmed a link's join; `ok` whether the homeserver let the
 /// account join.
 pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
@@ -361,6 +389,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTARTED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESEND_ARMED,
+        level: "info",
+        fields: &[("ms", "number"), ("failures", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEND_QUEUE_ENABLED,
         level: "info",
         fields: &[("state", "string")],
     },
@@ -553,6 +591,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("written", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_MUTES_KEPT,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MUTES_UNREADABLE,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_PIN_CHANGED,
         level: "info",
         fields: &[("pin", "boolean"), ("changed", "boolean")],
@@ -591,6 +639,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_RUN,
+        level: "info",
+        fields: &[
+            ("scope", "string"),
+            ("looked", "number"),
+            ("found", "number"),
+            ("unreadable", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_OLDER,
+        level: "info",
+        fields: &[
+            ("pages", "number"),
+            ("brought", "boolean"),
+            ("ok", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,
@@ -735,6 +807,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_ASKED,
         level: "info",
         fields: &[("ask", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_ALIAS_RESOLVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_JOINED,

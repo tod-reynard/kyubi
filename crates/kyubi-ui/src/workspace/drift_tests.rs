@@ -113,6 +113,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "search::Select",
+        "absolute select",
+        &["search::SelectNext", "search::SelectPrev"],
+    ),
+    (
         "log::Select",
         "absolute select",
         &["log::SelectNext", "log::SelectPrev"],
@@ -121,6 +126,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "log::SelectTo",
         "a shift-click on a row",
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
+    ),
+    (
+        "log::SelectField",
+        "absolute select",
+        &["log::NextField", "log::PrevField"],
     ),
     (
         "timeline::SelectPinned",

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 42,
+  "protocol_version": 44,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1455,6 +1455,193 @@ expression: schema
             ]
           },
           {
+            "description": "A search view (D360, protocol 43): the messages of one room, or of\nevery room of the account, that hold what is typed, newest first.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "search"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`: the room searched; none for every room.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "room_name": {
+                "description": "That room's name, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "query": {
+                "description": "What is typed, or a length marker; empty for nothing.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`searching`, `shown` or `failed`.",
+                "type": "string"
+              },
+              "found": {
+                "description": "How many messages were found, shown or not.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "looked": {
+                "description": "How many messages were looked through.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "unreadable": {
+                "description": "How many could not be decrypted.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "older": {
+                "description": "Whether older messages can be loaded: `never`, `can`,\n`loading`, `failed` or `start`, when the whole room is loaded.",
+                "type": "string"
+              },
+              "results": {
+                "description": "The messages shown.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FoundSnapshot"
+                }
+              },
+              "selected": {
+                "description": "`found:<n>`: the selected message.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "query",
+              "state",
+              "found",
+              "looked",
+              "unreadable",
+              "older",
+              "results"
+            ]
+          },
+          {
+            "description": "A room info view (D362, protocol 43). The room's address and ID are\nnot here.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "room_info"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `unknown`.",
+                "type": "string"
+              },
+              "topic": {
+                "description": "The room's topic, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "has_address": {
+                "description": "Whether it has an address to copy.",
+                "type": "boolean"
+              },
+              "joined": {
+                "description": "How many members have joined it.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "invited": {
+                "description": "How many are invited.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "encrypted": {
+                "description": "Whether it is encrypted, once the account knows.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "join_rule": {
+                "description": "Who can join it: `public`, `invite`, `knock`, `restricted`,\n`knock_restricted`, `private` or `other`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "history": {
+                "description": "Who can read it: `world_readable`, `shared`, `invited`,\n`joined` or `other`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "description": "The account's own role, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "The room version.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "state",
+              "has_address",
+              "joined",
+              "invited"
+            ]
+          },
+          {
             "description": "An event panel (D68): an event a timeline had not loaded, with its\ncontext, seen through one account. Read-only.",
             "type": "object",
             "properties": {
@@ -2165,6 +2352,11 @@ expression: schema
             "minimum": 0,
             "default": 0
           },
+          "muted": {
+            "description": "Whether the room is muted for a while (protocol 42, D340).",
+            "type": "boolean",
+            "default": false
+          },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
             "type": [
@@ -2814,7 +3006,7 @@ expression: schema
             "default": ""
           },
           "widget": {
-            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`\n(protocol 34).",
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 42).",
             "type": "string",
             "default": ""
           },
@@ -3225,6 +3417,50 @@ expression: schema
         },
         "required": [
           "member",
+          "text"
+        ]
+      },
+      "FoundSnapshot": {
+        "description": "One message a search found (protocol 43): no user ID and no event ID.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`found:<n>`.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "sender": {
+            "description": "The sender's display name, or a length marker; none when they set\nnone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "description": "When it was sent, in milliseconds since the epoch.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "has": {
+            "description": "What it has besides text: `image`, `video`, `audio`, `file`, `poll`\nor `sticker`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "The part of its text shown, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "room",
+          "time",
           "text"
         ]
       },
@@ -3777,12 +4013,70 @@ expression: schema
               "null"
             ],
             "default": null
+          },
+          "muted_accounts": {
+            "description": "How many accounts are muted for a while (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "muted_rooms": {
+            "description": "How many rooms are, over all accounts (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "dialog": {
+            "description": "The dialog of mutes and of \"Does this notify?\", while it is open\n(protocol 42, D340, D342).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QuietDialogSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "delivery",
           "posted",
           "withheld"
+        ]
+      },
+      "QuietDialogSnapshot": {
+        "description": "The dialog of mutes and of \"Does this notify?\".",
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "Its title, or a length marker: it may name a room or an account.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it says, a line for each paragraph.",
+            "type": "string"
+          },
+          "choices": {
+            "description": "Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "Which button is selected, from 0.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "choices",
+          "selected"
         ]
       },
       "ViewerSnapshot": {
@@ -3922,7 +4216,9 @@ expression: schema
               "do_not_disturb": false,
               "badge": 0,
               "latest_title": null,
-              "latest_body": null
+              "latest_body": null,
+              "muted_accounts": 0,
+              "muted_rooms": 0
             }
           },
           "viewer": {

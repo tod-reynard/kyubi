@@ -8,7 +8,7 @@
 //! (`kyubi_core::dirs::choose_root`, DR-1 to DR-4) and, in a development
 //! build started with `--automation`, whether the automation endpoint may
 //! start (`automation_may_start`, AG-1 to AG-4); which store keeps the
-//! secrets (`kyubi_core::storage::choose_secret_store`, ST-1 to ST-3), which
+//! secrets (`kyubi_core::storage::choose_secret_store`, ST-3 to ST-5), which
 //! also says whether the harness allowlist is in force (D26). It loads the
 //! settings store with the command line's `--set` values (D34, SR-22),
 //! installs kyubi's logging layer, which redacts every value before the
@@ -613,8 +613,8 @@ fn read_harness(root: &Path) -> Result<Option<Vec<String>>, String> {
         .ok_or_else(|| "the harness file is damaged: it lists no homeservers".to_owned())
 }
 
-/// The accounts' state at rest: the secret store the core chose (ST-1 to
-/// ST-3), the harness allowlist, in force exactly when that store is the
+/// The accounts' state at rest: the secret store the core chose (ST-3 to
+/// ST-5), the harness allowlist, in force exactly when that store is the
 /// fixture store, whose conditions are D26's, and the account book: the
 /// state key and the sealed registry, opened as the core's
 /// `state_key_action` says (ST-8, ST-18).

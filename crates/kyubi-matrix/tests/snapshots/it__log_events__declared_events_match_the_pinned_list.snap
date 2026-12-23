@@ -6,6 +6,8 @@ account.started info presence_offline:boolean
 account.state_changed info state:string
 account.sync_restart_armed info ms:number,failures:number
 account.sync_restarted info state:string
+account.resend_armed info ms:number,failures:number
+account.send_queue_enabled info state:string
 account.session_persisted info ok:boolean
 account.timeline_opened info rows:number
 account.timeline_rebuilt info generation:number
@@ -42,6 +44,8 @@ account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged info ok:boolean,end:boolean
 account.thread_memory info written:boolean
+account.mutes_kept info written:boolean
+account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean
 account.pin_failed warn pin:boolean,reason:string
 account.pins_listed info rows:number
@@ -50,6 +54,9 @@ account.members_failed warn reason:string
 account.member_chat_found info 
 account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
+account.search_run info scope:string,looked:number,found:number,unreadable:number
+account.search_older info pages:number,brought:boolean,ok:boolean
+account.search_failed warn stage:string
 account.focus_opened info context:number
 account.focus_failed warn stage:string
 account.report_sent info subject:string
@@ -77,6 +84,7 @@ account.space_edited info add:boolean,ok:boolean
 account.link_opened info 
 account.link_refused info reason:string
 account.link_asked info ask:string
+account.link_alias_resolved info ok:boolean
 account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
 account.room_created info outcome:string,space:boolean

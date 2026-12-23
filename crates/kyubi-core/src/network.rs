@@ -29,10 +29,11 @@
 //! `name.onion` for every rule.
 //!
 //! The submodule `restart` holds the section's "Tor helper restart",
-//! properties RS-1 to RS-9: [`restart_step`] says what the supervisor does
+//! properties RS-1 to RS-10: [`restart_step`] says what the supervisor does
 //! about each event of the `kyubi-tor` helper, a failed spawn included,
-//! [`lease_admission`] what it does with a lease an account takes, and
-//! [`helper_needed`] whether there is to be a helper at all.
+//! [`lease_admission`] what it does with a lease an account takes,
+//! [`opening_port`] whether a gate whose delay has run out is still to open,
+//! and [`helper_needed`] whether there is to be a helper at all.
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
 
@@ -40,8 +41,9 @@ mod restart;
 
 pub use restart::{
     BACKOFF_MAX_SECS, BACKOFF_STEPS, Command, EXIT_LIMIT, EXIT_WINDOW_SECS, ExitRecord,
-    HELPER_OUTDATED_WINDOW_SECS, HelperEvent, LeaseAdmission, Phase, SupervisorModel,
-    SupervisorState, helper_needed, lease_admission, restart_step,
+    GATE_ROUND_LIMIT, GateOpening, HELPER_OUTDATED_WINDOW_SECS, HelperEvent, LeaseAdmission, Phase,
+    SupervisorModel, SupervisorState, helper_needed, lease_admission, opening_port, restart_step,
+    schedule_opening,
 };
 
 verus! {

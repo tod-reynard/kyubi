@@ -83,6 +83,7 @@ impl Workspace {
         };
         let row = self.selected_row();
         let browsing = self.browses_an_account();
+        let (mutable, muted) = self.quiet_offer();
         Offer {
             mode: self.mode,
             query: query.map(str::to_owned),
@@ -109,6 +110,12 @@ impl Workspace {
             idle: self.idle(cx),
             room: self.room_in_view().is_some(),
             message: row.is_some(),
+            mutable,
+            muted,
+            muted_accounts: (0..self.accounts.len())
+                .filter(|account| self.account_mute_holds(*account))
+                .map(|account| account + 1)
+                .collect(),
             reactions: row.map_or_else(Vec::new, |row| {
                 row.reactions.iter().map(|r| r.key.clone()).collect()
             }),
@@ -223,6 +230,15 @@ impl Workspace {
             self.selected_member(panel.raw()).is_some(),
             &["members::OpenChat", "members::RequestVerification"],
         );
+        needs(
+            self.room_in_focus().is_some(),
+            &["search::InRoom", "room_info::Open"],
+        );
+        needs(!self.accounts.is_empty(), &["search::InAccount"]);
+        needs(self.search_selected(panel.raw()), &["search::Open"]);
+        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
+        needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(offered.decline, &["room::DeclineInvitation"]);

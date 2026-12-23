@@ -46,7 +46,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::network::{
-    Command, HelperEvent, Phase, SupervisorState, lease_admission, restart_step,
+    Command, GateOpening, HelperEvent, Phase, SupervisorState, lease_admission, opening_port,
+    restart_step, schedule_opening,
 };
 use kyubi_core::timing::gate_open_delay;
 use secrecy::ExposeSecret;
@@ -493,8 +494,10 @@ struct Actor {
     spawn_at: Option<Instant>,
     port_hint: u16,
     leases: BTreeMap<u64, Held>,
-    /// Gates to open, each at its time; cleared when the gates close.
-    pending_opens: Vec<(Instant, u64)>,
+    /// Gates to open, each at its time, with the opening the core scheduled
+    /// it as (RS-10). Closing the gates voids every one, so they are dropped
+    /// then.
+    pending_opens: Vec<(Instant, u64, GateOpening)>,
     percent: Option<u8>,
     blocked: bool,
     status: watch::Sender<TorStatus>,
@@ -506,7 +509,7 @@ impl Actor {
         // with port hint 0.
         self.spawn();
         loop {
-            let next_open = self.pending_opens.iter().map(|(at, _)| *at).min();
+            let next_open = self.pending_opens.iter().map(|(at, ..)| *at).min();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => self.message(msg).await,
@@ -593,9 +596,13 @@ impl Actor {
     }
 
     /// Schedules one account's gate to open after its own delay, drawn from
-    /// a fresh seed (TM-10, D11). Without a seed the gate stays closed: the
-    /// fail-closed answer, which the next opening retries.
+    /// a fresh seed (TM-10, D11), as an opening of the round the gates are
+    /// open in (RS-10). Without a seed the gate stays closed: the fail-closed
+    /// answer, which the next opening retries.
     fn schedule_open(&mut self, id: u64) {
+        let Some(opening) = schedule_opening(&self.core) else {
+            return;
+        };
         let Ok(seed) = random_u64() else {
             tracing::warn!(name: log_events::TOR_GATE_KEPT_CLOSED, reason = "seed");
             return;
@@ -603,30 +610,32 @@ impl Actor {
         let prompt = self.leases.get(&id).is_some_and(|held| held.prompt);
         let max_secs = if prompt { 0 } else { self.gate_delay_max_secs };
         let secs = gate_open_delay(seed, max_secs);
-        self.pending_opens
-            .push((Instant::now() + Duration::from_secs(secs.into()), id));
+        self.pending_opens.push((
+            Instant::now() + Duration::from_secs(secs.into()),
+            id,
+            opening,
+        ));
     }
 
     fn open_due(&mut self) {
         let now = Instant::now();
         let mut opened = false;
-        // Gates open only while the core says they are open, and on the
-        // port the core holds.
-        let Some(port) = self.core.port().filter(|_| self.core.gates_open()) else {
-            self.pending_opens.clear();
-            return;
-        };
-        self.pending_opens.retain(|(at, id)| {
-            if *at > now {
-                return true;
-            }
-            if let Some(held) = self.leases.get_mut(id) {
+        let (due, waiting) = std::mem::take(&mut self.pending_opens)
+            .into_iter()
+            .partition(|(at, ..)| *at <= now);
+        self.pending_opens = waiting;
+        for (_, id, opening) in due {
+            // Whether an opening still opens its gate, and on which port, is
+            // the core's, asked of the state now (RS-10).
+            let Some(port) = opening_port(&self.core, opening) else {
+                continue;
+            };
+            if let Some(held) = self.leases.get_mut(&id) {
                 held.prompt = false;
                 held.gate.send_replace(Some(port));
                 opened = true;
             }
-            false
-        });
+        }
         if opened {
             tracing::info!(name: log_events::TOR_GATES, open = true);
         }
@@ -671,7 +680,7 @@ impl Actor {
                 }
             }
             Msg::Unlease { id } => {
-                self.pending_opens.retain(|(_, open)| *open != id);
+                self.pending_opens.retain(|(_, open, _)| *open != id);
                 if let Some(held) = self.leases.remove(&id) {
                     let mut lines = vec![remove_line(held.account_slot)];
                     lines.extend(held.throwaway_slot.map(remove_line));

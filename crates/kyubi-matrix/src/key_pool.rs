@@ -91,7 +91,8 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::account::ReceiveFrom;
-use crate::account::rows::{Keys, PoolEntry, PoolMark, RoomKey, Shield};
+use crate::account::polls::is_poll_start_type;
+use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, Shield};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -198,20 +199,51 @@ pub(crate) fn provenance_of(
     }
 }
 
-/// What a pooled decryption shows: a message's text, or that it is
-/// another kind of event.
+/// What a pooled decryption shows.
 #[derive(Clone, PartialEq, Eq)]
 pub enum PooledContent {
     /// An `m.room.message`'s body.
     Message(String),
-    /// Any other event.
+    /// Another event that has a row of its own, a sticker or a poll's
+    /// start: the generic fallback draws it (`kyubi_feature_api::dispatch`).
+    Dispatched {
+        /// The event's type.
+        event_type: String,
+        /// What the fallback reads of it.
+        text: Arc<FallbackText>,
+    },
+    /// An event that has no row of its own, such as a poll's answer.
     Other,
+}
+
+impl PooledContent {
+    /// What `event`, decrypted by another account, shows.
+    fn of(event: &Raw<AnySyncTimelineEvent>) -> Self {
+        if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        ))) = event.deserialize()
+        {
+            return Self::Message(message.content.body().to_owned());
+        }
+        match event.get_field::<String>("type") {
+            Ok(Some(event_type))
+                if event_type == "m.sticker" || is_poll_start_type(&event_type) =>
+            {
+                Self::Dispatched {
+                    event_type,
+                    text: Arc::new(FallbackText::from_json(event.json().get())),
+                }
+            }
+            _ => Self::Other,
+        }
+    }
 }
 
 impl std::fmt::Debug for PooledContent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Message(_) => f.write_str("Message(..)"),
+            Self::Dispatched { .. } => f.write_str("Dispatched(..)"),
             Self::Other => f.write_str("Other"),
         }
     }
@@ -1765,14 +1797,8 @@ async fn decrypt_for(
     let TimelineEventKind::Decrypted(event) = &decrypted.kind else {
         return Answer::Failed;
     };
-    let content = match decrypted.raw().deserialize() {
-        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
-            SyncMessageLikeEvent::Original(message),
-        ))) => PooledContent::Message(message.content.body().to_owned()),
-        _ => PooledContent::Other,
-    };
     Answer::Decrypted {
-        content,
+        content: PooledContent::of(decrypted.raw()),
         reported: reported(&event.encryption_info.verification_state),
         // The decrypting account's view of the sender, as matrix-sdk-ui
         // would shield its own row (accounts-and-crypto.md, Shields).
@@ -2483,6 +2509,89 @@ mod tests {
         let row = inner.row(a, &event).unwrap();
         assert!(matches!(row.held, Held::Nothing), "no plaintext is kept");
         assert_eq!(row.record.own(), policy::OwnDecryption::Decrypted);
+    }
+
+    /// Bug B265: a sticker and a poll another account decrypted keep what
+    /// the generic fallback draws a row from, and a poll's answer, which has
+    /// no row in any timeline, does not get one.
+    #[test]
+    fn a_pooled_sticker_and_a_pooled_poll_keep_what_their_rows_show() {
+        let event = |kind: &str, content: serde_json::Value| {
+            Raw::<super::AnySyncTimelineEvent>::from_json_string(
+                serde_json::json!({
+                    "type": kind,
+                    "event_id": "$e:example.org",
+                    "sender": "@mallory:example.org",
+                    "origin_server_ts": 1,
+                    "content": content,
+                })
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let sticker = event(
+            "m.sticker",
+            serde_json::json!({
+                "body": "a fox", "url": "mxc://example.org/fox", "info": {},
+            }),
+        );
+        let PooledContent::Dispatched { event_type, text } = PooledContent::of(&sticker) else {
+            panic!("a sticker has a row");
+        };
+        assert_eq!(event_type, "m.sticker");
+        assert_eq!(text.body.as_deref(), Some("a fox"));
+        let poll = event(
+            "org.matrix.msc3381.poll.start",
+            serde_json::json!({
+                "org.matrix.msc1767.text": "Tea?\n1. Yes",
+                "org.matrix.msc3381.poll.start": {
+                    "question": { "org.matrix.msc1767.text": "Tea?" },
+                    "answers": [{ "id": "y", "org.matrix.msc1767.text": "Yes" }],
+                },
+            }),
+        );
+        let PooledContent::Dispatched { text, .. } = PooledContent::of(&poll) else {
+            panic!("a poll has a row");
+        };
+        assert_eq!(text.text.len(), 1);
+        let answer = event(
+            "org.matrix.msc3381.poll.response",
+            serde_json::json!({
+                "m.relates_to": { "rel_type": "m.reference", "event_id": "$p:example.org" },
+                "org.matrix.msc3381.poll.response": { "answers": ["y"] },
+            }),
+        );
+        assert_eq!(PooledContent::of(&answer), PooledContent::Other);
+    }
+
+    /// KS-32 (audit K-1): a candidate's decryption that arrives after the
+    /// user turned the pool off is not recorded, so nothing of it shows.
+    #[tokio::test]
+    async fn a_decryption_settling_after_the_pool_is_turned_off_is_not_kept() {
+        let (pool, a, _b, seat_a, _tasks_a, mut tasks_b) = a_shown_row_seated();
+        let event = owned_event_id!("$a1");
+        pool.lock().row_mut(a, &event).unwrap().held = Held::Nothing;
+        let asked = event.clone();
+        let ask = tokio::spawn(async move { ask_row(&seat_a, &asked, None).await });
+        let request = tokio::time::timeout(STEP, tasks_b.requests.recv())
+            .await
+            .expect("B is asked in time")
+            .expect("B's seat is open");
+        pool.set_enabled("p", policy::EnabledRead::Value(false));
+        let _answered = request.reply.send(Answer::Decrypted {
+            content: PooledContent::Message("pooled".to_owned()),
+            reported: policy::Reported::Verified,
+            shield: crate::account::rows::Shield::None,
+            room: RoomKey(0),
+        });
+        tokio::time::timeout(STEP, ask)
+            .await
+            .expect("the ask ends")
+            .unwrap();
+        assert!(matches!(
+            pool.lock().row(a, &event).unwrap().held,
+            Held::Nothing
+        ));
     }
 
     /// KS-45 (review answer): forgetting the last other account of A's

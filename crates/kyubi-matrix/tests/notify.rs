@@ -24,11 +24,12 @@ use kyubi_core::notify::{
     AccountCounts, AccountNames, ContentLevel, Delivery, DoNotDisturb, EventFacts, FlaggedAs,
     ListState, Named, Notification, NotifyAnswer, NotifyReads, NotifySession, NotifySettings,
     Passed, Read, RoomEncryption, SharedEvent, Shown, Silence, ThreadReply, TitleReader,
-    account_counts, badge_total, counts_as_encrypted, decide_notification, delivery_for,
-    delivery_of, dnd_holds, muted_as_read, muted_for_badge, posted_text, settings_as_read,
-    thread_rules_apply,
+    account_counts, badge_total, body_as_markup, counts_as_encrypted, decide_notification,
+    delivery_for, delivery_of, dnd_holds, muted_as_read, muted_for_badge, posted_text,
+    settings_as_read, thread_rules_apply,
 };
 use kyubi_core::thread_rules::{Subscription, ThreadNotify};
+use proptest::prelude::*;
 
 const BOOLS: [bool; 2] = [false, true];
 const LEVELS: [ContentLevel; 3] = [
@@ -1132,6 +1133,53 @@ fn nt24_the_posted_text_carries_the_room_it_names() {
     }
 }
 
+/// What a reader of the freedesktop.org bodies makes of `markup`: the text,
+/// with the three entities turned back. None for a tag or for an `&` that
+/// starts none of them.
+fn read_markup(markup: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut rest = markup;
+    while let Some(first) = rest.chars().next() {
+        let (read, left) = match first {
+            '<' | '>' => return None,
+            '&' => [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>')]
+                .into_iter()
+                .find_map(|(entity, meant)| Some((meant, rest.strip_prefix(entity)?)))?,
+            other => (other, rest.strip_prefix(other)?),
+        };
+        text.push(read);
+        rest = left;
+    }
+    Some(text)
+}
+
+/// NT-26 (D321): a body that holds a link, an image or an entity of its own
+/// is posted as text that shows them.
+#[test]
+fn nt26_a_link_in_a_body_is_shown_and_not_made() {
+    for (body, markup) in [
+        ("plain, é 日本", "plain, é 日本"),
+        (
+            "Bob: <a href=\"https://example.org\">here</a>",
+            "Bob: &lt;a href=\"https://example.org\"&gt;here&lt;/a&gt;",
+        ),
+        ("1 < 2 && 3 > 2", "1 &lt; 2 &amp;&amp; 3 &gt; 2"),
+        ("&lt;b&gt;", "&amp;lt;b&amp;gt;"),
+        ("", ""),
+    ] {
+        assert_eq!(body_as_markup(body), markup);
+    }
+}
+
+proptest! {
+    /// NT-26: whatever the body holds, its markup has no tag and no entity
+    /// but the three, and reads as the body.
+    #[test]
+    fn nt26_a_body_reads_as_itself(body in "([&<>;a-z\"é日]|&amp;|&lt;|&gt;|<b>){0,40}") {
+        prop_assert_eq!(read_markup(&body_as_markup(&body)), Some(body));
+    }
+}
+
 // ---- The account actor's facts (`kyubi_matrix::account::notify`), T0 ----
 
 /// Mock-server tests of the facts the actor reports for an event the push
@@ -1149,6 +1197,7 @@ mod facts {
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ThreadsActive, Watch, watch_from,
     };
+    use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::RoomSettingsLookups;
     use kyubi_matrix::account::rows::Keys;
     use kyubi_matrix::storage::AcctId;
@@ -1207,8 +1256,18 @@ mod facts {
     }
 
     /// A settings route that answers each key from `values`, and nothing
-    /// for a key it does not hold.
-    fn lookups(values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+    /// for a key it does not hold, except that quiet hours it does not name
+    /// have their defaults.
+    fn lookups(mut values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+        for (key, default) in [
+            ("notifications.quiet_hours", json!(false)),
+            ("notifications.quiet_from", json!("22:00")),
+            ("notifications.quiet_to", json!("08:00")),
+            ("notifications.quiet_days", json!(["monday"])),
+            ("notifications.quiet_whole_days", json!([])),
+        ] {
+            values.entry(key).or_insert(default);
+        }
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
@@ -1253,6 +1312,78 @@ mod facts {
         .await
     }
 
+    /// B268: the manager's list of the profile's accounts says whose events
+    /// are the user's own, so an account that has not started yet counts and
+    /// a removed one does not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_account_that_has_not_started_counts_as_the_users_own() {
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let own_users = OwnUsers::new();
+        let (waiting, removed) = (AcctId::new_random(), AcctId::new_random());
+        own_users.record(waiting, "p", user_id!("@carol:hs.test"));
+        own_users.record(removed, "p", user_id!("@gone:hs.test"));
+        own_users.forget(removed);
+        ids.add_own(user_id!("@gone:hs.test"));
+        let (client, mut rx) = account_with(
+            &server,
+            &ids,
+            None,
+            synced(),
+            Some(0),
+            ThreadsActive::default(),
+            Some(own_users.profile("p")),
+        )
+        .await;
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(message("$m1:hs.test", SENDER, "from my phone")),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("reported");
+        assert_eq!(facts.own, [facts.sender], "the sender is the user's own");
+    }
+
+    /// B267: a reply in a thread that does not decrypt is put to the thread
+    /// rules, as a message is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_reply_that_does_not_decrypt_is_put_to_the_thread_rules() {
+        let encrypted = json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "ciphertext": "AwgAEnACgAkLmt6qF84IK++J7UDH2Za1YVchHyprqTqsg2yyOwAtHaZTwyNg37afzg8f3r9IsN9r4RNFg7MaZencUJe4qvELiDiopUjy5wYVDAtqdBzer5bWRD9ldxp1FLgbQvBcjkkywYjCsmsq6+hArELd9oAQZnGKn/qLsK+5uNX3PaWzDRC9wZPQvWYYPCTov3jCwXKTPsLKIiTrcCXDqMvnn8m+T3zF/I2zqxg158tnUwWWIw51UO",
+            "device_id": "DEVICE",
+            "sender_key": "DeHIg4gwhClxzFYcmNntPNF9YtsdZbmMy8+3kzCMXHA",
+            "session_id": "gM8i47Xhu0q52xLfgUXzanCMpLinoyVyH7R58cBuVBU",
+            "m.relates_to": { "rel_type": "m.thread", "event_id": "$root:hs.test" },
+        });
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let threads = ThreadsActive::default();
+        threads.set(true);
+        let (client, mut rx) = account_from(&server, &ids, None, synced(), Some(0), threads).await;
+        let reply: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
+            "type": "m.room.encrypted",
+            "event_id": "$reply:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 1_000,
+            "content": encrypted,
+        }))
+        .expect("a raw event");
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(reply),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("the reply is reported");
+        assert!(facts.thread.is_some());
+    }
+
     /// [`account`], for a session that started at `started`, with the
     /// threads module's answers in `threads`.
     async fn account_from(
@@ -1263,6 +1394,19 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
+        account_with(server, ids, route, states, started, threads, None).await
+    }
+
+    /// [`account_from`], with the manager's list of the profile's accounts.
+    async fn account_with(
+        server: &MatrixMockServer,
+        ids: &ProfileIds,
+        route: Option<RoomSettingsLookups>,
+        states: impl Stream<Item = ListState> + Send + 'static,
+        started: Option<u64>,
+        threads: ThreadsActive,
+        own_users: Option<ProfileUsers>,
+    ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
         let task = watch_from(
@@ -1271,6 +1415,7 @@ mod facts {
                 client: client.clone(),
                 keys: Keys::default(),
                 ids: ids.clone(),
+                own_users,
                 lookups: route,
                 threads,
                 events,
@@ -1422,6 +1567,45 @@ mod facts {
             next(&mut rx).await.is_none(),
             "nothing without the settings"
         );
+    }
+
+    /// D341: the quiet hours of the event's room come with its facts, and
+    /// one of their settings that cannot be read reports nothing, as with
+    /// the others.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quiet_hours_come_with_the_facts() {
+        let ids = ProfileIds::default();
+        for (from, read) in [("17:30", true), ("half past five", false)] {
+            let values = HashMap::from([
+                ("notifications.enabled", json!(true)),
+                ("notifications.content", json!("full")),
+                ("notifications.images", json!(false)),
+                ("notifications.show_account", json!(true)),
+                ("notifications.from_own_accounts", json!(false)),
+                ("notifications.muted", json!(false)),
+                ("notifications.quiet_hours", json!(true)),
+                ("notifications.quiet_from", json!(from)),
+                ("notifications.quiet_whole_days", json!(["sunday"])),
+            ]);
+            let server = MatrixMockServer::new().await;
+            let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$quiet:hs.test", SENDER, "hush")),
+                )
+                .await;
+            let hours = next(&mut rx).await.map(|facts| facts.hours);
+            assert_eq!(hours.is_some(), read, "from {from}");
+            if let Some(hours) = hours {
+                assert!(hours.on);
+                assert_eq!((hours.from, hours.to), (17 * 60 + 30, 8 * 60));
+                assert_eq!(hours.days, [true, false, false, false, false, false, false]);
+                assert!(hours.whole_days[6] && !hours.whole_days[0]);
+            }
+        }
     }
 
     /// D66: an account whose `notifications.muted` resolves `true` reports

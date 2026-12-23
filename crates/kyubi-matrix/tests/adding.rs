@@ -12,9 +12,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kyubi_core::add_account::{Left, PageStep};
+use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::login::CLIENT_URI;
 use kyubi_matrix::account::manager::{
-    AddFailed, AddFailure, AddNews, AddRun, LoginBy, NewLogin, Started,
+    AddFailed, AddFailure, AddNews, AddRun, LoginBy, Manager, NewLogin, Started,
 };
 use kyubi_matrix::storage::{AccountBook, DEFAULT_PROFILE, NetworkPolicy, StoredSession};
 use matrix_sdk::reqwest::Url;
@@ -135,17 +136,23 @@ struct Added {
 }
 
 fn begin(server: &Server, user: &str, how: LoginBy) -> Added {
+    begin_managed(server, user, how).1
+}
+
+/// [`begin`], with the account manager that runs the add.
+fn begin_managed(server: &Server, user: &str, how: LoginBy) -> (Manager, Added) {
     let temp = Temp::new("adding");
     let store = Arc::new(MemoryStore::default());
     let homeserver = server.mock.uri();
-    let run = manager(&temp, &store, std::slice::from_ref(&homeserver)).add(NewLogin {
+    let manager = manager(&temp, &store, std::slice::from_ref(&homeserver));
+    let run = manager.add(NewLogin {
         homeserver,
         user: user.to_owned(),
         how,
         profile: DEFAULT_PROFILE.to_owned(),
         network: NetworkPolicy::Direct,
     });
-    Added { temp, store, run }
+    (manager, Added { temp, store, run })
 }
 
 fn password() -> LoginBy {
@@ -537,6 +544,66 @@ fn a_stop_during_the_login_signs_the_device_out() {
         assert_eq!(server.logouts.load(Ordering::SeqCst), 1);
         assert_eq!(server.logins.load(Ordering::SeqCst), 1);
         add.assert_no_trace();
+    });
+}
+
+/// NP-4, D322: "require Tor" turned on ends a login that waits for the
+/// browser, and nothing is left of it.
+#[test]
+fn requiring_tor_ends_the_wait_for_the_browser() {
+    run(async {
+        let server = Server::new(Lists::Sso).await;
+        let (manager, mut add) = begin_managed(&server, "", LoginBy::Browser { oauth: false });
+        let _page = add.page().await;
+        manager.require_tor(DEFAULT_PROFILE);
+        let refused = add.end().await.expect_err("refused");
+        assert_eq!(refused.failure(), AddFailure::TorRequired);
+        assert_eq!(refused.left, Left::Nothing);
+        assert_eq!(server.logins.load(Ordering::SeqCst), 0);
+        add.assert_no_trace();
+    });
+}
+
+/// NP-4, D322, AA-2: turned on once the account may have published its
+/// identity, "require Tor" drops what is being sent and keeps the account,
+/// which does not start: no sync follows, and no sign-out.
+#[test]
+fn requiring_tor_keeps_an_account_that_published_and_does_not_start_it() {
+    run(async {
+        let server = Server::new(Lists::Password).await;
+        Mock::given(method("POST"))
+            .and(path_regex("/keys/query$"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+            .with_priority(1)
+            .mount(server.mock.server())
+            .await;
+        let (manager, mut add) = begin_managed(&server, "example", password());
+        let kept = step("the account is kept", add.run.news.recv()).await;
+        assert!(matches!(kept, Some(AddNews::Kept)));
+        let asked = tokio::time::Instant::now();
+        manager.require_tor(DEFAULT_PROFILE);
+        let mut started = add.end().await.expect("the account stays");
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        step("the start is refused", async {
+            loop {
+                match started.events.recv().await {
+                    Some(AccountEvent::TorRequired) => return,
+                    Some(_) => {}
+                    None => unreachable!("the account ended without a reason"),
+                }
+            }
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let requests = server.mock.server().received_requests().await;
+        let syncs = requests
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().ends_with("/sync"))
+            .count();
+        assert_eq!((syncs, server.logouts.load(Ordering::SeqCst)), (0, 0));
+        let book = AccountBook::open(add.store.as_ref(), &add.temp.data()).expect("book");
+        assert_eq!(book.registry().expect("registry").accounts.len(), 1);
     });
 }
 

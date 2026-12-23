@@ -24,6 +24,7 @@ use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{self, AccountHandle as _, Command, Options, SessionWriter};
 use kyubi_matrix::account::crypto::{CryptoError, FlowOutcome, OtherUser, flow_reply};
+use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_matrix::account::{AccountDirs, ClientSpec, build_client, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::authentication::matrix::MatrixSession;
@@ -149,8 +150,8 @@ async fn mount_common(server: &MatrixMockServer) {
 
 /// Starts Alice's actor on `client`, asks it to request Carol's
 /// verification and waits for the answer; then stops the actor.
-async fn ask_carol(client: Client, writer: SessionWriter) -> FlowOutcome {
-    let (handle, _events) = actor::start_with(writer.acct, client, writer, Options::default())
+async fn ask_carol(client: Client, writer: SessionWriter, options: Options) -> FlowOutcome {
+    let (handle, _events) = actor::start_with(writer.acct, client, writer, options)
         .await
         .expect("the actor starts");
     let (done, answer) = flow_reply();
@@ -189,7 +190,7 @@ async fn a_request_to_a_user_who_shares_no_direct_room_makes_no_room() {
         .await;
     let (client, writer, dir) = alice(&server).await;
 
-    let outcome = ask_carol(client, writer).await;
+    let outcome = ask_carol(client, writer, Options::default()).await;
     assert!(
         matches!(outcome, Err(CryptoError::NoDirectRoom)),
         "refused for want of a direct room: {outcome:?}"
@@ -200,13 +201,9 @@ async fn a_request_to_a_user_who_shares_no_direct_room_makes_no_room() {
     let _removed = std::fs::remove_dir_all(dir);
 }
 
-/// With a direct room shared with Carol, joined by both and listed in
-/// `m.direct`, the request is sent into it, once, and the answer names a
-/// flow; still no room is created.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_request_to_a_user_who_shares_a_direct_room_is_sent_there() {
-    let server = MatrixMockServer::new().await;
-    mount_common(&server).await;
+/// Mounts what a direct room with Carol needs, and syncs it into `client`:
+/// joined by both and listed in `m.direct`.
+async fn share_direct_room(server: &MatrixMockServer, client: &Client) {
     let dm = room_id!("!dm:hs.test");
     let alice_id = user_id!("@alice:hs.test");
     let carol = user_id!("@carol:hs.test");
@@ -227,17 +224,8 @@ async fn a_request_to_a_user_who_shares_a_direct_room_is_sent_there() {
         .mount()
         .await;
     server
-        .mock_room_send()
-        .expect_any_access_token()
-        .ok(event_id!("$request:hs.test"))
-        .expect(1)
-        .named("the request")
-        .mount()
-        .await;
-    let (client, writer, dir) = alice(&server).await;
-    server
         .mock_sync()
-        .ok_and_run(&client, |builder| {
+        .ok_and_run(client, |builder| {
             builder
                 .add_global_account_data(f.direct().add_user(carol, dm))
                 .add_joined_room(
@@ -251,8 +239,97 @@ async fn a_request_to_a_user_who_shares_a_direct_room_is_sent_there() {
         client.get_dm_room(carol).is_some(),
         "the SDK counts the room as the direct room with Carol"
     );
+}
 
-    let outcome = ask_carol(client, writer).await;
+/// The key queries for Carol the server has had.
+async fn carol_queries(server: &MatrixMockServer) -> usize {
+    server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| {
+            r.url.path().ends_with("/keys/query")
+                && String::from_utf8_lossy(&r.body).contains(CAROL)
+        })
+        .count()
+}
+
+/// KV-14, KV-17, "When the shell asks": a permit for the key query is none
+/// for the request. Carol signs in as another account of the profile while
+/// the homeserver still answers the key query for her; the request is
+/// refused with `OwnAccount`, and nothing is sent into the direct room.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_that_signs_in_during_the_key_query_is_asked_nothing() {
+    let server = MatrixMockServer::new().await;
+    Mock::given(method("POST"))
+        .and(path_regex(r"/keys/query$"))
+        .and(body_string_contains(CAROL))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(carol_keys())
+                .set_delay(Duration::from_secs(3)),
+        )
+        .with_priority(1)
+        .named("Carol's keys, slowly")
+        .mount(server.server())
+        .await;
+    mount_common(&server).await;
+    server
+        .mock_room_send()
+        .expect_any_access_token()
+        .ok(event_id!("$request:hs.test"))
+        .never()
+        .named("a request")
+        .mount()
+        .await;
+    let (client, writer, dir) = alice(&server).await;
+    share_direct_room(&server, &client).await;
+    let own = OwnUsers::new();
+    own.record(writer.acct, "default", user_id!("@alice:hs.test"));
+    let options = Options {
+        own_users: Some(own.profile("default")),
+        ..Options::default()
+    };
+    let before = carol_queries(&server).await;
+
+    let asked = ask_carol(client, writer, options);
+    let signs_in = async {
+        while carol_queries(&server).await == before {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        own.record(AcctId::new_random(), "default", user_id!("@carol:hs.test"));
+    };
+    let (outcome, ()) = tokio::join!(asked, signs_in);
+    assert!(
+        matches!(outcome, Err(CryptoError::OwnAccount)),
+        "refused at the request: {outcome:?}"
+    );
+
+    drop(server);
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// With a direct room shared with Carol, joined by both and listed in
+/// `m.direct`, the request is sent into it, once, and the answer names a
+/// flow; still no room is created.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_to_a_user_who_shares_a_direct_room_is_sent_there() {
+    let server = MatrixMockServer::new().await;
+    mount_common(&server).await;
+    server
+        .mock_room_send()
+        .expect_any_access_token()
+        .ok(event_id!("$request:hs.test"))
+        .expect(1)
+        .named("the request")
+        .mount()
+        .await;
+    let (client, writer, dir) = alice(&server).await;
+    share_direct_room(&server, &client).await;
+
+    let outcome = ask_carol(client, writer, Options::default()).await;
     assert!(outcome.is_ok(), "the request is sent: {outcome:?}");
 
     drop(server);

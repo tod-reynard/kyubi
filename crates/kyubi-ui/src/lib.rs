@@ -11,6 +11,8 @@ pub mod a11y;
 pub mod accounts;
 pub mod actions;
 #[cfg(test)]
+mod announce_runs_tests;
+#[cfg(test)]
 mod announce_tests;
 pub mod assets;
 pub mod capture;
@@ -30,6 +32,7 @@ pub mod features;
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod live_region;
 #[cfg(test)]
 mod log_filter_tests;
 #[cfg(test)]

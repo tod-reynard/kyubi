@@ -39,6 +39,8 @@ mod facts;
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
+#[path = "../links.rs"]
+mod links;
 #[path = "../log_events.rs"]
 mod log_events;
 #[path = "../matrix_to.rs"]
@@ -51,6 +53,8 @@ mod media;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../message_search_rules.rs"]
+mod message_search_rules;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]
@@ -73,6 +77,8 @@ mod pool_confirm;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../quiet.rs"]
+mod quiet;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipts.rs"]
@@ -93,10 +99,14 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../search.rs"]
+mod search;
 #[path = "../send.rs"]
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../send_queue.rs"]
+mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
 #[path = "../space_edits.rs"]

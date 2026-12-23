@@ -37,14 +37,14 @@ use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::{Client, ClientBuildError};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::actor::{AccountEvent, ActorHandle, FactsTimer, StateCell, prepare};
+use super::actor::{AccountEvent, ActorHandle, FactsTimer, Halt, StateCell, prepare};
 use super::login::{self, Answer, BrowserKind, BrowserLogin, Offered};
 use super::manager::{ClientSettings, Launch, Shared, launch};
 use super::removal::RemovalPlaces;
 use super::tor_service::AccountTor;
 use super::{
-    AccountDirs, BuildError, ClientSpec, LoginError, Versions, decide, resolved_homeserver,
-    url_parts,
+    AccountDirs, BuildError, ClientSpec, LoginError, Versions, decide, may_stay_connected,
+    resolved_homeserver, url_parts,
 };
 use crate::log_events;
 use crate::storage::{
@@ -153,7 +153,8 @@ pub enum AddError {
     #[error("the login failed")]
     Login(#[source] LoginError),
     /// The core refused the account because `network.require_tor` is on and
-    /// it would not use Tor (NP-4). Nothing was sent.
+    /// it would not use Tor (NP-4). Nothing was sent, or, when the setting
+    /// came on during the login, nothing more.
     #[error("network.require_tor is on, and the new account would not use Tor")]
     TorRequired,
     /// The server logged in another user than the whole user ID that was
@@ -546,18 +547,45 @@ pub(super) fn start(runtime: &tokio::runtime::Handle, login: NewLogin, shared: S
     }
 }
 
-/// The user's stop of an add.
+/// "Require Tor" turned on during an add (NP-4, D322): the profile's signal
+/// for an account that does not use Tor, and none for one that does.
+#[derive(Clone)]
+struct TorRequired(Option<Halt>);
+
+impl TorRequired {
+    /// Runs `work`, which may send something, unless the setting is on or
+    /// comes on: that drops `work` where it stands, whatever it has sent.
+    async fn unless<F: Future>(&self, work: F) -> Result<F::Output, AddError> {
+        match &self.0 {
+            Some(halt) => halt.unless(work).await.ok_or(AddError::TorRequired),
+            None => Ok(work.await),
+        }
+    }
+
+    fn check(&self) -> Result<(), AddError> {
+        if self.0.as_ref().is_some_and(Halt::given) {
+            Err(AddError::TorRequired)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// What ends an add before it is through.
 struct Stop {
+    /// The user's stop.
     pressed: watch::Receiver<bool>,
     /// Whether the form's going away stops the add too: that of a login
     /// through the browser.
     with_form: bool,
+    tor_required: TorRequired,
 }
 
 impl Stop {
     /// Runs one step of an add that has reached `reached`. While the core
     /// lets a stop drop the add, a stop ends the step; otherwise the step is
     /// waited for, and a stop that came meanwhile ends the add after it.
+    /// "Require Tor" ends the step in either case.
     async fn over<T, E>(
         &mut self,
         reached: Reached,
@@ -566,21 +594,23 @@ impl Stop {
     where
         AddError: From<E>,
     {
+        let tor_required = self.tor_required.clone();
         let done = if may_drop(reached) {
             tokio::select! {
                 biased;
                 () = self.comes() => return Err(AddError::Stopped),
-                done = step => done,
+                done = tor_required.unless(step) => done,
             }
         } else {
-            step.await
-        }?;
+            tor_required.unless(step).await
+        }??;
         self.check()?;
         Ok(done)
     }
 
     /// Whether a stop has come.
     fn check(&self) -> Result<(), AddError> {
+        self.tor_required.check()?;
         if *self.pressed.borrow() {
             Err(AddError::Stopped)
         } else {
@@ -610,6 +640,7 @@ struct Adding {
     /// The status the server refused the login with (AA-3).
     refusal: Option<u16>,
     tor: Option<AccountTor>,
+    tor_required: TorRequired,
 }
 
 async fn add(
@@ -620,6 +651,11 @@ async fn add(
     news: mpsc::UnboundedSender<AddNews>,
 ) -> Result<Started, AddFailed> {
     let acct = AcctId::new_random();
+    // Taken before the setting is read, so that no change falls between.
+    let tor_required = TorRequired(
+        (!may_stay_connected(login.network.kind(), true))
+            .then(|| shared.tor_required(&login.profile)),
+    );
     let mut adding = Adding {
         settings: shared.profile_settings(&login.profile),
         acct,
@@ -629,10 +665,12 @@ async fn add(
         client: None,
         refusal: None,
         tor: None,
+        tor_required: tor_required.clone(),
     };
     let stop = Stop {
         pressed: stopped,
         with_form: matches!(login.how, LoginBy::Browser { .. }),
+        tor_required,
     };
     match Box::pin(adding.run(login, stop, answers, news)).await {
         Ok(kept) => Ok(kept.start(adding)),
@@ -749,7 +787,8 @@ impl Adding {
         let password = match how {
             LoginBy::Password(password) => {
                 self.reached = Reached::Sent;
-                let answer = login::password(&client, &user, &password).await;
+                let sent = login::password(&client, &user, &password);
+                let answer = Box::pin(stop.tor_required.unless(sent)).await?;
                 self.answered(answer)?;
                 Some(password)
             }
@@ -758,7 +797,8 @@ impl Adding {
                     .browser(&client, &spec, oauth, &mut stop, answers, &news, &tell)
                     .await?;
                 self.reached = Reached::Sent;
-                let answer = grant.0.finish(&client, grant.1, shared.answer_limit).await;
+                let sent = grant.0.finish(&client, grant.1, shared.answer_limit);
+                let answer = Box::pin(stop.tor_required.unless(sent)).await?;
                 self.answered(answer)?;
                 None
             }
@@ -793,7 +833,10 @@ impl Adding {
         self.reached = Reached::Published;
         let _told = news.send(AddNews::Kept);
         let stored = client.session_tokens();
-        login::publish(&client, password.as_deref()).await;
+        // "Require Tor" ends this too. The account is kept all the same, and
+        // its start is what refuses it.
+        let published = login::publish(&client, password.as_deref());
+        let _ended = Box::pin(stop.tor_required.unless(published)).await;
         // Its tokens may have been refreshed since they were stored.
         if client.session_tokens() != stored
             && let Some(now) = login::stored_session(&client)
@@ -933,7 +976,10 @@ impl Adding {
         let mut signed_out = false;
         if let Some(client) = self.client.take() {
             if steps.sign_out {
-                signed_out = super::sign_out(&client).await;
+                // Not even this is sent once "require Tor" refuses the
+                // account's connection.
+                let sent = super::sign_out(&client);
+                signed_out = self.tor_required.unless(sent).await.unwrap_or(false);
             }
             if steps.delete_stores {
                 // The SDK's own tasks hold the client, and write its stores.
@@ -994,8 +1040,11 @@ impl Kept {
             pending,
             state,
             facts_timer: self.facts_timer,
+            halt: adding.tor_required.0,
         };
-        let (shared, settings) = (adding.shared, adding.settings);
+        // Read again: "require Tor" may have come on since the add began.
+        let shared = adding.shared;
+        let settings = shared.profile_settings(&self.profile);
         tokio::spawn(async move { Box::pin(launch(&shared, settings, start)).await });
         Started {
             acct: adding.acct,

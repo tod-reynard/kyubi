@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::account_state::BridgeReport;
@@ -42,8 +42,8 @@ use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
 use super::actor::{
-    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StateCell,
-    Waited,
+    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Halt, Pending, SessionWriter,
+    StateCell, Waited,
 };
 use super::adding::tor_required;
 pub use super::adding::{
@@ -253,7 +253,9 @@ pub(super) struct Shared {
     pub(super) env: Environment,
     pub(super) book: Arc<AccountBook>,
     pub(super) known_servers: Option<KnownServerHook>,
-    pub(super) profiles: HashMap<String, ClientSettings>,
+    profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
+    /// By profile, the signal that `network.require_tor` came on for it.
+    tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     pub(super) detect_environment: bool,
     pub(super) key_pool: KeyPool,
     pub(super) room_settings: Option<RoomSettingsLookups>,
@@ -273,7 +275,23 @@ impl Shared {
     /// own: the profile's, or the defaults, which refuse an account without
     /// Tor, for a profile the manager was not told of.
     pub(super) fn profile_settings(&self, profile: &str) -> ClientSettings {
-        self.profiles.get(profile).copied().unwrap_or_default()
+        self.profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(profile)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// The signal that `network.require_tor` came on for `profile` in this
+    /// run.
+    pub(super) fn tor_required(&self, profile: &str) -> Halt {
+        self.tor_required
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(profile.to_owned())
+            .or_default()
+            .clone()
     }
 }
 
@@ -317,7 +335,8 @@ impl Manager {
                 env,
                 book,
                 known_servers: None,
-                profiles: HashMap::new(),
+                profiles: Arc::default(),
+                tor_required: Arc::default(),
                 detect_environment: true,
                 key_pool: KeyPool::new(),
                 room_settings: None,
@@ -332,13 +351,38 @@ impl Manager {
     /// Gives the manager the client settings of `profile`, resolved for the
     /// profile: a login into it takes them, and so does a restored account
     /// of it that [`RestoreInputs`] does not name. They are read when the
-    /// manager is built, so a change takes effect when kyubi next starts.
+    /// manager is built, so a change takes effect when kyubi next starts,
+    /// but for `network.require_tor` turned on ([`Self::require_tor`]).
     /// An account of a profile the manager was never told of gets
     /// [`ClientSettings::default`], which refuses it unless it uses Tor.
     #[must_use]
-    pub fn with_profile(mut self, profile: &str, settings: ClientSettings) -> Self {
-        self.shared.profiles.insert(profile.to_owned(), settings);
+    pub fn with_profile(self, profile: &str, settings: ClientSettings) -> Self {
+        self.shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(profile.to_owned(), settings);
         self
+    }
+
+    /// `network.require_tor` resolves to on for `profile` now: from here on
+    /// a login into it is refused unless it uses Tor (NP-4), one under way
+    /// ends where it stands, and an account that was just logged in stops
+    /// before its sync starts. The accounts that run already are stopped
+    /// through their handles. There is no way back in the run, since
+    /// turning the setting off takes effect when kyubi next starts.
+    pub fn require_tor(&self, profile: &str) {
+        if let Some(settings) = self
+            .shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(profile)
+        {
+            settings.require_tor = true;
+        }
+        // After the setting: a login that reads it as off hears the signal.
+        self.shared.tor_required(profile).give();
     }
 
     /// Applies the resolved `network.tor.detect_environment` of the
@@ -396,10 +440,7 @@ impl Manager {
     /// [`Self::restore_listing`] lists nothing.
     #[must_use]
     pub fn with_restore(self, inputs: RestoreInputs) -> Self {
-        *self
-            .restore
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(inputs);
+        *self.restore.lock().unwrap_or_else(PoisonError::into_inner) = Some(inputs);
         self
     }
 
@@ -466,7 +507,7 @@ impl Manager {
         let inputs = self
             .restore
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(inputs) = inputs {
             let shared = self.shared.clone();
@@ -550,9 +591,7 @@ impl Manager {
     fn removals(&self) -> MutexGuard<'_, Removals> {
         // A panic elsewhere cannot leave the run half changed: `Removals`
         // changes only inside its own verified functions.
-        self.removals
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.removals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The account whose removal runs, if one does.
@@ -903,6 +942,8 @@ async fn start_restored(
             pending,
             state,
             facts_timer,
+            // Its handle was there before it started, and stops it.
+            halt: None,
         },
     )
     .await;
@@ -926,6 +967,9 @@ pub(super) struct Launch {
     /// The account's state, `Starting`.
     pub state: StateCell,
     pub facts_timer: FactsTimer,
+    /// For an account that was just logged in and does not use Tor: the
+    /// signal that "require Tor" came on.
+    pub halt: Option<Halt>,
 }
 
 /// Builds the account's client, restores its session and starts its actor.
@@ -943,6 +987,7 @@ pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Lau
         mut pending,
         state,
         facts_timer,
+        halt,
     } = start;
     let dirs = AccountDirs::new(&shared.data, &shared.cache, acct);
     let spec = ClientSpec {
@@ -1035,6 +1080,7 @@ pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Lau
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&profile)),
         restart_bounds: None,
+        halt,
         tor,
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
