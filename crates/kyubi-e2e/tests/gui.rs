@@ -666,7 +666,7 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let file = config.join("settings.jsonc");
+    let file = config.join("settings.toml");
     let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
     let row = setting(&editor, "composer.send_key").expect("a row");
@@ -676,12 +676,9 @@ fn edit_settings(ctl: &Ctl) {
     let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
+    assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
     assert!(
-        before.contains("\"composer.send_key\": \"ctrl-enter\""),
-        "{before}"
-    );
-    assert!(
-        before.contains("\"timeline.show_membership_events\": false"),
+        before.contains("show_membership_events = false"),
         "{before}"
     );
     let editor = set_in_editor(ctl, "composer.send_key", "enter");
@@ -714,14 +711,14 @@ fn edit_settings(ctl: &Ctl) {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .collect();
     assert_eq!(accounts.len(), 1, "only account 1's file was written");
-    let text = std::fs::read_to_string(accounts[0].join("settings.jsonc"))
+    let text = std::fs::read_to_string(accounts[0].join("settings.toml"))
         .expect("account 1's settings file");
-    assert!(text.contains("\"accounts.marker_tag\": \"A1\""), "{text}");
+    assert!(text.contains("marker_tag = \"A1\""), "{text}");
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is
     // untouched and the field stays open with the typed text.
-    let bytes = std::fs::read(accounts[0].join("settings.jsonc")).expect("the file");
+    let bytes = std::fs::read(accounts[0].join("settings.toml")).expect("the file");
     ctl.act(
         "settings_editor::Select",
         Some(json!({ "key": "accounts.marker_tag" })),
@@ -742,7 +739,7 @@ fn edit_settings(ctl: &Ctl) {
         "the value does not fit the setting's schema"
     );
     assert_eq!(
-        std::fs::read(accounts[0].join("settings.jsonc")).expect("the file"),
+        std::fs::read(accounts[0].join("settings.toml")).expect("the file"),
         bytes,
         "a refused write leaves the file as it was"
     );
@@ -770,7 +767,7 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "log.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
+    assert!(text.contains("filter = \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -780,7 +777,7 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["error"], false, "{editor}");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(!text.contains("log.filter"), "{text}");
+    assert!(!text.contains("filter ="), "{text}");
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
