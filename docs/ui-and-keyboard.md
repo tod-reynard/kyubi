@@ -4759,7 +4759,7 @@ over the lower right of the messages:
 |---|---|---|
 | Back | the message a jump up was made from is below the view | `workspace::JumpBack` |
 | Next mention, with a number | mentions after the unread mark have not been on screen | `timeline::GoToNextMention` |
-| Newest, with a number where something new is below | the newest message is off screen | `timeline::GoToNewest` |
+| Newest, with a number where something new is below | the newest message is below the view | `timeline::GoToNewest` |
 
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the

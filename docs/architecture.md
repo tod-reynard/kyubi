@@ -8856,14 +8856,19 @@ they began.
   decrypted, or what a module or the fallback draws. A change of
   membership, name or topic is not, and neither is what the account
   itself sent, from any device. A room with nothing new, or one the
-  account has no receipt in, opens at its newest message as before.
+  account has no receipt in, opens at its newest message as before. A
+  receipt on an event that no row draws counts as standing on the
+  nearest row before it.
 - **Where the view stands.** The first new message is at the top of the
   view, under a line that says "New messages". Where all that is new
   fits, the view ends at the newest message, which is then on screen.
   Nothing is selected, and the focus is where the opening put it (D205).
 - **The line is Kyubi's own.** It is drawn from where the receipt stood
   when the room was opened, is kept in memory only and stays until the
-  room is closed or opened again with something newer. `m.fully_read` is
+  room is closed, or until its panel gets the focus again after the
+  receipt has moved, from here or from another device, with something
+  new after it. What arrives while the room is on screen gets no line;
+  the number on the Newest button (D521) counts it. `m.fully_read` is
   neither read nor written. This answers
   [Q470](open-questions.md#for-the-user) as it recommended.
 - **A mark that is not loaded is looked for.** Kyubi asks for older
@@ -8873,12 +8878,21 @@ they began.
   has scrolled, selected, sent something or gone to a message since.
   When it is not, the room stays at its newest message, and a button at
   the top of the messages leads to the first new one: in the timeline
-  where it is loaded by then, and otherwise in an event panel (D68).
+  where it is loaded by then, and otherwise in an event panel (D68). A
+  receipt that has moved to another event that is not loaded is looked
+  for again.
+- **When the mark leaves the loaded messages,** because a sync left a
+  gap and the timeline starts over, all that is loaded counts as after
+  it. Too much counted as new costs a glance; too little would mark
+  messages read that nobody saw.
 - **The receipt waits.** While a room is still finding its mark, its
   panel does not count as showing its newest message, so no receipt goes
   out (SA-2). After that the rule is the old one: the receipt goes out
   when the newest message is on screen in the focused panel of an active
-  window. Reading half of what is new and leaving sends nothing.
+  window. Reading half of what is new and leaving sends nothing. Who
+  ends the search by hand has chosen the room's end, so the receipt goes
+  out from there as it did before this record, and the button to the
+  first new message stays.
 - **What counts as opening.** A timeline panel that was not there
   before: a room opened by click, key, palette or link, peeked at from
   the navigator (D99), or brought back by a restored window, a saved
@@ -8910,9 +8924,11 @@ button then leads back to the reply.
   them, one above the other: Back, the next mention, the newest message.
   Each is there only while it leads somewhere, and none takes the
   keyboard's focus from the composer.
-- **Newest** shows while the newest message is off screen, with the
-  number of new messages below the view that have not been on screen. It
-  goes there and follows new messages again.
+- **Newest** shows while the newest message is below the view, with the
+  number of new messages down there that are newer than every new one
+  that has been on screen. It goes there and follows new messages again.
+  A line about a membership or a topic after the newest message does not
+  count as one.
 - **Next mention** shows while a message after the unread mark that
   mentions the user (what the push rules highlight, so keywords too) has
   not been on screen since the room was opened, with their number. It
