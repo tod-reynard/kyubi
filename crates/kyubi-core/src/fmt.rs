@@ -7481,6 +7481,18 @@ impl fmt::Debug for crate::switcher::Place {
     }
 }
 
+// A command's title may name an account, a room or a space: counts and lengths
+// are printed.
+impl fmt::Debug for crate::command_search::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("title_words", &self.title.len())
+            .field("hidden_words", &self.hidden.len())
+            .field("text_len", &self.text.len())
+            .finish()
+    }
+}
+
 // A message, as its head reads it (MH-2). Its time says when somebody wrote:
 // whether there is one is printed, never the time.
 impl fmt::Debug for crate::message_heads::Message {
@@ -7524,18 +7536,6 @@ impl fmt::Debug for crate::message_text::MatrixName {
             .field("from", &self.from)
             .field("to", &self.to)
             .field("kind", &self.kind)
-            .finish()
-    }
-}
-
-// A command's title may name an account, a room or a space: counts and lengths
-// are printed.
-impl fmt::Debug for crate::command_search::Command {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Command")
-            .field("title_words", &self.title.len())
-            .field("hidden_words", &self.hidden.len())
-            .field("text_len", &self.text.len())
             .finish()
     }
 }

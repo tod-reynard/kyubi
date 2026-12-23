@@ -5802,7 +5802,7 @@ Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
 
-### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
+### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed; the order for a query superseded by D550 on 2026-12-23)
 
 The owner said on 2026-12-21 that the command palette had no clear use:
 obvious commands such as opening the settings were not to be found, and

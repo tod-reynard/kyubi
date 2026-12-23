@@ -5,9 +5,10 @@
 //! one list of what can be done from here, each entry in plain words with
 //! its keys. Which of kyubi's own actions it offers, where and under which
 //! title is `catalogue`'s (D165); a feature module's action brings its own
-//! entry. The order for a query is the one `kyubi_core::keys::rank` gives
-//! (KT-9 to KT-11); the shell only case-folds the strings (EX-3) and
-//! dispatches the chosen action.
+//! entry. What a query lists, and in which order, is
+//! `kyubi_core::command_search`'s to say (D550, PA-1 to PA-7); the shell only
+//! cuts the texts into words, folds their case (EX-3) and dispatches the
+//! chosen action.
 //!
 //! The same list, field and keys are the quick switcher's (D370), over the
 //! places `workspace/switcher.rs` gathers and in the order
@@ -24,6 +25,7 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::command_search::{Command, command_order};
 
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
@@ -69,9 +71,8 @@ struct Entry {
     title: Text,
     /// What it belongs to, shown beside the title.
     group: &'static str,
-    /// The case-folded title, the words that find it, the group and the
-    /// action's name as code points (EX-3), the input to `rank`.
-    folded: Vec<u32>,
+    /// More words that find it, which are not shown.
+    words: &'static str,
 }
 
 impl Entry {
@@ -79,24 +80,44 @@ impl Entry {
         action: Box<dyn Action>,
         nth: Option<usize>,
         title: Text,
-        words: &str,
+        words: &'static str,
         group: &'static str,
     ) -> Self {
-        let mut found_by = title.drawn.clone();
-        if title.label != title.drawn {
-            found_by.push(' ');
-            found_by.push_str(&title.label);
-        }
-        for more in [words, group, action.name()] {
-            found_by.push(' ');
-            found_by.push_str(more);
-        }
         Self {
-            folded: fold(&found_by),
             action,
             nth,
             title,
             group,
+            words,
+        }
+    }
+
+    /// What finds the entry (D550): the words of its title, those that are
+    /// not in it (its label where that says something else, its own, its
+    /// group's and its action's name without the module), and all of it as
+    /// one text, with the action's whole name.
+    fn searched(&self) -> Command {
+        let name = self.action.name();
+        let label = if self.title.label == self.title.drawn {
+            ""
+        } else {
+            self.title.label.as_str()
+        };
+        let own_name = name.rsplit("::").next().unwrap_or(name);
+        let mut text = self.title.drawn.clone();
+        for more in [label, self.words, self.group, name] {
+            if !more.is_empty() {
+                text.push(' ');
+                text.push_str(more);
+            }
+        }
+        Command {
+            title: words_of(&self.title.drawn),
+            hidden: [label, self.words, self.group, own_name]
+                .into_iter()
+                .flat_map(words_of)
+                .collect(),
+            text: fold(&text),
         }
     }
 
@@ -359,6 +380,8 @@ pub struct Palette {
     listing: Listing,
     input: Entity<InputState>,
     entries: Vec<Entry>,
+    /// What finds each of `entries`.
+    searched: Vec<Command>,
     places: Places,
     /// Indices into `entries`, or into `places` where it lists places, in the
     /// core's order.
@@ -379,6 +402,37 @@ pub(crate) fn fold(text: &str) -> Vec<u32> {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(u32::from)
+        .collect()
+}
+
+/// The words of a text, case-folded: what stands between white space and
+/// punctuation. Letters of any script with their marks, digits and symbols
+/// such as an emoji make a word; an apostrophe is left out of its word, so
+/// that "room's" is found by `rooms` and has no word `s`.
+pub(crate) fn words_of(text: &str) -> Vec<Vec<u32>> {
+    let apart = |c: char| match c {
+        '\'' | '\u{2019}' => false,
+        c if c.is_ascii() => !c.is_ascii_alphanumeric(),
+        // The punctuation of the Latin-1, General Punctuation, CJK and
+        // full-width blocks. The joiners before U+2010 stay in their word.
+        '\u{a1}'
+        | '\u{ab}'
+        | '\u{b7}'
+        | '\u{bb}'
+        | '\u{bf}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{2030}'..='\u{205e}'
+        | '\u{3001}'..='\u{3003}'
+        | '\u{3008}'..='\u{3011}'
+        | '\u{3014}'..='\u{301f}'
+        | '\u{30fb}'
+        | '\u{ff01}'..='\u{ff0f}'
+        | '\u{ff1a}'..='\u{ff20}' => true,
+        _ => c.is_whitespace(),
+    };
+    text.split(apart)
+        .map(|word| fold(&word.replace(['\'', '\u{2019}'], "")))
+        .filter(|word| !word.is_empty())
         .collect()
 }
 
@@ -428,6 +482,7 @@ impl Palette {
             workspace,
             listing,
             input,
+            searched: entries.iter().map(Entry::searched).collect(),
             entries,
             places,
             order: Vec::new(),
@@ -546,8 +601,14 @@ impl Palette {
         self.order = if self.listing.lists_places() {
             self.places.order(&query)
         } else {
-            let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
-            kyubi_core::keys::rank(&fold(&query), &folded)
+            let typed = query.trim();
+            // An action's whole name is looked for as it stands.
+            let terms = if typed.contains("::") {
+                Vec::new()
+            } else {
+                words_of(typed)
+            };
+            command_order(&terms, &fold(typed), &self.searched)
         };
         self.select(0, cx);
     }
