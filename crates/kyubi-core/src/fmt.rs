@@ -5734,6 +5734,79 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
     }
 }
 
+// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// No value a file holds comes to the core, so none can be written here. The
+// files a queue holds are left out of what it writes.
+debug_variants!(crate::exposure::TraceKind {
+    Place,
+    Time,
+    Serial,
+    Person,
+    Software,
+    Thumbnail,
+    Other,
+    Camera,
+    Lens,
+    Exposure
+});
+debug_variants!(crate::exposure::CheckOwn {
+    Never,
+    Downloaded,
+    Fetch
+});
+debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::TagGroup {
+    Image,
+    Exif,
+    Gps,
+    Interop,
+    Thumbnail
+});
+debug_variants!(crate::exposure::TrackTag {
+    Make,
+    Model,
+    Software,
+    CreateDate,
+    DurationMs,
+    Width,
+    Height,
+    Place,
+    Author,
+    Unknown
+});
+
+impl fmt::Debug for crate::exposure::Checks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::exposure::LookFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookFacts")
+            .field("own", &self.own)
+            .field("asked", &self.asked)
+            .field("check_own", &self.check_own)
+            .field("mark", &self.mark)
+            .field("may_delete", &self.may_delete)
+            .field("image", &self.image)
+            .field("size", &self.size)
+            .field("loads", &self.loads)
+            .field("pending", &self.pending)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("looked", &self.looked)
+            .field("places", &self.places)
+            .field("others", &self.others)
+            .finish()
+    }
+}
+
 // The log viewer's query (LV-1 to LV-16). Names, targets, tags and terms
 // are printed as lengths: a term is what the user typed.
 debug_variants!(crate::log_filter::Level {

@@ -662,10 +662,16 @@ fn trimmed_len(name: &[u8]) -> (end: usize)
     end
 }
 
-/// Whether a character is a bidirectional control (AT-27).
-fn is_bidi(c: char) -> (r: bool)
+/// Whether a character is a bidirectional control (AT-27), which can have text
+/// drawn in another order than it is stored in. The directional marks, U+200E,
+/// U+200F and U+061C, are not among them.
+///
+/// Public so that the shell can leave these out of other text it shows from a
+/// sender's file (D580). AT-8: no precondition, never panics.
+pub fn is_bidi(c: char) -> (r: bool)
     ensures
         r == spec_bidi(c),
+        r <==> (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069),
 {
     let u = c as u32;
     (0x202a <= u && u <= 0x202e) || (0x2066 <= u && u <= 0x2069)
