@@ -5936,3 +5936,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the frozen spec of an invite between own accounts, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
+  warnings denied, in a cloud container, while the bodies were written.
+- **Change under test**: the spec frozen in `a64e0c82` (KV-23 to KV-25).
+- **What failed**: `unnameable_types` on `ReachModel`, the public ghost
+  type of `ReachQuestion`'s view, which its private module's parent did
+  not export.
+- **Cause**: the spec was checked with Verus and `cargo check`, and not
+  with clippy, before it was frozen.
+- **Bug**: none.
+- **Follow-up**: `key_verification.rs` exports it with the module's
+  other types, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

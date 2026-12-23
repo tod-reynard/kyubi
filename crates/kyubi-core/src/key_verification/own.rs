@@ -474,6 +474,19 @@ pub enum ReachStep {
     DirectChat,
 }
 
+impl ReachStep {
+    /// Whether two steps are the same.
+    fn same(self, other: ReachStep) -> (same: bool)
+        ensures
+            same == (self == other),
+    {
+        match self {
+            ReachStep::Invite => matches!(other, ReachStep::Invite),
+            ReachStep::DirectChat => matches!(other, ReachStep::DirectChat),
+        }
+    }
+}
+
 /// What the user is asked before an account invites another user (KV-23).
 /// [`reach`] gives it, and takes it back once the user said yes to it.
 #[derive(Clone, Copy)]
@@ -552,7 +565,11 @@ impl<'a> ReachPermit<'a> {
             // KV-25. The user it was asked about.
             user matches Some(u) ==> u@ == self.spec_other(),
     {
-        None
+        if self.account.same(actor) && self.step.same(step) {
+            Some(self.other)
+        } else {
+            None
+        }
     }
 }
 
@@ -621,7 +638,24 @@ pub fn reach<'a>(
         answer matches Reach::Goes(permit) ==> permit.spec_account() == account
             && permit.spec_other() == other_user@ && permit.spec_step() == step,
 {
-    Reach::Asks(ReachQuestion { account, other: other_user, step, unread: false })
+    let unread = match party(account_user, other_user, own_users).kind {
+        PartyKind::SameUser | PartyKind::Other => {
+            return Reach::Goes(ReachPermit { account, other: other_user, step });
+        },
+        PartyKind::OwnAccount => false,
+        PartyKind::Unread => true,
+    };
+    let said_yes = match agreed {
+        Some(yes) => yes.account.same(account) && bytes_eq(yes.other, other_user) && yes.step.same(
+            step,
+        ) && yes.unread == unread,
+        None => false,
+    };
+    if said_yes {
+        Reach::Goes(ReachPermit { account, other: other_user, step })
+    } else {
+        Reach::Asks(ReachQuestion { account, other: other_user, step, unread })
+    }
 }
 
 /// KV-13 in values. Account `@a`, with `@a` and `@b` on the list: `@a` is
@@ -940,6 +974,7 @@ pub proof fn lemma_kv23_as_a_verification_is_refused(
             &&& spec_reach_question(account, other_user, account_user, Some(own), step) is Some
         },
 {
+    lemma_holds_grows(own, more, other_user);
 }
 
 /// KV-24. A yes serves the question it was given to and no other: not
