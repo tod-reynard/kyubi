@@ -624,7 +624,10 @@ impl Checks {
         let known = holds(self.queued.as_slice(), id) || holds(self.asked.as_slice(), id)
             || is_file(self.running, id);
         if !known {
-            self.queued.push(id);
+            let mut queued: Vec<u64> = Vec::new();
+            core::mem::swap(&mut queued, &mut self.queued);
+            queued.push(id);
+            self.queued = queued;
         }
     }
 
@@ -667,8 +670,11 @@ impl Checks {
             use_type_invariant(&*self);
             lemma_first_taken_out(self@.queued);
         }
-        let id = self.queued.remove(0);
+        let mut queued: Vec<u64> = Vec::new();
+        core::mem::swap(&mut queued, &mut self.queued);
+        let id = queued.remove(0);
         self.running = Some(id);
+        self.queued = queued;
         Some(id)
     }
 
@@ -708,7 +714,10 @@ impl Checks {
                 proof {
                     lemma_pushed_holds(self@.asked, id);
                 }
-                self.asked.push(id);
+                let mut asked: Vec<u64> = Vec::new();
+                core::mem::swap(&mut asked, &mut self.asked);
+                asked.push(id);
+                self.asked = asked;
             }
         }
     }
@@ -948,10 +957,24 @@ fn exif_directory_kind(tag: u16) -> (r: Option<TraceKind>)
     match tag {
         0xa432..=0xa434 => Some(TraceKind::Lens),
         0xa420 | 0xa431 | 0xa435 => Some(TraceKind::Serial),
-        0x882a | 0x9003 | 0x9004 | 0x9010..=0x9012 | 0x9290..=0x9292 => Some(TraceKind::Time),
+        0x882a | 0x9003 | 0x9004 | 0x9010 | 0x9011 | 0x9012 | 0x9290 | 0x9291 | 0x9292 => Some(
+            TraceKind::Time,
+        ),
         0xa430 | 0xa437 | 0xa438 => Some(TraceKind::Person),
         0xa439..=0xa43c => Some(TraceKind::Software),
-        0x9000 | 0x9101 | 0x9102 | 0xa000..=0xa003 | 0xa005 | 0xa217 | 0xa300..=0xa302 | 0xa401
+        0x9000
+        | 0x9101
+        | 0x9102
+        | 0xa000
+        | 0xa001
+        | 0xa002
+        | 0xa003
+        | 0xa005
+        | 0xa217
+        | 0xa300
+        | 0xa301
+        | 0xa302
+        | 0xa401
         | 0xa500 => None,
         _ if is_exposure_tag(tag) => Some(TraceKind::Exposure),
         _ => Some(TraceKind::Other),
@@ -966,7 +989,20 @@ fn gps_kind(tag: u16) -> (r: Option<TraceKind>)
     match tag {
         0x2 | 0x4 | 0x14 | 0x16 | 0x1c => Some(TraceKind::Place),
         0x7 | 0x1d => Some(TraceKind::Time),
-        0x0 | 0x1 | 0x3 | 0x5 | 0x9 | 0xa | 0xc | 0xe | 0x10 | 0x12 | 0x13 | 0x15 | 0x17 | 0x19
+        0x0
+        | 0x1
+        | 0x3
+        | 0x5
+        | 0x9
+        | 0xa
+        | 0xc
+        | 0xe
+        | 0x10
+        | 0x12
+        | 0x13
+        | 0x15
+        | 0x17
+        | 0x19
         | 0x1e => None,
         _ => Some(TraceKind::Other),
     }
@@ -978,7 +1014,7 @@ fn interop_kind(tag: u16) -> (r: Option<TraceKind>)
         r == spec_interop_kind(tag),
 {
     match tag {
-        0x1 | 0x2 | 0x1000..=0x1002 => None,
+        0x1 | 0x2 | 0x1000 | 0x1001 | 0x1002 => None,
         _ => Some(TraceKind::Other),
     }
 }
@@ -1122,9 +1158,7 @@ fn may_be_fetched(facts: &LookFacts) -> (r: bool)
             <= OWN_FETCH_BYTES),
 {
     match facts.size {
-        Some(size) => {
-            facts.image && facts.loads && !facts.pending && size <= OWN_FETCH_BYTES
-        },
+        Some(size) => { facts.image && facts.loads && !facts.pending && size <= OWN_FETCH_BYTES },
         None => false,
     }
 }
