@@ -9544,17 +9544,23 @@ D440's *No blocking of single devices yet*.
 - **A block is one account's** (D11), kept in that account's own crypto
   store with the device's other trust. In a profile with several
   accounts the question names the panel's account and offers a second
-  answer: to block the device for all of the profile's accounts that
-  share a room with the person. Each of them sets its own block, at
-  once. One whose store does not have the device asks its homeserver for
-  the person's devices first, at a turn of its own (D332), and the panel
-  says for which accounts the block could not be set and why.
+  answer: all of the profile's accounts that share a room with the
+  person and do not block the device yet. Each of them sets its own
+  block, at once. One whose store does not have the device asks its
+  homeserver for the person's devices first, at a turn of its own
+  (D332), and the panel says for which accounts the block could not be
+  set and why. The person can see that each of these accounts blocked
+  the device, and the question says that too.
+- **Lifting a block** is the same button and key. Its second answer is
+  every account of the profile that blocks the device, whether or not it
+  still shares a room with the person, so that no block is out of reach.
+  A device whose block is lifted has no trust set by hand; one the user
+  had marked as verified by hand before the block is not so marked
+  again. The keys go to it from the next message on.
 - **The user's own devices are not blocked.** Signing one out is the way
   to stop it.
-- **The panel shows** a blocked device as blocked, by the panel's
-  account and, where it differs, by the others. The same button and key
-  lift the block, for the same choice of accounts, and the keys go to
-  the device again from the next message on.
+- **The panel shows** a blocked device as blocked by its own account
+  and, where another account of the profile blocks it, says so.
 - **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1
   in the root workspace by `crates/matrix-sdk-crypto`, a copy with four
   changes, each marked "Kyubi (D444)":

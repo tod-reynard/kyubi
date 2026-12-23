@@ -8,7 +8,8 @@ that make the block of a single device hold (D444 in
   `.cargo_vcs_info.json` names `matrix-org/matrix-rust-sdk` commit
   `055c87000efdc164df188bed3395ac65df9819f9`. `.cargo/mermaid.html` and
   every file under `src/` but the four named below are byte for byte
-  upstream's.
+  upstream's, except that Git keeps `src/olm/signing/mod.rs` with LF
+  line ends throughout.
 - **Licence:** Apache-2.0, as upstream. The changes are under the same
   licence.
 - **Local changes:** each is marked `Kyubi (D444)`.
