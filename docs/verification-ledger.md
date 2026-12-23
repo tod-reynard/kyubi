@@ -53958,3 +53958,110 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the shell opens with rows only. Two stay as they are: the same receipt
   with a row that a gap took away begins no search, and a line drawn for
   the same receipt forgets which rows were seen.
+
+### 2026-12-23, Reading a room, verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen in
+  `995b7010`. Proved: the whole contracts of the eighteen exec functions
+  and the fourteen property lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the three entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 1,704 lines added to `reading.rs`
+  and 40 removed, all of these the stubs' bodies and two `use` lines.
+  Without blank and comment lines the bodies of the exec functions, 26
+  private helpers among them, are about 530 lines; the hints and
+  invariants in them and all proof functions, the frozen lemmas'
+  statements included, about 1,310: a ratio of 2.5. Contracts (about
+  430) and specification functions (about 620, nearly all frozen) are
+  not counted. Counted by a script over the formatted source.
+
+- **Effort**: one session of about half an hour, in a disposable cloud
+  container, where Verus ran locally. The module was verified outside
+  the crate, with the `verus` binary on a root file that holds copies of
+  the items it imports, in about 10 s a run, against 1 min 47 s for a
+  focused run in the crate. Bodies and lemmas were written at once, and
+  the module went through at the seventh run. The six that failed:
+  - one stopped before the solver: a field of a type with a type
+    invariant cannot be passed by `&mut` to a function that may unwind;
+  - one with 22 failing functions and loops: the bound of a slice's
+    length not in reach (`rows@.len() == rows.len()`), facts from before
+    a loop needed at a `return` inside it, and lemmas not called;
+  - three with eleven, nine and four: `spec_moved` (below), closures
+    over `was.mark` where the specification has `was@.mark`, triggers
+    not named, and the three lemmas in values, not yet written;
+  - one with two, the lemmas of RR-6 and RR-9 in values, not yet
+    written.
+
+  A scripted trim, seven rounds in two minutes with up to three variants
+  side by side, took out 32 of the hints, and two lemmas fell away with
+  them. The final module: 109 verified, 0 errors, 16.7 million rlimit
+  units, of which `lemma_example` takes 4.5 million and `drawn` 2.2
+  million; 6.3 s in the solver. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,688 verified, 0 errors, in 6 min 52 s. `scripts/verus-api-check.py`:
+  0 findings. The plain build, `cargo test -p kyubi-core --locked` (the
+  crate holds no test), rustdoc and clippy with all targets, warnings
+  denied, and `verusfmt --check` 0.7.4 are clean. Not run on CI for this
+  entry.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  three entries above stand as the specifier wrote them.
+
+- **Second check**: missing, as the entries above say.
+
+- **Human help**: none. The specifier's notes named the three lemmas on
+  `spec_first`, `spec_last` and `spec_count` and the two that tie places
+  and new rows to the literal clauses; the proof follows them.
+
+- **Unsupported features met**: the `&mut` borrow of a field above. The
+  field is swapped out with `core::mem::swap`, changed and assigned.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audits are in the entries above. The prover
+  changed no specification function, `requires`, `ensures`, lemma
+  statement or public signature, found no statement false or unprovable,
+  and noticed no slip or misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 119's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof.
+  - The type invariant of `Reading`: the keys of the mentions seen stand
+    in ascending order, each once, and there are 32 places to go back to
+    at most. `find` looks a key up by halves and `add` keeps the order,
+    also in `carried`.
+  - Each exec function proves only the equality with its specification
+    function. One lemma for each specification function gives the
+    literal clauses (`lemma_sought`, `lemma_drawn`, `lemma_new_below`,
+    `lemma_mentions`, `lemma_back`, `lemma_origin`, `lemma_moved`).
+  - `after_mark` turns a mark into the first place a row may be new at,
+    so that a loop asks no more than `i >= from`.
+  - A lemma that reads a closure of a closed specification function
+    writes the same closure again, and Verus took the two for one term,
+    but for `spec_moved`, whose closure compares a field of a tuple.
+    There the closure comes from a private specification function with
+    the same arguments (`spec_names`).
+  - The values rest on one lemma, `lemma_example`, about any stretch of
+    `spec_example` and any mark. It is the module's heaviest.

@@ -27,9 +27,9 @@
 //! No function has a precondition, and none panics where rows, keys and
 //! screen are out of step: a key that no row has and a place past the end are
 //! answered as the contracts say. Of rows with one key the first is meant.
-use crate::key_pool::RowKind;
+use crate::key_pool::{RowKind, selectable};
 #[cfg(verus_only)]
-use crate::key_pool::spec_selectable;
+use crate::key_pool::{lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn, spec_selectable};
 use crate::timeline_list::{PageOutcome, Screen};
 use vstd::prelude::*;
 
@@ -900,8 +900,24 @@ pub struct Reading {
     line: Option<u64>,
     reached: bool,
     seen: Option<u64>,
+    /// In ascending order and each once, so that one is found by halves.
     mentions: Vec<u64>,
+    /// [`JUMPS`] at most.
     jumps: Vec<u64>,
+}
+
+/// Whether keys stand in ascending order, each once.
+spec fn spec_ascending(keys: Seq<u64>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < keys.len() ==> keys[i] < keys[j]
+}
+
+impl Reading {
+    /// The mentions stand in ascending order, each once, and there are no
+    /// more places to go back to than are kept.
+    #[verifier::type_invariant]
+    spec fn wf(&self) -> bool {
+        spec_ascending(self.mentions@) && self.jumps.len() <= JUMPS
+    }
 }
 
 impl View for Reading {
@@ -918,6 +934,468 @@ impl View for Reading {
             mentions: ISet::new(|key: u64| self.mentions@.contains(key)),
             jumps: self.jumps@,
         }
+    }
+}
+
+/// A place as a number.
+spec fn spec_int(at: Option<usize>) -> Option<int> {
+    match at {
+        Some(i) => Some(i as int),
+        None => None,
+    }
+}
+
+/// The place of the row with a key, if there is a key.
+spec fn spec_place_of(rows: Seq<ReadRow>, key: Option<u64>) -> Option<int> {
+    match key {
+        Some(key) => spec_place(rows, key),
+        None => None,
+    }
+}
+
+/// The key of a mark's row.
+spec fn spec_key(mark: Mark) -> Option<u64> {
+    match mark {
+        Mark::Row(key) => Some(key),
+        _ => None,
+    }
+}
+
+/// The key of a mark's row.
+fn key_of(mark: Mark) -> (key: Option<u64>)
+    ensures
+        key == spec_key(mark),
+{
+    match mark {
+        Mark::Row(key) => Some(key),
+        Mark::Before | Mark::Nowhere => None,
+    }
+}
+
+/// Finds the places of two keys in one pass, which ends once both are found.
+fn places(rows: &[ReadRow], one: Option<u64>, other: Option<u64>) -> (at: (
+    Option<usize>,
+    Option<usize>,
+))
+    ensures
+        spec_int(at.0) == spec_place_of(rows@, one),
+        spec_int(at.1) == spec_place_of(rows@, other),
+        at.0 matches Some(i) ==> i < rows.len(),
+        at.1 matches Some(i) ==> i < rows.len(),
+{
+    let mut first: Option<usize> = None;
+    let mut second: Option<usize> = None;
+    let mut i = 0;
+    while i < rows.len() && ((first.is_none() && one.is_some()) || (second.is_none()
+        && other.is_some()))
+        invariant
+            i <= rows.len(),
+            match first {
+                Some(at) => one matches Some(key) && spec_stands(rows@, key, at as int),
+                None => forall|j: int| 0 <= j < i ==> one != Some((#[trigger] rows@[j]).key),
+            },
+            match second {
+                Some(at) => other matches Some(key) && spec_stands(rows@, key, at as int),
+                None => forall|j: int| 0 <= j < i ==> other != Some((#[trigger] rows@[j]).key),
+            },
+        decreases rows.len() - i,
+    {
+        let key = rows[i].key;
+        if first.is_none() && is_key(one, key) {
+            first = Some(i);
+        }
+        if second.is_none() && is_key(other, key) {
+            second = Some(i);
+        }
+        i += 1;
+    }
+    proof {
+        if let Some(key) = one {
+            lemma_place(rows@, key);
+        }
+        if let Some(key) = other {
+            lemma_place(rows@, key);
+        }
+    }
+    (first, second)
+}
+
+/// Whether `named` names this key.
+fn is_key(named: Option<u64>, key: u64) -> (is: bool)
+    ensures
+        is <==> named == Some(key),
+{
+    match named {
+        Some(other) => other == key,
+        None => false,
+    }
+}
+
+/// The first place after a row, or of all where it is not loaded.
+fn behind(at: Option<usize>) -> (from: usize)
+    requires
+        at matches Some(i) ==> i < usize::MAX,
+    ensures
+        from == match at {
+            Some(i) => i + 1,
+            None => 0,
+        },
+{
+    match at {
+        Some(i) => i + 1,
+        None => 0,
+    }
+}
+
+/// RR-1. From which place on a row may be new, by the place of the mark's
+/// row.
+fn after_mark(rows: &[ReadRow], mark: Mark, at: Option<usize>) -> (from: usize)
+    requires
+        spec_int(at) == spec_place_of(rows@, spec_key(mark)),
+    ensures
+        from <= rows@.len(),
+        forall|i: int| #[trigger]
+            spec_new(rows@, mark, i) <==> from <= i < rows@.len() && !rows@[i].own
+                && spec_selectable(rows@[i].kind),
+{
+    proof {
+        if let Mark::Row(key) = mark {
+            lemma_place(rows@, key);
+        }
+        assert(rows@.len() == rows.len());
+    }
+    match mark {
+        Mark::Nowhere => rows.len(),
+        Mark::Row(_) | Mark::Before => behind(at),
+    }
+}
+
+/// RR-1. Whether a mark's row is not among the rows, by its place.
+fn unplaced(mark: Mark, at: Option<usize>, Ghost(rows): Ghost<Seq<ReadRow>>) -> (unplaced: bool)
+    requires
+        spec_int(at) == spec_place_of(rows, spec_key(mark)),
+    ensures
+        unplaced == spec_unplaced(rows, mark),
+{
+    match mark {
+        Mark::Row(_) => at.is_none(),
+        Mark::Before => true,
+        Mark::Nowhere => false,
+    }
+}
+
+/// Whether a row is one of somebody else that the selection may rest on.
+fn counts(row: ReadRow) -> (counts: bool)
+    ensures
+        counts <==> !row.own && spec_selectable(row.kind),
+{
+    !row.own && selectable(row.kind)
+}
+
+/// RR-1. Finds the first new row in one pass, and whether the mark's row is
+/// not loaded.
+fn first_new(rows: &[ReadRow], mark: Mark) -> (found: (Option<usize>, bool))
+    ensures
+        spec_int(found.0) == spec_first_new(rows@, mark),
+        found.1 == spec_unplaced(rows@, mark),
+{
+    let at = places(rows, key_of(mark), None).0;
+    let mut i = after_mark(rows, mark, at);
+    let ghost picks = |i: int| spec_new(rows@, mark, i);
+    proof {
+        lemma_first(picks, 0, rows@.len() as int);
+    }
+    while i < rows.len() && !counts(rows[i])
+        invariant
+            i <= rows.len(),
+            forall|j: int| 0 <= j < i ==> !#[trigger] spec_new(rows@, mark, j),
+            forall|j: int| #[trigger]
+                spec_new(rows@, mark, j) ==> !rows@[j].own && spec_selectable(rows@[j].kind),
+            forall|j: int|
+                i <= j < rows@.len() ==> (#[trigger] spec_new(rows@, mark, j) <==> !rows@[j].own
+                    && spec_selectable(rows@[j].kind)),
+        decreases rows.len() - i,
+    {
+        i += 1;
+    }
+    proof {
+        if i < rows.len() {
+            assert(picks(i as int));
+        }
+    }
+    let first = if i < rows.len() {
+        Some(i)
+    } else {
+        None
+    };
+    (first, unplaced(mark, at, Ghost(rows@)))
+}
+
+/// RR-3. The mark a receipt sets.
+fn mark_of(rows: &[ReadRow], read: ReadUpTo) -> (mark: Mark)
+    ensures
+        mark == spec_mark(rows@, read),
+{
+    match read {
+        ReadUpTo::Row { key, .. } => Mark::Row(key),
+        ReadUpTo::Earlier { .. } => Mark::Before,
+        ReadUpTo::Never => if rows.is_empty() {
+            Mark::Nowhere
+        } else {
+            Mark::Row(rows[rows.len() - 1].key)
+        },
+    }
+}
+
+/// The number of the event a receipt stands on.
+fn event_of(read: ReadUpTo) -> (event: Option<u64>)
+    ensures
+        event == spec_event(read),
+{
+    match read {
+        ReadUpTo::Row { event, .. } | ReadUpTo::Earlier { event } => Some(event),
+        ReadUpTo::Never => None,
+    }
+}
+
+/// RR-3. The key of the row the line stands over, by what [`first_new`]
+/// found for the mark.
+fn line_over(rows: &[ReadRow], found: (Option<usize>, bool), Ghost(mark): Ghost<Mark>) -> (line:
+    Option<u64>)
+    requires
+        spec_int(found.0) == spec_first_new(rows@, mark),
+        found.1 == spec_unplaced(rows@, mark),
+    ensures
+        line == spec_line(rows@, mark),
+{
+    proof {
+        lemma_first_new(rows@, mark);
+    }
+    match found {
+        (Some(i), false) => Some(rows[i].key),
+        _ => None,
+    }
+}
+
+/// Whether a place is that of a row on screen.
+fn on_screen(rows: &[ReadRow], screen: Screen, i: usize) -> (on: bool)
+    ensures
+        on <==> spec_on_screen(rows@, screen, i as int),
+{
+    i < rows.len() && screen.first <= i && i < screen.end
+}
+
+/// Whether the row `named` is on screen.
+fn shows(rows: &[ReadRow], screen: Screen, named: Option<u64>) -> (shows: bool)
+    ensures
+        shows <==> (named matches Some(key) && spec_shows(rows@, screen, key)),
+        shows <==> exists|i: int|
+            0 <= i < rows@.len() && screen.first <= i < screen.end && named == Some(
+                (#[trigger] rows@[i]).key,
+            ),
+{
+    let mut i = screen.first;
+    while i < rows.len() && i < screen.end
+        invariant
+            screen.first <= i,
+            forall|j: int|
+                screen.first <= j < i && j < screen.end && j < rows.len() ==> named != Some(
+                    (#[trigger] rows@[j]).key,
+                ),
+        decreases rows.len() - i,
+    {
+        if is_key(named, rows[i].key) {
+            assert(spec_on_screen(rows@, screen, i as int));
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// RR-7. Whether a row the selection may rest on stands below the screen.
+fn newest_below(rows: &[ReadRow], screen: Screen) -> (below: bool)
+    ensures
+        below == spec_newest_below(rows@, screen),
+{
+    let ghost picks = |i: int| spec_selectable(rows@[i].kind);
+    proof {
+        lemma_first(picks, screen.end as int, rows@.len() as int);
+    }
+    let mut i = screen.end;
+    while i < rows.len() && !selectable(rows[i].kind)
+        invariant
+            screen.end <= i,
+            forall|j: int|
+                screen.end <= j < i && j < rows.len() ==> !spec_selectable(
+                    (#[trigger] rows@[j]).kind,
+                ),
+        decreases rows.len() - i,
+    {
+        i += 1;
+    }
+    assert(i < rows.len() ==> picks(i as int));
+    i < rows.len()
+}
+
+/// Looks a key up by halves: whether it is there, and at which place it
+/// stands or would.
+fn find(keys: &[u64], key: u64) -> (found: (bool, usize))
+    requires
+        spec_ascending(keys@),
+    ensures
+        found.0 <==> keys@.contains(key),
+        found.1 <= keys@.len(),
+        forall|j: int| 0 <= j < found.1 ==> #[trigger] keys@[j] < key,
+        forall|j: int| found.1 <= j < keys@.len() ==> #[trigger] keys@[j] >= key,
+{
+    let mut low = 0;
+    let mut high = keys.len();
+    while low < high
+        invariant
+            low <= high <= keys.len(),
+            spec_ascending(keys@),
+            forall|j: int| 0 <= j < low ==> #[trigger] keys@[j] < key,
+            forall|j: int| high <= j < keys@.len() ==> #[trigger] keys@[j] >= key,
+        decreases high - low,
+    {
+        let half = low + (high - low) / 2;
+        if keys[half] < key {
+            low = half + 1;
+        } else {
+            high = half;
+        }
+    }
+    (low < keys.len() && keys[low] == key, low)
+}
+
+/// Adds a key to keys in ascending order, unless it is there.
+fn add(keys: &mut Vec<u64>, key: u64)
+    requires
+        spec_ascending(old(keys)@),
+    ensures
+        spec_ascending(final(keys)@),
+        forall|k: u64| #[trigger] final(keys)@.contains(k) <==> old(keys)@.contains(k) || k == key,
+{
+    let (there, at) = find(keys.as_slice(), key);
+    if !there {
+        proof {
+            let now = keys@.insert(at as int, key);
+            assert(now[at as int] == key);
+            assert forall|k: u64| keys@.contains(k) implies #[trigger] now.contains(k) by {
+                let j = keys@.index_of(k);
+                assert(now[if j < at {
+                    j
+                } else {
+                    j + 1
+                }] == k);
+            }
+        }
+        keys.insert(at, key);
+    }
+}
+
+/// RR-10. The new key of a row.
+fn renamed(moved: &[(u64, u64)], key: u64) -> (new: u64)
+    ensures
+        new == spec_moved(moved@, key),
+{
+    proof {
+        lemma_moved(moved@, key);
+    }
+    let mut i = 0;
+    while i < moved.len() && moved[i].0 != key
+        invariant
+            i <= moved.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] moved@[j]).0 != key,
+        decreases moved.len() - i,
+    {
+        i += 1;
+    }
+    if i < moved.len() {
+        moved[i].1
+    } else {
+        key
+    }
+}
+
+/// RR-9. The newest place to go back to whose row stands below the screen, by
+/// its index, and the place of that row.
+fn newest_back(jumps: &[u64], rows: &[ReadRow], screen: Screen) -> (back: Option<(usize, usize)>)
+    ensures
+        match back {
+            Some((j, at)) => spec_back(jumps@, rows@, screen) == Some(j as int) && j < jumps@.len()
+                && spec_place(rows@, jumps@[j as int]) == Some(at as int),
+            None => spec_back(jumps@, rows@, screen) is None,
+        },
+{
+    let ghost picks = |j: int| spec_place(rows@, jumps@[j]) matches Some(i) && i >= screen.end;
+    proof {
+        lemma_last(picks, 0, jumps@.len() as int);
+    }
+    let mut back: Option<(usize, usize)> = None;
+    let mut j = jumps.len();
+    while j > 0 && back.is_none()
+        invariant
+            j <= jumps.len(),
+            match back {
+                Some((last, at)) => last < jumps.len() && picks(last as int) && spec_place(
+                    rows@,
+                    jumps@[last as int],
+                ) == Some(at as int) && forall|k: int|
+                    last < k < jumps@.len() ==> !#[trigger] picks(k),
+                None => forall|k: int| j <= k < jumps@.len() ==> !#[trigger] picks(k),
+            },
+            picks == |j: int| spec_place(rows@, jumps@[j]) matches Some(i) && i >= screen.end,
+        decreases j,
+    {
+        j -= 1;
+        match places(rows, Some(jumps[j]), None).0 {
+            Some(at) if at >= screen.end => {
+                back = Some((j, at));
+            },
+            _ => {},
+        }
+    }
+    back
+}
+
+/// RR-9. Finds the place a jump is made from.
+fn origin(rows: &[ReadRow], screen: Screen, from: Option<u64>) -> (origin: Option<usize>)
+    ensures
+        spec_int(origin) == spec_origin(rows@, screen, from),
+        origin matches Some(o) ==> o < rows.len(),
+{
+    let row = places(rows, from, None).0;
+    if row.is_some() {
+        return row;
+    }
+    let ghost picks = |i: int| spec_on_screen(rows@, screen, i) && spec_selectable(rows@[i].kind);
+    proof {
+        lemma_last(picks, 0, rows@.len() as int);
+    }
+    let mut i = if screen.end < rows.len() {
+        screen.end
+    } else {
+        rows.len()
+    };
+    while i > screen.first && !selectable(rows[i - 1].kind)
+        invariant
+            i <= rows.len(),
+            i <= screen.end,
+            forall|j: int|
+                i <= j < rows.len() && j < screen.end ==> !spec_selectable(
+                    (#[trigger] rows@[j]).kind,
+                ),
+        decreases i,
+    {
+        i -= 1;
+    }
+    if i > screen.first {
+        assert(picks(i - 1));
+        Some(i - 1)
+    } else {
+        None
     }
 }
 
@@ -942,8 +1420,11 @@ pub fn entry(arrival: Arrival) -> (entry: Entry)
         !arrival.new && arrival.from_behind && !arrival.at_newest ==> entry is ReadsAgain,
         !arrival.new && !arrival.from_behind ==> entry is ReadsAgain,
 {
-    let _ = arrival;
-    Entry::ReadsAgain
+    if arrival.new || (arrival.from_behind && arrival.at_newest) {
+        Entry::Opens { lands: !arrival.placed }
+    } else {
+        Entry::ReadsAgain
+    }
 }
 
 impl Reading {
@@ -971,23 +1452,28 @@ impl Reading {
             lands ==> spec_searched(rows@, read, opened.0@, opened.1, 0, false, false, true),
             !lands ==> opened.0@.opening is Settled && opened.1 is Nothing,
     {
-        let _ = (rows, lands);
-        let mark = match read {
-            ReadUpTo::Row { key, .. } => Mark::Row(key),
-            ReadUpTo::Earlier { .. } => Mark::Before,
-            ReadUpTo::Never => Mark::Nowhere,
-        };
-        let reading = Reading {
+        let mut reading = Reading {
             opening: Opening::Settled,
             event: None,
-            mark,
+            mark: Mark::Nowhere,
             line: None,
             reached: false,
             seen: None,
             mentions: Vec::new(),
             jumps: Vec::new(),
         };
-        (reading, Next::Nothing)
+        let found = first_new(rows, mark_of(rows, read));
+        proof {
+            assert(rows@.len() == rows.len());
+            lemma_sought(rows@, read, Seq::empty(), 0, false, false, true);
+        }
+        let next = if lands {
+            reading.seek(rows, read, found, (0, false, true), false)
+        } else {
+            reading.start(rows, read, found, Opening::Settled);
+            Next::Nothing
+        };
+        (reading, next)
     }
 
     /// Takes up the rows as they are now, with the account's receipt read
@@ -1053,8 +1539,40 @@ impl Reading {
             },
             final(self)@.jumps == old(self)@.jumps,
     {
-        let _ = (&*self, rows, read, page);
-        Next::Nothing
+        match self.opening {
+            Opening::Looking { pages, out, lands } => {
+                let ended = match page {
+                    Some(PageOutcome::Loaded { reached_start }) => reached_start,
+                    Some(PageOutcome::Failed) => true,
+                    None => false,
+                };
+                let out = out && page.is_none();
+                let found = first_new(rows, mark_of(rows, read));
+                proof {
+                    assert(rows@.len() == rows.len());
+                    lemma_sought(rows@, read, self@.jumps, pages, out, ended, lands);
+                }
+                self.seek(rows, read, found, (pages, out, lands), ended)
+            },
+            Opening::Settled => {
+                proof {
+                    lemma_unread(rows@, self@.mark);
+                }
+                if let ReadUpTo::Row { key, event } = read {
+                    proof {
+                        lemma_first_new(rows@, Mark::Row(key));
+                    }
+                    if is_key(self.event, event) {
+                        let found = first_new(rows, Mark::Row(key));
+                        if !found.1 {
+                            let was_unplaced = self.mark_unplaced(rows);
+                            self.place_mark(rows, key, found, was_unplaced);
+                        }
+                    }
+                }
+                Next::Nothing
+            },
+        }
     }
 
     /// Takes up the account's receipt, read again when the panel came into
@@ -1138,8 +1656,245 @@ impl Reading {
             next is Land ==> old(self)@.opening is Looking,
             final(self)@.jumps == old(self)@.jumps,
     {
-        let _ = (&*self, rows, read);
+        if let Opening::Looking { .. } = self.opening {
+            return self.look(rows, read, None);
+        }
+        let Some(event) = event_of(read) else {
+            return Next::Nothing;
+        };
+        let found = first_new(rows, mark_of(rows, read));
+        let was_unplaced = self.mark_unplaced(rows);
+        let holds = self.event.is_some() && key_of(self.mark).is_some() && !was_unplaced;
+        let same = is_key(self.event, event);
+        let starts = if same {
+            self.line.is_none() && holds && !found.1
+        } else {
+            !(holds && matches!(read, ReadUpTo::Earlier { .. }))
+        };
+        proof {
+            lemma_first_new(rows@, spec_mark(rows@, read));
+            lemma_unread(rows@, self@.mark);
+            assert(rows@.len() == rows.len());
+            lemma_sought(rows@, read, self@.jumps, 0, false, false, false);
+        }
+        if starts && found.0.is_some() {
+            return self.seek(rows, read, found, (0, false, false), false);
+        }
+        match read {
+            ReadUpTo::Row { key, .. } if same && !found.1 => {
+                self.place_mark(rows, key, found, was_unplaced);
+            },
+            _ => {},
+        }
         Next::Nothing
+    }
+
+    /// RR-3. Makes the reader one who has seen nothing yet, by what
+    /// [`first_new`] found for the mark `read` sets.
+    fn start(
+        &mut self,
+        rows: &[ReadRow],
+        read: ReadUpTo,
+        found: (Option<usize>, bool),
+        opening: Opening,
+    )
+        requires
+            spec_int(found.0) == spec_first_new(rows@, spec_mark(rows@, read)),
+            found.1 == spec_unplaced(rows@, spec_mark(rows@, read)),
+        ensures
+            final(self)@ == spec_start(rows@, read, opening, old(self)@.jumps),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        self.opening = opening;
+        self.event = event_of(read);
+        self.mark = mark_of(rows, read);
+        self.line = match read {
+            ReadUpTo::Never => None,
+            _ => line_over(rows, found, Ghost(self.mark)),
+        };
+        self.reached = false;
+        self.seen = None;
+        self.mentions = Vec::new();
+    }
+
+    /// RR-2. Takes one step of the search for the receipt's row, as a reader
+    /// who has seen nothing yet.
+    fn seek(
+        &mut self,
+        rows: &[ReadRow],
+        read: ReadUpTo,
+        found: (Option<usize>, bool),
+        search: (u32, bool, bool),
+        ended: bool,
+    ) -> (next: Next)
+        requires
+            spec_int(found.0) == spec_first_new(rows@, spec_mark(rows@, read)),
+            found.1 == spec_unplaced(rows@, spec_mark(rows@, read)),
+        ensures
+            (final(self)@, next) == spec_sought(
+                rows@,
+                read,
+                old(self)@.jumps,
+                search.0,
+                search.1,
+                ended,
+                search.2,
+            ),
+    {
+        let (pages, out, lands) = search;
+        let (here, earlier) = match read {
+            ReadUpTo::Row { .. } => (!found.1, false),
+            ReadUpTo::Earlier { .. } => (false, true),
+            ReadUpTo::Never => (!rows.is_empty(), false),
+        };
+        let (opening, next) = if here {
+            let next = match (found.0, read) {
+                (Some(i), ReadUpTo::Row { .. }) if lands => Next::Land(i),
+                _ => Next::Nothing,
+            };
+            (Opening::Settled, next)
+        } else if !earlier || out {
+            (Opening::Looking { pages, out, lands }, Next::Wait)
+        } else if ended || pages >= OPENING_PAGES {
+            (Opening::Settled, Next::Nothing)
+        } else {
+            (Opening::Looking { pages: pages + 1, out: true, lands }, Next::Older)
+        };
+        self.start(rows, read, found, opening);
+        next
+    }
+
+    /// RR-5. Sets the mark on the row `key`, which is loaded, and draws the
+    /// line anew if the mark was not loaded before.
+    fn place_mark(
+        &mut self,
+        rows: &[ReadRow],
+        key: u64,
+        found: (Option<usize>, bool),
+        was_unplaced: bool,
+    )
+        requires
+            spec_int(found.0) == spec_first_new(rows@, Mark::Row(key)),
+            found.1 == spec_unplaced(rows@, Mark::Row(key)),
+            was_unplaced == spec_unplaced(rows@, old(self)@.mark),
+        ensures
+            final(self)@ == (ReadingModel {
+                mark: Mark::Row(key),
+                line: if was_unplaced {
+                    spec_line(rows@, Mark::Row(key))
+                } else {
+                    old(self)@.line
+                },
+                ..old(self)@
+            }),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        self.mark = Mark::Row(key);
+        if was_unplaced {
+            self.line = line_over(rows, found, Ghost(self.mark));
+        }
+    }
+
+    /// RR-1. Whether the mark's row is not among the rows.
+    fn mark_unplaced(&self, rows: &[ReadRow]) -> (unplaced: bool)
+        ensures
+            unplaced == spec_unplaced(rows@, self@.mark),
+    {
+        let at = places(rows, key_of(self.mark), None).0;
+        unplaced(self.mark, at, Ghost(rows@))
+    }
+
+    /// RR-8. Whether the row at a place from `from` on, that from which rows
+    /// may be new, is a mention that waits.
+    fn waits(&self, rows: &[ReadRow], screen: Screen, from: usize, i: usize) -> (waits: bool)
+        requires
+            i < rows@.len(),
+            spec_new(rows@, self@.mark, i as int) <==> from <= i && !rows@[i as int].own
+                && spec_selectable(rows@[i as int].kind),
+        ensures
+            waits == spec_waiting(self@, rows@, screen, i as int),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let row = rows[i];
+        row.mention && from <= i && counts(row) && !on_screen(rows, screen, i) && !find(
+            self.mentions.as_slice(),
+            row.key,
+        ).0
+    }
+
+    /// RR-8. Finds the first mention that waits at the places from `at` up to
+    /// `end`, where rows may be new from `from` on.
+    fn first_waiting(
+        &self,
+        rows: &[ReadRow],
+        screen: Screen,
+        from: usize,
+        at: usize,
+        end: usize,
+    ) -> (first: Option<usize>)
+        requires
+            forall|j: int| #[trigger]
+                spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
+                    && spec_selectable(rows@[j].kind),
+        ensures
+            spec_int(first) == spec_first(
+                |i: int| spec_waiting(self@, rows@, screen, i),
+                at as int,
+                end as int,
+            ),
+    {
+        let ghost waits = |i: int| spec_waiting(self@, rows@, screen, i);
+        proof {
+            lemma_first(waits, at as int, end as int);
+        }
+        let mut i = at;
+        while i < rows.len() && i < end && !self.waits(rows, screen, from, i)
+            invariant
+                at <= i,
+                forall|j: int| at <= j < i ==> !#[trigger] spec_waiting(self@, rows@, screen, j),
+                forall|j: int| #[trigger]
+                    spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
+                        && spec_selectable(rows@[j].kind),
+            decreases rows.len() - i,
+        {
+            i += 1;
+        }
+        if i < rows.len() && i < end {
+            assert(waits(i as int));
+            Some(i)
+        } else {
+            None
+        }
+    }
+
+    /// RR-9. Notes a row as the newest place to go back to.
+    fn note(&mut self, key: u64)
+        ensures
+            final(self)@ == (ReadingModel {
+                jumps: spec_noted(old(self)@.jumps, key),
+                ..old(self)@
+            }),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let count = self.jumps.len();
+        if count > 0 && self.jumps[count - 1] == key {
+            return;
+        }
+        let mut jumps: Vec<u64> = Vec::new();
+        core::mem::swap(&mut jumps, &mut self.jumps);
+        if count == JUMPS {
+            jumps.remove(0);
+        }
+        jumps.push(key);
+        self.jumps = jumps;
     }
 
     /// Notes that the reader has scrolled, selected or sent something, or has
@@ -1151,7 +1906,10 @@ impl Reading {
             final(self)@ == (ReadingModel { opening: Opening::Settled, ..old(self)@ }),
             final(self)@.opening is Settled,
     {
-        let _ = &*self;
+        proof {
+            use_type_invariant(&*self);
+        }
+        self.opening = Opening::Settled;
     }
 
     /// Whether the room looks for its mark: the panel says "Looking for where
@@ -1161,9 +1919,7 @@ impl Reading {
             searching <==> self@.opening is Looking,
             searching <==> self@.opening != Opening::Settled,
     {
-        let _ = (self.opening, self.event, self.mark, self.line, self.reached, self.seen);
-        let _ = (&self.mentions, &self.jumps);
-        true
+        matches!(self.opening, Opening::Looking { .. })
     }
 
     /// Whether rows that come are to be handed to [`Reading::look`], since the
@@ -1177,8 +1933,10 @@ impl Reading {
             awaits == (self@.opening is Looking || spec_unplaced(rows@, self@.mark)),
             awaits <==> self@.opening is Looking || spec_not_loaded(rows@, self@.mark),
     {
-        let _ = (self, rows);
-        false
+        proof {
+            lemma_unread(rows@, self@.mark);
+        }
+        self.searching() || self.mark_unplaced(rows)
     }
 
     /// Decides whether the panel counts as showing its newest message, for
@@ -1193,8 +1951,7 @@ impl Reading {
             self@.opening is Looking ==> !shows,
             self@.opening is Settled ==> shows == at_end,
     {
-        let _ = (self, at_end);
-        false
+        at_end && !self.searching()
     }
 
     /// Notes that the rows on screen were shown to the reader, in an active
@@ -1253,7 +2010,79 @@ impl Reading {
             final(self)@.mark == old(self)@.mark,
             final(self)@.line == old(self)@.line,
     {
-        let _ = (&*self, rows, screen);
+        proof {
+            use_type_invariant(&*self);
+        }
+        if self.searching() {
+            return;
+        }
+        proof {
+            lemma_drawn(self@, rows@, screen);
+        }
+        let (at, seen_at) = places(rows, key_of(self.mark), self.seen);
+        let from = after_mark(rows, self.mark, at);
+        let past = behind(seen_at);
+        let ghost was = *self;
+        let mut mentions: Vec<u64> = Vec::new();
+        core::mem::swap(&mut mentions, &mut self.mentions);
+        let mut last: Option<usize> = None;
+        let mut i = screen.first;
+        while i < rows.len() && i < screen.end
+            invariant
+                screen.first <= i,
+                forall|j: int| #[trigger]
+                    spec_new(rows@, was.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
+                        && spec_selectable(rows@[j].kind),
+                spec_ascending(mentions@),
+                forall|key: u64| #[trigger]
+                    mentions@.contains(key) <==> was.mentions@.contains(key) || exists|j: int|
+                        j < i && #[trigger] spec_on_screen(rows@, screen, j) && rows@[j].mention
+                            && rows@[j].key == key,
+                match last {
+                    Some(at) => at < i && spec_on_screen(rows@, screen, at as int) && spec_new(
+                        rows@,
+                        was.mark,
+                        at as int,
+                    ) && forall|j: int|
+                        at < j < i && spec_on_screen(rows@, screen, j) ==> !#[trigger] spec_new(
+                            rows@,
+                            was.mark,
+                            j,
+                        ),
+                    None => forall|j: int|
+                        j < i && spec_on_screen(rows@, screen, j) ==> !#[trigger] spec_new(
+                            rows@,
+                            was.mark,
+                            j,
+                        ),
+                },
+            decreases rows.len() - i,
+        {
+            assert(spec_on_screen(rows@, screen, i as int));
+            let row = rows[i];
+            if row.mention {
+                add(&mut mentions, row.key);
+            }
+            if i >= from && counts(row) {
+                last = Some(i);
+            }
+            i += 1;
+        }
+        proof {
+            lemma_seen(was@, rows@, screen, spec_int(last));
+        }
+        self.mentions = mentions;
+        self.reached = self.reached || shows(rows, screen, self.line);
+        match last {
+            Some(i) if i >= past => {
+                self.seen = Some(rows[i].key);
+            },
+            _ => {},
+        }
+        if !newest_below(rows, screen) {
+            self.jumps = Vec::new();
+        }
+        assert(self@ =~= spec_drawn(was@, rows@, screen));
     }
 
     /// The key of the row over which the line "New messages" stands, if there
@@ -1262,8 +2091,7 @@ impl Reading {
         ensures
             line == self@.line,
     {
-        let _ = self;
-        None
+        self.line
     }
 
     /// The number of the event the receipt held stands on: where the way to
@@ -1274,8 +2102,7 @@ impl Reading {
         ensures
             event == self@.event,
     {
-        let _ = self;
-        None
+        self.event
     }
 
     /// Decides what the buttons over the messages show.
@@ -1321,8 +2148,57 @@ impl Reading {
             shown.back <==> exists|j: int|
                 0 <= j < self@.jumps.len() && spec_below(rows@, screen, #[trigger] self@.jumps[j]),
     {
-        let _ = (self, rows, screen);
-        Buttons { first: false, back: false, mentions: 0, newest: false, new: 0 }
+        proof {
+            use_type_invariant(self);
+            lemma_unread(rows@, self@.mark);
+            lemma_newest_below(rows@, screen);
+            lemma_new_below(self@, rows@, screen);
+            lemma_mentions(self@, rows@, screen);
+            lemma_back(self@.jumps, rows@, screen);
+        }
+        let (at, seen_at) = places(rows, key_of(self.mark), self.seen);
+        let from = after_mark(rows, self.mark, at);
+        let past = behind(seen_at);
+        let unplaced = unplaced(self.mark, at, Ghost(rows@));
+        let first = !self.searching() && !self.reached && (self.line.is_some() || unplaced)
+            && !shows(rows, screen, self.line);
+        let ghost waits = |i: int| spec_waiting(self@, rows@, screen, i);
+        let ghost news = |i: int|
+            spec_new(rows@, self@.mark, i) && spec_after(rows@, self@.seen, i);
+        let mut mentions = 0;
+        let mut new = 0;
+        let mut i = 0;
+        while i < rows.len()
+            invariant
+                i <= rows.len(),
+                mentions <= i,
+                new <= i,
+                mentions == spec_count(waits, 0, i as int),
+                new == spec_count(news, screen.end as int, i as int),
+                waits == |i: int| spec_waiting(self@, rows@, screen, i),
+                news == |i: int| spec_new(rows@, self@.mark, i) && spec_after(rows@, self@.seen, i),
+                forall|j: int| #[trigger]
+                    spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
+                        && spec_selectable(rows@[j].kind),
+                forall|j: int|
+                    0 <= j ==> (#[trigger] spec_after(rows@, self@.seen, j) <==> past <= j),
+            decreases rows.len() - i,
+        {
+            if self.waits(rows, screen, from, i) {
+                mentions += 1;
+            }
+            if i >= screen.end && i >= from && i >= past && counts(rows[i]) {
+                new += 1;
+            }
+            i += 1;
+        }
+        Buttons {
+            first,
+            back: newest_back(self.jumps.as_slice(), rows, screen).is_some(),
+            mentions,
+            newest: newest_below(rows, screen),
+            new,
+        }
     }
 
     /// Decides which row the button for the next mention leads to, by its
@@ -1347,8 +2223,21 @@ impl Reading {
                     i < j < screen.end
                 },
     {
-        let _ = (self, rows, screen);
-        None
+        let at = places(rows, key_of(self.mark), None).0;
+        let from = after_mark(rows, self.mark, at);
+        let ghost waits = |i: int| spec_waiting(self@, rows@, screen, i);
+        proof {
+            lemma_waits(self@, rows@, screen);
+            lemma_first(waits, screen.end as int, rows@.len() as int);
+            lemma_first(waits, 0, rows@.len() as int);
+            lemma_first(waits, 0, screen.end as int);
+            assert(forall|i: int| #[trigger] spec_waits(self@, rows@, screen, i) ==> waits(i));
+        }
+        let below = self.first_waiting(rows, screen, from, screen.end, rows.len());
+        if below.is_some() {
+            return below;
+        }
+        self.first_waiting(rows, screen, from, 0, screen.end)
     }
 
     /// Notes that the reader went to the first new message, in the timeline or
@@ -1364,7 +2253,11 @@ impl Reading {
                 ..old(self)@
             }),
     {
-        let _ = &*self;
+        proof {
+            use_type_invariant(&*self);
+        }
+        self.opening = Opening::Settled;
+        self.reached = true;
     }
 
     /// Notes that the reader jumped to the row `to`. `from` is the row the
@@ -1398,7 +2291,23 @@ impl Reading {
                 ..old(self)@
             }),
     {
-        let _ = (&*self, rows, screen, from, to);
+        proof {
+            use_type_invariant(&*self);
+            lemma_origin(rows@, screen, from);
+            lemma_place(rows@, to);
+        }
+        let origin = origin(rows, screen, from);
+        let target = places(rows, Some(to), None).0;
+        self.opening = Opening::Settled;
+        match (origin, target) {
+            (Some(o), Some(t)) if t < o => {
+                proof {
+                    assert(spec_made_from(rows@, screen, from, o as int));
+                }
+                self.note(rows[o].key);
+            },
+            _ => {},
+        }
     }
 
     /// Goes back to the newest place a jump was made from that stands below
@@ -1442,8 +2351,20 @@ impl Reading {
                     now.len() < j < was.len() ==> !spec_below(rows@, screen, #[trigger] was[j])
             },
     {
-        let _ = (&*self, rows, screen);
-        None
+        proof {
+            use_type_invariant(&*self);
+            lemma_back(self@.jumps, rows@, screen);
+        }
+        let (j, at) = newest_back(self.jumps.as_slice(), rows, screen)?;
+        proof {
+            lemma_place(rows@, self@.jumps[j as int]);
+        }
+        let mut jumps: Vec<u64> = Vec::new();
+        core::mem::swap(&mut jumps, &mut self.jumps);
+        jumps.truncate(j);
+        self.jumps = jumps;
+        self.opening = Opening::Settled;
+        Some(at)
     }
 
     /// Decides whether sending a message leaves the view where it is, rather
@@ -1463,8 +2384,36 @@ impl Reading {
                     i,
                 ),
     {
-        let _ = (self, rows, screen);
-        false
+        proof {
+            lemma_new_below(self@, rows@, screen);
+            lemma_unread(rows@, self@.mark);
+            lemma_after(rows@, self@.seen);
+        }
+        let (at, seen_at) = places(rows, key_of(self.mark), self.seen);
+        let from = after_mark(rows, self.mark, at);
+        let past = behind(seen_at);
+        let mut i = screen.end;
+        while i < rows.len() && !(i >= from && i >= past && counts(rows[i]))
+            invariant
+                screen.end <= i,
+                forall|j: int| #[trigger]
+                    spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
+                        && spec_selectable(rows@[j].kind),
+                forall|j: int|
+                    0 <= j ==> (#[trigger] spec_after(rows@, self@.seen, j) <==> past <= j),
+                forall|j: int|
+                    screen.end <= j < i && #[trigger] spec_new(rows@, self@.mark, j)
+                        ==> !spec_after(rows@, self@.seen, j),
+            decreases rows.len() - i,
+        {
+            i += 1;
+        }
+        assert(i < rows.len() ==> spec_new(rows@, self@.mark, i as int) && spec_after(
+            rows@,
+            self@.seen,
+            i as int,
+        ));
+        i < rows.len()
     }
 
     /// Takes the new keys of rows, after the timeline was built again: each
@@ -1509,8 +2458,591 @@ impl Reading {
             final(self)@.event == old(self)@.event,
             final(self)@.reached == old(self)@.reached,
     {
-        let _ = (&*self, moved);
+        let ghost was = self@;
+        let ghost held = self.mentions@;
+        proof {
+            use_type_invariant(&*self);
+            assert forall|key: u64, new: u64| #[trigger]
+                spec_renames(moved@, key, new) <==> spec_moved(moved@, key) == new by {
+                lemma_moved(moved@, key);
+            }
+        }
+        let mut mentions: Vec<u64> = Vec::new();
+        let mut i = 0;
+        while i < self.mentions.len()
+            invariant
+                i <= self.mentions.len(),
+                spec_ascending(mentions@),
+                forall|new: u64| #[trigger]
+                    mentions@.contains(new) <==> exists|j: int|
+                        0 <= j < i && spec_moved(moved@, #[trigger] self.mentions@[j]) == new,
+            decreases self.mentions.len() - i,
+        {
+            add(&mut mentions, renamed(moved, self.mentions[i]));
+            i += 1;
+        }
+        let mut jumps: Vec<u64> = Vec::new();
+        let mut j = 0;
+        while j < self.jumps.len()
+            invariant
+                j <= self.jumps.len(),
+                jumps@ =~= Seq::new(j as nat, |k: int| spec_moved(moved@, self.jumps@[k])),
+            decreases self.jumps.len() - j,
+        {
+            jumps.push(renamed(moved, self.jumps[j]));
+            j += 1;
+        }
+        if let Mark::Row(key) = self.mark {
+            self.mark = Mark::Row(renamed(moved, key));
+        }
+        if let Some(key) = self.line {
+            self.line = Some(renamed(moved, key));
+        }
+        if let Some(key) = self.seen {
+            self.seen = Some(renamed(moved, key));
+        }
+        proof {
+            let want = spec_carried(was, moved@);
+            assert forall|new: u64| #[trigger]
+                mentions@.contains(new) implies want.mentions.contains(new) by {
+                let at = choose|j: int|
+                    0 <= j < held.len() && spec_moved(moved@, #[trigger] held[j]) == new;
+                assert(was.mentions.contains(held[at]));
+            }
+        }
+        self.mentions = mentions;
+        self.jumps = jumps;
     }
+}
+
+/// [`spec_first`], in terms of the places themselves.
+proof fn lemma_first(picks: spec_fn(int) -> bool, from: int, end: int)
+    ensures
+        match spec_first(picks, from, end) {
+            Some(i) => from <= i < end && picks(i) && forall|j: int|
+                from <= j < i ==> !#[trigger] picks(j),
+            None => forall|j: int| from <= j < end ==> !#[trigger] picks(j),
+        },
+    decreases end - from,
+{
+    if from < end && !picks(from) {
+        lemma_first(picks, from + 1, end);
+    }
+}
+
+/// [`spec_last`], in terms of the places themselves.
+proof fn lemma_last(picks: spec_fn(int) -> bool, from: int, end: int)
+    ensures
+        match spec_last(picks, from, end) {
+            Some(i) => from <= i < end && picks(i) && forall|j: int|
+                i < j < end ==> !#[trigger] picks(j),
+            None => forall|j: int| from <= j < end ==> !#[trigger] picks(j),
+        },
+    decreases end - from,
+{
+    if from < end && !picks(end - 1) {
+        lemma_last(picks, from, end - 1);
+    }
+}
+
+/// [`spec_count`]: no more than the places, and none exactly where none is
+/// taken.
+proof fn lemma_count(picks: spec_fn(int) -> bool, from: int, end: int)
+    ensures
+        spec_count(picks, from, end) <= if from < end {
+            end - from
+        } else {
+            0
+        },
+        spec_count(picks, from, end) == 0 <==> forall|j: int|
+            from <= j < end ==> !#[trigger] picks(j),
+    decreases end - from,
+{
+    if from < end {
+        lemma_count(picks, from, end - 1);
+    }
+}
+
+/// Two choices that agree on a stretch count the same there.
+proof fn lemma_count_same(
+    picks: spec_fn(int) -> bool,
+    other: spec_fn(int) -> bool,
+    from: int,
+    end: int,
+)
+    requires
+        forall|j: int| from <= j < end ==> #[trigger] picks(j) == other(j),
+    ensures
+        spec_count(picks, from, end) == spec_count(other, from, end),
+    decreases end - from,
+{
+    if from < end {
+        lemma_count_same(picks, other, from, end - 1);
+    }
+}
+
+/// The place of a key, in the terms of the rows themselves.
+proof fn lemma_place(rows: Seq<ReadRow>, key: u64)
+    ensures
+        match spec_place(rows, key) {
+            Some(at) => spec_stands(rows, key, at),
+            None => forall|j: int| 0 <= j < rows.len() ==> (#[trigger] rows[j]).key != key,
+        },
+{
+    let picks = |i: int| rows[i].key == key;
+    lemma_first(picks, 0, rows.len() as int);
+    assert forall|j: int|
+        0 <= j < rows.len() && (spec_place(rows, key) matches Some(at) ==> j < at) implies (
+    #[trigger] rows[j]).key != key by {
+        assert(!picks(j));
+    }
+}
+
+/// RR-1. What is new and what is not loaded, in the terms of the rows
+/// themselves.
+proof fn lemma_unread(rows: Seq<ReadRow>, mark: Mark)
+    ensures
+        spec_unplaced(rows, mark) == spec_not_loaded(rows, mark),
+        forall|i: int|
+            #![trigger spec_new(rows, mark, i)]
+            #![trigger spec_unread(rows, mark, i)]
+            spec_new(rows, mark, i) == spec_unread(rows, mark, i),
+{
+    if let Mark::Row(key) = mark {
+        lemma_place(rows, key);
+    }
+    assert forall|i: int|
+        #![trigger spec_new(rows, mark, i)]
+        #![trigger spec_unread(rows, mark, i)]
+        spec_new(rows, mark, i) == spec_unread(rows, mark, i) by {
+        lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(rows[i].kind);
+    }
+}
+
+/// RR-1. The first new row, in the terms of the rows themselves.
+proof fn lemma_first_new(rows: Seq<ReadRow>, mark: Mark)
+    ensures
+        match spec_first_new(rows, mark) {
+            Some(i) => spec_first_unread(rows, mark, i),
+            None => forall|i: int| !#[trigger] spec_unread(rows, mark, i),
+        },
+        spec_unplaced(rows, mark) == spec_not_loaded(rows, mark),
+{
+    let picks = |i: int| spec_new(rows, mark, i);
+    lemma_unread(rows, mark);
+    lemma_first(picks, 0, rows.len() as int);
+    assert forall|j: int|
+        (spec_first_new(rows, mark) matches Some(at) ==> j < at) implies !#[trigger] spec_unread(
+        rows,
+        mark,
+        j,
+    ) by {
+        if 0 <= j < rows.len() {
+            assert(!picks(j));
+        }
+    }
+}
+
+/// RR-2, RR-3. One step of the search, in literal terms.
+proof fn lemma_sought(
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    jumps: Seq<u64>,
+    pages: u32,
+    out: bool,
+    ended: bool,
+    lands: bool,
+)
+    requires
+        rows.len() <= usize::MAX,
+    ensures
+        ({
+            let (now, next) = spec_sought(rows, read, jumps, pages, out, ended, lands);
+            spec_fresh(rows, read, now) && spec_searched(
+                rows,
+                read,
+                now,
+                next,
+                pages,
+                out,
+                ended,
+                lands,
+            )
+        }),
+{
+    lemma_first_new(rows, spec_mark(rows, read));
+}
+
+/// RR-6. Whether a place is after the newest new row that was on screen, in
+/// the terms of the rows themselves.
+proof fn lemma_after(rows: Seq<ReadRow>, seen: Option<u64>)
+    ensures
+        forall|i: int|
+            #![trigger spec_after(rows, seen, i)]
+            #![trigger spec_seen_by(rows, seen, i)]
+            spec_after(rows, seen, i) == !spec_seen_by(rows, seen, i),
+{
+    if let Some(key) = seen {
+        lemma_place(rows, key);
+    }
+}
+
+/// RR-7. Whether the newest message is below the view, in the terms of the
+/// rows themselves.
+proof fn lemma_newest_below(rows: Seq<ReadRow>, screen: Screen)
+    ensures
+        spec_newest_below(rows, screen) == spec_message_below(rows, screen),
+{
+    let picks = |i: int| spec_selectable(rows[i].kind);
+    lemma_first(picks, screen.end as int, rows.len() as int);
+    assert forall|i: int| 0 <= i < rows.len() implies picks(i) == spec_message(
+        #[trigger] rows[i],
+    ) by {
+        lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(rows[i].kind);
+    }
+}
+
+/// RR-7. How many new rows below count, and when there is one, in the terms
+/// of the rows themselves.
+proof fn lemma_new_below(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen)
+    ensures
+        spec_new_below(state, rows, screen) <= rows.len(),
+        spec_new_below(state, rows, screen) > 0 <==> exists|i: int| #[trigger]
+            spec_unread(rows, state.mark, i) && i >= screen.end && !spec_seen_by(
+                rows,
+                state.seen,
+                i,
+            ),
+        spec_new_below(state, rows, screen) > 0 ==> spec_newest_below(rows, screen),
+{
+    let picks = |i: int| spec_new(rows, state.mark, i) && spec_after(rows, state.seen, i);
+    lemma_count(picks, screen.end as int, rows.len() as int);
+    lemma_unread(rows, state.mark);
+    lemma_after(rows, state.seen);
+    lemma_newest_below(rows, screen);
+    if exists|i: int| #[trigger]
+        spec_unread(rows, state.mark, i) && i >= screen.end && !spec_seen_by(rows, state.seen, i) {
+        let i = choose|i: int| #[trigger]
+            spec_unread(rows, state.mark, i) && i >= screen.end && !spec_seen_by(
+                rows,
+                state.seen,
+                i,
+            );
+        assert(picks(i));
+    }
+}
+
+/// RR-8. What waits, in the terms of the rows themselves.
+proof fn lemma_waits(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen)
+    ensures
+        forall|i: int|
+            #![trigger spec_waiting(state, rows, screen, i)]
+            #![trigger spec_waits(state, rows, screen, i)]
+            spec_waiting(state, rows, screen, i) == spec_waits(state, rows, screen, i),
+{
+    lemma_unread(rows, state.mark);
+}
+
+/// RR-8. How many mentions wait, and when one does, in the terms of the rows
+/// themselves.
+proof fn lemma_mentions(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen)
+    ensures
+        spec_mentions(state, rows, screen) <= rows.len(),
+        spec_mentions(state, rows, screen) > 0 <==> exists|i: int| #[trigger]
+            spec_waits(state, rows, screen, i),
+{
+    let picks = |i: int| spec_waiting(state, rows, screen, i);
+    lemma_count(picks, 0, rows.len() as int);
+    lemma_waits(state, rows, screen);
+    if exists|i: int| #[trigger] spec_waits(state, rows, screen, i) {
+        let i = choose|i: int| #[trigger] spec_waits(state, rows, screen, i);
+        assert(picks(i));
+    }
+}
+
+/// RR-9. Whether a key's row stands below the screen, by its place.
+proof fn lemma_below(rows: Seq<ReadRow>, screen: Screen, key: u64)
+    ensures
+        spec_below(rows, screen, key) <==> (spec_place(rows, key) matches Some(i) && i
+            >= screen.end),
+{
+    lemma_place(rows, key);
+}
+
+/// RR-9. Which place is gone back to, in the terms of the rows themselves.
+proof fn lemma_back(jumps: Seq<u64>, rows: Seq<ReadRow>, screen: Screen)
+    ensures
+        match spec_back(jumps, rows, screen) {
+            Some(j) => 0 <= j < jumps.len() && spec_below(rows, screen, jumps[j]) && forall|k: int|
+                j < k < jumps.len() ==> !spec_below(rows, screen, #[trigger] jumps[k]),
+            None => forall|k: int|
+                0 <= k < jumps.len() ==> !spec_below(rows, screen, #[trigger] jumps[k]),
+        },
+{
+    let picks = |j: int| spec_place(rows, jumps[j]) matches Some(i) && i >= screen.end;
+    lemma_last(picks, 0, jumps.len() as int);
+    assert forall|k: int| 0 <= k < jumps.len() implies picks(k) == spec_below(
+        rows,
+        screen,
+        #[trigger] jumps[k],
+    ) by {
+        lemma_below(rows, screen, jumps[k]);
+    }
+}
+
+/// RR-10. The new key of a row, in the terms of the list itself.
+proof fn lemma_moved(moved: Seq<(u64, u64)>, key: u64)
+    ensures
+        match spec_first(spec_names(moved, key), 0, moved.len() as int) {
+            Some(i) => 0 <= i < moved.len() && moved[i] == (key, spec_moved(moved, key)) && forall|
+                j: int,
+            |
+                0 <= j < i ==> (#[trigger] moved[j]).0 != key,
+            None => spec_moved(moved, key) == key && forall|j: int|
+                0 <= j < moved.len() ==> (#[trigger] moved[j]).0 != key,
+        },
+        forall|new: u64| #[trigger]
+            spec_renames(moved, key, new) <==> spec_moved(moved, key) == new,
+{
+    let picks = spec_names(moved, key);
+    lemma_first(picks, 0, moved.len() as int);
+    let first = spec_first(picks, 0, moved.len() as int);
+    assert forall|j: int| 0 <= j < moved.len() && (first matches Some(i) ==> j < i) implies (
+    #[trigger] moved[j]).0 != key by {
+        assert(!picks(j));
+    }
+}
+
+/// RR-10. The pairs that have this old key.
+spec fn spec_names(moved: Seq<(u64, u64)>, key: u64) -> spec_fn(int) -> bool {
+    |i: int| moved[i].0 == key
+}
+
+/// RR-9. The one row a jump is made from, in the terms of the rows
+/// themselves.
+proof fn lemma_origin(rows: Seq<ReadRow>, screen: Screen, from: Option<u64>)
+    ensures
+        forall|o: int| #[trigger]
+            spec_made_from(rows, screen, from, o) <==> spec_origin(rows, screen, from) == Some(o),
+{
+    let picks = |i: int| spec_on_screen(rows, screen, i) && spec_selectable(rows[i].kind);
+    lemma_last(picks, 0, rows.len() as int);
+    if let Some(key) = from {
+        lemma_place(rows, key);
+    }
+    assert forall|i: int| 0 <= i < rows.len() implies picks(i) == (screen.first <= i < screen.end
+        && spec_message(#[trigger] rows[i])) by {
+        lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(rows[i].kind);
+    }
+}
+
+/// RR-6, RR-9. What the rows on screen leave, in the terms of the rows
+/// themselves.
+proof fn lemma_drawn(was: ReadingModel, rows: Seq<ReadRow>, screen: Screen)
+    requires
+        was.opening is Settled,
+    ensures
+        ({
+            let now = spec_drawn(was, rows, screen);
+            &&& now.reached <==> was.reached || exists|i: int|
+                0 <= i < rows.len() && screen.first <= i < screen.end && was.line == Some(
+                    (#[trigger] rows[i]).key,
+                )
+            &&& forall|key: u64| #[trigger]
+                now.mentions.contains(key) <==> was.mentions.contains(key) || exists|i: int|
+                    0 <= i < rows.len() && screen.first <= i < screen.end && (
+                    #[trigger] rows[i]).mention && rows[i].key == key
+            &&& now.seen == was.seen || exists|i: int| #[trigger]
+                spec_unread(rows, was.mark, i) && screen.first <= i < screen.end && now.seen
+                    == Some(rows[i].key)
+            &&& forall|i: int| #[trigger]
+                spec_unread(rows, was.mark, i) && screen.first <= i < screen.end ==> exists|at: int|
+
+                    i <= at < rows.len() && now.seen == Some((#[trigger] rows[at]).key)
+            &&& forall|key: u64, at: int|
+                was.seen == Some(key) && #[trigger] spec_stands(rows, key, at) ==> exists|to: int|
+                    at <= to < rows.len() && now.seen == Some((#[trigger] rows[to]).key)
+            &&& if spec_message_below(rows, screen) {
+                now.jumps == was.jumps
+            } else {
+                now.jumps.len() == 0
+            }
+        }),
+{
+    let now = spec_drawn(was, rows, screen);
+    let picks = |i: int| spec_on_screen(rows, screen, i) && spec_new(rows, was.mark, i);
+    lemma_last(picks, 0, rows.len() as int);
+    lemma_unread(rows, was.mark);
+    lemma_newest_below(rows, screen);
+    if let Some(key) = was.seen {
+        lemma_place(rows, key);
+    }
+    assert(forall|i: int|
+        #![trigger rows[i]]
+        0 <= i < rows.len() ==> spec_on_screen(rows, screen, i) == (screen.first <= i
+            < screen.end));
+    assert forall|i: int| #[trigger]
+        spec_unread(rows, was.mark, i) && screen.first <= i < screen.end implies exists|at: int|
+        i <= at < rows.len() && now.seen == Some((#[trigger] rows[at]).key) by {
+        assert(picks(i));
+    }
+}
+
+/// The place of a key is the same with a row more at the end, unless only
+/// that row has it.
+proof fn lemma_place_with_one_more(rows: Seq<ReadRow>, row: ReadRow, key: u64)
+    ensures
+        spec_place(rows.push(row), key) == match spec_place(rows, key) {
+            None if row.key == key => Some(rows.len() as int),
+            at => at,
+        },
+{
+    let more = rows.push(row);
+    lemma_place(rows, key);
+    lemma_place(more, key);
+    assert(more[rows.len() as int] == row);
+    if let Some(at) = spec_place(rows, key) {
+        assert(more[at] == rows[at]);
+    }
+}
+
+/// RR-6. The newest new row that was on screen, by the place of the last new
+/// one there.
+proof fn lemma_seen(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen, last: Option<int>)
+    requires
+        match last {
+            Some(at) => spec_on_screen(rows, screen, at) && spec_new(rows, state.mark, at)
+                && forall|j: int|
+                at < j && spec_on_screen(rows, screen, j) ==> !#[trigger] spec_new(
+                    rows,
+                    state.mark,
+                    j,
+                ),
+            None => forall|j: int|
+                spec_on_screen(rows, screen, j) ==> !#[trigger] spec_new(rows, state.mark, j),
+        },
+    ensures
+        spec_seen(state, rows, screen) == match last {
+            Some(at) if spec_after(rows, state.seen, at) => Some(rows[at].key),
+            _ => state.seen,
+        },
+{
+    let picks = |i: int| spec_on_screen(rows, screen, i) && spec_new(rows, state.mark, i);
+    lemma_last(picks, 0, rows.len() as int);
+    if let Some(at) = last {
+        assert(picks(at));
+    }
+}
+
+/// Which kinds of rows the selection may rest on, for every kind.
+proof fn lemma_kinds()
+    ensures
+        forall|kind: RowKind| #[trigger]
+            spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
+                || kind is Fallback,
+{
+    assert forall|kind: RowKind| #[trigger]
+        spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
+            || kind is Fallback by {
+        lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind);
+    }
+}
+
+/// A stretch of [`spec_example`] from `from` up to `end`: where its keys
+/// stand, which rows are new for a mark, and which of them is the first.
+proof fn lemma_example(from: int, end: int, mark: Mark)
+    requires
+        0 <= from <= end <= 9,
+    ensures
+        ({
+            let rows = spec_example().subrange(from, end);
+            let past = match mark {
+                Mark::Row(key) if from < key <= end => key as int,
+                Mark::Nowhere => 9,
+                _ => 0,
+            };
+            &&& rows.len() == end - from
+            &&& forall|key: u64| #[trigger]
+                spec_place(rows, key) == if from < key <= end {
+                    Some(key - 1 - from)
+                } else {
+                    None
+                }
+            &&& forall|i: int| #[trigger]
+                spec_new(rows, mark, i) <==> 0 <= i < end - from && past <= i + from && (i + from
+                    == 0 || i + from == 3 || i + from == 5 || i + from == 6 || i + from == 8)
+            &&& spec_first_new(rows, mark) == if past <= 0 && from == 0 && end > 0 {
+                Some(0int)
+            } else if past <= 3 && from <= 3 && end > 3 {
+                Some(3 - from)
+            } else if past <= 5 && from <= 5 && end > 5 {
+                Some(5 - from)
+            } else if past <= 6 && from <= 6 && end > 6 {
+                Some(6 - from)
+            } else if past <= 8 && from <= 8 && end > 8 {
+                Some(8 - from)
+            } else {
+                None
+            }
+        }),
+{
+    let all = spec_example();
+    let rows = all.subrange(from, end);
+    lemma_kinds();
+    assert forall|key: u64| #[trigger]
+        spec_place(rows, key) == if from < key <= end {
+            Some(key - 1 - from)
+        } else {
+            None
+        } by {
+        lemma_place(rows, key);
+        if from < key <= end {
+            assert(rows[key - 1 - from].key == key);
+        }
+    }
+    lemma_unread(rows, mark);
+    lemma_first_new(rows, mark);
+    let news = |i: int| spec_new(rows, mark, i);
+    assert(news(3 - from) == spec_unread(rows, mark, 3 - from));
+    assert(news(5 - from) == spec_unread(rows, mark, 5 - from));
+    assert(news(6 - from) == spec_unread(rows, mark, 6 - from));
+    assert(news(8 - from) == spec_unread(rows, mark, 8 - from));
+}
+
+/// The mentions of [`spec_example`] that wait with the receipt on its first
+/// row: the row at 3, the one at 6, or both.
+proof fn lemma_example_mentions(state: ReadingModel, screen: Screen, first: bool, second: bool)
+    requires
+        state.mark == Mark::Row(1),
+        first == (!state.mentions.contains(4) && !(screen.first <= 3 < screen.end)),
+        second == (!state.mentions.contains(7) && !(screen.first <= 6 < screen.end)),
+    ensures
+        spec_mentions(state, spec_example(), screen) == if first {
+            1nat
+        } else {
+            0
+        } + if second {
+            1nat
+        } else {
+            0
+        },
+        spec_next_mention(state, spec_example(), screen) == if first && screen.end <= 3 {
+            Some(3int)
+        } else if second && (!first || screen.end <= 6) {
+            Some(6int)
+        } else if first {
+            Some(3int)
+        } else {
+            None
+        },
+{
+    let rows = spec_example();
+    let waits = |i: int| spec_waiting(state, rows, screen, i);
+    assert(rows =~= rows.subrange(0, 9));
+    lemma_example(0, 9, Mark::Row(1));
+    lemma_first(waits, screen.end as int, 9);
+    lemma_first(waits, 0, 9);
+    reveal_with_fuel(spec_count, 10);
 }
 
 /// RR-2, RR-3. A room that is to land goes to the row its line stands over,
@@ -1534,6 +3066,7 @@ pub proof fn lemma_rr2_it_lands_at_the_line(
             }
         }),
 {
+    lemma_first_new(rows, spec_mark(rows, read));
 }
 
 /// What a room that looks for its mark is told in one call of
@@ -1578,6 +3111,10 @@ pub proof fn lemma_rr2_ten_pages_at_most(state: ReadingModel, told: Seq<Told>)
         },
     decreases told.len(),
 {
+    if told.len() > 0 {
+        let now = spec_look(state, told[0].rows, told[0].read, told[0].page).0;
+        lemma_rr2_ten_pages_at_most(now, told.skip(1));
+    }
 }
 
 /// RR-2, RR-4. Once the reader has ended the search, nothing brings the view
@@ -1633,6 +3170,8 @@ pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
             )
         }),
 {
+    let after = spec_again(before, rows, read).0;
+    lemma_first_new(rows, spec_mark(rows, read));
 }
 
 /// RR-4. A receipt that moved with nothing new after it changes nothing, and
@@ -1657,6 +3196,18 @@ pub proof fn lemma_rr4_what_comes_after_a_moved_receipt(
         spec_again(state, rows, read) == (state, Next::Nothing),
         spec_starts_over(state, rows.push(row), read),
 {
+    let mark = spec_mark(rows, read);
+    let more = rows.push(row);
+    lemma_first_new(rows, mark);
+    lemma_first_new(more, mark);
+    lemma_unread(more, state.mark);
+    if let Mark::Row(key) = mark {
+        lemma_place(rows, key);
+        lemma_place_with_one_more(rows, row, key);
+    }
+    lemma_unread(more, mark);
+    lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(row.kind);
+    assert(spec_new(more, mark, rows.len() as int));
 }
 
 /// RR-4. A room that opened with nothing new gets its line at the next focus
@@ -1685,6 +3236,20 @@ pub proof fn lemma_rr4_a_room_without_a_line_gets_one(
             &&& next is Nothing
         }),
 {
+    let mark = Mark::Row(key);
+    let more = rows.push(row);
+    let last = rows.len() as int;
+    lemma_first_new(rows, mark);
+    lemma_first_new(more, mark);
+    lemma_place(rows, key);
+    lemma_place_with_one_more(rows, row, key);
+    lemma_unread(rows, mark);
+    lemma_unread(more, mark);
+    lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(row.kind);
+    assert(spec_new(more, mark, last));
+    assert forall|i: int| i < last implies !#[trigger] spec_unread(more, mark, i) by {
+        assert(spec_new(more, mark, i) == spec_new(rows, mark, i));
+    }
 }
 
 /// RR-4. A receipt that ran ahead of the rows changes nothing while the row of
@@ -1710,6 +3275,8 @@ pub proof fn lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives(
                 spec_unread(later, Mark::Row(key), i)
         }),
 {
+    lemma_unread(rows, state.mark);
+    lemma_first_new(later, Mark::Row(key));
 }
 
 /// RR-5. A room that opened before its receipt's row was loaded, and whose
@@ -1736,6 +3303,7 @@ pub proof fn lemma_rr5_found_is_opened(
             )
         }),
 {
+    lemma_place(rows, key);
 }
 
 /// RR-7, RR-8. The numbers count: a message that arrives below the view, with
@@ -1771,6 +3339,23 @@ pub proof fn lemma_rr7_an_arrival_counts_once(
             }
         }),
 {
+    let more = rows.push(row);
+    let last = rows.len() as int;
+    lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(row.kind);
+    if let Mark::Row(key) = state.mark {
+        lemma_place(rows, key);
+        lemma_place_with_one_more(rows, row, key);
+    }
+    if let Some(key) = state.seen {
+        lemma_place(rows, key);
+        lemma_place_with_one_more(rows, row, key);
+    }
+    let news = |i: int| spec_new(rows, state.mark, i) && spec_after(rows, state.seen, i);
+    let more_news = |i: int| spec_new(more, state.mark, i) && spec_after(more, state.seen, i);
+    lemma_count_same(more_news, news, screen.end as int, last);
+    let waits = |i: int| spec_waiting(state, rows, screen, i);
+    let more_waits = |i: int| spec_waiting(state, more, screen, i);
+    lemma_count_same(more_waits, waits, 0, last);
 }
 
 /// RR-8. The next mention is none exactly where the button counts none.
@@ -1782,6 +3367,10 @@ pub proof fn lemma_rr8_it_leads_somewhere_while_it_counts(
     ensures
         spec_mentions(state, rows, screen) == 0 <==> spec_next_mention(state, rows, screen) is None,
 {
+    let waits = |i: int| spec_waiting(state, rows, screen, i);
+    lemma_count(waits, 0, rows.len() as int);
+    lemma_first(waits, 0, rows.len() as int);
+    lemma_first(waits, screen.end as int, rows.len() as int);
 }
 
 /// RR-9. A jump up from a loaded row is gone back to that row, and the places
@@ -1815,6 +3404,8 @@ pub proof fn lemma_rr9_a_jump_is_gone_back(
             }
         }),
 {
+    lemma_place(rows, rows[at].key);
+    lemma_place(rows, rows[to].key);
 }
 
 /// An example of nine rows, by the keys 1 to 9: a message, a day divider, one
@@ -1928,6 +3519,24 @@ pub proof fn lemma_rr2_in_values()
             &&& !spec_starts_over(reader, rows.skip(3), away)
         }),
 {
+    let rows = spec_example();
+    assert(rows =~= rows.subrange(0, 9));
+    assert(rows.skip(3) =~= rows.subrange(3, 9));
+    lemma_example(0, 9, Mark::Row(1));
+    lemma_example(0, 9, Mark::Row(3));
+    lemma_example(0, 9, Mark::Row(6));
+    lemma_example(0, 9, Mark::Row(7));
+    lemma_example(0, 9, Mark::Row(9));
+    lemma_example(0, 9, Mark::Row(77));
+    lemma_example(0, 9, Mark::Before);
+    lemma_example(0, 8, Mark::Row(7));
+    lemma_example(3, 9, Mark::Row(1));
+    lemma_example(3, 9, Mark::Before);
+    lemma_first_new(Seq::empty(), Mark::Nowhere);
+    let reader = spec_opened(rows, ReadUpTo::Row { key: 1, event: 50 }, true).0;
+    assert(spec_new_below(reader, rows.skip(3), Screen { first: 0, end: 0 }) == 4) by {
+        reveal_with_fuel(spec_count, 7);
+    }
 }
 
 /// RR-6 to RR-9, in values, over [`spec_example`], for a room that opened with
@@ -1995,6 +3604,37 @@ pub proof fn lemma_rr6_in_values()
             &&& spec_first_shown(ended, rows, past)
         }),
 {
+    let rows = spec_example();
+    let opened = spec_start(
+        rows,
+        ReadUpTo::Row { key: 1, event: 50 },
+        Opening::Settled,
+        seq![8u64],
+    );
+    let top = Screen { first: 0, end: 2 };
+    let at = Screen { first: 3, end: 5 };
+    let past = Screen { first: 7, end: 20 };
+    let seen = spec_drawn(opened, rows, at);
+    let end = spec_drawn(opened, rows, past);
+    assert(rows =~= rows.subrange(0, 9));
+    lemma_example(0, 9, Mark::Row(1));
+    lemma_example(0, 9, Mark::Before);
+    assert(spec_on_screen(rows, at, 3));
+    lemma_seen(opened, rows, at, Some(3));
+    lemma_seen(opened, rows, past, Some(8));
+    lemma_seen(seen, rows, top, None);
+    lemma_newest_below(rows, at);
+    lemma_newest_below(rows, past);
+    lemma_newest_below(rows.take(5), Screen { first: 2, end: 4 });
+    assert(spec_message(rows[5]));
+    lemma_example_mentions(opened, top, true, true);
+    lemma_example_mentions(opened, at, false, true);
+    lemma_example_mentions(seen, top, false, true);
+    lemma_example_mentions(end, past, true, true);
+    assert(spec_new_below(opened, rows, top) == 4 && spec_new_below(opened, rows, at) == 3
+        && spec_new_below(seen, rows, top) == 3 && spec_new_below(end, rows, top) == 0) by {
+        reveal_with_fuel(spec_count, 10);
+    }
 }
 
 /// RR-9 and RR-10, in values, over [`spec_example`]: of the places 8, 4 and
@@ -2037,6 +3677,30 @@ pub proof fn lemma_rr9_in_values()
             &&& spec_moved(seq![(1u64, 2u64), (2, 1)], 3) == 3
         }),
 {
+    let rows = spec_example();
+    let screen = Screen { first: 3, end: 6 };
+    assert(rows =~= rows.subrange(0, 9));
+    lemma_example(0, 9, Mark::Nowhere);
+    lemma_kinds();
+    assert(spec_back(seq![7u64, 8, 4, 77], rows, screen) == Some(1int) && spec_back(
+        seq![7u64],
+        rows,
+        screen,
+    ) == Some(0int) && spec_back(seq![1u64, 4, 77], rows, screen) is None) by {
+        reveal_with_fuel(spec_last, 5);
+    }
+    assert(spec_origin(rows, screen, None) == Some(5int) && spec_origin(
+        rows,
+        Screen { first: 3, end: 5 },
+        None,
+    ) == Some(3int) && spec_origin(rows, Screen { first: 4, end: 5 }, None) is None) by {
+        reveal_with_fuel(spec_last, 10);
+    }
+    assert(seq![7u64].push(8) =~= seq![7u64, 8]);
+    assert(seq![7u64].push(6) =~= seq![7u64, 6]);
+    assert(seq![7u64].push(4) =~= seq![7u64, 4]);
+    assert(seq![7u64, 8].push(7) =~= seq![7u64, 8, 7]);
+    reveal_with_fuel(spec_first, 3);
 }
 
 } // verus!
