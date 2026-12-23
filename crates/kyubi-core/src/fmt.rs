@@ -2276,6 +2276,38 @@ impl fmt::Debug for crate::capture::CaptureRead {
     }
 }
 
+impl fmt::Debug for crate::capture::CaptureCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Excluded => f.write_str("Excluded"),
+            Self::Shown => f.write_str("Shown"),
+            Self::Unsupported => f.write_str("Unsupported"),
+            Self::Failed { hide } => f.debug_struct("Failed").field("hide", hide).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::capture::WindowNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::StaysHidden => "StaysHidden",
+            Self::FirstHidden => "FirstHidden",
+            Self::HideFailed => "HideFailed",
+            Self::ShowFailed => "ShowFailed",
+        })
+    }
+}
+
+impl fmt::Debug for crate::capture::CaptureNotices {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CaptureNotices")
+            .field("read_failed", &self.read_failed)
+            .field("window", &self.window)
+            .field("first_hidden_shown", &self.first_hidden_shown)
+            .finish()
+    }
+}
+
 // A lease's admission is two flags, and says nothing of whose lease it is.
 impl fmt::Debug for crate::network::LeaseAdmission {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
