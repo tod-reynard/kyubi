@@ -4961,6 +4961,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-decoder"
+version = "0.0.0"
+dependencies = [
+ "kyubi-platform",
+]
+
+[[package]]
 name = "kyubi-e2e"
 version = "0.0.0"
 dependencies = [

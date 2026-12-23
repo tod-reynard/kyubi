@@ -54,11 +54,11 @@ use crate::{AceFact, AceKind, AclFacts, Trustee};
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: u8 = 1;
 
-fn wide(s: &OsStr) -> Vec<u16> {
+pub(crate) fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
-fn win_err(e: &windows::core::Error) -> io::Error {
+pub(crate) fn win_err(e: &windows::core::Error) -> io::Error {
     io::Error::from_raw_os_error(e.code().0)
 }
 
@@ -118,19 +118,19 @@ pub(crate) fn high_contrast() -> Option<bool> {
 // --- SIDs --------------------------------------------------------------------
 
 /// A SID in an owned, suitably aligned buffer.
-struct OwnedSid {
+pub(crate) struct OwnedSid {
     // u64 storage keeps the SID's u32 sub-authorities aligned.
     buf: Vec<u64>,
 }
 
 impl OwnedSid {
-    fn psid(&self) -> PSID {
+    pub(crate) fn psid(&self) -> PSID {
         PSID(self.buf.as_ptr().cast_mut().cast())
     }
 }
 
 #[expect(unsafe_code, reason = "Win32 SID construction (D35)")]
-fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
+pub(crate) fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
     let mut buf = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
     let mut size = SECURITY_MAX_SID_SIZE;
     // SAFETY: `buf` holds SECURITY_MAX_SID_SIZE writable bytes, the size the
@@ -149,7 +149,7 @@ fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
 
 /// The SID of the user this process runs as, from its token.
 #[expect(unsafe_code, reason = "Win32 token query (D35)")]
-fn current_user_sid() -> io::Result<OwnedSid> {
+pub(crate) fn current_user_sid() -> io::Result<OwnedSid> {
     let mut token = HANDLE::default();
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
@@ -512,7 +512,7 @@ pub(crate) fn user_name() -> io::Result<String> {
 
 /// An owned process or thread handle, closed on drop.
 #[derive(Debug)]
-struct Handle(HANDLE);
+pub(crate) struct Handle(pub(crate) HANDLE);
 
 impl Drop for Handle {
     #[expect(unsafe_code, reason = "Win32 handle close (D35)")]
@@ -565,28 +565,29 @@ fn make_inheritable(file: &File) -> io::Result<HANDLE> {
 }
 
 /// A process thread attribute list with one slot, freed on drop.
-struct AttributeList {
+pub(crate) struct AttributeList {
     // usize storage keeps the opaque list pointer-aligned.
     buf: Vec<usize>,
 }
 
 impl AttributeList {
-    fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+    pub(crate) fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         LPPROC_THREAD_ATTRIBUTE_LIST(self.buf.as_mut_ptr().cast())
     }
 
     #[expect(unsafe_code, reason = "Win32 attribute list (D35)")]
-    fn with_one_attribute() -> io::Result<Self> {
+    pub(crate) fn with_attributes(count: u32) -> io::Result<Self> {
         let mut size = 0usize;
         // SAFETY: a null list asks only for the size, written to `size`; the
         // call fails with ERROR_INSUFFICIENT_BUFFER by design.
-        let _sizing = unsafe { InitializeProcThreadAttributeList(None, 1, None, &raw mut size) };
+        let _sizing =
+            unsafe { InitializeProcThreadAttributeList(None, count, None, &raw mut size) };
         let mut list = Self {
             buf: vec![0usize; size.div_ceil(size_of::<usize>())],
         };
         let ptr = list.ptr();
         // SAFETY: `buf` holds at least `size` writable, aligned bytes.
-        unsafe { InitializeProcThreadAttributeList(Some(ptr), 1, None, &raw mut size) }
+        unsafe { InitializeProcThreadAttributeList(Some(ptr), count, None, &raw mut size) }
             .map_err(|e| win_err(&e))?;
         Ok(list)
     }
@@ -603,7 +604,7 @@ impl Drop for AttributeList {
 
 /// Quotes one argument for `CommandLineToArgvW` and the MSVC runtime: the
 /// rules in "Parsing C++ command-line arguments".
-fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
+pub(crate) fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
     let units: Vec<u16> = arg.encode_wide().collect();
     let quote = units.is_empty()
         || units
@@ -688,7 +689,7 @@ pub(crate) fn spawn_detached(
         make_inheritable(&stderr)?,
     ];
 
-    let mut list = AttributeList::with_one_attribute()?;
+    let mut list = AttributeList::with_attributes(1)?;
     let list_ptr = list.ptr();
     // SAFETY: `list` is initialized with one slot; `handles` lives until
     // after CreateProcessW below, as the attribute requires.
