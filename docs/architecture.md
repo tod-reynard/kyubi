@@ -10396,7 +10396,8 @@ then each showed its first frame.
   `never`; **`hover`**), for a room, a space, an account or a profile.
   It holds for images, stickers and custom emoji, reactions included, in
   messages, in the emoji picker and in the attachment review. Avatars
-  stand still.
+  stand still. While a room's settings have not been read, nothing moves
+  there that was not pressed (**proposed**): the room may say `never`.
 - **Hover has an equal by key** (D200). The selected message plays while
   its list has the keys, as the picture under the pointer does. A custom
   emoji is too small to aim at, so those in a text play while the
@@ -10405,12 +10406,16 @@ then each showed its first frame.
   (`g m`) does the same to the selected message's image. What was
   pressed counts over the setting for as long as the picture is on
   screen. With `never` this is the only way to play one in the timeline.
-  In the viewer it is `space` and a button.
+  In the viewer it is `space` and a button. A picture that plays and
+  would go on without the pointer has a button that pauses it, while the
+  pointer is on it. The message's menu holds the same action for a
+  picture that may move and has no badge (**proposed**).
 - **The badge** says `GIF` whatever the format is, since that is what
   people call a moving picture (**proposed**). It is on an image or a
-  sticker that is known to move or that its sender says moves, and is
-  gone while it plays. A custom emoji has no room for one, and plays
-  large in its tooltip.
+  sticker whose file proved to move, or was not read yet and is said to
+  move by its event or is a GIF or an APNG by its type. It is gone while
+  the picture plays. A custom emoji has no room for one, and plays large
+  in its tooltip.
 - **Reduced motion** (`App::reduce_motion`, from the system): nothing
   moves until it is pressed, in the viewer either (**proposed**).
 - **What does not play.** A picture that is not on screen, and in the
@@ -10442,12 +10447,14 @@ A homeserver's thumbnail stands still, so playing needs the file itself.
   waits for a press, and one declared to be over 64 MiB is never
   fetched, as for the preview of an encrypted image without a thumbnail
   (D190). The viewer has fetched the file already.
-- **Which pictures are tried.** One whose event says that it moves
-  (`info.is_animated`, Matrix 1.18), a GIF or APNG by its declared type,
-  a WebP that is not said to stand still, and any sticker or custom
-  emoji. A JPEG never, and a PNG only when it is said to move. What a
-  file proved to be is remembered while the account runs, and one that
-  stands still is not fetched again (**proposed**).
+- **Which pictures are tried.** What the event says of it decides
+  (`info.is_animated`, Matrix 1.18). Where it says nothing, a GIF, an
+  APNG or a WebP by its declared type is tried, and any sticker or
+  custom emoji. The specification has receivers not trust the flag, so a
+  press tries any picture but a JPEG, whatever is said of it. What a
+  file proved to be is remembered while the account runs and counts over
+  all of this, and one that stands still is not fetched again
+  (**proposed**).
 - **A moment first.** The pointer or the selection must rest 150
   milliseconds before anything is fetched, so that passing over a list
   asks for nothing (**proposed**).
@@ -10461,10 +10468,13 @@ A homeserver's thumbnail stands still, so playing needs the file itself.
   asked for once the last was painted, so what is not painted decodes
   nothing. All of them take turns: together they use one processor core
   at most.
-- **Limits** (**proposed**). A picture of more than 3840 × 2160 pixels
-  does not play. At most 64 play at once in a window, holding at most
-  256 MiB, counted as three pictures of its full size for each. What is
-  over a limit stands still.
+- **Limits** (**proposed**). A picture of more than 3840 × 2160 pixels,
+  by its file and not by its event, does not play. At most 64 are open
+  at once in a window, holding at most 256 MiB, counted as three
+  pictures of its full size for each. What is over a limit stands still.
+  A picture that leaves the screen is closed and leaves its room to
+  others. The one in the media viewer comes beside these, since it
+  always plays.
 - **On disk** there is the file, in the account's media cache as every
   picture is, and never a decoded frame. No bytes from a server or a
   sender reach GPUI.
