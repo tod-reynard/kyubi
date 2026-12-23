@@ -747,7 +747,7 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, |_, row| {
+        let runs = runs::runs(&focused.rows, None, |_, row| {
             row_text(self, panel.raw(), Reader::Eye, row).is_some()
         });
         focused.runs.settle(&focused.list, &focused.rows, &runs);
@@ -984,7 +984,7 @@ impl Workspace {
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
-            panel.list.scroll_to_reveal_item(to.place);
+            super::timeline_list::reveal_row(&panel.list, to.place);
         }
         if let Some(ask) = self.step_focused_paging(focus) {
             self.send_ask(ask, cx);

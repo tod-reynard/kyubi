@@ -903,8 +903,10 @@ impl Workspace {
             self.status = Some("Refused: the account has stopped".into());
             return;
         }
+        self.seek_message(at.0, at.1);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(found)) = answer.await else {
+                let _gone = this.update(cx, |this, cx| this.message_sought(at.0, at.1, cx));
                 return;
             };
             let thread = match (found, root) {
@@ -927,6 +929,7 @@ impl Workspace {
                     (LinkedEvent::Row(row), _) => {
                         this.inbox.landing = Some((at, row));
                         this.settle_landing(cx);
+                        return;
                     }
                     (LinkedEvent::NotLoaded(_), Some(thread)) if there => {
                         this.open_thread(focused, at.0, at.1, thread, window, cx);
@@ -937,6 +940,7 @@ impl Workspace {
                     }
                     (LinkedEvent::NotLoaded(_), _) => {}
                 }
+                this.message_sought(at.0, at.1, cx);
             });
         })
         .detach();

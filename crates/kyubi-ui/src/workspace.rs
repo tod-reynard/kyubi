@@ -187,6 +187,7 @@ mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
 mod quiet;
+mod reading;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
@@ -246,7 +247,6 @@ mod timeline_view;
 mod trust_mark;
 mod typed_in;
 mod typing;
-mod unread;
 mod verification;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
@@ -640,8 +640,8 @@ pub struct Workspace {
     receipts: receipts::ReceiptsUi,
     /// The question before a paste as another account (`paste_check.rs`).
     pastes: paste_check::PasteUi,
-    /// Where the account stopped reading each open room (`unread.rs`).
-    unread: unread::UnreadUi,
+    /// Each timeline panel's reader (`reading.rs`).
+    readers: reading::ReadersUi,
     /// The desktop notifications this window posted (`notifier.rs`).
     notifier: notifier::Notifier,
     /// The inbox (`inbox.rs`, D430).
@@ -835,7 +835,7 @@ impl Workspace {
             removal: removal::RemovalUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
-            unread: unread::UnreadUi::default(),
+            readers: reading::ReadersUi::default(),
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
             title: None,
@@ -2173,6 +2173,7 @@ impl Workspace {
         all.extend(self.search.panel_keys());
         all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
+        all.extend(self.readers.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.edits.panel_keys());
         all.extend(self.drafts.panel_keys());
@@ -4652,6 +4653,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::GoToUnread, w, cx| {
                 this.go_to_unread(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
+                this.go_to_next_mention(cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::GoToReplied, w, cx| {
+                this.go_to_replied(a.row, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);
             }))
@@ -5480,7 +5487,7 @@ impl Workspace {
                 }
             };
             for (account, room) in this.features.take_rebuilt() {
-                this.lists.rebuilt(account, room);
+                this.timeline_rebuilt(account, room, cx);
             }
             if index == this.nav.account {
                 this.note_strayed(place);

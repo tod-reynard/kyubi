@@ -272,7 +272,7 @@ impl Workspace {
             Ok(root) => {
                 // Selected where the core finds its row, and scrolled into
                 // view.
-                if !self.select_key(panel, root, cx) {
+                if !self.jump_to_row(panel, root, Some(row.0), cx) {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

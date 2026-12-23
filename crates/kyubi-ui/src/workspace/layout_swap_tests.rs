@@ -273,7 +273,7 @@ fn no_question_goes_to_another_panel(cx: &mut TestAppContext) {
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_invite(window, cx);
         let href = "matrix:roomid/room:example.org".to_owned();
-        ws.send_link(from, 0, href, false, window, cx);
+        ws.send_link((from, None), 0, href, false, window, cx);
     });
     cx.run_until_parked();
     open_named(cx, "other");

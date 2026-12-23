@@ -3096,6 +3096,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Unread(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
+                let receipts = &actor.receipts;
                 unread::command(
                     &actor.keys,
                     &mut actor.links,
@@ -3104,6 +3105,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             .get(&room)
                             .map(|open| (Arc::clone(&open.timeline), open.generation))
                     },
+                    |room| receipts.sent(room),
                     command,
                 )
                 .await;

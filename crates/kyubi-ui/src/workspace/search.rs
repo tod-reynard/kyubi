@@ -603,7 +603,7 @@ impl Workspace {
         let to = move_in(at, state.hits().len(), step);
         state.selected = to.and_then(|i| state.hits().get(i)).map(|f| f.hit);
         if let Some(i) = to {
-            state.list.scroll_to_reveal_item(i);
+            super::timeline_list::reveal_row(&state.list, i);
         }
         self.data_revision += 1;
         cx.notify();
@@ -617,7 +617,7 @@ impl Workspace {
         let at = state.hits().iter().position(|f| f.hit == result);
         if let Some(at) = at {
             state.selected = Some(result);
-            state.list.scroll_to_reveal_item(at);
+            super::timeline_list::reveal_row(&state.list, at);
             self.status = None;
         } else {
             self.status = Some("Refused: the search shows no such message".into());

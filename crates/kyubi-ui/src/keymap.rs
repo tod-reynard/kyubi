@@ -821,6 +821,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
             bare("g u", accounts::GoToUnread, TL),
+            bare("g m", accounts::GoToNextMention, TL),
+            bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -1498,6 +1500,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ]);
     }
     rows.extend(jump_rows(os));
+    rows.extend(reading_rows(os));
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from
@@ -1590,6 +1593,26 @@ fn jump_rows(os: OperatingSystem) -> Vec<Row> {
         }
     }
     rows
+}
+
+/// Ways through a room's messages that work while one writes, in every
+/// preset (D521): to the newest message and to the next mention, by the
+/// panel modifier, which types nothing on `os` (D119).
+fn reading_rows(os: OperatingSystem) -> Vec<Row> {
+    let (newest, mention) = if matches!(os, OperatingSystem::Mac) {
+        ("ctrl-alt-end", "ctrl-alt-a")
+    } else {
+        ("alt-end", "alt-a")
+    };
+    ["Timeline && !Input", "Timeline > Composer > Input"]
+        .into_iter()
+        .flat_map(|context| {
+            [
+                all(newest, accounts::SelectNewestRow, context),
+                all(mention, accounts::GoToNextMention, context),
+            ]
+        })
+        .collect()
 }
 
 /// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys

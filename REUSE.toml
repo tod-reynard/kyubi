@@ -78,6 +78,8 @@ path = [
   "crates/kyubi-ui/assets/icons/lucide/arrow-down.svg",
   "crates/kyubi-ui/assets/icons/lucide/arrow-left.svg",
   "crates/kyubi-ui/assets/icons/lucide/arrow-right.svg",
+  "crates/kyubi-ui/assets/icons/lucide/arrow-up.svg",
+  "crates/kyubi-ui/assets/icons/lucide/at-sign.svg",
   "crates/kyubi-ui/assets/icons/lucide/check.svg",
   "crates/kyubi-ui/assets/icons/lucide/chevron-down.svg",
   "crates/kyubi-ui/assets/icons/lucide/chevron-left.svg",

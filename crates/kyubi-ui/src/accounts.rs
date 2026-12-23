@@ -107,10 +107,13 @@ actions!(
         /// Move the selection a page up the timeline; older rows are asked
         /// for while it stands near the start.
         PageUp,
-        /// Select the first message the account had not read when the room
-        /// last came into focus. Where the timeline has not loaded it, open
-        /// an event panel at the last message read.
+        /// Go to the first message the account had not read when the room
+        /// opened. Where the timeline has not loaded it, open an event panel
+        /// at the last message read.
         GoToUnread,
+        /// Go to the next message that mentions the user and has not been on
+        /// screen: the first one below, or else the first of all.
+        GoToNextMention,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -168,6 +171,16 @@ pub struct React {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
 #[action(namespace = timeline)]
 pub struct SelectThreadRoot {
+    /// The row, by its interned key; the selected row when absent.
+    #[serde(default)]
+    pub row: Option<u64>,
+}
+
+/// Go to the message that a row replies to: the given row, or else the
+/// selected one. One the timeline has not loaded opens in an event panel.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct GoToReplied {
     /// The row, by its interned key; the selected row when absent.
     #[serde(default)]
     pub row: Option<u64>,

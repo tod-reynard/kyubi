@@ -2030,8 +2030,8 @@ mod paging;
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
-/// The jump to the first unread message (`unread.rs`).
-mod unread;
+/// Opening at the first unread message, and the ways through a room (`reading.rs`).
+mod reading;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

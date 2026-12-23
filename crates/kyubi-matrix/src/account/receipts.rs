@@ -35,6 +35,7 @@
 //! file decides
 //! nothing (D15).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use kyubi_core::key_pool::AcctId as CoreAcct;
@@ -51,6 +52,7 @@ use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
+use super::unread::SentReceipt;
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -130,6 +132,9 @@ pub struct Receipts {
     settings: Option<(String, RoomSettingsLookups)>,
     /// The room whose typing notice is on, with its key.
     typing: Option<(RoomKey, Room)>,
+    /// The receipt sent last for each room's main timeline, for where the
+    /// account stopped reading (`super::unread`).
+    sent: HashMap<RoomKey, SentReceipt>,
     client: Client,
 }
 
@@ -142,8 +147,14 @@ impl Receipts {
             acct: CoreAcct::new(acct.as_u128()),
             settings: lookups.map(|l| (acct.to_string(), l)),
             typing: None,
+            sent: HashMap::new(),
             client,
         }
+    }
+
+    /// The receipt sent last for `room`'s main timeline.
+    pub(super) fn sent(&self, room: RoomKey) -> Option<SentReceipt> {
+        self.sent.get(&room).cloned()
     }
 
     /// Carries out one command. `main` gives a room's open live timeline
@@ -206,7 +217,7 @@ impl Receipts {
     /// Sends the read receipt `permit` allows on the timeline it names.
     /// The permit is taken by value: it is spent here.
     async fn read(
-        &self,
+        &mut self,
         permit: OwnReceipt,
         main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
@@ -220,10 +231,18 @@ impl Receipts {
         } else {
             ReceiptType::ReadPrivate
         };
+        // Read before the request, which other events may arrive during.
+        let ahead = match permit.thread() {
+            None => would_send(&timeline).await,
+            Some(_) => None,
+        };
         let sent = timeline
             .mark_as_read(receipt)
             .await
             .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
+        if sent && let Some(ahead) = ahead {
+            self.sent.insert(RoomKey(permit.room()), ahead);
+        }
         Ok(Done::Read { sent, public })
     }
 
@@ -291,6 +310,25 @@ impl Receipts {
     async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
         room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
+}
+
+/// The receipt that marking `timeline` read sends now: for its newest
+/// event, as `Timeline::mark_as_read` takes it.
+pub(super) async fn would_send(timeline: &Timeline) -> Option<SentReceipt> {
+    let own = timeline.room().own_user_id();
+    let before = timeline.latest_user_read_receipt(own).await;
+    let event = timeline.latest_event_id().await?;
+    let items = timeline.items().await;
+    let newest = items.iter().rev().filter_map(|i| i.as_event());
+    let row = newest
+        .filter_map(|e| e.event_id())
+        .map(ToOwned::to_owned)
+        .next();
+    Some(SentReceipt {
+        before: before.map(|(event, _)| event),
+        event,
+        row,
+    })
 }
 
 /// Whether a read receipt the account sends in `room`, or for a thread of

@@ -154,6 +154,10 @@ icons! {
     /// A pin struck through: take a message's pin off.
     Unpin => "lucide/pin-off",
     Newest => "lucide/arrow-down",
+    /// An arrow up: to the first unread message (D520).
+    Unread => "lucide/arrow-up",
+    /// An at sign: to the next mention (D521).
+    Mention => "lucide/at-sign",
     /// An anchor: keep a preview's tab open.
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).

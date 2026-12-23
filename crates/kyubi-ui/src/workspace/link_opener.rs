@@ -339,7 +339,7 @@ impl Workspace {
             }
             LinkAsk::Copy { href } => self.copy_link(&href, cx),
             LinkAsk::Join { href } | LinkAsk::Chat { href } => {
-                self.send_link(panel, account, href, true, window, cx);
+                self.send_link((panel, None), account, href, true, window, cx);
             }
         }
         self.data_revision += 1;
@@ -387,7 +387,14 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.send_link(focused.raw(), account, uri.to_owned(), false, window, cx);
+        self.send_link(
+            (focused.raw(), None),
+            account,
+            uri.to_owned(),
+            false,
+            window,
+            cx,
+        );
     }
 
     /// `timeline::CopyPermalink`: asks the focused timeline's account for

@@ -18,7 +18,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Animation, AnimationExt as _, AnyElement, App, Context, Div, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
+    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
     px, relative,
 };
@@ -397,11 +397,12 @@ impl Workspace {
         // The rows' places among those drawn, for the feed's set positions,
         // are counted once a frame.
         let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let line = self.readers.line(p);
         // Which rows have a head is asked for the whole list once a frame,
         // and a row whose answer changed is measured again before the list
         // lays its rows out (D264). A day's rule is drawn and is no message.
         let runs = Rc::new(model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let runs = runs::runs(rows, |ix, row| match row.content {
+            let runs = runs::runs(rows, line, |ix, row| match row.content {
                 RowContent::Virtual(divider) => divider_text(divider).is_some(),
                 _ => positions.0.get(ix).copied().flatten().is_some(),
             });
@@ -419,6 +420,20 @@ impl Workspace {
                         runs: &runs,
                     };
                     let row = this.render_timeline_row(panel, account, room, ix, &drawn, cx);
+                    // The line is part of the row it stands over, so that the
+                    // list's places are those of the mirror.
+                    let row = if line.is_some() && line == this.key_at(account, room, ix) {
+                        let line = this.render_new_line(p);
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(line)
+                            .child(row)
+                            .into_any_element()
+                    } else {
+                        row
+                    };
                     // The list's latest layout is the source of the rows
                     // on screen (verification.md §36, reading 38).
                     this.lists.drawn_row(p, ix, row)
@@ -461,7 +476,7 @@ impl Workspace {
                             .list(p)
                             .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
                     )
-                    .children(self.newest_button(p))
+                    .children(self.reader_buttons(p))
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             );
@@ -1456,6 +1471,12 @@ impl Workspace {
 
     /// The row at place `ix` of a timeline panel's list: the mirror's row
     /// there as the panel draws it, or nothing for a row it does not draw.
+    /// The key of row `ix` of (`account`, `room`).
+    fn key_at(&self, account: usize, room: RoomKey, ix: usize) -> Option<u64> {
+        let rows = self.accounts.get(account)?.timelines.get(&room)?;
+        Some(rows.get(ix)?.key.0)
+    }
+
     fn render_timeline_row(
         &self,
         panel: PanelId,
@@ -1992,7 +2013,10 @@ impl Workspace {
                             .line_height(relative(BODY_LINE))
                             .children(head)
                             .map(|content| {
-                                let quote = r.reply.as_deref().map(|r| self.render_quote(r));
+                                let quote = r.reply.as_deref().map(|reply| {
+                                    let leads = (view == "timeline").then_some((p, key));
+                                    self.render_quote(reply, leads)
+                                });
                                 if readers.is_none() && notes.is_none() {
                                     return content.children(quote).children(below);
                                 }
@@ -2039,14 +2063,15 @@ impl Workspace {
             )
     }
 
-    /// The message a row replies to, on one line.
-    fn render_quote(&self, reply: &ReplyPreview) -> AnyElement {
+    /// The message a row replies to, on one line. In a room's timeline a
+    /// click `leads` there from the row, by its panel and key (D521).
+    fn render_quote(&self, reply: &ReplyPreview, leads: Option<(u64, u64)>) -> AnyElement {
         let t = &self.tokens;
         let body = reply.body.as_deref().map_or_else(
             || "A message that is not loaded".to_owned(),
             |body| body.split_whitespace().collect::<Vec<_>>().join(" "),
         );
-        div()
+        let quote = div()
             .flex()
             .flex_row()
             .items_center()
@@ -2077,6 +2102,20 @@ impl Workspace {
                     .truncate()
                     .text_color(t.text_muted)
                     .child(crate::emoji::text(body)),
+            );
+        let Some((p, row)) = leads else {
+            return quote.into_any_element();
+        };
+        quote
+            .id(SharedString::from(format!("quote-{p}-{row}")))
+            .role(Role::Link)
+            .aria_label(TO_REPLIED)
+            .debug_selector(|| format!("quote-{p}-{row}"))
+            .cursor_pointer()
+            .hover(|d| d.bg(t.hover))
+            .pressable(
+                format!("kyubi.panel.timeline.{p}.row.{row}.quote"),
+                click_all(p, vec![Box::new(accounts::GoToReplied { row: Some(row) })]),
             )
             .into_any_element()
     }
@@ -2232,58 +2271,6 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The button back to the newest message (D265), over the lower edge of
-    /// panel `p`'s messages for as long as the panel is scrolled away from
-    /// it. It does what `shift-g` and `end` do.
-    fn newest_button(&self, p: u64) -> Option<AnyElement> {
-        // None before the list's first layout, which starts at its end.
-        let list = self.lists.list(p)?;
-        if list.is_following_tail() || list.is_scrolled_to_end() != Some(false) {
-            return None;
-        }
-        let t = &self.tokens;
-        let button = self.icon_button(
-            format!("kyubi.panel.timeline.{p}.newest"),
-            Icon::Newest,
-            "Newest message",
-            false,
-            // Bringing the panel forward gives its messages the keys, so
-            // the panel that has them already is left alone.
-            Some(p).filter(|p| self.layout.focused_panel().raw() != *p),
-            Box::new(accounts::SelectNewestRow),
-        );
-        Some(
-            // In the middle, clear of the messages' own buttons and readers,
-            // which stand at the right.
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(scaled(10.))
-                .flex()
-                .flex_row()
-                .justify_center()
-                .child(
-                    div()
-                        .relative()
-                        .occlude()
-                        // Whoever is writing here goes on writing.
-                        .on_mouse_down(MouseButton::Left, |_, window, _| {
-                            window.prevent_default();
-                        })
-                        .rounded_full()
-                        .border_1()
-                        .border_color(t.divider)
-                        .bg(t.overlay)
-                        .p(scaled(2.))
-                        .shadow_sm()
-                        .child(crate::paint::overlay_mark())
-                        .child(button.rounded_full()),
-                )
-                .into_any_element(),
-        )
-    }
-
     /// The buttons of [`Self::render_row_buttons`], each with its key and its
     /// name where they are `named`.
     fn row_buttons(&self, p: u64, account: usize, r: &TimelineRow, named: bool) -> Vec<AnyElement> {
@@ -2389,6 +2376,9 @@ fn divider_text(divider: Divider) -> Option<String> {
         Divider::Start => Some("The start of this room".to_owned()),
     }
 }
+
+/// What the quote over a reply says it does.
+const TO_REPLIED: &str = "Go to the message this replies to";
 
 /// How many people a direct room's hint names before the rest are counted.
 const NAMED_PEOPLE: usize = 3;

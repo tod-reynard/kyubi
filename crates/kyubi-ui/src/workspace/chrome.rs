@@ -119,13 +119,14 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
         let t = &self.tokens;
-        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        let label = label.into();
+        let tip = self.key_tip(Words::say(label.clone()), panel, action.boxed_clone());
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
