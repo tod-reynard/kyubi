@@ -19,7 +19,7 @@ use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{
     self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
 };
-use kyubi_core::capture::{CaptureCall, CaptureRead, WindowNotice};
+use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
@@ -918,26 +918,45 @@ impl Workspace {
         let read = self.capture_read(cx);
         let hide = kyubi_core::capture::capture_exclusion(read);
         let call = match capture::apply(window, hide) {
-            Ok(Capture::Excluded) => CaptureCall::Excluded,
-            Ok(Capture::Shown) => CaptureCall::Shown,
-            Ok(Capture::Unsupported) => CaptureCall::Unsupported,
+            Ok(Capture::Excluded) => capture::CaptureCall::Excluded,
+            Ok(Capture::Shown) => capture::CaptureCall::Shown,
+            Ok(Capture::Unsupported) => capture::CaptureCall::Unsupported,
             // GPUI's test window has no Win32 handle, so on Windows every
             // window of a view test would open with a failure.
-            Err(capture::CaptureError::NoHandle) if cfg!(test) => CaptureCall::Unsupported,
-            Err(_) => CaptureCall::Failed { hide },
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => capture::CaptureCall::Unsupported,
+            Err(_) => capture::CaptureCall::Failed { hide },
         };
         self.say_capture(read, call, cx);
+    }
+
+    /// The workspace leaves the window. Its status line goes with it, so a
+    /// first-hidden notice that still stands there is owed to the next one
+    /// (B471): the notice speaks of the window.
+    fn hand_back_first_hidden(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(said) = self.capture_said.take_if(|said| said.first) else {
+            return;
+        };
+        let line = self.notice.as_ref();
+        if line.is_some_and(|line| line.serial().is(said.line)) {
+            self.notice = said.beside;
+            cx.set_global(FirstHiddenShown(false));
+        }
     }
 
     /// Says in the status line what the core answers for `read` and `call`,
     /// in place of what it answered before: what failed in front of the
     /// notice that stands, and the first-hidden notice, which is long, behind
     /// it, since the line is cut at the window's width.
-    fn say_capture(&mut self, read: CaptureRead, call: CaptureCall, cx: &mut Context<'_, Self>) {
+    fn say_capture(
+        &mut self,
+        read: CaptureRead,
+        call: capture::CaptureCall,
+        cx: &mut Context<'_, Self>,
+    ) {
         let shown = cx.default_global::<FirstHiddenShown>();
         let said = kyubi_core::capture::capture_notices(read, call, shown.0);
         shown.0 = said.first_hidden_shown;
-        let first = said.window == Some(WindowNotice::FirstHidden);
+        let first = said.window == Some(capture::WindowNotice::FirstHidden);
         let failed = capture::failures(said).join(". ");
         let before = self.capture_said.take();
         // The notice of the last call, if it is still in the line.
@@ -949,7 +968,7 @@ impl Workspace {
             if let Some(before) = stands {
                 // Nothing takes back the first-hidden notice but what takes
                 // any notice, while the window is hidden.
-                if before.first && call == CaptureCall::Excluded {
+                if before.first && call == capture::CaptureCall::Excluded {
                     self.capture_said = Some(before);
                 } else {
                     self.notice = before.beside;
@@ -995,20 +1014,6 @@ impl Workspace {
         });
         self.notice = Some(line);
         cx.notify();
-    }
-
-    /// The workspace leaves the window. Its status line goes with it, so a
-    /// first-hidden notice that still stands there is owed to the next one
-    /// (B471): the notice speaks of the window.
-    fn hand_back_first_hidden(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(said) = self.capture_said.take_if(|said| said.first) else {
-            return;
-        };
-        let line = self.notice.as_ref();
-        if line.is_some_and(|line| line.serial().is(said.line)) {
-            self.notice = said.beside;
-            cx.set_global(FirstHiddenShown(false));
-        }
     }
 
     /// Asks the core which theme mode to use and applies it (AP-1). The

@@ -18,7 +18,8 @@
 //! [`apply`] says so.
 
 use gpui::Window;
-use kyubi_core::capture::{CaptureNotices, WindowNotice};
+use kyubi_core::capture::CaptureNotices;
+pub(crate) use kyubi_core::capture::{CaptureCall, WindowNotice};
 
 /// What [`apply`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
