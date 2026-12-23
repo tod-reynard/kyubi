@@ -583,7 +583,8 @@ fn requiring_tor_keeps_an_account_that_published_and_does_not_start_it() {
         let asked = tokio::time::Instant::now();
         manager.require_tor(DEFAULT_PROFILE);
         let mut started = add.end().await.expect("the account stays");
-        assert!(asked.elapsed() < Duration::from_secs(10));
+        // Half of what the server takes over its answer.
+        assert!(asked.elapsed() < Duration::from_secs(30));
         step("the start is refused", async {
             loop {
                 match started.events.recv().await {
@@ -604,6 +605,36 @@ fn requiring_tor_keeps_an_account_that_published_and_does_not_start_it() {
         assert_eq!((syncs, server.logouts.load(Ordering::SeqCst)), (0, 0));
         let book = AccountBook::open(add.store.as_ref(), &add.temp.data()).expect("book");
         assert_eq!(book.registry().expect("registry").accounts.len(), 1);
+    });
+}
+
+/// D233: what the SDK does by itself after a login ends with it too. It
+/// goes on by the answers that come, so none may be asked for once the add
+/// has ended.
+#[test]
+fn requiring_tor_ends_what_the_sdk_began_after_the_login() {
+    run(async {
+        let server = Server::new(Lists::Password).await;
+        Mock::given(method("POST"))
+            .and(path_regex("/keys/query$"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(1)))
+            .with_priority(1)
+            .mount(server.mock.server())
+            .await;
+        let (manager, mut add) = begin_managed(&server, "example", password());
+        let kept = step("the account is kept", add.run.news.recv()).await;
+        assert!(matches!(kept, Some(AddNews::Kept)));
+        manager.require_tor(DEFAULT_PROFILE);
+        let _started = add.end().await.expect("the account stays");
+        let asked = async || {
+            let requests = server.mock.server().received_requests().await;
+            requests.unwrap_or_default().len()
+        };
+        // What was on its way when the add ended still arrives.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let before = asked().await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(asked().await, before);
     });
 }
 

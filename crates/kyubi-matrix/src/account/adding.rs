@@ -34,8 +34,9 @@ use kyubi_net::{LoopbackListener, SocksSlots};
 use matrix_sdk::reqwest::Url;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::api::error::ErrorKind;
-use matrix_sdk::{Client, ClientBuildError};
+use matrix_sdk::{Client, ClientBuildError, SessionTokens};
 use tokio::sync::{mpsc, oneshot, watch};
+use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, ActorHandle, FactsTimer, Halt, StateCell, prepare};
 use super::login::{self, Answer, BrowserKind, BrowserLogin, Offered};
@@ -189,6 +190,9 @@ pub enum AddError {
     /// The runtime dropped the task.
     #[error("the login task ended without an answer")]
     Dropped,
+    /// The login's runtime could not be made.
+    #[error("the login's threads could not be started")]
+    Runtime(#[source] std::io::Error),
     /// The operating system's random source gave no seed or slot.
     #[error("no random seed for the account")]
     Seed,
@@ -370,7 +374,7 @@ impl AddError {
             Self::Stopped => AddFailure::Stopped,
             // A dropped task may have been past the login or not.
             Self::Dropped | Self::Login(LoginError::TimedOut) => AddFailure::NoAnswer,
-            Self::Key(_) | Self::Seed | Self::Listen(_) => AddFailure::Local,
+            Self::Key(_) | Self::Seed | Self::Listen(_) | Self::Runtime(_) => AddFailure::Local,
         }
     }
 
@@ -390,6 +394,7 @@ impl AddError {
             Self::Login(_) | Self::Session(_) => "session",
             Self::Registry(_) => "registry",
             Self::Dropped => "task",
+            Self::Runtime(_) => "runtime",
             Self::Seed => "seed",
         }
     }
@@ -527,7 +532,9 @@ pub(super) fn start(runtime: &tokio::runtime::Handle, login: NewLogin, shared: S
     let (stop, stopped) = watch::channel(false);
     let (answers, given) = mpsc::unbounded_channel();
     runtime.spawn(async move {
-        let result = add(login, shared, stopped, given, tell).await;
+        let Some(result) = add(login, shared, stopped, given, tell).await else {
+            return;
+        };
         if let Err(failed) = &result {
             tracing::warn!(
                 name: log_events::ACCOUNT_ADD_FAILED,
@@ -643,13 +650,15 @@ struct Adding {
     tor_required: TorRequired,
 }
 
+/// Adds an account. None when the add was dropped where it stood, as kyubi
+/// quits.
 async fn add(
     login: NewLogin,
     shared: Shared,
     stopped: watch::Receiver<bool>,
     answers: mpsc::UnboundedReceiver<String>,
     news: mpsc::UnboundedSender<AddNews>,
-) -> Result<Started, AddFailed> {
+) -> Option<Result<Started, AddFailed>> {
     let acct = AcctId::new_random();
     // Taken before the setting is read, so that no change falls between.
     let tor_required = TorRequired(
@@ -672,13 +681,35 @@ async fn add(
         with_form: matches!(login.how, LoginBy::Browser { .. }),
         tor_required,
     };
-    match Box::pin(adding.run(login, stop, answers, news)).await {
-        Ok(kept) => Ok(kept.start(adding)),
+    // The add's client lives on a runtime of its own (D233), which ends
+    // before the account starts on another, or before anything is undone:
+    // the SDK's own tasks hold the client, and send and write by it.
+    let runtime = match adding.shared.runtimes.start() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            return Some(Err(AddFailed {
+                error: AddError::Runtime(error),
+                left: adding.undo(false).await,
+            }));
+        }
+    };
+    let ran = runtime.handle().spawn(
+        async move {
+            let ran = Box::pin(adding.run(login, stop, answers, news)).await;
+            let signed_out = ran.is_err() && adding.sign_out().await;
+            (adding, ran, signed_out)
+        }
+        .in_current_span(),
+    );
+    let (adding, ran, signed_out) = ran.await.ok()?;
+    runtime.end().await;
+    Some(match ran {
+        Ok(kept) => Ok(kept.start(adding).await),
         Err(error) => Err(AddFailed {
             error,
-            left: adding.undo().await,
+            left: adding.undo(signed_out).await,
         }),
-    }
+    })
 }
 
 /// An account that is recorded and has published its identity: what it is
@@ -687,6 +718,8 @@ struct Kept {
     key: Arc<StoreKey>,
     slots: SocksSlots,
     session: StoredSession,
+    /// The tokens in `session`.
+    tokens: Option<SessionTokens>,
     facts_timer: FactsTimer,
     user_id: String,
     homeserver: String,
@@ -803,10 +836,11 @@ impl Adding {
                 None
             }
         };
-        let (Some(mut session), Some(given)) = (login::stored_session(&client), client.user_id())
+        let (Some(session), Some(given)) = (login::stored_session(&client), client.user_id())
         else {
             return Err(LoginError::NoSession.into());
         };
+        let tokens = client.session_tokens();
         tell(given.server_name().host());
         if user.starts_with('@') && !same_user(&user, given.as_str()) {
             return Err(AddError::OtherUser);
@@ -832,24 +866,15 @@ impl Adding {
         // From here on the account stays.
         self.reached = Reached::Published;
         let _told = news.send(AddNews::Kept);
-        let stored = client.session_tokens();
         // "Require Tor" ends this too. The account is kept all the same, and
         // its start is what refuses it.
         let published = login::publish(&client, password.as_deref());
         let _ended = Box::pin(stop.tor_required.unless(published)).await;
-        // Its tokens may have been refreshed since they were stored.
-        if client.session_tokens() != stored
-            && let Some(now) = login::stored_session(&client)
-        {
-            if self.persist(&key, &now).await.is_err() {
-                tracing::warn!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
-            }
-            session = now;
-        }
         Ok(Kept {
             user_id: given.to_string(),
             slots,
             session,
+            tokens,
             facts_timer,
             homeserver,
             added,
@@ -970,26 +995,24 @@ impl Adding {
         Ok((page, grant))
     }
 
-    /// Undoes the add as the core says, and answers what is left of it.
-    async fn undo(mut self) -> Left {
-        let steps = undo(self.reached);
-        let mut signed_out = false;
-        if let Some(client) = self.client.take() {
-            if steps.sign_out {
-                // Not even this is sent once "require Tor" refuses the
-                // account's connection.
+    /// Lets the client of an add that failed go, signed out first where the
+    /// core says so. Whether the server took the sign-out.
+    async fn sign_out(&mut self) -> bool {
+        match self.client.take() {
+            // Not even this is sent once "require Tor" refuses the account's
+            // connection.
+            Some(client) if undo(self.reached).sign_out => {
                 let sent = super::sign_out(&client);
-                signed_out = self.tor_required.unless(sent).await.unwrap_or(false);
+                self.tor_required.unless(sent).await.unwrap_or(false)
             }
-            if steps.delete_stores {
-                // The SDK's own tasks hold the client, and write its stores.
-                let _over = tokio::time::timeout(
-                    super::SIGN_OUT_LIMIT,
-                    client.encryption().wait_for_e2ee_initialization_tasks(),
-                )
-                .await;
-            }
+            _ => false,
         }
+    }
+
+    /// Undoes the add as the core says, once its runtime has ended, and
+    /// answers what is left of it.
+    async fn undo(mut self, signed_out: bool) -> Left {
+        let steps = undo(self.reached);
         // The helper is let go after the sign-out, which goes through it.
         drop(self.tor.take());
         let places = RemovalPlaces {
@@ -1019,10 +1042,21 @@ impl Kept {
     /// Starts the account. Whatever fails from here on is the account's
     /// state, as at any later start, and so is a wait for Tor: the start
     /// runs on by itself, and the window has the account at once.
-    fn start(self, mut adding: Adding) -> Started {
+    async fn start(mut self, mut adding: Adding) -> Started {
         // The onboarding client goes before the account's own opens the
-        // same stores.
-        drop(adding.client.take());
+        // same stores. Its tokens may have been refreshed since they were
+        // stored, and no more now that its runtime has ended.
+        let now = adding
+            .client
+            .take()
+            .filter(|client| client.session_tokens() != self.tokens)
+            .and_then(|client| login::stored_session(&client));
+        if let Some(now) = now {
+            if adding.persist(&self.key, &now).await.is_err() {
+                tracing::warn!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
+            }
+            self.session = now;
+        }
         if let Some(tor) = &adding.tor {
             tor.lease().remove_throwaway();
         }
@@ -1045,7 +1079,7 @@ impl Kept {
         // Read again: "require Tor" may have come on since the add began.
         let shared = adding.shared;
         let settings = shared.profile_settings(&self.profile);
-        tokio::spawn(async move { Box::pin(launch(&shared, settings, start)).await });
+        tokio::spawn(launch(shared, settings, start));
         Started {
             acct: adding.acct,
             user_id: Some(self.user_id),

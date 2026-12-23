@@ -55,19 +55,19 @@ impl Halt {
 /// What an actor ends for: its own handle's signal, or one it shares with
 /// other accounts.
 #[derive(Clone, Debug)]
-pub(super) struct Halts {
-    pub(super) own: Halt,
-    pub(super) shared: Option<Halt>,
+pub(in crate::account) struct Halts {
+    pub(in crate::account) own: Halt,
+    pub(in crate::account) shared: Option<Halt>,
 }
 
 impl Halts {
     /// Whether either was given.
-    pub(super) fn given(&self) -> bool {
+    pub(in crate::account) fn given(&self) -> bool {
         self.own.given() || self.shared.as_ref().is_some_and(Halt::given)
     }
 
     /// Waits until either is given.
-    pub(super) async fn wait(&self) {
+    pub(in crate::account) async fn wait(&self) {
         match &self.shared {
             Some(shared) => tokio::select! {
                 () = self.own.wait() => {}
