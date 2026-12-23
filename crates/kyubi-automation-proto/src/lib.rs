@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -308,10 +308,61 @@ pub struct Snapshot {
     /// protocol 40).
     #[serde(default)]
     pub viewer: Option<ViewerSnapshot>,
+    /// The question before people are removed, banned or given another role,
+    /// while it is open (D470, protocol 46).
+    #[serde(default)]
+    pub acting: Option<ActingSnapshot>,
     /// The message being sent to several rooms (D132) or being prepared,
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before people are acted on (D470): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ActingSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// `invite`, `remove`, `ban`, `unban` or `set_level`.
+    pub act: String,
+    /// The power level a change of role gives.
+    pub level: Option<i64>,
+    /// `checking`, `asked`, `acting` or `finished`.
+    pub stage: String,
+    /// Each person in each room it is about.
+    pub people: Vec<ActedOnSnapshot>,
+    /// How many agreeing would act on.
+    pub going: usize,
+    /// Whether the rooms of the space are taken in; none where the question
+    /// is not about a space.
+    pub space_rooms: Option<bool>,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// One person in one room of the question before people are acted on.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ActedOnSnapshot {
+    /// `room:<k>`.
+    pub room: String,
+    /// `user:<k>`.
+    pub user: String,
+    /// What the act would do or did, by its name, once that is known.
+    pub answer: Option<String>,
+}
+
+/// One line of a Manage view: a thing a room or a space is set to.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ManageLineSnapshot {
+    /// What it sets, such as `join`, `level.ban` or `entry.31`: the end of
+    /// its `kyubi.panel.manage.<p>.` accessibility ID.
+    pub line: String,
+    /// Its value as edited, in words; a text field's length alone.
+    pub value: String,
+    /// Whether it holds a change that waits to be saved.
+    pub changed: bool,
+    /// Whether the panel's account may not change it.
+    pub locked: bool,
 }
 
 /// The window's messages to several rooms. No room is named, and neither is
@@ -333,6 +384,9 @@ pub struct BroadcastFlowSnapshot {
     pub stage: String,
     /// Whether the picker is drawn.
     pub picker: bool,
+    /// Whether a file is sent, with the message as its caption (D232).
+    #[serde(default)]
+    pub file: bool,
     /// The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names
     /// each.
     pub rows: Vec<BroadcastRowSnapshot>,
@@ -580,9 +634,13 @@ pub enum PanelModel {
         #[serde(default)]
         filter: Option<String>,
         /// The order of the rooms: `recent`, `name` or `space-order`, the
-        /// browsed account's `navigator.sort` (protocol 36).
+        /// `navigator.sort` of the browsed account (protocol 36) or of the
+        /// space shown (protocol 50).
         #[serde(default)]
         sort: Option<String>,
+        /// Whether that order is the shown space's own (D450, protocol 50).
+        #[serde(default)]
+        sort_own: bool,
         /// `compact` or `preview`, the browsed account's `navigator.rows`
         /// (protocol 36).
         #[serde(default)]
@@ -853,6 +911,35 @@ pub enum PanelModel {
         /// waits (`room::StartDm`; protocol 23).
         #[serde(default)]
         chat: Option<ChatAskSnapshot>,
+    },
+    /// A Manage view of (account, room): what the room is set to, and the
+    /// changes that wait to be saved (D471, protocol 46). No server's name
+    /// is in it.
+    Manage {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `loading`, `shown` or `failed`.
+        state: String,
+        /// Whether it is a space.
+        space: bool,
+        /// The lines, in order.
+        lines: Vec<ManageLineSnapshot>,
+        /// The selected line's place, from 0.
+        selected: usize,
+        /// How many changes wait to be saved.
+        changes: usize,
+        /// How far a save is: `checking`, `asked` or `saving`.
+        saving: Option<String>,
+        /// What the question before a save warns of, each by its name.
+        questions: Vec<String>,
+        /// How many reasons are shown why something was not saved.
+        problems: usize,
     },
     /// A search view (D360, protocol 43): the messages of one room, or of
     /// every room of the account, that hold what is typed, newest first.
@@ -1935,6 +2022,9 @@ pub struct MemberSnapshot {
     pub power: Option<i64>,
     /// `creator`, `administrator`, `moderator` or `user`.
     pub role: String,
+    /// Whether it is marked for an act on several (D473, protocol 46).
+    #[serde(default)]
+    pub marked: bool,
 }
 
 /// The question before a message is deleted (protocol 48).

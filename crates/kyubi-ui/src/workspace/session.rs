@@ -53,20 +53,22 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::log_events;
+use kyubi_matrix::storage::AcctId;
 use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
-use super::layouts::Preset;
+use super::layouts::{Preset, TimelineState};
+use super::saved_layouts::{Load, Previous};
 use super::session_file::{
     self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
-    RegionName, RoleFile, WindowFile, Windows, WindowsFile, unavailable_facts,
+    RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
     Saving, SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, SettingsOf, Workspace, focused, members, nav_tab, room_info, search, source,
+    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, room_info, search, source,
     threads, verification, window_geometry,
 };
 use crate::accounts::AccountsGlobal;
@@ -125,6 +127,18 @@ pub(super) struct SessionUi {
     /// active profile (D240): a save puts this one's entry in it and writes
     /// it whole.
     pub(super) windows: Rc<RefCell<Windows>>,
+    /// The layouts the profile keeps under a name (D480), which every save
+    /// writes.
+    pub(super) layouts: SavedLayouts,
+    /// The workspace the last layout opened replaced (D480).
+    pub(super) previous: Option<Previous>,
+    /// What tells the workspace shown from those loaded before it.
+    pub(super) loaded: Load,
+    /// How many workspaces were loaded.
+    pub(super) loads: u64,
+    /// The contexts of the workspace being saved as a layout, while the
+    /// accounts name its rooms (D480).
+    pub(super) keeping: Option<HashSet<u64>>,
     /// The accounts asked which rooms they still have, whose answer has
     /// not come.
     asking: HashSet<usize>,
@@ -208,7 +222,7 @@ pub(super) struct FindAsk {
 }
 
 /// One account's names asked for a save.
-struct NameAsk {
+pub(super) struct NameAsk {
     account: usize,
     rooms: Vec<RoomKey>,
     threads: Vec<ThreadKey>,
@@ -216,7 +230,9 @@ struct NameAsk {
 
 /// The answers to the questions sent, each as it comes; an actor gone
 /// names nothing.
-async fn names_of(pending: Vec<(NameAsk, oneshot::Receiver<Names>)>) -> Vec<(NameAsk, Names)> {
+pub(super) async fn names_of(
+    pending: Vec<(NameAsk, oneshot::Receiver<Names>)>,
+) -> Vec<(NameAsk, Names)> {
     let mut answers = Vec::with_capacity(pending.len());
     for (ask, answer) in pending {
         answers.push((ask, answer.await.unwrap_or_default()));
@@ -363,6 +379,7 @@ impl Naming<'_> {
             },
             PanelKind::Timeline(a, room) => self.with_room(TIMELINE_VIEW, a, room),
             PanelKind::Members(a, room) => self.with_room(members::MEMBERS_VIEW, a, room),
+            PanelKind::Manage(a, room) => self.with_room(manage::MANAGE_VIEW, a, room),
             PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
             PanelKind::RoomInfo(a, room) => self.with_room(room_info::ROOM_INFO_VIEW, a, room),
             PanelKind::Search(a, Some(room)) => self.with_room(search::SEARCH_VIEW, a, room),
@@ -727,6 +744,7 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
+                | PanelKind::Manage(a, room)
                 | PanelKind::Search(a, Some(room))
                 | PanelKind::RoomInfo(a, room)
                 | PanelKind::ThreadList(a, room)
@@ -900,10 +918,19 @@ impl Workspace {
         paths
     }
 
-    /// Marks each timeline panel of `w` whose member list is shown (D118).
-    /// A placeholder keeps what its file entry said.
-    fn mark_members(&self, w: &mut WindowFile) {
-        let paths = self.panel_paths();
+    /// Whether each timeline panel shows its member list (D118), by its path
+    /// in the file form.
+    pub(super) fn member_lists(&self) -> HashMap<PanelPath, bool> {
+        let paths = self.panel_paths().into_iter();
+        paths
+            .filter(|(_, id)| matches!(self.panel_kind(*id), PanelKind::Timeline(..)))
+            .map(|(path, id)| (path, self.members_shown(id.raw())))
+            .collect()
+    }
+
+    /// Marks the timeline panels of `w` that show their member list, as
+    /// `shown` has them. A placeholder keeps what its file entry said.
+    pub(super) fn mark_members(w: &mut WindowFile, shown: &HashMap<PanelPath, bool>) {
         for (name, region) in [
             (RegionName::Centre, &mut w.regions.centre),
             (RegionName::Left, &mut w.regions.left),
@@ -925,11 +952,8 @@ impl Workspace {
                     }
                     NodeFile::Tabs(tabs) => {
                         for (tab, panel) in tabs.panels.iter_mut().enumerate() {
-                            let Some(id) = paths.get(&PanelPath(name, path.clone(), tab)) else {
-                                continue;
-                            };
-                            if let PanelKind::Timeline(..) = self.panel_kind(*id) {
-                                panel.members = self.members_shown(id.raw());
+                            if let Some(shown) = shown.get(&PanelPath(name, path.clone(), tab)) {
+                                panel.members = *shown;
                             }
                         }
                     }
@@ -942,30 +966,43 @@ impl Workspace {
     /// many panels it holds and how many of them could not be named; none,
     /// logged, when the core refuses to describe the workspace.
     pub(super) fn session_file(&self) -> Option<(WindowsFile, usize, usize)> {
-        let Ok(desc) = self.layout.describe() else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
-            return None;
-        };
-        let mut naming = Naming {
-            ws: self,
-            panels: 0,
-            unnamed: 0,
-        };
-        let Ok(mut window) =
-            session_file::to_file(&desc, self.session.profile.clone(), &mut naming)
-        else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
-            return None;
-        };
-        let (panels, unnamed) = (naming.panels, naming.unnamed);
-        self.mark_members(&mut window);
+        let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
+        Self::mark_members(&mut window, &self.member_lists());
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
+        window.layouts.clone_from(&self.session.layouts);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
         };
         Some((file, panels, unnamed))
+    }
+
+    /// The file form of `layout`, a workspace of this window's panels, with
+    /// how many panels it holds and how many of them could not be named;
+    /// none, logged, when the core refuses to describe it.
+    pub(super) fn window_file(&self, layout: &Layout) -> Option<(WindowFile, usize, usize)> {
+        let Ok(desc) = layout.describe() else {
+            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
+            return None;
+        };
+        self.file_of(&desc)
+    }
+
+    /// The file form of `desc`, a description of a workspace of this window's
+    /// panels, as [`Self::window_file`] gives it.
+    pub(super) fn file_of(&self, desc: &LayoutDesc) -> Option<(WindowFile, usize, usize)> {
+        let mut naming = Naming {
+            ws: self,
+            panels: 0,
+            unnamed: 0,
+        };
+        let Ok(window) = session_file::to_file(desc, self.session.profile.clone(), &mut naming)
+        else {
+            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
+            return None;
+        };
+        Some((window, naming.panels, naming.unnamed))
     }
 
     /// The plaintext a save writes now: this window's entry, in its
@@ -982,7 +1019,7 @@ impl Workspace {
 
     /// Saves the layout: asks the actors for the names it lacks, then
     /// writes.
-    fn save_layout(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn save_layout(&mut self, cx: &mut Context<'_, Self>) {
         self.session.timer = None;
         if self.session.saving != Saving::On || manager(cx).is_none() {
             return;
@@ -1003,7 +1040,7 @@ impl Workspace {
 
     /// Asks each actor for the names a save lacks, and answers the
     /// questions sent.
-    fn ask_names(&self) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
+    pub(super) fn ask_names(&self) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
         let asks = self.unnamed();
         let mut pending = Vec::with_capacity(asks.len());
         for ask in asks {
@@ -1024,7 +1061,7 @@ impl Workspace {
     }
 
     /// Takes the names the actors gave.
-    fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
+    pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
         for (ask, names) in answers {
             self.session
                 .named(ask.account, &ask.rooms, &ask.threads, names);
@@ -1090,6 +1127,15 @@ impl Workspace {
                 if self.stage.is_none() {
                     *self.session.windows.borrow_mut() = Windows::parse(&bytes);
                 }
+                let own = self.session.profile.as_deref();
+                let layouts = self.session.windows.borrow().layouts(own);
+                self.session.layouts = layouts;
+                // An account can have left while no window of the profile was
+                // open (D480).
+                let here = self.nav_accounts().into_iter();
+                let here: HashSet<String> = here.filter_map(|a| self.acct_name(a)).collect();
+                let gone = |text: &str| AcctId::parse(text).is_ok() && !here.contains(text);
+                self.drop_from_layouts(&gone);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1199,19 +1245,11 @@ impl Workspace {
             &homes,
             &unavailable,
         );
-        self.replace_layout(layout, window, cx);
+        let none = TimelineState::default();
+        self.session.loaded = self.newly_loaded(&layout);
+        drop(self.replace_layout(layout, none, window, cx));
         self.read_navigator(file);
-        // The kept entries of panels the load did not keep (a region the
-        // fallback replaced, a panel dropped) are forgotten.
-        let live: HashSet<u64> = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
-            .collect();
-        self.session
-            .kept
-            .retain(|context, _| live.contains(context));
+        self.forget_kept();
         let waiting = self
             .session
             .kept
@@ -1239,11 +1277,71 @@ impl Workspace {
         restored
     }
 
+    /// The window's profile as the core knows it, and each account's home.
+    pub(super) fn homes(&mut self) -> (ProfileRef, Vec<AccountHome>) {
+        let own = self.session.profile.clone();
+        let profile = self
+            .session
+            .profile_ref(own.as_deref().unwrap_or(DEFAULT_PROFILE));
+        (profile, self.account_homes())
+    }
+
+    /// The contexts of `layout`'s panels.
+    pub(super) fn contexts(layout: &Layout) -> impl Iterator<Item = u64> + '_ {
+        let panels = layout.panels().into_iter();
+        panels.filter_map(|p| layout.facts(p).map(|f| f.context.raw()))
+    }
+
+    /// Forgets the kept entries of panels that are in no layout: those a load
+    /// did not keep (a region the fallback replaced, a panel dropped), and
+    /// those of a workspace that is gone. A panel that closed since its
+    /// workspace was loaded can come back (undo, reopen), so its entry stays
+    /// as long as the workspace does.
+    pub(super) fn forget_kept(&mut self) {
+        let session = &self.session;
+        let previous = session.previous.as_ref();
+        let mut live: HashSet<u64> = Self::contexts(&self.layout)
+            .chain(previous.into_iter().flat_map(|p| Self::contexts(&p.layout)))
+            .collect();
+        live.extend(&session.loaded.contexts);
+        live.extend(previous.into_iter().flat_map(|p| &p.loaded.contexts));
+        live.extend(session.keeping.iter().flatten());
+        self.session
+            .kept
+            .retain(|context, _| live.contains(context));
+    }
+
+    /// Forgets the kept entries of the account at `index`, which left, but
+    /// for those of panels still open.
+    pub(super) fn forget_kept_account(&mut self, index: usize) {
+        let live: HashSet<u64> = Self::contexts(&self.layout).collect();
+        self.session
+            .kept
+            .retain(|context, kept| kept.account != Some(index) || live.contains(context));
+    }
+
+    /// The `acct-id` of the account at `a`.
+    fn acct_name(&self, a: usize) -> Option<String> {
+        self.accounts.get(a).map(|m| m.acct.to_string())
+    }
+
     /// What each account is asked about the rooms and threads its waiting
     /// panels show.
     pub(super) fn find_asks(&self) -> Vec<FindAsk> {
         let mut asks: Vec<FindAsk> = Vec::new();
-        let mut kept: Vec<(&u64, &Kept)> = self.session.kept.iter().collect();
+        // Not those of the previous layout, which are asked about when it
+        // comes back.
+        let away: HashSet<u64> = match &self.session.previous {
+            Some(previous) => {
+                let shown: HashSet<u64> = Self::contexts(&self.layout).collect();
+                Self::contexts(&previous.layout)
+                    .filter(|c| !shown.contains(c))
+                    .collect()
+            }
+            None => HashSet::new(),
+        };
+        let kept = self.session.kept.iter();
+        let mut kept: Vec<(&u64, &Kept)> = kept.filter(|(c, _)| !away.contains(c)).collect();
         kept.sort_by_key(|(context, _)| **context);
         for (_, k) in kept {
             let (Held::Waiting, Some(view), Some(account), Some(room)) =
@@ -1468,6 +1566,16 @@ impl Workspace {
                     this.session.asking.remove(&ask.account);
                     if let Some(found) = found {
                         this.account_found(&ask, &found, window, cx);
+                        // A layout opened meanwhile (D480) has panels this
+                        // question did not name.
+                        let more = this.find_asks().into_iter().any(|next| {
+                            next.account == ask.account
+                                && (next.rooms.iter().any(|r| !ask.rooms.contains(r))
+                                    || next.threads.iter().any(|t| !ask.threads.contains(t)))
+                        });
+                        if more {
+                            this.ask_finds(Some(ask.account), cx);
+                        }
                     }
                 });
             })
@@ -1662,6 +1770,10 @@ impl Workspace {
             }
             (RoomView::Members, ..) => {
                 self.adopt_members_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Manage, ..) => {
+                self.adopt_manage_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
             (RoomView::Settings, ..) => {

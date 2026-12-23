@@ -96,6 +96,9 @@ account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
 account.room_created info outcome:string,space:boolean
 account.membership_changed info ask:string,outcome:string
+account.person_moderated info act:string,outcome:string
+account.room_edited info edit:string,outcome:string
+account.room_admin_read info outcome:string
 account.permalink_written info 
 account.permalink_refused info reason:string
 key_pool.enabled info enabled:boolean
@@ -114,6 +117,8 @@ layout.rejected_cleared info ok:boolean,copies:number
 layout.set_aside info reason:string,ok:boolean,copy:boolean
 layout.restored info case:string,rejected:number,dropped_panels:number,dropped_links:number,waiting:number,kept:number
 layout.account_found info revived:number,closed:number,waiting:number
+layout.opened info rooms:boolean,panels:number,dropped:number
+layout.kept info rooms:boolean,panels:number
 layout.save_prepared info panels:number,unnamed:number
 layout.save_skipped info reason:string
 layout.window_placed info state:string,moved:boolean

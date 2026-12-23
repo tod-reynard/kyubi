@@ -306,6 +306,15 @@ pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
 /// `asks` (the leave question) or why nothing changed.
 pub const ACCOUNT_MEMBERSHIP_CHANGED: &str = "account.membership_changed";
+/// The user acted on a person in a room (D470); `act` says how, `outcome`
+/// is `done` or why nothing was done.
+pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
+/// The user changed what a room is set to (D471); `edit` says what,
+/// `outcome` is `done` or why nothing was changed.
+pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
+/// What a room is set to was read for the Manage view; `outcome` is `read`
+/// or why it could not be.
+pub const ACCOUNT_ROOM_ADMIN_READ: &str = "account.room_admin_read";
 /// A row's permalink was written for the UI to copy.
 pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
 /// A row has no permalink; `reason` a written-out word.
@@ -371,6 +380,13 @@ pub const LAYOUT_RESTORED: &str = "layout.restored";
 /// it no longer has their room, and `waiting` its thread panels that wait
 /// for the threads feature.
 pub const LAYOUT_ACCOUNT_FOUND: &str = "layout.account_found";
+/// A layout the profile keeps under a name was opened (D480); `rooms` is
+/// whether it has its rooms, `panels` counts the panels it opened with and
+/// `dropped` those the core dropped. Never its name.
+pub const LAYOUT_OPENED: &str = "layout.opened";
+/// The workspace was kept as a layout under a name (D480); `rooms` is whether
+/// it keeps its rooms and `panels` counts its panels. Never its name.
+pub const LAYOUT_KEPT: &str = "layout.kept";
 /// A save is ready to be written; `panels` counts its panels and
 /// `unnamed` those saved by their view alone, whose context could not be
 /// named.
@@ -904,6 +920,21 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ask", "string"), ("outcome", "string")],
     },
     EventDecl {
+        name: ACCOUNT_PERSON_MODERATED,
+        level: "info",
+        fields: &[("act", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_EDITED,
+        level: "info",
+        fields: &[("edit", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_ADMIN_READ,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,
         level: "info",
         fields: &[],
@@ -1003,6 +1034,20 @@ pub const EVENTS: &[EventDecl] = &[
             ("closed", "number"),
             ("waiting", "number"),
         ],
+    },
+    EventDecl {
+        name: LAYOUT_OPENED,
+        level: "info",
+        fields: &[
+            ("rooms", "boolean"),
+            ("panels", "number"),
+            ("dropped", "number"),
+        ],
+    },
+    EventDecl {
+        name: LAYOUT_KEPT,
+        level: "info",
+        fields: &[("rooms", "boolean"), ("panels", "number")],
     },
     EventDecl {
         name: LAYOUT_SAVE_PREPARED,

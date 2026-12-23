@@ -42,7 +42,7 @@ const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Tow
 impl Workspace {
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
-    pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
+    pub(super) fn palette_offer(&self, listing: Listing, cx: &App) -> Offer {
         let accounts = self
             .accounts
             .iter()
@@ -95,9 +95,10 @@ impl Workspace {
         let (mutable, muted) = self.quiet_offer();
         Offer {
             tokens: self.tokens.clone(),
-            query: query.map(str::to_owned),
             listing,
             profiles,
+            layouts: self.session.layouts.names(),
+            replaced: self.session.previous.is_some(),
             places: match listing {
                 Listing::Places => self.places(),
                 Listing::Forward => self.rooms_to_forward_to(),
@@ -138,7 +139,7 @@ impl Workspace {
     }
 
     /// Whether the navigator browses an account, not one just removed.
-    fn browses_an_account(&self) -> bool {
+    pub(super) fn browses_an_account(&self) -> bool {
         let account = self.accounts.get(self.nav.account);
         account.is_some_and(|m| !m.removed)
     }
@@ -238,6 +239,10 @@ impl Workspace {
         needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
         needs(
+            self.usual_order_offered(self.nav.tab),
+            &["navigator::UseUsualOrder"],
+        );
+        needs(
             !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
@@ -290,6 +295,33 @@ impl Workspace {
             &["members::OpenChat", "members::RequestVerification"],
         );
         needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
+        needs(
+            self.acts_on_anybody(panel.raw()),
+            &[
+                "members::Mark",
+                "members::LetIn",
+                "members::SetRole",
+                "members::Remove",
+                "members::Ban",
+                "members::Unban",
+            ],
+        );
+        needs(
+            self.selected_row().is_some_and(|row| row.sender.is_some()),
+            &["timeline::RemoveSender", "timeline::BanSender"],
+        );
+        needs(
+            self.room_acted_on().is_some(),
+            &["timeline::OpenMembers", "manage::Open"],
+        );
+        needs(
+            matches!(self.nav.tab, Tab::Space(_)),
+            &["timeline::OpenSpaceMembers", "manage::OpenSpace"],
+        );
+        let manage = self.manage_offers(cx);
+        needs(manage.save, &["manage::Save", "manage::Discard"]);
+        needs(manage.revert, &["manage::Revert"]);
+        needs(manage.take_off, &["manage::TakeOff"]);
         needs(
             self.room_in_focus().is_some(),
             &["search::InRoom", "room_info::Open"],

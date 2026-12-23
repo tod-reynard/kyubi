@@ -70,6 +70,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             }],
             filter: None,
             sort: Some("name".to_owned()),
+            sort_own: true,
             rows: Some("preview".to_owned()),
             create: dialog.then(|| CreateJoinSnapshot {
                 page: "room".to_owned(),
@@ -248,6 +249,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         switcher: None,
         broadcast: None,
         viewer: None,
+        acting: None,
     }
 }
 

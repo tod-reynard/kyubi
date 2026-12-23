@@ -77,6 +77,7 @@ const IN_TIMELINE: &str = "Timeline";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
+const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
@@ -525,7 +526,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        ANYWHERE,
         "timeline::OpenMembers",
         "Open the members in a tab",
     ),
@@ -621,6 +622,18 @@ pub(crate) const ROWS: &[Row] = &[
         "pooled_row::OpenInDecrypter",
         "Open the room as the account that decrypted the message",
     ),
+    one(
+        MESSAGE,
+        IN_TIMELINE,
+        "timeline::RemoveSender",
+        "Remove the message's sender from the room",
+    ),
+    one(
+        MESSAGE,
+        IN_TIMELINE,
+        "timeline::BanSender",
+        "Ban the message's sender from the room",
+    ),
     // The search.
     one(
         SEARCH,
@@ -662,6 +675,12 @@ pub(crate) const ROWS: &[Row] = &[
     // The member list.
     one(
         MEMBERS,
+        IN_NAVIGATOR,
+        "timeline::OpenSpaceMembers",
+        "Show the space's members",
+    ),
+    one(
+        MEMBERS,
         IN_MEMBERS,
         "members::OpenChat",
         "Message the selected member",
@@ -682,7 +701,7 @@ pub(crate) const ROWS: &[Row] = &[
         MEMBERS,
         IN_MEMBERS,
         "members::NextMembership",
-        "Show the next kind of member: joined, invited, left, banned",
+        "Show the next kind of member: joined, invited, asking to join, left, banned",
     ),
     one(
         MEMBERS,
@@ -696,8 +715,100 @@ pub(crate) const ROWS: &[Row] = &[
         "members::Refresh",
         "Reload the members",
     ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::Mark",
+        "Mark the selected member",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::MarkAll",
+        "Mark every member shown",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::ClearMarks",
+        "Take every mark off the members",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::LetIn",
+        "Let in or invite the marked or selected people",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::SetRole",
+        "Change the role of the marked or selected members",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::Remove",
+        "Remove the marked or selected members",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::Ban",
+        "Ban the marked or selected members",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::Unban",
+        "Lift the ban of the marked or selected people",
+    ),
+    // What a room or a space is set to.
+    one(ROOM, ANYWHERE, "manage::Open", "Manage the room in focus"),
+    one(
+        ROOM,
+        ANYWHERE,
+        "manage::OpenSpace",
+        "Manage the space the navigator shows",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::Save",
+        "Save the changes of the room",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::Discard",
+        "Drop the changes of the room",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::Revert",
+        "Take the selected line's change back",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::TakeOff",
+        "Keep the selected server out, or take the entry off",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::Refresh",
+        "Read the room's settings again",
+    ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
+    one(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::UseUsualOrder",
+        "Sort this space in the usual order again",
+    ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
     one(
         NAVIGATOR,
@@ -1088,6 +1199,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Have this panel filter another, or stop",
     ),
     each(LAYOUT, ANYWHERE, "workspace::OpenLayout", open_layouts),
+    each(LAYOUT, ANYWHERE, "workspace::SaveLayout", save_layout),
     one(
         LAYOUT,
         ANYWHERE,
@@ -1570,15 +1682,28 @@ fn move_group_to_region(offer: &Offer) -> Vec<Filled> {
         .collect()
 }
 
-fn open_layouts(_: &Offer) -> Vec<Filled> {
-    Preset::ALL
-        .into_iter()
-        .map(|preset| {
-            let name = Some(preset.name().to_owned());
-            filled(
-                actions::OpenLayout { name },
-                format!("Use the {} layout", preset.name()),
-            )
-        })
+fn open_layouts(offer: &Offer) -> Vec<Filled> {
+    let open = |name: &str, title: String| {
+        let name = Some(name.to_owned());
+        filled(actions::OpenLayout { name, place: None }, title)
+    };
+    let presets = Preset::ALL.into_iter().map(Preset::name);
+    let list = filled(
+        actions::OpenLayout::default(),
+        "List the layouts, to rename or delete one",
+    );
+    let previous = offer
+        .replaced
+        .then(|| open("previous", "Go back to the previous layout".to_owned()));
+    let saved = offer.layouts.iter();
+    presets
+        .map(|name| open(name, format!("Use the {name} layout")))
+        .chain([list])
+        .chain(previous)
+        .chain(saved.map(|name| open(name, format!("Open the layout {name}"))))
         .collect()
+}
+
+fn save_layout(_: &Offer) -> Vec<Filled> {
+    vec![filled(actions::SaveLayout::default(), "Save this layout")]
 }

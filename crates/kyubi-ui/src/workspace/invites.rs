@@ -317,10 +317,14 @@ impl Workspace {
                         false
                     }
                 };
-                if close {
-                    this.close_invite(p, window, cx);
-                } else if let Some(dialog) = this.invites.dialogs.get_mut(&p) {
+                // The dialog may be gone and the panel's number another's.
+                let asked =
+                    |d: &&mut InviteDialog| d.sending && (d.account, d.room) == (account, room);
+                if let Some(dialog) = this.invites.dialogs.get_mut(&p).filter(asked) {
                     dialog.sending = false;
+                    if close {
+                        this.close_invite(p, window, cx);
+                    }
                 }
                 this.data_revision += 1;
                 cx.notify();

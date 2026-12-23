@@ -172,6 +172,11 @@ pub enum WriteError {
     /// given yet, so an edit would lose what they hold.
     #[error("this account's room settings could not be read")]
     RoomsUnread,
+    /// The value to take away is not sealed: it stands in a room's or a
+    /// space's plain table of the account's settings file, which kyubi does
+    /// not write.
+    #[error("the value is in the account's settings file; remove it there")]
+    InPlainFile,
     /// The target names no file section kyubi would write: a profile name
     /// or `acct-id` that is not one, a table that is not keyed by a room
     /// ID, or a condition block in a policy file.
@@ -215,6 +220,7 @@ impl std::fmt::Debug for WriteError {
             Self::Convert(e) => write!(f, "Convert({e:?})"),
             Self::Sealed => f.write_str("Sealed"),
             Self::RoomsUnread => f.write_str("RoomsUnread"),
+            Self::InPlainFile => f.write_str("InPlainFile"),
             Self::NotWritable => f.write_str("NotWritable"),
             Self::InvalidTarget => f.write_str("InvalidTarget"),
             Self::Invalid => f.write_str("Invalid"),

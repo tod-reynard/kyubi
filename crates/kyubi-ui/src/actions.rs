@@ -108,15 +108,84 @@ actions!(
     ]
 );
 
-/// Replace the workspace with a layout preset, keeping the room being read;
-/// with no name, list the layouts in the palette.
-#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+/// Replace the workspace with a layout: one the profile saved, one that comes
+/// with kyubi, or `previous`, the one the last layout opened replaced; with no
+/// name, list them.
+#[derive(Clone, Default, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = workspace)]
 pub struct OpenLayout {
     /// The layout's name, such as `classic` or `two chats`; none lists the
     /// layouts.
     #[serde(default)]
     pub name: Option<String>,
+    /// Which of the profile's layouts it is, counted from 0, where several
+    /// have the name. It counts only while the layout there has that name.
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
+/// Save the workspace as a layout of the profile (D480); with no name, ask
+/// for one.
+#[derive(Clone, Default, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+pub struct SaveLayout {
+    /// What to call it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Whether it keeps the rooms open in it, rather than the arrangement
+    /// alone; it does when this is not given.
+    #[serde(default)]
+    pub rooms: Option<bool>,
+    /// Whether to replace the layout that has the name without asking.
+    #[serde(default)]
+    pub replace: bool,
+    /// Which layout to replace, as for [`OpenLayout`].
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
+/// Rename a layout the profile saved; with no new name, ask for one.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+pub struct RenameLayout {
+    /// The layout's name.
+    pub name: String,
+    /// What to call it from now on.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Which layout it is, as for [`OpenLayout`].
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
+/// Delete a layout the profile saved, without asking.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+pub struct DeleteLayout {
+    /// The layout's name.
+    pub name: String,
+    /// Which layout it is, as for [`OpenLayout`].
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
+/// The actions of the list of layouts (D480), on the layout selected in it.
+pub mod layouts {
+    gpui::actions!(
+        layouts,
+        [
+            /// Ask for a name to save the workspace under.
+            SaveNew,
+            /// Ask whether to save the workspace over the layout selected.
+            SaveOverSelected,
+            /// Rename the layout selected.
+            RenameSelected,
+            /// Ask whether to delete the layout selected.
+            DeleteSelected,
+            /// Keep the rooms in the layout being saved, or the arrangement alone.
+            ToggleRooms,
+        ]
+    );
 }
 
 /// The appearance's actions.

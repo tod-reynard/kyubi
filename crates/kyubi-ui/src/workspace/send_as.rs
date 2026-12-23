@@ -29,9 +29,11 @@
 //! [`HostError::SendWaits`]. The send that waits and its dialog stay.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{Context, Window};
+use kyubi_core::layout::PanelId;
 use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
@@ -41,6 +43,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::messages_at::MessagesAt;
+use super::row_actions::TimelineUi;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -99,6 +102,14 @@ pub(super) enum PendingSend {
 }
 
 impl PendingSend {
+    /// Has it wait in panel `now`, which a loaded layout carried its panel
+    /// into.
+    pub(super) const fn move_to(&mut self, now: PanelId) {
+        if let Self::Change { at, .. } = self {
+            at.panel = now;
+        }
+    }
+
     /// Whether it is an edit, whose text is still in the composer.
     pub(super) fn is_edit(&self) -> bool {
         matches!(
@@ -158,6 +169,35 @@ pub(super) fn hold_in(
     let held = hold_send(slot.take(), arriving);
     *slot = Some(held.waits);
     held.refused
+}
+
+/// What the status line says of a send that waits for a confirmation in the
+/// workspace that a layout opened since has replaced.
+pub(super) const UNCONFIRMED: &str =
+    "Not sent yet: a message waits for your confirmation in the previous layout";
+
+/// What the status line says of a send that would have to be confirmed in a
+/// panel that is gone.
+pub(super) const PANEL_GONE: &str =
+    "Not sent: the message needed your confirmation, and its panel has closed";
+
+/// The number of a send from a panel, which finds the panel again when the
+/// answer comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SendNumber(u64);
+
+impl TimelineUi {
+    /// Sets the reply target again from a reply that did not go out, unless
+    /// there is a target again meanwhile.
+    fn give_reply_back(&mut self, pending: &PendingSend) {
+        if let PendingSend::Text {
+            reply: Some(reply), ..
+        } = pending
+            && self.reply_to.is_none()
+        {
+            self.reply_to = Some(*reply);
+        }
+    }
 }
 
 impl Workspace {
@@ -260,66 +300,121 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let number = self.next_send();
+        let ui = self.timeline_ui.entry(panel).or_default();
+        ui.sends.push(number);
         if matches!(pending, PendingSend::Text { .. }) {
-            self.timeline_ui.entry(panel).or_default().sending = true;
+            ui.sending = true;
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 let outcome = outcome.unwrap_or(Err(SendError::Gone));
-                this.sent(panel, pending, outcome, window, cx);
+                this.sent(number, pending, outcome, window, cx);
             });
         })
         .detach();
     }
 
-    /// Carries out the actor's answer to a send: clears the draft once the
-    /// message is queued, keeps the send for a confirmation unless another
-    /// waits there (D70), and otherwise says why it failed, with the reply
-    /// target set again.
+    /// A number for a send, by which its answer finds the panel it came
+    /// from.
+    pub(super) const fn next_send(&mut self) -> SendNumber {
+        self.sends += 1;
+        SendNumber(self.sends)
+    }
+
+    /// Carries out the actor's answer to send `number`: clears the draft
+    /// once the message is queued, keeps the send for a confirmation unless
+    /// another waits there (D70), and otherwise says why it failed, with the
+    /// reply target set again.
+    ///
+    /// The panel is found by the number of the send, never by its own: a
+    /// layout opened meanwhile numbers its panels afresh (LT-12), and the
+    /// panel may be in the previous workspace now, or be another in this one
+    /// that its draft went to (D480).
     fn sent(
         &mut self,
-        panel: u64,
+        number: SendNumber,
         pending: PendingSend,
         outcome: Result<(), SendError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if matches!(pending, PendingSend::Text { .. }) {
-            self.timeline_ui.entry(panel).or_default().sending = false;
-        }
-        if let PendingSend::Attachment { item, .. } = pending
-            && outcome.is_ok()
-        {
-            self.review_sent(panel, item, true, cx);
-            // The dialog closed: focus goes back to the panel.
-            self.sync_focus_from(panel, window, cx);
-        }
-        match outcome {
-            Ok(()) => {
-                if let PendingSend::Text { body, .. } = &pending
-                    && let Some(composer) = self.composers.get(&panel).cloned()
-                    && super::slash::sent_from(composer.read(cx).value().as_ref(), body)
-                {
-                    composer.update(cx, |state, cx| state.set_value("", window, cx));
+        let from = |uis: &HashMap<u64, TimelineUi>| {
+            let mut all = uis.iter();
+            all.find(|(_, ui)| ui.sends.contains(&number))
+                .map(|(panel, _)| *panel)
+        };
+        let shown = from(&self.timeline_ui);
+        let (panel, uis, composers) = match (shown, &mut self.session.previous) {
+            (None, Some(previous)) => {
+                let state = &mut previous.timelines;
+                (from(&state.ui), &mut state.ui, &state.composers)
+            }
+            _ => (shown, &mut self.timeline_ui, &self.composers),
+        };
+        let at = panel.and_then(|panel| Some((uis.get_mut(&panel)?, composers.get(&panel))));
+        let queued = outcome.is_ok();
+        let attachment = match &pending {
+            PendingSend::Attachment { item, .. } => Some(*item),
+            _ => None,
+        };
+        // Whether the send waits for a confirmation, which has the review
+        // dialog of an attachment wait with it.
+        let mut held = false;
+        let mut confirms = false;
+        let mut failed = None;
+        if let Some((ui, composer)) = at {
+            ui.sends.retain(|n| *n != number);
+            if matches!(pending, PendingSend::Text { .. }) {
+                ui.sending = false;
+            }
+            match outcome {
+                Ok(()) => {
+                    if let PendingSend::Text { body, .. } = &pending
+                        && let Some(composer) = composer
+                        && super::slash::sent_from(composer.read(cx).value().as_ref(), body)
+                    {
+                        composer.update(cx, |state, cx| state.set_value("", window, cx));
+                    }
+                }
+                Err(SendError::ConfirmSend) => {
+                    confirms = true;
+                    if let Some(refused) = hold_in(&mut ui.send_confirm, pending) {
+                        ui.give_reply_back(&refused);
+                        failed = Some(SEND_WAITS.into());
+                    } else {
+                        held = true;
+                        if shown.is_none() {
+                            failed = Some(StatusLine::failed(UNCONFIRMED));
+                        }
+                    }
+                }
+                Err(e) => {
+                    ui.give_reply_back(&pending);
+                    failed = Some(StatusLine::failed(format!("Send failed: {e}")));
                 }
             }
-            Err(SendError::ConfirmSend) => {
-                let slot = &mut self.timeline_ui.entry(panel).or_default().send_confirm;
-                if let Some(refused) = hold_in(slot, pending) {
-                    self.give_back(panel, &refused, cx);
-                    self.status = Some(SEND_WAITS.into());
-                }
-                // The dialog takes the keys: focus leaves the composer for
-                // the panel.
+        } else if let Err(e) = outcome {
+            failed = Some(StatusLine::failed(match e {
+                SendError::ConfirmSend => PANEL_GONE.to_owned(),
+                e => format!("Send failed: {e}"),
+            }));
+        }
+        if failed.is_some() {
+            self.status = failed;
+        }
+        if let Some(panel) = shown {
+            if let Some(item) = attachment
+                && !held
+            {
+                self.review_sent(panel, item, queued, cx);
+            }
+            // A dialog closed, or can be used again, and focus goes back to
+            // it or the panel; or one opened that takes the keys, and focus
+            // leaves the composer.
+            if attachment.is_some() || confirms {
                 self.sync_focus_from(panel, window, cx);
-            }
-            Err(e) => {
-                self.give_back(panel, &pending, cx);
-                if matches!(pending, PendingSend::Attachment { .. }) {
-                    self.sync_focus_from(panel, window, cx);
-                }
-                self.status = Some(StatusLine::failed(format!("Send failed: {e}")));
             }
         }
         self.data_revision += 1;
@@ -330,21 +425,11 @@ impl Workspace {
     /// took: a reply's target, unless the panel has one again meanwhile, and
     /// the review dialog of an attachment, which can be changed again.
     fn give_back(&mut self, panel: u64, pending: &PendingSend, cx: &mut Context<'_, Self>) {
-        match pending {
-            PendingSend::Text {
-                reply: Some(reply), ..
-            } => {
-                let ui = self.timeline_ui.entry(panel).or_default();
-                if ui.reply_to.is_none() {
-                    ui.reply_to = Some(*reply);
-                }
-            }
-            PendingSend::Attachment { item, .. } => self.review_sent(panel, *item, false, cx),
-            // An edit is still in the composer, and a deletion took nothing.
-            PendingSend::Text { reply: None, .. }
-            | PendingSend::React { .. }
-            | PendingSend::Change { .. }
-            | PendingSend::Module { .. } => {}
+        if let PendingSend::Attachment { item, .. } = pending {
+            self.review_sent(panel, *item, false, cx);
+        } else {
+            let ui = self.timeline_ui.entry(panel).or_default();
+            ui.give_reply_back(pending);
         }
     }
 

@@ -38,7 +38,10 @@
 //! ([`Unparsed`]). Beside its layout, an entry holds what is open in it
 //! that is not the layout tree's (D118): each timeline panel's member list
 //! ([`PanelFile::members`]) and each account's navigator ([`NavFile`]);
-//! and the window's state and bounds (D121, [`GeometryFile`]).
+//! and the window's state and bounds (D121, [`GeometryFile`]); and the
+//! layouts the profile keeps under a name ([`SavedLayouts`], D480), which are
+//! read apart from it, so that an entry that is not of the form still gives
+//! the ones that are ([`Windows::layouts`]).
 
 use std::collections::HashMap;
 
@@ -84,6 +87,243 @@ pub(crate) struct WindowFile {
     /// written before them, or by a window that never had them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) window: Option<GeometryFile>,
+    /// The layouts its profile keeps under a name (D480).
+    #[serde(default, skip_serializing_if = "SavedLayouts::is_empty")]
+    pub(crate) layouts: SavedLayouts,
+}
+
+/// One layout kept under a name (D480), in the form of a window's own. Its
+/// name is the user's text and its panels name contexts, so its `Debug` shows
+/// neither.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LayoutFile {
+    /// What the user calls it.
+    pub(crate) name: String,
+    /// Whether it has its rooms; without them it is an arrangement alone.
+    pub(crate) rooms: bool,
+    /// Its four regions.
+    pub(crate) regions: RegionsFile,
+    /// Its links.
+    #[serde(default)]
+    pub(crate) links: LinksFile,
+    /// The focused node.
+    pub(crate) focus: NodePath,
+    /// The focus history, as a window has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mru: Option<Vec<NodePath>>,
+}
+
+impl std::fmt::Debug for LayoutFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutFile")
+            .field("rooms", &self.rooms)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LayoutFile {
+    /// The layout of `window`, under `name`: what is open in the window that
+    /// is no layout's (its navigator, its place) is left out.
+    pub(crate) fn of(window: WindowFile, name: String, rooms: bool) -> Self {
+        Self {
+            name,
+            rooms,
+            regions: window.regions,
+            links: window.links,
+            focus: window.focus,
+            mru: window.mru,
+        }
+    }
+
+    /// The window it opens as.
+    pub(crate) fn window(self) -> WindowFile {
+        WindowFile {
+            profile: None,
+            regions: self.regions,
+            links: self.links,
+            focus: self.focus,
+            mru: self.mru,
+            navigator: Vec::new(),
+            window: None,
+            layouts: SavedLayouts::default(),
+        }
+    }
+
+    /// Its panels, region by region.
+    pub(crate) fn panels(&self) -> Vec<&PanelFile> {
+        fn under<'a>(node: &'a NodeFile, all: &mut Vec<&'a PanelFile>) {
+            match node {
+                NodeFile::Split(split) => {
+                    for child in &split.children {
+                        under(&child.node, all);
+                    }
+                }
+                NodeFile::Tabs(tabs) => all.extend(&tabs.panels),
+            }
+        }
+        let regions = &self.regions;
+        let mut all = Vec::new();
+        for region in [
+            &regions.centre,
+            &regions.left,
+            &regions.right,
+            &regions.bottom,
+        ] {
+            if let Some(root) = &region.root {
+                under(root, &mut all);
+            }
+        }
+        all
+    }
+}
+
+/// The layouts a profile keeps, each as it was read or last saved, so that
+/// one this build cannot read is written back as it was (D480). They are
+/// numbered in the order they were saved, among those that have a name; an
+/// entry without one is only written back. Its values name contexts, so its
+/// `Debug` shows how many there are.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub(crate) struct SavedLayouts(Vec<serde_json::Value>);
+
+impl std::fmt::Debug for SavedLayouts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SavedLayouts({})", self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for SavedLayouts {
+    /// Anything but a list is no layouts: no build writes it, and it must
+    /// not cost the window its own layout.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Array(all) => Self(all),
+            _ => Self::default(),
+        })
+    }
+}
+
+/// The name a kept layout has, if it has one.
+fn layout_name(entry: &serde_json::Value) -> Option<&str> {
+    entry.get("name").and_then(serde_json::Value::as_str)
+}
+
+/// Whether anything in `value` names an account that is `gone`: any text or
+/// key in it, since a later version may name accounts under other keys.
+fn names_gone(value: &serde_json::Value, gone: &dyn Fn(&str) -> bool) -> bool {
+    match value {
+        serde_json::Value::String(text) => gone(text),
+        serde_json::Value::Array(all) => all.iter().any(|v| names_gone(v, gone)),
+        serde_json::Value::Object(fields) => {
+            let mut fields = fields.iter();
+            fields.any(|(key, v)| gone(key) || names_gone(v, gone))
+        }
+        _ => false,
+    }
+}
+
+impl SavedLayouts {
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The names, in order.
+    pub(crate) fn names(&self) -> Vec<String> {
+        let names = self.0.iter().filter_map(layout_name);
+        names.map(str::to_owned).collect()
+    }
+
+    /// The place in the list of the layout numbered `at`.
+    fn place(&self, at: usize) -> Option<usize> {
+        let named = self.0.iter().enumerate();
+        named
+            .filter(|(_, entry)| layout_name(entry).is_some())
+            .nth(at)
+            .map(|(place, _)| place)
+    }
+
+    /// The layout numbered `at`; none when this build cannot read it.
+    pub(crate) fn layout(&self, at: usize) -> Option<LayoutFile> {
+        let entry = self.0.get(self.place(at)?)?;
+        LayoutFile::deserialize(entry).ok()
+    }
+
+    /// Adds `layout` after the others.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Form`] if serialization fails, which it does not for
+    /// this form.
+    pub(crate) fn add(&mut self, layout: &LayoutFile) -> Result<(), ParseError> {
+        self.0
+            .push(serde_json::to_value(layout).map_err(|_json| ParseError::Form)?);
+        Ok(())
+    }
+
+    /// Puts `layout` in the place of the one numbered `at`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`], and when there is no layout numbered `at`.
+    pub(crate) fn replace(&mut self, at: usize, layout: &LayoutFile) -> Result<(), ParseError> {
+        let value = serde_json::to_value(layout).map_err(|_json| ParseError::Form)?;
+        let place = self.place(at).ok_or(ParseError::Form)?;
+        let entry = self.0.get_mut(place).ok_or(ParseError::Form)?;
+        *entry = value;
+        Ok(())
+    }
+
+    /// Gives the layout numbered `at` the name `name`, and leaves the rest of
+    /// it as it was read. Whether there is such a layout.
+    pub(crate) fn rename(&mut self, at: usize, name: &str) -> bool {
+        let place = self.place(at);
+        let entry = place.and_then(|place| self.0.get_mut(place));
+        let Some(fields) = entry.and_then(serde_json::Value::as_object_mut) else {
+            return false;
+        };
+        fields.insert("name".to_owned(), serde_json::Value::from(name));
+        true
+    }
+
+    /// Deletes the layout numbered `at`. Whether there is such a layout.
+    pub(crate) fn remove(&mut self, at: usize) -> bool {
+        let place = self.place(at);
+        if let Some(place) = place {
+            self.0.remove(place);
+        }
+        place.is_some()
+    }
+
+    /// Takes the panels of the accounts that are `gone` out of every layout
+    /// that has any. `without` gives a layout without them; where it cannot,
+    /// or this build cannot read the layout, the name alone stays, and a
+    /// layout without a name goes. Whether anything changed.
+    pub(crate) fn drop_accounts(
+        &mut self,
+        gone: &dyn Fn(&str) -> bool,
+        without: &dyn Fn(LayoutFile) -> Option<LayoutFile>,
+    ) -> bool {
+        let mut changed = false;
+        self.0.retain_mut(|entry| {
+            if !names_gone(entry, gone) {
+                return true;
+            }
+            changed = true;
+            let Some(name) = layout_name(entry).map(str::to_owned) else {
+                return false;
+            };
+            let left = LayoutFile::deserialize(&*entry)
+                .ok()
+                .and_then(without)
+                .and_then(|layout| serde_json::to_value(layout).ok())
+                .filter(|value| !names_gone(value, gone));
+            *entry = left.unwrap_or_else(|| serde_json::json!({ "name": name }));
+            true
+        });
+        changed
+    }
 }
 
 /// A window's state, and the bounds it has when windowed, in whole logical
@@ -699,6 +939,15 @@ impl Windows {
             .and_then(|own| own.window)
     }
 
+    /// The layouts that profile `profile` keeps (D480), from its first entry
+    /// even when the rest of it is not of the form.
+    pub(crate) fn layouts(&self, profile: Option<&str>) -> SavedLayouts {
+        let own = self.windows.iter().find(|e| entry_names(e, profile));
+        own.and_then(|entry| entry.get("layouts"))
+            .and_then(|layouts| SavedLayouts::deserialize(layouts).ok())
+            .unwrap_or_default()
+    }
+
     /// The names of the profiles that have an entry, the default's as
     /// [`DEFAULT_PROFILE`].
     pub(crate) fn profiles(&self) -> Vec<String> {
@@ -960,6 +1209,7 @@ pub(crate) fn to_file(
         mru,
         navigator: Vec::new(),
         window: None,
+        layouts: SavedLayouts::default(),
     })
 }
 

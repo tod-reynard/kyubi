@@ -48,6 +48,8 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
+use kyubi_matrix::storage::AcctId;
+
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -293,6 +295,7 @@ impl Workspace {
         // the worse case.
         let _sent = model.handle.command(Command::ReadKeyLoss { done });
         dialog.stage = Stage::Reading;
+        let account = dialog.account;
         self.removal.pending += 1;
         self.data_revision += 1;
         cx.notify();
@@ -300,6 +303,14 @@ impl Workspace {
             let facts = answer.await.unwrap_or_default();
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.removal.pending = this.removal.pending.saturating_sub(1);
+                // The facts are of the account they were read for alone.
+                let reads =
+                    |d: &RemovalDialog| d.account == account && matches!(d.stage, Stage::Reading);
+                if !this.removal.dialogs.get(&panel).is_some_and(reads) {
+                    this.data_revision += 1;
+                    cx.notify();
+                    return;
+                }
                 this.begin_removal(panel, facts, key_loss_confirmed, window, cx);
             });
         })
@@ -429,9 +440,28 @@ impl Workspace {
         closed
     }
 
+    /// The dialog of `panel`, if it is still that of the removal of `acct`
+    /// that runs: a layout opened meanwhile closes it, and numbers its panels
+    /// afresh (LT-12).
+    fn run_dialog(&mut self, panel: u64, acct: AcctId) -> Option<&mut RemovalDialog> {
+        let accounts = &self.accounts;
+        let runs = |d: &&mut RemovalDialog| {
+            accounts.get(d.account).is_some_and(|a| a.acct == acct)
+                && matches!(d.stage, Stage::Running(_))
+        };
+        self.removal.dialogs.get_mut(&panel).filter(runs)
+    }
+
+    /// Closes the dialog of `panel`, if it is the run's.
+    fn close_run_dialog(&mut self, panel: u64, acct: AcctId) {
+        if self.run_dialog(panel, acct).is_some() {
+            self.removal.dialogs.remove(&panel);
+        }
+    }
+
     /// Marks where the run is, for the dialog of `panel`.
-    fn removal_at(&mut self, panel: u64, stage: Stage, cx: &mut Context<'_, Self>) {
-        if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+    fn removal_at(&mut self, panel: u64, acct: AcctId, stage: Stage, cx: &mut Context<'_, Self>) {
+        if let Some(dialog) = self.run_dialog(panel, acct) {
             dialog.stage = stage;
         }
         self.data_revision += 1;
@@ -442,7 +472,7 @@ impl Workspace {
     fn removal_ended(
         &mut self,
         panel: u64,
-        acct: kyubi_matrix::storage::AcctId,
+        acct: AcctId,
         next: &RemovalNext,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -451,7 +481,7 @@ impl Workspace {
         match next {
             RemovalNext::Finished => {
                 let focused = self.layout.focused_panel();
-                self.removal.dialogs.remove(&panel);
+                self.close_run_dialog(panel, acct);
                 if let Some(index) = self
                     .accounts
                     .iter()
@@ -476,7 +506,7 @@ impl Workspace {
                 self.notice = Some("Account removed".into());
             }
             RemovalNext::Failed(step) => {
-                if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+                if let Some(dialog) = self.run_dialog(panel, acct) {
                     dialog.stage = Stage::Failed(*step);
                 }
                 self.status = Some(StatusLine::failed(format!(
@@ -485,7 +515,7 @@ impl Workspace {
                 )));
             }
             RemovalNext::NotRunning | RemovalNext::Do(_) => {
-                self.removal.dialogs.remove(&panel);
+                self.close_run_dialog(panel, acct);
                 self.status = Some(StatusLine::failed(
                     "Removal stopped: the run was not the core's",
                 ));
@@ -497,9 +527,9 @@ impl Workspace {
 
     /// The run lost a ticket (a storage step's thread ended without an
     /// answer): the core's run stays busy until the process ends.
-    fn removal_lost(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+    fn removal_lost(&mut self, panel: u64, acct: AcctId, cx: &mut Context<'_, Self>) {
         self.removal.pending = self.removal.pending.saturating_sub(1);
-        self.removal.dialogs.remove(&panel);
+        self.close_run_dialog(panel, acct);
         self.status = Some(StatusLine::failed(
             "Removal stopped: a step did not answer; restart kyubi",
         ));
@@ -521,6 +551,10 @@ impl Workspace {
         {
             let name = model.acct.to_string();
             cx.update_global::<SettingsGlobal, _>(|g, _| g.0.forget_account(&name));
+        }
+        if let Some(model) = self.accounts.get(index) {
+            let acct = model.acct.to_string();
+            self.drop_layout_account(&acct, cx);
         }
         self.empty_slot(index, cx);
     }
@@ -549,6 +583,7 @@ impl Workspace {
         self.recoveries.remove(&index);
         self.forget_verification_account(index);
         self.forget_manager_account(index);
+        self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
         self.joined.forget_account(index);
@@ -571,6 +606,7 @@ impl Workspace {
             self.browse_account(next, cx);
         }
         self.features.account_removed(index, acct, cx);
+        self.forget_previous_account(index);
         self.refresh_markers(cx);
     }
 
@@ -734,7 +770,7 @@ async fn run(
                 if let Ok(answer) = manager.delete(ticket).await {
                     answer
                 } else {
-                    let _updated = this.update(cx, |this, cx| this.removal_lost(panel, cx));
+                    let _updated = this.update(cx, |this, cx| this.removal_lost(panel, acct, cx));
                     return;
                 }
             }
@@ -744,7 +780,7 @@ async fn run(
                 let step = next.step();
                 ticket = next;
                 let _updated = this.update(cx, |this, cx| {
-                    this.removal_at(panel, Stage::Running(step), cx);
+                    this.removal_at(panel, acct, Stage::Running(step), cx);
                 });
             }
             end => {

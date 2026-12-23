@@ -625,14 +625,14 @@ dock alive (invariant 9). The centre is never an empty tree
 
 ### Layout presets and saved layouts
 
-**Proposed.** `space w o` lists the built-in presets and the user's
-saved layouts together, and opening one replaces the window's workspace:
-its regions, trees, dock sizes and visibility, and links. Panels it has
-no place for are closed; drafts survive, because they are stored with
-the account and not in the layout. The workspace it replaced is kept for
-the session as the entry "previous", so trying a layout and going back
-is two keystrokes in the same picker. A named layout that fails to load
-is refused with a diagnostic and the current workspace is kept.
+`space w o` lists the workspace the last layout replaced, the profile's
+saved layouts and the built-in presets, and opening one replaces the
+window's workspace: its regions, trees, dock sizes and visibility, and
+links. Panels it has no place for are closed. The workspace it replaced
+is kept for the session as "previous", with its unsent drafts, so trying
+a layout and going back is two keystrokes in the same list. A layout
+that fails to load is refused with the reason, and the current workspace
+is kept ([D480](architecture.md#decision-records)).
 
 | Preset | Left dock | Centre | Right and bottom docks |
 |---|---|---|---|
@@ -660,35 +660,73 @@ things, so they are `kyubi-core` functions too (D15):
   the room being read stays open.
 - `shape_only(layout)` produces the shape-only form of a save (below).
 
-Saved layouts are named files of the same form, saved shape only or with
-contexts ([Persistence](#persistence)).
+**Saved layouts** (D480, built 2026-12-23: `kyubi-ui`'s
+`workspace/saved_layouts.rs` and `workspace/layout_list.rs`). A layout
+is saved under a name into its profile's entry of the sealed
+`session/windows.enc` ([Persistence](#persistence)), with its rooms or
+as the arrangement alone. The list of layouts is a dialog over the
+panels, with a filter field that has the keys:
 
-**Built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`): `classic`
-and `two chats` are compiled-in descriptions (`LayoutDesc`) that the
-core's loader reads. Since D38 and D59 the navigator takes the place of
-the space list and room list, so `classic` as built is the navigator
-alone in the shown left dock (12 em) and the start panel in the centre,
-with focus on the navigator; `two chats` has the same left dock. A new
-window is `Layout::from_nested` of `classic`.
-`workspace::OpenLayout { name }` replaces the workspace with
-`Layout::apply_layout` of the named preset, and without a name opens the
-palette on the layouts' entries, which is the picker;
-`workspace::ResetLayout` applies `classic`. A refusal keeps the
-workspace and names the reason in the status line. The loaded workspace
-numbers its panels afresh, so the shell drops every state it keeps by
-panel number, except that the composer and selection of a carried
-timeline go with it, so its draft survives. Every other unsent draft is
-lost when a layout is opened or reset, a carried thread panel's
-included, because drafts live in their composers until they are stored
-with the account. Left (TODO.md, Workspace, "Named layouts"): saving,
-which waits on a core function from a workspace to its description;
-saved layout files and their parser; the entry "previous"; those drafts;
-and the checked `apply_layout_within`, which needs the registry's rows
-the shell does not build yet (TODO.md, "The owner's answers to Q145 and
-Q195 in the core and the shell") and would make
-[Q267](open-questions.md#for-the-user)'s refuse-whole reading behaviour.
-No preset has a panel whose view can be unavailable yet, so nothing is
-pruned.
+| In the list | Key | Mouse |
+|---|---|---|
+| open the selected layout | `enter` | click its row |
+| save the workspace as a new layout | `secondary-s` | "Save this layout" |
+| save the workspace over the selected one, after a question | `secondary-enter` | the row's button |
+| rename the selected one | `f2` | the row's button |
+| delete the selected one, after a question | `ctrl-d` | the row's button |
+| while naming a new one, keep its rooms or not | `secondary-r` | the tick box |
+| one step back, then out | `escape` | "Cancel", or a press outside |
+
+- **A row** says how many rooms the layout holds and how many other
+  views, the navigator left out, or that it is the arrangement only.
+- **The order** is previous, the saved ones in the order they were
+  saved, then the presets, whose rows have no buttons. Typing keeps the
+  rows whose name has the text.
+- **A name** is tidied first: white space goes from its ends, and each
+  run of it becomes one space. The core then says whether it may be used
+  ([verification.md §116](verification.md#116-names-of-saved-layouts)).
+  A name that is taken asks before it replaces that layout, and `escape`
+  there goes back to the name as it was typed.
+- **Reached from** `space w o` and `space w s`, `secondary-shift-o`, a
+  tab's right-click menu ("Save this layout", "Layouts") and the
+  palette, which also opens each layout by its name.
+- **The actions** take arguments for automation and keymap files:
+  `workspace::OpenLayout { name, place }`,
+  `workspace::SaveLayout { name, rooms, replace, place }`,
+  `workspace::RenameLayout { name, to, place }` and
+  `workspace::DeleteLayout { name, place }`. `previous` is a name to
+  `OpenLayout`. Without its name, saving asks for one, and opening shows
+  the list; without its new name, renaming asks for one. `place`, which
+  the list gives, is a layout's number among the saved ones, from 0: it
+  tells two of one name in a damaged file apart, and counts only while
+  the layout there has the name.
+- **A save keeps what is open when it is asked for**, though an account
+  may first have to name its rooms. Another save waits until that one is
+  done.
+- **Accessibility IDs** are `kyubi.layouts.*`, with a row's place in the
+  list and never its name, which is the user's text. Neither it nor
+  anything of the layout is logged but how many panels and rooms it has.
+
+**The presets, built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`):
+`classic` and `two chats` are compiled-in descriptions (`LayoutDesc`)
+that the core's loader reads. Since D38 and D59 the navigator takes the
+place of the space list and room list, so `classic` as built is the
+navigator alone in the shown left dock (12 em) and the start panel in
+the centre, with focus on the navigator; `two chats` has the same left
+dock. A new window is `Layout::from_nested` of `classic`. A preset opens
+with `Layout::apply_layout`, and `workspace::ResetLayout` applies
+`classic`. The loaded workspace numbers its panels afresh, so the shell
+drops every state it keeps by panel number, except that the composer and
+selection of a carried timeline go with it, so its draft survives; a
+panel that has a draft of its own there keeps it. The other drafts,
+those of threads among them, are those of the previous layout and come
+back with it; they are lost once a second layout replaces that one,
+until drafts are stored with the account. An answer that comes after a
+layout opened never goes by a panel's number: a send has a number of its
+own, by which its answer finds the panel it came from, also in the
+previous layout, and a question asked of an account for one panel is
+dropped when that panel's workspace is not shown any more. No preset has
+a panel whose view can be unavailable yet, so nothing is pruned.
 
 ### Why docks, and why still free
 
@@ -1152,8 +1190,8 @@ nested, not an arena, so files are readable:
   names it, so the next debounced save does not overwrite the only copy
   of the session. At most three such files are kept, the oldest deleted
   first. They name contexts as the session file does and are sealed like
-  it ([D32](architecture.md#decision-records)). A named layout that
-  fails `from_nested` is refused with a diagnostic, and the current
+  it ([D32](architecture.md#decision-records)). A saved layout that does
+  not load as written is refused with the reason, and the current
   workspace is kept
   ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
 - **Unknown views and missing contexts.** A panel spec whose view kind
@@ -1182,29 +1220,24 @@ nested, not an arena, so files are readable:
   spans accounts ([D32](architecture.md#decision-records)). A window
   opened with `workspace::NewWindow` gets the opener's profile and the
   `classic` preset, so it is usable on its own.
-- **Named layouts.** `workspace::SaveLayout` saves the current window's
+- **Saved layouts.** `workspace::SaveLayout` saves the current window's
   workspace (regions, trees, dock sizes and visibility, links) under a
   name, and `workspace::OpenLayout` replaces the current window's
   workspace with a saved one or a preset
   ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
-  They live in `<config>/layouts/<name>.{jsonc|yaml|toml}`, written
-  through `kyubi-settings`' lossless adapters
-  ([configuration.md](configuration.md)). Saving offers two forms, and
-  the core's `shape_only` computes the first.
-  - *Shape only* keeps view kinds, weights, dock sizes and links. It
-    keeps navigation panels with their account set: all accounts, or one
-    account named by its `acct-id`, never by its position in the
-    registry, which changes when accounts are added, removed or
-    reordered. It drops each panel with a room, thread or space context
-    and the links that ended at it. A centre group left with no panel
-    keeps one start panel, and a dock group left with none is removed.
-    The file then holds `acct-id`s, which identify nothing outside this
-    machine.
-  - *With contexts* keeps every context, and the dialog warns that the
-    file will hold room IDs in plain text
-    ([privacy-and-security.md](privacy-and-security.md); named layouts
-    are files the user edits, which
-    [D32](architecture.md#decision-records) keeps plain).
+  They live in the `"layouts"` list of their profile's entry in
+  `session/windows.enc`, each with its name and in the form of the
+  window's own layout ([D480](architecture.md#decision-records); until
+  then they were designed as plain files under `<config>`). Another
+  profile's list is neither shown nor changed. There are two forms, and
+  the core's `shape_only` computes the second.
+  - *With its rooms*, the default, keeps every context.
+  - *The arrangement only* keeps view kinds, weights, dock sizes and
+    links. It drops each panel with a room, thread or space context and
+    the links that ended at it. A centre group left with no panel keeps
+    one start panel, and a dock group left with none is removed.
+  - An account that leaves the profile takes its panels out of all of
+    them at once.
 - **Drafts and scroll positions** are not part of the layout. Drafts are
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
@@ -1574,6 +1607,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
 | Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member, or offers `room::StartDm` when there is none (built 2026-12-13) |
+| Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
@@ -2020,7 +2054,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space l f` | `link::ToggleFilter`: hint labels on the panels that can drive this one; toggles a filter link | yes |
 | `space l c` | `link::Clear`: clear the focused panel's links (back to the default target) | yes |
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
-| `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout (`workspace::OpenLayout`, built 2026-12-12: the layouts listed in the palette) / reset to `classic` (`workspace::ResetLayout`, built 2026-12-12); saving has no action yet (TODO.md) | yes |
+| `space w s` / `w o` / `w r` | save the workspace as a layout (`workspace::SaveLayout`) / list the layouts, to open, rename, replace or delete one (`workspace::OpenLayout`) / reset to `classic` (`workspace::ResetLayout`) ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)) | yes |
 | `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
 | `space b s` / `space b r` | `broadcast::Stop` / `broadcast::RetryFailed`: stop sending to several rooms / send again to those that did not get the message ([Sending to several rooms](#sending-to-several-rooms)) | yes |
 | `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed; back leads to the one last looked at while no tab group has it in front (D205) | yes |
@@ -2184,12 +2218,23 @@ rooms are a tree.
   store (`AccountEvent::SpaceChildren`): nothing is asked of the server.
 - **The order** of the rooms is `navigator.sort`: by latest activity, by
   name, or as each space orders them (D175, built 2026-12-21). The
-  button in the tree's head goes on to the next one.
+  button in the tree's head goes on to the next one, and its right-click
+  menu names them. While a space is shown, a change is for that space
+  alone, which keeps it, and the button's label says whose the order is.
+  On the other tabs it changes the usual order, which every space
+  without its own follows. "Use the usual order" in the menu of the
+  button or of the space's tab is the way back (D450, built 2026-12-22).
 - **The rows** are `navigator.rows` (D175, built 2026-12-21): one line
   for each room, or a larger picture with the room's latest message, cut
   to fit, under its name. The button beside the last one changes them.
   The snapshot's entries carry the line as `latest`, redacted like any
   message.
+- **The marks** at the end of a row are a count or a dot for an unread
+  room, an open lock for one that is not encrypted, and a crossed-out
+  bell for one that is muted here for a while (D340). They stand in one
+  column, and where a row has several, the bell stands first and what is
+  unread last (D451). The dot takes the room's colour
+  (`room_list_unread`).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, in the palette's order
@@ -2230,8 +2275,9 @@ rooms are a tree.
 and `space n r` reveals the room in view in it, from any panel
 (`navigator::RevealFocused`). From any panel too, `space n m` shows the
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
-in the next order (`navigator::NextSort`), `space n v` changes the rows
-(`navigator::ToggleRows`) and `space n c` creates or joins
+in the next order (`navigator::NextSort`), `space n u` takes the shown
+space's own order away (`navigator::UseUsualOrder`), `space n v` changes
+the rows (`navigator::ToggleRows`) and `space n c` creates or joins
 (`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
 `navigator::SetRows {rows}` name an order and the rows for a keymap.
 `navigator::Select {entry, under}` selects a row by its room's key, and
@@ -2846,12 +2892,15 @@ field (`AttachmentCaption > Input`) `ctrl-enter` sends
 keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
 original quality and runs the step again (`ToggleOriginalQuality`), and
 `alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
-is shown. A picture or a file pasted into the composer, and a file
-dropped anywhere on the timeline, open the same dialog, one file at a
-time. The dialog takes the keys only in the focused panel; where the
-user went on to another panel meanwhile, it takes them when they come
-back; a clipboard that holds text beside a picture pastes the text. An
-item whose parse failed has nothing to confirm and is not sent
+is shown. `secondary-shift-enter` (`SendToRooms`), or the button
+*Send to several rooms…* (`.several`), sends the item and its caption to
+[several rooms](#sending-to-several-rooms), where the broadcast module
+is on. A picture or a file pasted into the composer, and a file dropped
+anywhere on the timeline, open the same dialog, one file at a time. The
+dialog takes the keys only in the focused panel; where the user went on
+to another panel meanwhile, it takes them when they come back; a
+clipboard that holds text beside a picture pastes the text. An item
+whose parse failed has nothing to confirm and is not sent
 ([Q141](open-questions.md#for-the-user)). The timeline's snapshot gives
 the dialog's stage, what the step did, the kinds found, the flags, the
 caption's length, the name while it is the neutral one (protocol 13),
@@ -3042,6 +3091,88 @@ when one of the account's verifications moves on. The snapshot's
 `members` model carries it as `identity` (`reading`, `verified`,
 `unverified`, `unknown` or `failed`; automation protocol 20).
 
+*Built (2026-12-22, [D470, D473](architecture.md#decision-records)):*
+acting on members. The lists that have somebody stand over the members
+as tabs with their counts (`members::Show`), *Asking to join* among
+them, which holds the requests to join. `x` (`members::Mark`), or
+`secondary` and a click, marks the selected member and goes to the next;
+a click with `shift` marks everyone from the selected member to there
+(`members::MarkTo`), and the member's menu has *Mark* too; `secondary-a`
+marks everyone listed under the filter; `u` (`members::ClearMarks`)
+takes the marks off. A right click on somebody without a mark also takes
+them off, so that the menu is about whom it was opened on. The acts take
+the marked members, or without marks the selected one: `a`
+(`members::LetIn`: lets in who asked, invites who left), `shift-x`
+(`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
+(`SetRole`). They are in the member's menu and, while somebody is
+marked, on the bar under the list. A menu offers an act where the power
+levels let the account do it to this member. The members of a space are
+opened from its tab's menu (`timeline::OpenSpaceMembers`), and those of
+a selected room by `space o m` in the navigator.
+
+The question before an act is one for the window, drawn at the foot of
+the panel it was asked from, over the composer in a timeline
+(`kyubi.panel.<view>.<p>.acting`, an `AlertDialog`, key context
+`Acting`). It names the act, the people, the room and the account; lists
+everyone where there is more than one, with why the core refuses some;
+says what the account could not take back; and has the reason, the roles
+to choose from with the power level beside them, and in a space the box
+for its rooms. `y` or `secondary-enter` (`moderate::Confirm`) agrees,
+`n` or `escape` (`moderate::Cancel`) closes it or stops what is under
+way, `r` or `tab` goes to the field, `h` and `l` choose the role, `s` or
+`alt-s` takes the space's rooms in, and `w` or `alt-w`
+(`moderate::WithoutHistory`) goes on with invitations that failed over
+the room's earlier messages without sharing them. `enter` alone agrees
+to nothing. While requests go out it counts them. Afterwards it closes
+if all were done and otherwise stays with why not, and "Try again" for
+those that failed. The snapshot's `acting` names nobody, and a member's
+`marked` says who is marked (automation protocol 50).
+
+#### Manage view
+
+*Built (2026-12-22, [D471, D472](architecture.md#decision-records)):*
+what a room or a space is set to, for everyone in it. `manage::Open`
+(`space o e`; "Manage room" or "Manage space" in the menus of a room, a
+subspace, a space's tab and a room's panel; the gear over the members)
+opens it for the room in focus, and `manage::OpenSpace` for the space
+the navigator shows. Its head says that everyone sees what is set here
+and leads to the members and to Kyubi's own settings. It opens in place,
+in the preview tab, and stays open once something in it is changed.
+
+It is a list of lines in the sections *Overview*, *Access*,
+*Permissions* and *Servers*. In `Manage && !Input`, `j`/`k` select a
+line, `]`/`[` or `pagedown`/`pageup` the first of the next or previous
+section, whose heading comes to the top, `l`/`h` choose the next or
+previous value, `enter` goes into a line's field, turns it on or off, or
+opens the field for a power level of any number, `x` takes an entry off
+the server list or puts it back and shuts a server out or lets it in,
+`u` takes the line's change back, `shift-u` all of them, `r` reads the
+room again and `secondary-s` saves, from the fields too. In the field
+for a new entry `enter` shuts out what is typed and `secondary-enter`
+lets it in. Each list shows 60 entries or servers at most; what is typed
+there narrows a longer one. By mouse every value, box and button is a
+control of its own.
+
+A changed line has a dot, and a bar at the foot counts the changes. A
+save asks the account what each would do first: if the core refuses one,
+nothing is sent and the foot says why; what it asks about stands in one
+question (key context `Manage manage_asking`), under which the lines
+stay where they are, answered with `y` or `secondary-enter`, or closed
+with `n` or `escape`. A save under way is stopped with `escape`. What
+was not done stays a change, with why. Another administrator's edit is
+shown as it arrives and leaves the changes made here alone. Whoever
+lacks the power reads the same view without its controls, and is told
+whose power it takes.
+
+Accessibility IDs `kyubi.panel.manage.<p>`, `.title`, `.section.<name>`,
+`.list`, a `ListItem` for each line (`.name`, `.join`, `.level.ban`; a
+server, an entry and an unknown permission by their place, `.server.31`)
+with its controls under it (`.value.<n>`, `.toggle`, `.field`),
+`.question`, `.problem.<n>`, `.save` and `.discard`. The snapshot model
+is `manage` (automation protocol 50): the lines with their value,
+whether changed and whether locked, the count of changes, how far a save
+is and what its question warns of. No server's name is in either.
+
 #### Search
 
 *Built (2026-12-22):* the message search
@@ -3101,9 +3232,10 @@ opens it for the room in focus. It shows the avatar, name and whole
 topic, how many members there are, whether messages are encrypted, who
 can join and who can read earlier messages, the account's own role, the
 room's version, its address and its room ID. Buttons lead to the search,
-the members and, once the account has joined, the room's own settings
-(`room::OpenSettings`, D146). It follows the room while it is open and
-sends nothing but, at most, the fetch of the room's avatar.
+the members, the [Manage view](#manage-view) and, once the account has
+joined, the room's own settings (`room::OpenSettings`, D146). It follows
+the room while it is open and sends nothing but, at most, the fetch of
+the room's avatar.
 
 | Keys | Action |
 |---|---|
@@ -3326,7 +3458,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
-| `secondary-shift-o` | everywhere, text too | list the layouts in the palette (`workspace::OpenLayout`) |
+| `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
 | `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
@@ -3423,8 +3555,7 @@ shifted chord each and the rest stay in the palette
 |---|---|---|
 | `secondary-shift-h` / `-l` / `-j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | `space d h` / `d l` / `d j` |
 | `secondary-shift-e` | open the navigator | `space o r` |
-| `secondary-shift-o` | open a preset or named layout | `space w o` |
-| `secondary-shift-s` | save the workspace as a named layout | `space w s` |
+| `secondary-shift-o` | list the layouts, to open or save one | `space w o` |
 | `secondary-,` | open settings (the platforms' own chord for settings, unshifted) | `space o s` |
 
 The chords work in text too, so they reach the docks from the composer.
@@ -3437,14 +3568,14 @@ from the palette, and a user can bind it in a keymap file.
 preset, each row marked with the presets that have it. `standard` has
 every row of the vim-like preset but those whose first keystroke is a
 bare printable key or `space` and `ctrl-,`, which `secondary-,`
-replaces, and the chords above but `secondary-shift-s`, whose action
-does not exist yet (TODO.md); `secondary-shift-o` was bound on
-2026-12-12, with `workspace::OpenLayout`. The `ctrl-w` sequences stay
-([Q203](open-questions.md#for-the-user)), and feature modules' bindings
-are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
-`keymap.preset` is read at startup. Since 2026-12-12 the palette's
-preset entries reach the dock toggles, the moves and
-`navigator::BrowseAccount` in `standard`
+replaces, and the chords above. `secondary-shift-s`, which D50 meant for
+saving a layout, is the profile switcher's; a layout is saved from the
+list `secondary-shift-o` opens, with `secondary-s`. The `ctrl-w`
+sequences stay ([Q203](open-questions.md#for-the-user)), and feature
+modules' bindings are bound whatever the preset
+([Q202](open-questions.md#for-the-user)). `keymap.preset` is read at
+startup. Since 2026-12-12 the palette's preset entries reach the dock
+toggles, the moves and `navigator::BrowseAccount` in `standard`
 ([Command palette](#command-palette)). Since 2026-12-17 it has
 `secondary-1` to `-9`, `secondary-shift-t` and `shift-enter` too, as the
 other presets do.
@@ -3775,7 +3906,8 @@ names the subject by its per-process key and `at` a place in the window.
 | A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
-| A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
+| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; space settings, reset space settings; leave space |
+| The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
@@ -4978,9 +5110,10 @@ handling, and stable accessibility IDs.
 
 ### Sending to several rooms
 
-**Decided** ([D132, D230, D231](architecture.md#decision-records)),
-built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
-`broadcast_tree.rs` and `broadcast_view.rs`).
+**Decided**
+([D132, D230, D231, D232](architecture.md#decision-records)), built on
+2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
+`broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -4988,6 +5121,13 @@ or the palette, and `/broadcast <text>` open a picker over the window.
 The composer keeps its draft until the sending starts. A reply or an
 edit is dropped, since it names a message of one room, and the picker
 says so.
+
+**A file** goes the same way from its [review dialog](#the-composer), by
+the button *Send to several rooms…* or the same key, with its caption as
+the message. What the dialog shows is what every room gets. A file with
+something to confirm asks for that first, and a room whose settings
+refuse what was found does not get it. The dialog closes when the
+sending starts, and the composer's draft stays where it is.
 
 **The picker** has a filter field, a tree and a summary. The tree starts
 with *This window*: this tab group, what is shown, and everything open.
@@ -5019,11 +5159,12 @@ sends many.
 
 **The question** comes when more than one account would send, when a
 flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, names every
-account with its number of rooms and their names, and says what gives
-the accounts away as one person's. `ctrl-enter` sends
-(`broadcast::Confirm`) and `escape` goes back (`broadcast::Decline`), to
-the picker with its ticks or to the composer.
+room's `composer.confirm_send` asks. It shows the text, or the file with
+its name, type, size and small picture, names every account with its
+number of rooms and their names, and says what gives the accounts away
+as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
+goes back (`broadcast::Decline`), to the picker with its ticks or to the
+composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts
 ("Broadcast: 5 of 9 sent") beside a *Stop* button (`space b s`), also
@@ -5035,8 +5176,9 @@ only the pictures that are here already; it asks no homeserver for one.
 
 **For automation**, the window's snapshot has `broadcast`: the picker's
 rows by place, kind, depth, checkbox and reason, the number of rooms of
-each account by position, and the run's counts. It holds no name and no
-text. The rows' `accessibility_id`s are `kyubi.broadcast.row.<n>`.
+each account by position, whether a file is sent (protocol 50), and the
+run's counts. It holds no name and no text. The rows'
+`accessibility_id`s are `kyubi.broadcast.row.<n>`.
 
 ## The status bar
 
@@ -5435,13 +5577,14 @@ take their colour. The head of the room tree shows the space's avatar.
 Since 2026-12-21 (D127) neither rail rings its chosen account or space;
 the account's presence dot takes its identity colour too, and a space's
 unread dot its space's, where a mention's dot keeps the highlight colour
-and is larger (D128). While the centre is split, the focused group's
-frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none (`appearance.focus_border`,
-`room` by default; `accent` or a neutral grey instead, D117), mixed 40%
-into the theme's `border` (D141). Round avatars, a person's, carry no
-ring. The semantic snapshot lists the switches that are on
-(`identity_colours`) and `focus_border`.
+and is larger (D128); since 2026-12-22 a room's dot in the room list
+follows the same rule (D451). While the centre is split, the focused
+group's frame, one solid pixel (D141), takes the colour of the room its
+active tab shows, or the accent where it shows none
+(`appearance.focus_border`, `room` by default; `accent` or a neutral
+grey instead, D117), mixed 40% into the theme's `border` (D141). Round
+avatars, a person's, carry no ring. The semantic snapshot lists the
+switches that are on (`identity_colours`) and `focus_border`.
 
 *Built (2026-12-20, the core's part)*, by
 [D116, D117 and D120](architecture.md#decision-records), verified
@@ -5835,7 +5978,8 @@ claim it, and GPUI heeds the claim only inside the element that has the
 focus, so three kinds of list are spoken by a live region instead
 (`live_region::selection`: "name, 3 of 40", assertive, not drawn): those
 steered from a text field, which stand beside it (the command palette
-`kyubi.palette.selection`, the room picker
+`kyubi.palette.selection`, the list of layouts
+`kyubi.layouts.selection`, the room picker
 `kyubi.room_picker.selection`, a new tab
 `kyubi.panel.new_tab.selection`, and the navigator while its filter has
 the keys, `kyubi.panel.navigator.selection`); a setting's open list of

@@ -295,6 +295,7 @@ impl Account {
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
+            | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -304,6 +305,7 @@ impl Account {
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
+            | AccountEvent::Moderation(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Typing { .. }

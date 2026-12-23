@@ -23,9 +23,10 @@ use std::rc::Rc;
 use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 
 use super::{
-    account_removal_actions as removal, attachment_review_actions as review,
-    broadcast_actions as broadcast, context_menu_actions as menu, device_rename_actions as rename,
-    forward_actions as forward, invite_actions as invite, link_actions as link,
+    account_removal_actions as removal, acting_actions as moderate,
+    attachment_review_actions as review, broadcast_actions as broadcast,
+    context_menu_actions as menu, device_rename_actions as rename, forward_actions as forward,
+    invite_actions as invite, link_actions as link, manage_actions as manage,
     media_actions as media, media_viewer_actions as viewer, members_actions as members,
     message_edit_actions as edits, poll_dialog_actions as poll, quiet_actions as quiet,
     report_dialog_actions as report, unsent_actions as unsent,
@@ -149,6 +150,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             media::Open::name_for_type(),
             viewer::Save::name_for_type(),
             review::Send::name_for_type(),
+            review::SendToRooms::name_for_type(),
             broadcast::Send::name_for_type(),
             broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),
@@ -163,6 +165,9 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Continue::name_for_type(),
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
+            moderate::Confirm::name_for_type(),
+            manage::Save::name_for_type(),
+            manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),
         ]
         .contains(&name)

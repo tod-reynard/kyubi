@@ -59,6 +59,8 @@ use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
 mod account_manager;
+mod acting;
+mod acting_view;
 mod add_account;
 mod add_account_view;
 pub use add_account::AddSnap;
@@ -112,6 +114,8 @@ mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
 mod membership;
+pub use acting::ActingSnap;
+pub use acting::actions as acting_actions;
 pub use membership::actions as membership_actions;
 pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
@@ -119,11 +123,16 @@ mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
 pub(crate) mod labels;
+mod layout_list;
+#[cfg(test)]
+mod layout_swap_tests;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
 mod log_view;
+mod manage;
+mod manage_view;
 mod media;
 mod media_viewer;
 mod members;
@@ -176,6 +185,7 @@ mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod saved_layouts;
 mod search;
 mod select;
 #[cfg(test)]
@@ -184,6 +194,10 @@ mod send_as;
 mod session;
 mod session_file;
 pub(crate) use session_file::{LastShown, Windows};
+#[cfg(test)]
+mod saved_layout_name_tests;
+#[cfg(test)]
+mod saved_layouts_tests;
 mod session_plan;
 #[cfg(test)]
 mod session_tests;
@@ -245,6 +259,7 @@ pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
+pub use manage::actions as manage_actions;
 pub use media::SaveFolder;
 pub use media::actions as media_actions;
 pub use media_viewer::actions as media_viewer_actions;
@@ -328,6 +343,8 @@ enum PanelKind {
     Event(usize, RoomKey, u64),
     /// The members view of (account, room) (`members.rs`).
     Members(usize, RoomKey),
+    /// The Manage view of (account, room) (`manage.rs`).
+    Manage(usize, RoomKey),
     /// A search of an account's messages, in one room or in every room
     /// (`search.rs`, D360).
     Search(usize, Option<RoomKey>),
@@ -460,6 +477,9 @@ pub struct Workspace {
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
+    /// How many messages, replies and the like were sent from panels
+    /// (`send_as.rs`).
+    sends: u64,
     /// Each timeline panel's list and each shown timeline's paging watch
     /// (`timeline_list.rs`).
     lists: timeline_list::TimelineLists,
@@ -502,6 +522,10 @@ pub struct Workspace {
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
+    /// The list of layouts, while it is open (`layout_list.rs`).
+    layout_list: Option<Entity<layout_list::LayoutList>>,
+    /// What had the focus when the list of layouts opened.
+    layout_list_back: Option<FocusHandle>,
     /// Each account's joined rooms, for the space browser's marks
     /// (`space_edit.rs`).
     joined: space_edit::JoinedSets,
@@ -513,6 +537,8 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The Manage views (`manage.rs`).
+    manage: manage::ManageUi,
     /// The search views (`search.rs`).
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
@@ -535,6 +561,9 @@ pub struct Workspace {
     invites: invites::InvitesUi,
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
+    /// The question before people are removed, banned or given another
+    /// role (`acting.rs`).
+    acting: acting::ActingUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The message being sent to several rooms (`broadcast.rs`).
@@ -697,6 +726,7 @@ impl Workspace {
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             timeline_ui: HashMap::new(),
+            sends: 0,
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
@@ -714,11 +744,14 @@ impl Workspace {
             picked: text_select::Picked::default(),
             picking: None,
             room_picker: None,
+            layout_list: None,
+            layout_list_back: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             edits: message_edit::EditsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             source: source::SourceUi::default(),
@@ -729,6 +762,7 @@ impl Workspace {
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
+            acting: acting::ActingUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
@@ -994,6 +1028,8 @@ impl Workspace {
             + self.members.pending()
             + self.invites.pending()
             + self.membership.pending()
+            + self.acting.pending()
+            + self.manage.pending()
             + self.manager.pending
             + self.broadcast_busy()
             + self.removal.pending
@@ -1216,6 +1252,7 @@ impl Workspace {
             marker: Marker::default(),
             muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
+            space_orders: HashMap::new(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -1235,6 +1272,11 @@ impl Workspace {
         self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
+            // The order each space's rooms are listed in (D450), known
+            // before a space is shown.
+            let _sent = model.handle.command(Command::WatchSpaceSetting {
+                key: nav_style::SORT.to_owned(),
+            });
             self.features
                 .account_added(index, &model.handle, policy, cx);
         }
@@ -1712,6 +1754,9 @@ impl Workspace {
         if let Some(kind) = self.members.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.manage.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.search.kind(raw) {
             return kind;
         }
@@ -1744,6 +1789,7 @@ impl Workspace {
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
+            PanelKind::Manage(..) => manage::MANAGE_VIEW,
             PanelKind::Search(..) => search::SEARCH_VIEW,
             PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
@@ -1772,6 +1818,7 @@ impl Workspace {
             PanelKind::ThreadList(account, room) => self.thread_list_title(reader, account, room),
             PanelKind::Event(account, room, _) => self.focused_title(reader, account, room),
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
+            PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
             PanelKind::Search(account, room) => self.search_title(reader, account, room),
             PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
             PanelKind::Verification(account) => self.verification_title(reader, account),
@@ -1826,6 +1873,7 @@ impl Workspace {
         self.keep_reports(&live);
         self.keep_invites(&live);
         self.keep_membership(&live, cx);
+        self.acting.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -1901,6 +1949,7 @@ impl Workspace {
         self.reconcile_new_tabs(window, cx);
         if !self.has_the_window()
             || self.palette.is_some()
+            || self.layout_list.is_some()
             || self.menu.is_some()
             || self.quiet.dialog.is_some()
             || self.focus_broadcast(window, cx)
@@ -1994,6 +2043,8 @@ impl Workspace {
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
+        all.extend(self.acting.panel_keys());
+        all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
@@ -2053,6 +2104,7 @@ impl Workspace {
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
+            || self.acting.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -2248,14 +2300,12 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(None, Listing::Actions, window, cx);
+        self.open_palette_with(Listing::Actions, window, cx);
     }
 
-    /// Opens the palette on `listing`, with `query` already typed, if one
-    /// is given.
+    /// Opens the palette on `listing`.
     fn open_palette_with(
         &mut self,
-        query: Option<&str>,
         listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2273,10 +2323,11 @@ impl Workspace {
         }
         self.menu = None;
         self.quiet.dialog = None;
+        self.close_layout_list(window, cx);
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
-        let offer = self.palette_offer(query, listing, cx);
+        let offer = self.palette_offer(listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
@@ -2296,16 +2347,25 @@ impl Workspace {
         self.palette = None;
         let back = self.palette_back.take();
         self.sync_focus(window, cx);
-        // The composer or another field the palette was opened from has the
-        // keys again, so that what is typed next is no bare key (B310); only
-        // in the focused panel, since the focus may have moved on.
+        self.focus_back(back, window, cx);
+        cx.notify();
+    }
+
+    /// The composer or another field that an overlay was opened from has the
+    /// keys again, so that what is typed next is no bare key (B310); only in
+    /// the focused panel, since the focus may have moved on.
+    fn focus_back(
+        &mut self,
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let panel = self.layout.focused_panel();
         if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
             && own.contains(&back, window)
         {
             window.focus(&back, cx);
         }
-        cx.notify();
     }
 
     /// The semantic snapshot: every region, group and panel, and the focus.
@@ -2373,6 +2433,7 @@ impl Workspace {
             hints: self.hints.snap(),
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
+            acting: self.acting_snap(cx),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
                 crate::snapshot::NotificationsSnap {
@@ -2454,7 +2515,8 @@ impl Workspace {
                         })
                         .collect(),
                     filter: self.nav_filter(cx),
-                    sort: browsed.map_or("recent", |m| nav_style::sort_name(m.navigator.sort)),
+                    sort: nav_style::sort_name(self.nav_style().sort),
+                    sort_own: self.nav_order_is_own(),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
                     leaving: self.leaving_snap(panel.raw()),
@@ -2578,6 +2640,7 @@ impl Workspace {
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
+            PanelKind::Manage(account, room) => self.manage_model(panel.raw(), account, room, cx),
             PanelKind::Search(..) => self.search_model(panel, cx),
             PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
             PanelKind::Verification(_) => {
@@ -2795,6 +2858,7 @@ impl Workspace {
             let key_context = match kind {
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                _ if self.acting.question(panel.raw()).is_some() => "Acting",
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
                 }
@@ -2872,6 +2936,9 @@ impl Workspace {
                     "Navigation Members chat_asking"
                 }
                 PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
+                PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
+                PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Verification(account) => self.verification_key_context(account),
@@ -2903,6 +2970,7 @@ impl Workspace {
                         PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
                             | PanelKind::Members(..)
+                            | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
                             | PanelKind::Settings(_)
@@ -2998,6 +3066,9 @@ impl Workspace {
                 PanelKind::Members(account, room) => {
                     body.child(self.render_members(panel, account, room, cx))
                 }
+                PanelKind::Manage(account, room) => {
+                    body.child(self.render_manage(panel, account, room, cx))
+                }
                 PanelKind::Search(account, room) => {
                     body.child(self.render_search(panel, account, room, cx))
                 }
@@ -3060,7 +3131,12 @@ impl Workspace {
                     }))
                 }
             };
-            group = group.child(body.children(self.render_landing(id)));
+            // A timeline draws the question over its composer.
+            let acting = match kind {
+                PanelKind::Timeline(..) => None,
+                _ => self.render_acting(panel.raw(), view, cx),
+            };
+            group = group.child(body.children(acting).children(self.render_landing(id)));
         }
         group.into_any_element()
     }
@@ -3244,6 +3320,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> Option<AnyElement> {
         let root = self.layout.root(r)?;
+        // A zoomed group is drawn in the centre's place, a dock's too.
+        if self.layout.zoomed().is_some() {
+            return None;
+        }
         // LT-27: the core draws or hides each group. A dock whose groups
         // are all hidden (hidden, auto-hidden without focus, or yielded to
         // the centre's least width, LT-23) draws no frame either, so the
@@ -3349,6 +3429,7 @@ impl Render for Workspace {
         self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
+        self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
         self.reconcile_verification(window, cx);
@@ -3367,7 +3448,10 @@ impl Render for Workspace {
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);
-        let centre_root = self.layout.root(Region::Centre);
+        // A zoomed group is drawn alone, in all the room there is, and not in
+        // its share of the split it stands in (B432).
+        let zoomed = self.layout.zoomed();
+        let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
         self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
@@ -3936,7 +4020,16 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
-                this.open_layout(a.name.as_deref(), w, cx);
+                this.open_layout(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::SaveLayout, w, cx| {
+                this.save_layout_as(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::RenameLayout, w, cx| {
+                this.rename_layout(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::DeleteLayout, w, cx| {
+                this.delete_layout(a, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::ResetLayout, w, cx| {
                 this.apply_preset(layouts::Preset::Classic, w, cx);
@@ -3945,7 +4038,7 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
-                this.open_palette_with(None, Listing::Places, w, cx);
+                this.open_palette_with(Listing::Places, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
                 // The stage stops each profile at its own moment (D240).
@@ -4017,6 +4110,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &nav_actions::NextSort, w, cx| {
                 this.show_navigator(w, cx);
                 this.next_nav_sort(cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::UseUsualOrder, w, cx| {
+                this.show_navigator(w, cx);
+                this.use_usual_order(cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::SetSort, w, cx| {
                 this.show_navigator(w, cx);
@@ -4470,6 +4567,9 @@ impl Render for Workspace {
                 }),
             )
             .map(|d| membership::on_actions(d, cx))
+            .map(|d| acting::on_actions(d, cx))
+            .map(|d| manage::on_actions(d, cx))
+            .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))
@@ -4805,6 +4905,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &attachment_review::actions::SendToRooms, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::SendToRooms, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &attachment_review::actions::Cancel, w, cx| {
                     this.review_step(attachment_review::ReviewStep::Cancel, w, cx);
                 }),
@@ -4877,6 +4982,7 @@ impl Render for Workspace {
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
+            .children(self.layout_list.clone())
             .children(self.render_broadcast(window, cx))
             .into_any_element()
     }
@@ -4972,6 +5078,10 @@ impl Workspace {
                 this.members_event(index, event, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::Moderation(event) => {
+                this.manage_event(index, event, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Search(event) => {
                 this.search_event(index, event, cx);
                 None
@@ -4986,6 +5096,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                 this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::SpaceSettings { key, values } => {
+                this.space_orders_reported(index, &key, &values, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {

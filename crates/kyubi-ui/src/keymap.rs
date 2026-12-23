@@ -251,6 +251,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
+    const LAYOUTS: &str = "LayoutList > Input";
+    const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     // Not while it asks before a room's own settings go.
@@ -387,10 +389,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             },
             WS,
         ),
-        // Without a name, `OpenLayout` lists the layouts in the palette.
-        // Saving a layout has no action yet (TODO.md, Workspace, "Named
-        // layouts"), so `space w s` is not bound.
-        vim("space w o", actions::OpenLayout { name: None }, WS),
+        // Without a name, each asks in the list of layouts (D480).
+        vim("space w o", actions::OpenLayout::default(), WS),
+        vim("space w s", actions::SaveLayout::default(), WS),
         vim("space w r", actions::ResetLayout, WS),
         vim("space w p", actions::profile::OpenSwitcher, WS),
         vim("space w ]", actions::profile::Next, WS),
@@ -398,8 +399,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
-    // Its chord for saving a layout, `secondary-shift-s`, waits on that
-    // action (TODO.md, Workspace, "Named layouts").
+    // Saving a layout has no chord of its own here: `secondary-shift-s` is the
+    // profile switcher's, and `secondary-s` saves from the list of layouts,
+    // which `secondary-shift-o` opens (D480).
     rows.extend([
         standard(
             "secondary-shift-h",
@@ -419,7 +421,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         standard("secondary-shift-e", actions::OpenNavigator, "Workspace"),
         standard(
             "secondary-shift-o",
-            actions::OpenLayout { name: None },
+            actions::OpenLayout::default(),
             "Workspace",
         ),
         standard("secondary-,", actions::OpenSettings, "Workspace"),
@@ -502,6 +504,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
+        all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
+        all(
+            "secondary-enter",
+            actions::layouts::SaveOverSelected,
+            LAYOUTS,
+        ),
+        all("f2", actions::layouts::RenameSelected, LAYOUTS),
+        all("ctrl-d", actions::layouts::DeleteSelected, LAYOUTS),
+        all("secondary-r", actions::layouts::ToggleRooms, LAYOUTS),
+        all("enter", actions::palette::Confirm, LAYOUT_ASKS),
+        all("escape", actions::palette::Close, LAYOUT_ASKS),
         all("shift-enter", actions::switcher::OpenTab, SWITCHER),
         all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
         all(
@@ -539,6 +552,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n r", navigator::RevealFocused, WS),
         vim("space n m", navigator::ShowDirect, WS),
         vim("space n s", navigator::NextSort, WS),
+        vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
@@ -1045,6 +1059,93 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", room::leave_question::Cancel, ASKING),
         ]);
     }
+    // Acts on people (ui-and-keyboard.md, Removing, banning and roles;
+    // D470, D473): from the members view and the member sidebar, and the
+    // question they open. `enter` alone never acts.
+    {
+        use crate::workspace::acting_actions as moderate;
+        use crate::workspace::members_actions as members;
+        const MEMBERS: &str = "Members && !Input && !chat_asking";
+        const ASKING: &str = "Acting && !Input";
+        const FIELD: &str = "ActingField > Input";
+        rows.extend([
+            bare("x", members::Mark, MEMBERS),
+            all("secondary-a", members::MarkAll, MEMBERS),
+            bare("u", members::ClearMarks, MEMBERS),
+            bare("a", members::LetIn, MEMBERS),
+            bare("shift-x", members::Remove, MEMBERS),
+            bare("shift-b", members::Ban, MEMBERS),
+            bare("shift-u", members::Unban, MEMBERS),
+            bare("shift-r", members::SetRole, MEMBERS),
+            vim("space o m", members::OpenMembers, NAV),
+            bare("y", moderate::Confirm, ASKING),
+            all("secondary-enter", moderate::Confirm, ASKING),
+            all("secondary-enter", moderate::Confirm, FIELD),
+            bare("n", moderate::Cancel, ASKING),
+            all("escape", moderate::Cancel, ASKING),
+            bare("r", moderate::FocusField, ASKING),
+            all("tab", moderate::FocusField, ASKING),
+            all("enter", moderate::LeaveField, FIELD),
+            all("escape", moderate::LeaveField, FIELD),
+            all("tab", moderate::LeaveField, FIELD),
+            bare("l", moderate::NextRole, ASKING),
+            all("right", moderate::NextRole, ASKING),
+            bare("h", moderate::PrevRole, ASKING),
+            all("left", moderate::PrevRole, ASKING),
+            bare("w", moderate::WithoutHistory, ASKING),
+            all("alt-w", moderate::WithoutHistory, ASKING),
+            bare("s", moderate::ToggleSpaceRooms, ASKING),
+            all("alt-s", moderate::ToggleSpaceRooms, ASKING),
+            all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // What a room or a space is set to (`manage.rs`, D471). In a field
+    // `escape` goes back to the lines, and saving works from everywhere.
+    {
+        use crate::workspace::manage_actions as manage;
+        const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving";
+        const OPEN: &str = "Manage && !manage_asking && !manage_saving";
+        const ASKING: &str = "Manage && manage_asking && !Input";
+        const SAVING: &str = "Manage && manage_saving && !Input";
+        const TOPIC: &str = "ManageTopic > Input";
+        const ENTRY: &str = "ManageEntry > Input";
+        const NUMBER: &str = "ManageNumber > Input";
+        const NAME: &str = "ManageField > Input";
+        rows.extend([
+            vim("space o e", manage::Open, WS),
+            bare("j", manage::SelectNext, LINES),
+            all("down", manage::SelectNext, LINES),
+            bare("k", manage::SelectPrev, LINES),
+            all("up", manage::SelectPrev, LINES),
+            bare("]", manage::NextSection, LINES),
+            bare("[", manage::PrevSection, LINES),
+            all("pagedown", manage::NextSection, LINES),
+            all("pageup", manage::PrevSection, LINES),
+            bare("l", manage::NextValue, LINES),
+            all("right", manage::NextValue, LINES),
+            bare("h", manage::PrevValue, LINES),
+            all("left", manage::PrevValue, LINES),
+            all("enter", manage::Edit, LINES),
+            bare("x", manage::TakeOff, LINES),
+            bare("u", manage::Revert, LINES),
+            bare("shift-u", manage::Discard, LINES),
+            bare("r", manage::Refresh, LINES),
+            all("secondary-s", manage::Save, OPEN),
+            bare("y", manage::Confirm, ASKING),
+            all("secondary-enter", manage::Confirm, ASKING),
+            bare("n", manage::Cancel, ASKING),
+            all("escape", manage::Cancel, ASKING),
+            all("escape", manage::Cancel, SAVING),
+            all("enter", manage::LeaveField, NAME),
+            all("enter", manage::ShutOut, ENTRY),
+            all("secondary-enter", manage::LetIn, ENTRY),
+            all("enter", manage::SetNumber, NUMBER),
+        ]);
+        rows.extend([NAME, TOPIC, ENTRY, NUMBER].map(|field| {
+            // In a field `escape` goes back to the lines.
+            all("escape", manage::LeaveField, field)
+        }));
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {
@@ -1111,6 +1212,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "Composer",
             ),
             all("ctrl-enter", review::Send, CAPTION),
+            all("secondary-shift-enter", review::SendToRooms, CAPTION),
             all("escape", review::Cancel, CAPTION),
             all("alt-n", review::ToggleKeepName, CAPTION),
             all("alt-q", review::ToggleOriginalQuality, CAPTION),
@@ -1589,7 +1691,7 @@ fn app_rows() -> Vec<Row> {
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
-        kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
+        kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),
         kyubi(

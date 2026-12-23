@@ -4313,6 +4313,51 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, clippy and verusfmt on the frozen spec of `space_order`, slip
+
+- **Check**: `check.yml` on Linux, run 51174734684, its jobs `clippy`
+  (`cargo clippy --workspace --all-targets --all-features --locked`,
+  warnings denied) and `lint` (`verusfmt --check` 0.7.4).
+- **Change under test**: the frozen specification of component 113
+  (D450), with stub bodies.
+- **What failed**: `unused_self` on four stubs of `SpaceOrder`, and the
+  layout of `crates/kyubi-core/src/space_order.rs`.
+- **Cause**: a stub that returns a constant reads nothing of its
+  receiver. verusfmt breaks the last call before a comment inside a
+  chain of `&&&`, and it is not installed where the draft was written.
+- **Bug**: none.
+- **Follow-up**: the stubs read a field, and what the comments said of
+  the lemmas' steps is in their doc comments. No contract changed.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, rustdoc on the proved `space_order`, slip
+
+- **Check**: `check.yml` on Linux, run 51181175732, its job `clippy`,
+  the step that builds the documentation with warnings denied.
+- **Change under test**: commit `a295274d`, the proved bodies of
+  component 113 (D450).
+- **What failed**: `rustdoc::redundant_explicit_links` on the link to
+  `write_scope` in `change_place`'s documentation.
+- **Cause**: the stub did not call `write_scope`, so its doc comment
+  spelled the path. The proved body imports the function, and the label
+  alone then resolves.
+- **Bug**: none.
+- **Follow-up**: commit `07a94b9c` takes the path out.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, clippy on the tests of a space's room order, slip
+
+- **Check**: `check.yml` on Linux, run 51189870749, its job `clippy`.
+- **Change under test**: commit `56f636f0`, the interface, actor and
+  tests of a space's own room order (D450).
+- **What failed**: `manual_assert_eq` and `unwrap_in_result`, in the new
+  tests alone.
+- **Cause**: the tests had been run, and clippy had not.
+- **Bug**: none. The review of the same commit found two, B391 and B392.
+- **Follow-up**: the next commit writes `assert_eq!` and moves an
+  `expect` out of a function that returns a `Result`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `kyubi-ctl` against the inbox's panel model, slip
 
 - **Check**: the type check of the automation build
@@ -4590,6 +4635,71 @@ Backfilled on 2026-12-19 (issue 2).
   `a_fetch_ends_with_its_asker` did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the registry's guard on settings of a space, wrong check
+
+- **Check**: `registry::every_lost_value_has_one_that_stands_in_for_it`
+  in `kyubi-settings`, in the whole test run after a merge of master.
+- **Change under test**: `navigator.sort` may be set as narrowly as a
+  space (D450).
+- **What failed**: the test refused every setting whose max scope is
+  `space`, and this is the first.
+- **Cause**: the check was wider than its reason (Q425). A room's table
+  that lost its pin stands in for the spaces it would have brought with
+  the safest value of each setting that has a safety order. An order of
+  a list has none, and the core names no value to stand in for it. An
+  earlier run of the branch had stopped at the first failing test
+  binary, a known failure without IPv6, and never came to this one.
+- **Bug**: none.
+- **Follow-up**: the test holds for settings with a safety order, and
+  Q425 says so. The whole run uses `--no-fail-fast`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `kyubi-ui`'s tests on the Manage view's menus and keys, slip
+
+- **Check**: the whole of `kyubi-ui`'s unit and view tests, run in a
+  cloud container: 16 of 785 failed.
+- **Change under test**: the Manage view (D471) and acting on members
+  (D470), on their branch before they landed.
+- **What failed**: ten walks of the palette met rows that did nothing
+  where they were offered (removing a sender with no message selected,
+  saving with nothing changed); two more found keys without a palette
+  entry in the same place and actions the Standard keys did not reach;
+  four tests listed the menus' and the member list's entries as they
+  were.
+- **Cause**: the new actions were bound and listed, but the palette was
+  not told when each has something to do.
+- **Bug**: none; it never left the branch.
+- **Follow-up**: `idle()` names what each of them needs, the missing
+  keys are bound, and the palette walks also start in a Manage view.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a click handler that is no target of the hints, slip
+
+- **Check**: `a11y::tests::every_click_handler_is_a_hint_target`.
+- **Change under test**: the Manage view's controls keep a click to
+  themselves, so that a field clicked into has the keys (B411).
+- **What failed**: the element that does it has a click handler of its
+  own, which the test's list did not name.
+- **Cause**: the list was not extended; every control in that element is
+  a target itself.
+- **Bug**: none.
+- **Follow-up**: the list names it, with why.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy and the network inventory on the Manage view, slip
+
+- **Check**: `check.yml` on the branch (run 51209632350): clippy, and
+  `inventory_rows_name_code_that_exists`.
+- **Change under test**: the Manage view and its reads and writes.
+- **What failed**: five clippy warnings in `kyubi-ui`, none of them
+  about behaviour, and inventory row 56, which named a module where the
+  test wants a function.
+- **Cause**: neither was run before the push.
+- **Bug**: none.
+- **Follow-up**: the warnings are settled, and the row names the
+  function that reads.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the view tests on Windows, the window's buttons
 
 - **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
@@ -4766,6 +4876,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the arm is a guard with `matches!`; verusfmt's release
   for Linux runs in the container.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the first run of the saved layouts' tests
+
+- **Check**: `kyubi-ui`'s tests, `kyubi-matrix`'s `log_events`, and
+  clippy with warnings denied, in the cloud container.
+- **Change under test**: saved layouts (D480).
+- **What failed**: four of the change's own tests; the list of a tab
+  menu's entries and the palette's "Show the" entries; the pinned list
+  of log events; `redundant_closure_for_method_calls`,
+  `useless_conversion` and `semicolon_if_nothing_returned`.
+- **Cause**: the new tests split the centre with a new tab beside the
+  room and then opened into the old group; the others name what the
+  change adds.
+- **Bug**: none in the views; B430 was found by the second check of
+  component 116 while it was written.
+- **Follow-up**: the tests open a room beside another; the lists hold
+  the new entries; the palette's entry says "List the layouts".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, clippy on `message_edit`'s stubs, slip
@@ -4971,4 +5099,83 @@ Backfilled on 2026-12-19 (issue 2).
   of the sequence.
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the pinned list of log events without three of them, slip
+
+- **Check**: `kyubi-matrix`'s
+  `log_events::declared_events_match_the_pinned_list`, run by another
+  feature's session on a merge of the waiting landings.
+- **Change under test**: moderation (D470 to D473), which declares
+  `account.person_moderated`, `account.room_edited` and
+  `account.room_admin_read`.
+- **What failed**: the three events were not in the snapshot.
+- **Cause**: before the landing was asked for, only the test modules
+  thought to be concerned had been run in `kyubi-matrix`.
+- **Bug**: none; the three events are pinned now.
+- **Follow-up**: all tests of the changed crates and of those that
+  depend on them ran before the landing was asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the session file's fuzz target after saved layouts, slip
+
+- **Check**: the `fuzz` workflow on the shared landing `1f897473`, run
+  51241565221.
+- **Change under test**: saved layouts (D480), with the features that
+  rode in the same run.
+- **What failed**: the build of `session_file`: `LayoutFile::of` and
+  `panels`, four functions of `SavedLayouts` and `Windows::layouts` are
+  never used there, and that build denies warnings.
+- **Cause**: the target includes the source of
+  `workspace/session_file.rs`, and `fuzz/` is a workspace of its own,
+  which the checks before the landing did not build.
+- **Bug**: none.
+- **Follow-up**: the target expects the unused calls, with the reason.
+  `cargo check --locked --bins` in `fuzz/` finds this in a minute,
+  without the nightly toolchain; it runs before the landing is asked for
+  again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a reviewed file sent twice gets no second answer, test
+
+- **Check**: `kyubi-matrix`'s
+  `a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow`,
+  on its first run.
+- **Change under test**: a file sent to several rooms
+  ([D232](architecture.md#decision-records)).
+- **What failed**: the second of two sends was uploaded, its message was
+  never sent, and no answer came in a minute.
+- **Cause**: the mock homeserver gave both uploads the same address, so
+  matrix-sdk's store most likely refused the second under a key it had
+  already (inferred, not traced). A homeserver gives every upload an
+  address of its own.
+- **Bug**: none in kyubi. A server that did repeat an address would have
+  the send end after the wait of D232, reported as not sent.
+- **Follow-up**: the test's server gives each upload its own address.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `inventory_rows_name_code_that_exists`, slip
+
+- **Check**: `kyubi-e2e`'s inventory test, before the landing.
+- **Change under test**: a file sent to several rooms (D232).
+- **What failed**: "row 46: `kyubi_matrix::account::threads` is a
+  function".
+- **Cause**: the row named a module where it names functions.
+- **Bug**: none; the row names `queue_reply`.
+- **Follow-up**: none.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `kyubi-matrix` does not compile beside two other features, limit
+
+- **Check**: `cargo clippy` on a trial merge of the landings that wait.
+- **Change under test**: a file sent to several rooms (D232), with the
+  composer's mentions (D410) and the person panel (D440).
+- **What failed**: "queries overflow the depth limit", while the
+  compiler laid out `Timeline::send`'s future.
+- **Cause**: each `async fn` that awaits another adds to the depth, and
+  the account actor's commands go down many. Each feature compiled
+  alone.
+- **Bug**: none; the two deepest calls of a broadcast are boxed.
+- **Follow-up**: a change that adds a level under the actor boxes the
+  call. The compiler's own hint, a higher limit, was not needed.
 - **Model**: `claude-opus-5-6`, in Claude Code.

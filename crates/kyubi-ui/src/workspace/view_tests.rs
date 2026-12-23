@@ -149,6 +149,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         marker: Marker::default(),
         muted: false,
         navigator: kyubi_settings::groups::Navigator::default(),
+        space_orders: std::collections::HashMap::new(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -1405,12 +1406,15 @@ pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
         own,
         membership: Membership::Joined,
         power: Power::Level(0),
+        listed: false,
         role: Role::User,
+        reason: None,
         face: kyubi_matrix::account::avatars::Face::default(),
     };
     MembersEvent::List {
         room: RoomKey(1),
         outcome: Ok(vec![joined(41, Some("Me"), true), joined(42, None, false)]),
+        rights: None,
     }
 }
 
@@ -1474,6 +1478,7 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
                 membership: "joined",
                 power: Some(0),
                 role: "user",
+                marked: false,
             },
             MemberSnap {
                 user: 42,
@@ -1482,6 +1487,7 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
                 membership: "joined",
                 power: Some(0),
                 role: "user",
+                marked: false,
             },
         ]
     );
@@ -1859,6 +1865,10 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
 
+/// The question before people are acted on, and the Manage view
+/// (`view_tests/moderation.rs`).
+mod moderation;
+
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
 mod navigator;
@@ -1936,6 +1946,9 @@ mod new_tab;
 mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
+
+/// A space's own room order (`view_tests/space_order.rs`, D450).
+mod space_order;
 
 /// The search view and the room info view.
 mod search;
@@ -3291,6 +3304,21 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
+/// A small text file as the processing step leaves it, for a [`Review`]
+/// made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed() -> kyubi_matrix::account::attachments::Reviewed {
+    use kyubi_matrix::account::attachments::{Reviewed, settings};
+    let step = settings(
+        RoomAttachments::DEFAULTS,
+        None,
+        kyubi_core::egress::NetworkPolicy::Direct,
+    );
+    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
+    Reviewed::new("note.txt".to_owned(), item)
+}
+
 /// What a fake actor saw of attachment commands: the original names and
 /// original-quality flags it was asked to prepare, and the sends.
 #[derive(Default)]
@@ -3374,6 +3402,7 @@ impl AccountHandle for Reviewing {
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
+                    reviewed: reviewed(),
                 };
                 let _answered = done.send(Ok(review));
             }

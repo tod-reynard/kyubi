@@ -230,7 +230,6 @@ MXID, a room ID or a homeserver name.
   profiles/<name>/settings.*     profile scope
   profiles/<name>/keymap.*       optional per-profile keymap
   accounts/<acct-id>/settings.*  account scope, with its space and room tables
-  layouts/<name>.*               named saved layouts
   themes/                        theme files
   schemas/                       generated JSON Schemas: application, profile,
                                  account (space and room as $defs), policy,
@@ -245,7 +244,8 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed (D146)
   accounts/<acct-id>/rooms.enc.rejected-N ones that failed to load and the user discarded
   keys.enc                       passphrase-wrapped keys, where no keyring exists
-  session/windows.enc            per-window layouts restored at start; sealed (D32)
+  session/windows.enc            per profile, the layout restored at start and the
+                                 layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   tor/state/                     arti state (guard selection)
 <cache>/
@@ -266,8 +266,8 @@ only the key in the keyring.
 The files kyubi writes that name accounts, homeservers or contexts
 (`accounts.enc`, `session/windows.enc`) are sealed under the
 installation's state key in the keyring (D32). The files the user edits
-stay plain text: account settings files key rooms by room ID, and a
-named layout saved with contexts names them.
+stay plain text, and kyubi writes no room ID into them (D146, D480); an
+account's settings file may still hold the room tables of before D146.
 
 ## Glossary
 
@@ -1167,6 +1167,8 @@ key an account's room tables, and the contexts in a named layout saved
 with contexts, therefore stay readable on disk and in copies of it, as
 the egress inventory's row 28 records
 ([privacy-and-security.md](privacy-and-security.md#what-value-level-encryption-leaves-visible)).
+*Superseded for named layouts by [D480](#decision-records), 2026-12-22:*
+they are sealed with their profile's window.
 
 Reason: nothing but kyubi reads its own state, so it loses nothing by
 being sealed, and sealing it keeps homeserver names and open contexts
@@ -6217,6 +6219,52 @@ its account, the picker names each row's, and a flag skips the picker,
 so without a question the user would learn only afterwards that another
 account had posted.
 
+### D232. A file sent to several rooms is reviewed once and uploaded for each (accepted; the choices listed as proposed are proposed)
+
+Decided on 2026-12-23. [Q410](open-questions.md#for-the-user) lets a
+broadcast carry a file, and [D132](#decision-records)'s plan says how it
+goes. This record fixes what the plan left open.
+
+- **It starts in the review dialog** (proposed).
+  *Send to several rooms…* there (`attachment_review::SendToRooms`), or
+  the key that opens the picker from a composer, opens the same picker
+  with the file. The caption goes with it as the message. The dialog
+  stays until the sending starts, so closing the picker leads back to
+  it, and the composer's own draft is left alone.
+- **One processing step, under one room's settings.** The file is
+  processed and reviewed once, as the settings of the room it was
+  attached in say. The user sees one result and confirms what was found
+  once.
+- **A permit and an upload for each target.** Each target's actor asks
+  the core for an `AttachmentPermit` of its own, with its account, its
+  room and `privacy.attachments.unstrippable` as it holds there, or for
+  the thread. A room that refuses what was found does not get the file,
+  whatever the user confirmed, and the status line says so. Each target
+  has its own upload through its own account's client, with a fresh key
+  where the room is encrypted, so no two of the messages share an
+  address or a key.
+- **What was found stays in sight** (proposed). The user confirmed it
+  with one room in mind, so the picker and the question name what the
+  file still holds, also where a target's own
+  `privacy.attachments.strip` would have taken it out.
+- **No upload is shared between rooms of one account.** It would save
+  bandwidth, and would show the homeserver which encrypted messages hold
+  the same file.
+- **A file has longer to arrive.** The five minutes of D231 are for a
+  message. matrix-sdk 0.20.1 gives one try of an upload five minutes, or
+  a second for each 125 kB where that is longer, and tries three times.
+  A file's send is given up five minutes after all of that.
+- **An account that stops with a send in hand** leaves the message in
+  its queue for the next start, as D322 says of every send. The status
+  line says that it may still go out, and does not offer to send it
+  again.
+- **The question shows the file** by the name it is sent under, its type
+  and size and its small picture, and says that the same file from
+  several accounts links them.
+
+Reason: the review is where the user sees what would leave the machine,
+so the way to several rooms starts there and no file can go round it.
+
 ### D231. How a broadcast's sends end, and what its picker leaves to the user (accepted)
 
 Decided on 2026-12-22, while [D132](#decision-records) was built, whose
@@ -8013,3 +8061,343 @@ notification and were not in the inbox (B376).
   automatic back-pagination on, with as many events a request. Kyubi
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
+
+### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the order the navigator lists rooms in
+to be saved as a setting, with an optional value for a space. The
+setting exists since [D175](#decision-records) and is read again when an
+account starts. This record adds the value of a space, and amends D175's
+rule for the file a button writes where that button is the order's.
+
+- **One setting, one more place for it.** `navigator.sort` may be set as
+  narrowly as a space (max scope `space`). The value set for the
+  application, a profile or the account is the account's
+  **usual order**. The Rooms and Direct messages tabs always show it.
+  `navigator.rows` stays as it was: one look for all of an account's
+  tabs.
+- **A space's value is sealed.** It is one of the account's own values
+  for a room ([D146](#decision-records)): written through the account's
+  actor into its `rooms.enc`, never into a settings file, since it names
+  a space the account is in. The window knows the space by its key.
+- **What a change is for follows from the tab** (**proposed**). While
+  the navigator shows a space's tab, the button and `navigator::SetSort`
+  give that space an order of its own. On the other tabs they change the
+  usual order, in the file D175 names. So what is changed is always what
+  is on screen, and a space the user never sorted follows the usual
+  order, later changes of it included. The button's tooltip and label
+  say when an order is the space's own.
+- **The way back.** `navigator::UseUsualOrder` (`space n u`, the command
+  palette, the menus of the order button and of a space's tab) takes the
+  space's own value away. It is offered only for a space that has one,
+  and refused otherwise.
+- **An own order equal to the usual one is still its own.** It stays
+  when the usual order changes. The interface therefore needs to know
+  whether a space has a value, and not only what applies.
+- **What is shown.** A change shows at once, before it is sealed. Until
+  the account has answered, a second press goes on from the order on
+  screen, and only the answer to the newest change counts. Refused, the
+  list goes back to what the account last reported, and the status line
+  says why. Before the account has reported anything, a space shows the
+  usual order. Where something else decides the order over the space's
+  own value (a policy or the command line), the report says so, the list
+  shows what applies, and the status line says so once.
+- **The tab's order is the whole tree's.** A subspace under the shown
+  space is listed in the tab's order, not in one of its own: one list
+  has one order, and one button.
+- **An own value is the space's alone.** The settings let a space inside
+  another take the outer one's value. The navigator does not show that:
+  such a space has no value of its own, so its tab keeps the usual
+  order. An own value may also stand in a plain `spaces` table of the
+  account's file, from before D146; the way back removes only a sealed
+  one, and is refused, with where the value is, when there is none.
+- **Sealed settings that could not be read** ([D147](#decision-records))
+  leave every space with the usual order, and a change is refused with
+  the reason until they are discarded.
+- **One request for all of an account's spaces.** The actor asks the
+  settings store for the order of every space the account has joined,
+  when it starts, when the settings change and when a sync names a space
+  or the account leaves a room. So a tab opens in its own order at once.
+  Nothing is asked of a server.
+
+Which place a change goes to, what is shown before and after an answer,
+and which answers and reports count are `kyubi-core`'s
+(`kyubi_core::space_order`, component 113 of
+[verification.md](verification.md)).
+
+Reason: spaces differ in what order suits them, a small one read in full
+and a large one looked things up in, while asking the user to choose
+between "here" and "everywhere" at every press would cost more than the
+rare change of the usual order from another tab.
+
+### D451. A room's activity dot takes its colour, and the marks at a row's end line up (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the activity dot of a room in the room
+list to take a colour as a space's does ([D128](#decision-records)), and
+reported that this dot and the open lock, which marks a room that is not
+encrypted, do not line up from row to row.
+
+- **The dot** of an unread room takes the room's identity colour behind
+  its own switch, `appearance.identity_colours.room_list_unread`, on by
+  default as `space_rail_unread` is. The dot on a folded subspace that
+  hides an unread room takes the subspace's, by the same switch. Off, it
+  is the muted grey. A mention's dot keeps the highlight colour and is 9
+  px across against 7, as on the space rail. A count keeps its colours:
+  they say whether it counts mentions.
+- **One column of marks.** The dot, a count and the open lock stand in
+  the middle of a column 18 px wide at the end of the row, the width of
+  a count of one digit, in both kinds of row. A longer count grows to
+  the left.
+- **Both at once** (**proposed**). In an unread room that is not
+  encrypted, the dot or the count keeps the column and the lock stands
+  in a column of its own before it. So unread rooms are found by looking
+  down one line. The lock moves by one column when such a room becomes
+  unread; keeping an empty column for it in every row would cost each
+  room's name that width. The bell of a room muted for a while
+  ([D340](#decision-records)) stands in the same way before the lock.
+
+### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for an interface for the administrators
+and moderators of rooms and spaces, server access lists included, and in
+another request for slash commands with bulk actions. Until this record
+kyubi could do none of it: it showed roles and could edit a space's
+rooms.
+
+- **One path.** What an account may do to a person in a room, or to the
+  room itself, and which steps ask first, is `kyubi_core::moderation`
+  ([verification.md §115](verification.md#115-moderation)). The members
+  view, a message's menu, the Manage view (D471) and the slash commands
+  hand their acts to `kyubi_matrix::account::moderation`, which asks the
+  core and is the only place that sends one.
+- **The acts on a person** are: invite them (which is also how a request
+  to join is granted), remove them (which also takes back an invitation
+  or turns a request down), ban, unban, and set their power level. What
+  is allowed follows the authorization rules of the room's version
+  ([room version 12](https://spec.matrix.org/v1.18/rooms/v12/), read
+  2026-12-22): a person is removed, banned or unbanned only by someone
+  whose power is above theirs and reaches the level the room asks for;
+  unbanning asks for the levels of both a ban and a removal; nobody
+  gives a power level above their own, or changes that of another person
+  who has their own level or more; and a creator of a room whose version
+  gives creators unlimited power is above every number and is never
+  acted on.
+- **Many at once.** An ask is a list of (room, person) pairs of one
+  account, one act and one reason. The list is fixed when the question
+  is shown: whoever joins afterwards is not added, and a pair that
+  changed meanwhile is judged again and refused, never widened. The
+  requests go out one after another, wait as long as the homeserver says
+  when it wants a pause, and can be stopped. After a pause, and for each
+  person just before the act, the membership is read from the homeserver
+  and judged again; a change of role also reads the levels again.
+  Several people are drawn as a list from the start, also with `--yes`,
+  so that the run can be seen and stopped. A dry run nobody waits for
+  any more is stopped. The end is a count of what was done, what was
+  refused and why, and what is not known.
+- **What asks first.** Removing and banning always ask (**proposed**),
+  and there the reason is typed. So does any act on more than one pair,
+  any list that came from a pattern or from "everywhere" rather than
+  from names, and anything the account could not take back itself.
+  Inviting, unbanning or changing the role of one person does not. A
+  command's `--yes` stands for the answer, except for a pattern and for
+  what cannot be taken back, which are always asked.
+- **What cannot be taken back** is said in the question, in its own
+  line: giving someone the account's own power level or more, since only
+  someone above both can lower it again; lowering one's own, by name or
+  by lowering what everyone has; and banning someone without the power
+  to lift the ban. If this becomes true only after the user agreed,
+  because the room changed meanwhile, it is asked again. What else might
+  count is Q770.
+- **An agreement covers what was shown**: this person in this room, this
+  act and the membership they had, or these permissions, or these
+  servers. Anything more is asked again, so an agreement to turn a
+  request down does not remove someone who has joined since.
+- **A dry run** gives the same answers and sends nothing.
+- **A room the user keeps read-only** ([D350](#decision-records)) holds
+  back every act and every edit there, and a dry run says so. The other
+  rooms of the same ask go on. To the core of that guard a removal, a
+  ban, a power level and a setting are one act, a change of the room's
+  state (its `SpaceEdit`).
+- **An invitation can go without the history.** Into an encrypted room
+  whose members may read what was said before they came, the SDK shares
+  the keys of the earlier messages first (MSC4268), and sends no
+  invitation when that fails (Q70). The question then says so and offers
+  to invite without the earlier messages (`moderate::WithoutHistory`,
+  `w`). It is never done unasked.
+
+Reason: these acts are done by one person to others, in the open, and
+several cannot be undone. A rule kept in each screen and each command
+would be kept differently in one of them.
+
+### D471. The Manage view: what everyone in the room sees, edited in one place and saved together (accepted; the choices listed as proposed are proposed)
+
+- **A view of its own**, `kyubi.panel.manage`, of (account, room), for
+  rooms and spaces alike. `manage::Open` (`space o e`) opens it for the
+  room in focus; a room's, a space's and a panel's menu have "Manage
+  room" or "Manage space", and room info (D362) a button. Someone
+  without the power to change anything can open it and read it: each
+  control they cannot use says which role can.
+- **Not kyubi's settings.** Kyubi's own settings of a room (D145, D146)
+  are private to the user. What this view edits is the room's state,
+  which everyone in it sees and is told of. The head of the view says so
+  in one line, and links to the other. The two are never on one screen.
+- **Four sections** (**proposed**): *Overview* (name, topic,
+  encryption), *Access* (who can join, who can read earlier messages,
+  whether the room is in the homeserver's public list), *Permissions*
+  (which power level each thing takes) and *Servers* (the access list,
+  D472). People are not a section: the members view does that (D473),
+  and the head of this view has a button to it.
+- **Edits wait for Save** (**proposed**). A change is marked where it
+  was made, and a bar at the foot says how many there are, with "Save"
+  and "Discard" (`secondary-s`, `shift-u`). Several permissions then
+  make one event, not one each. Leaving the panel with unsaved changes
+  keeps them until the panel closes.
+- **An edit is a change, not a copy.** The actor reads the room's state
+  from the homeserver just before it writes, and applies only what the
+  user changed, so an edit another administrator made meanwhile is kept.
+  A change is never dropped because a read failed.
+- **Permissions in words.** Each is a sentence ("Remove people") with
+  the role it takes: Everyone, Moderators, Admins, or a number. The
+  numbers are there for whoever wants them and are not needed.
+- **A join rule names whom it lets in.** The choice "members of a space"
+  gives the names of the spaces, counts those the account does not know,
+  and is saved with exactly those rooms; a rule that names rooms already
+  keeps them.
+- **What is warned of**: a permission that everyone in the room would
+  get by the edit; opening the room to anyone; letting anyone read it
+  without joining; and turning on encryption, which cannot be turned off
+  again.
+- **For a space**, *Servers* can apply its change to the rooms of the
+  space the account may edit as well, each on top of that room's own
+  list.
+
+Reason: a newcomer looks for this screen. The owner named Sable's (AGPL)
+as a reference; it was read for ideas on 2026-12-22 and nothing was
+taken over. Staging is what Discord does and what lets a matrix of
+permissions be one event.
+
+### D472. A server access list that would shut out the account's own server is refused (accepted)
+
+`m.room.server_acl` says which homeservers may take part in a room
+([specification](https://spec.matrix.org/latest/client-server-api/)).
+A list that leaves out the account's own homeserver takes effect on the
+other servers at once: they drop everything the account sends after it,
+the correction included.
+
+- **Refused, not asked.** The core refuses an edit whose result does not
+  let the account's own server in, which covers one that lets no server
+  in. There is no answer that does it anyway: nobody means it, and
+  nobody on that server could undo it.
+- **What it does is shown before it is sent.** The view lists the
+  servers of the room's members with how many are on each, and marks the
+  ones the list as edited would shut out. An edit that newly shuts out a
+  server with members in the room asks first, and names those servers,
+  every one, and those with members in the other rooms of a space it
+  goes to as well.
+- **The matching is the core's**: `*` for any run of characters, `?` for
+  exactly one, without regard to ASCII case, over the server's name
+  without its port, and deny before allow, as the servers do it. A list
+  that is absent lets everyone in; one that is present with nothing
+  allowed lets nobody in.
+- **An entry is checked before it is taken.** An entry with a port never
+  matches anything, so it is refused with that reason. `evil.example`
+  does not cover `matrix.evil.example`; the section says that
+  `*.evil.example` is what does.
+- **Shutting a server out does not remove its members.** They stay
+  listed, and see and send nothing new. The question says so and offers
+  nothing more; removing them is an act of its own.
+
+### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed)
+
+- The members view and its sidebar get the acts on what is selected:
+  `members::Remove` (`shift-x`), `Ban` (`shift-b`), `Unban` (`shift-u`),
+  `SetRole` (`shift-r`) and `LetIn` (`a`, which also invites whoever
+  left), each in the member's menu and in the palette, where the core
+  lets the account do it. Somebody the room has never seen is invited
+  with the dialog that was there before.
+- `x` (`members::Mark`), or `secondary` and a click, marks people, and
+  `secondary-a` marks everyone the list shows under its filter. An act
+  then takes all of them, in one question that lists them. A bar over
+  the list says how many are marked and has the acts as buttons. If
+  everyone marked has left the list meanwhile, the next act is refused
+  with that reason and does not fall back to the selected member.
+- People who asked to join are a fifth list, *Asking to join*, where `a`
+  lets the selected or marked ones in and `shift-x` turns them down.
+- A message's menu has "Remove from room" and "Ban from room" for its
+  sender, where the account may (**proposed**).
+- In a space, the question of a removal or a ban has a box "Also in the
+  rooms of this space", which adds the pairs of the rooms the account
+  knows and may act in, and counts them (**proposed**).
+
+### D480. A saved layout is sealed with its profile, and opens as it was saved (accepted as a feature; the choices listed as proposed are proposed)
+
+`space w s` and `space w o` were designed as named files under
+`<config>/layouts` ([D32](#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#layout-presets-and-saved-layouts)),
+with a dialog to warn that a layout with rooms names them in plain text.
+On 2026-12-21 the owner decided that no room or account ID goes into the
+files kyubi writes under `<config>` (D146), and on 2026-12-22 that
+profiles are what keeps accounts apart (D134). A saved layout names
+both, so it moves. This supersedes the part of D32 that names layouts
+among the plain files.
+
+- **Where.** A saved layout is kept in its profile's entry of
+  `session/windows.enc`, sealed like the window's own layout, in the
+  same form. A profile lists its own layouts and no other's, and nothing
+  of them is in a file the user edits. A layout of which this build can
+  read the name alone is listed, refused when opened, and written back
+  as it was read. The user may still rename it, replace it, once asked,
+  or delete it.
+- **Two forms** (**proposed**). *With its rooms*, the default, keeps
+  every panel, as the save at quit does (D110). *The arrangement only*
+  keeps the splits, docks, sizes, links and the views that show no room,
+  as the core's `shape_only` gives it; a centre group left empty starts
+  with the start panel.
+- **What a layout leaves out** (**proposed**). The zoom and the
+  histories, as every save does; the window's size and place, since
+  opening a layout should not move the window (D121); which spaces the
+  navigator has folded and which account it browses (D118); and drafts,
+  which are message content and their rooms'.
+- **Opening** (**proposed**). A layout with its rooms opens as it was
+  saved: the room being read is not carried into it, because a layout is
+  a place to come back to, and the way back is one step. A panel whose
+  account is not in the profile, or whose room the account has left,
+  drops out as on a restore (D110). An arrangement, a preset among them,
+  takes the room being read along, as before. A layout the core's loader
+  does not take as written is refused, and the window stays as it is.
+- **The previous layout** (**proposed**). Each layout opened, and each
+  reset, keeps the one it replaced as `previous` until the profile is
+  disconnected or kyubi quits, in memory alone, with the unsent drafts
+  and the member lists its panels had. Opening it is an open like
+  another, so doing it twice comes back.
+- **Names** (**proposed**). At most 40 characters, with single spaces
+  and none at the ends. Two layouts of a profile differ in more than the
+  case of their letters (each taken to lower case, to upper case and to
+  lower case again), and none has the name of a preset or `previous`.
+  Saving under a name that is taken asks before it replaces that layout.
+  A profile keeps at most 100. Which of these holds is the core's to say
+  (D15), in `kyubi_core::saved_layouts`
+  ([verification.md §116](verification.md#116-names-of-saved-layouts)).
+- **An account that leaves the profile** takes its panels out of every
+  saved layout of that profile and out of `previous` at once, by the
+  rules a restore drops them by, and its drafts there go with them; a
+  layout loses no other panel for it. One that moves to another profile
+  leaves the saved layouts once it has moved, since a move that fails
+  brings it back. Of a layout that names the account and that this build
+  cannot load, only the name is kept, since what else names the account
+  in it cannot be told.
+- **Several accounts.** Opening a layout asks each account for its rooms
+  at once. They are one profile's, whose accounts wait for each other
+  only where the user turned the delays on (D134), and a start restores
+  its rooms the same way.
+- **Where it is reached** (D25, D200). `space w o` and
+  `secondary-shift-o` list the layouts, and `space w s` saves one, as
+  `secondary-s` does in the list: `secondary-shift-s`, which D50 meant
+  for it, is the profile switcher's. A tab's right-click menu and the
+  palette have both. The list has a button on each row to rename it, to
+  save over it and to delete it, each with a key.
+
+Reason: the owner's rule of D146, applied to the one other file that
+would have held room IDs. Nothing is lost with the plain file that
+anyone uses today, since nothing read it; a layout to share or to keep
+beside one's configuration can be an export of an arrangement later.

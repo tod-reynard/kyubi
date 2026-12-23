@@ -26,20 +26,20 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot,
-    BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot,
-    BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
-    DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
-    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot,
+    AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
+    AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
+    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot,
+    CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot,
+    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
+    HintSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot,
+    LinkAskSnapshot, LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1234,6 +1234,24 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             nth: v.nth,
             count: v.count,
         }),
+        acting: snap.acting.as_ref().map(|q| ActingSnapshot {
+            panel: q.panel,
+            act: q.act.to_owned(),
+            level: q.level,
+            stage: q.stage.to_owned(),
+            people: q
+                .listed
+                .iter()
+                .map(|(room, user, answer)| ActedOnSnapshot {
+                    room: format!("room:{room}"),
+                    user: format!("user:{user}"),
+                    answer: answer.map(str::to_owned),
+                })
+                .collect(),
+            going: q.going,
+            space_rooms: q.space_rooms,
+            reason_chars: q.reason_chars,
+        }),
         broadcast: snap.broadcast.as_ref().map(convert_broadcast),
     }
 }
@@ -1244,6 +1262,7 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
         flow: snap.flow.as_ref().map(|flow| BroadcastFlowSnapshot {
             stage: flow.stage.to_owned(),
             picker: flow.picker,
+            file: flow.file,
             rows: flow
                 .rows
                 .iter()
@@ -1293,6 +1312,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             tabs,
             filter,
             sort,
+            sort_own,
             rows,
             create,
             leaving,
@@ -1309,6 +1329,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 problem: c.problem.map(str::to_owned),
             }),
             sort: Some((*sort).to_owned()),
+            sort_own: *sort_own,
             rows: Some((*rows).to_owned()),
             account: account.map(|a| format!("acct:{a}")),
             rail: rail
@@ -1766,6 +1787,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     membership: m.membership.to_owned(),
                     power: m.power,
                     role: m.role.to_owned(),
+                    marked: m.marked,
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
@@ -1779,6 +1801,41 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 member: format!("user:{}", c.member),
                 text: shown(&c.text, clear),
             }),
+        },
+        ModelSnap::Manage {
+            account,
+            account_label,
+            room,
+            room_name,
+            state,
+            space,
+            lines,
+            selected,
+            changes,
+            saving,
+            questions,
+            problems,
+        } => PanelModel::Manage {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, clear),
+            state: (*state).to_owned(),
+            space: *space,
+            lines: lines
+                .iter()
+                .map(|l| ManageLineSnapshot {
+                    line: l.line.clone(),
+                    value: l.value.clone(),
+                    changed: l.changed,
+                    locked: l.locked,
+                })
+                .collect(),
+            selected: *selected,
+            changes: *changes,
+            saving: saving.map(str::to_owned),
+            questions: questions.iter().map(|q| (*q).to_owned()).collect(),
+            problems: *problems,
         },
         ModelSnap::Search {
             account,
@@ -2998,6 +3055,7 @@ mod reveal {
             tabs: Vec::new(),
             filter: String::new(),
             sort: "recent",
+            sort_own: false,
             rows: "preview",
             create: None,
             leaving: None,

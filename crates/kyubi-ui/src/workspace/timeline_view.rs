@@ -292,7 +292,7 @@ impl Workspace {
                 if this.refuse_read_only(panel, cx) {
                     return;
                 }
-                this.attach_paths(p, files.paths(), window, cx);
+                this.attach_paths(panel, files.paths(), window, cx);
             }))
             .child(self.render_timeline_header(panel, account, room, model, &room_name))
             .child(
@@ -346,6 +346,7 @@ impl Workspace {
                                     .children(self.render_confirms(p, model))
                                     .children(self.render_link_ask(p))
                                     .children(self.render_leaving(p, "timeline"))
+                                    .children(self.render_acting(p, "timeline", cx))
                                     .children(self.render_failed_invites(p, account, room))
                                     .children(self.render_report(p, &room_name))
                                     .children(self.render_invite(p, &room_name))

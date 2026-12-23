@@ -392,6 +392,8 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "open_tab",
                 "open_right",
                 "open_below",
+                "members",
+                "manage",
                 "search",
                 "info",
                 "mute",
@@ -450,7 +452,7 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(10), "wraps");
+    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(12), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");
@@ -542,8 +544,12 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "split_right",
             "split_down",
             "zoom",
+            "save_layout",
+            "layouts",
             "to_right",
             "to_bottom",
+            "members",
+            "manage",
             "leave"
         ]
     );
@@ -560,10 +566,14 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "search",
             "info",
             "close",
+            "save_layout",
+            "layouts",
             "to_centre",
             "to_right",
             "toggle",
             "auto_hide",
+            "members",
+            "manage",
             "leave"
         ]
     );

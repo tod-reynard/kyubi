@@ -219,7 +219,7 @@ impl Workspace {
         };
         // The filter ranks the rows itself, over the recent order (D175).
         let order = if query.is_empty() {
-            nav_style::room_order(model.navigator.sort)
+            nav_style::room_order(self.nav_style().sort)
         } else {
             RoomOrder::Recent
         };
@@ -735,6 +735,7 @@ impl Workspace {
             | PanelKind::ThreadList(account, room)
             | PanelKind::Event(account, room, _)
             | PanelKind::Members(account, room)
+            | PanelKind::Manage(account, room)
             | PanelKind::Settings(SettingsOf::Room(account, room))
             | PanelKind::Search(account, Some(room))
             | PanelKind::RoomInfo(account, room)

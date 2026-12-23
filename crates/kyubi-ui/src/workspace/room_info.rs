@@ -415,6 +415,13 @@ impl Workspace {
                 "Members",
                 Box::new(super::members::actions::OpenMembers),
             ))
+            .child(self.info_button(
+                p,
+                "manage",
+                Icon::Pencil,
+                "Manage room",
+                Box::new(super::manage::actions::Open),
+            ))
             // An invitation has no settings of its own yet (D146).
             .children((!self.not_joined_yet(account, room)).then(|| {
                 self.info_button(

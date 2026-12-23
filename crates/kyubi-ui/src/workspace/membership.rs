@@ -170,6 +170,11 @@ impl MembershipUi {
         self.leaving.as_ref().filter(|q| q.panel == panel)
     }
 
+    /// Forgets the leave question, whose panel is gone with its workspace.
+    pub(super) fn forget_question(&mut self) {
+        self.leaving = None;
+    }
+
     /// Forgets the removed account `account`.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.invitations.retain(|(a, _), _| *a != account);
@@ -637,6 +642,7 @@ impl Workspace {
                     | PanelKind::ThreadList(a, r)
                     | PanelKind::Event(a, r, _)
                     | PanelKind::Members(a, r)
+                    | PanelKind::Manage(a, r)
                     | PanelKind::Source(a, r, _)
                     if a == account && r == room
                 )

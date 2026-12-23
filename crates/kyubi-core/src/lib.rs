@@ -36,7 +36,8 @@
 //! events a pin or an unpin sends ([`pins`]).
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
-//! ([`room_tree`]), and the order the user sorts them in ([`room_order`]).
+//! ([`room_tree`]), the order the user sorts them in ([`room_order`]), and
+//! the order a space keeps of its own ([`space_order`]).
 //! For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
@@ -73,14 +74,18 @@
 //! to, has joined or has asked to join: what it may do about it, which way it
 //! is left, and what leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
-//! paste asks first ([`wrong_account`]). For the profiles: which one launch
-//! activates, which are active, shown and stopping, and the delays that keep
-//! them apart ([`profiles`]). For the quick switcher and the new-tab panel:
-//! which places a query lists, and in which order ([`switcher`]). For editing
-//! and deleting messages: which message may be edited, from which text, what
-//! becomes of the draft it puts aside, and what may be deleted; what holds back
-//! a room's sends; and what of a message is forwarded, and what becomes of it
-//! in the room it is forwarded to ([`message_edit`]).
+//! paste asks first ([`wrong_account`]). For administrators and moderators:
+//! what an account may do to a person in a room or to the room itself, which
+//! steps ask first, and what a server access list lets in ([`moderation`]). For
+//! the profiles: which one launch activates, which are active, shown and
+//! stopping, and the delays that keep them apart ([`profiles`]). For the quick
+//! switcher and the new-tab panel: which places a query lists, and in which
+//! order ([`switcher`]). For a profile's saved layouts: whether one may be
+//! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! For editing and deleting messages: which message may be edited, from which
+//! text, what becomes of the draft it puts aside, and what may be deleted; what
+//! holds back a room's sends; and what of a message is forwarded, and what
+//! becomes of it in the room it is forwarded to ([`message_edit`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -176,6 +181,8 @@ pub mod message_edit;
 
 pub mod membership;
 
+pub mod moderation;
+
 pub mod navigator;
 
 pub mod network;
@@ -210,6 +217,8 @@ pub mod room_order;
 
 pub mod room_tree;
 
+pub mod saved_layouts;
+
 pub mod send;
 
 pub mod send_queue;
@@ -219,6 +228,8 @@ pub mod settings_search;
 pub mod settle;
 
 pub mod space;
+
+pub mod space_order;
 
 pub mod status_bar;
 

@@ -196,7 +196,7 @@ impl Workspace {
             return self.say(why, cx);
         }
         self.status = None;
-        self.open_palette_with(None, crate::palette::Listing::Forward, window, cx);
+        self.open_palette_with(crate::palette::Listing::Forward, window, cx);
         self.forwards.picked = Some(found);
     }
 
@@ -281,7 +281,7 @@ impl Workspace {
                 // The task this runs in: it is over when this returns.
                 let _done = this.forwards.waiting.take();
                 this.status = None;
-                if !this.still_shows(at) {
+                if !this.still_at(at) {
                     let text = "The message was not forwarded: its room is no longer open";
                     return this.say(StatusLine::failed(text), cx);
                 }
@@ -320,7 +320,7 @@ impl Workspace {
     }
 
     /// Whether the panel of `at` still shows the same.
-    fn still_shows(&self, at: MessagePanel) -> bool {
+    fn still_at(&self, at: MessagePanel) -> bool {
         let panel = self.panel_numbered(at.panel);
         panel.and_then(|panel| self.message_panel(panel)) == Some(at)
     }
@@ -465,7 +465,7 @@ impl Workspace {
             Ok(Err(why)) => return self.say(failed(&why), cx),
             Err(_stopped) => return self.say(failed(&"the account has stopped"), cx),
         };
-        if !self.still_shows(to) {
+        if !self.still_at(to) {
             return self.say(failed(&"its room is no longer open"), cx);
         }
         if self.only_reads(to, cx) {

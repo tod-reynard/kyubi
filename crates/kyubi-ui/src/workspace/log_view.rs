@@ -526,6 +526,14 @@ pub(super) struct LogUi {
     ticks: u32,
 }
 
+impl LogUi {
+    /// Forgets every panel's state, for a newly loaded workspace whose panel
+    /// numbers mean other panels (`layouts.rs`).
+    pub(super) fn forget_panels(&mut self) {
+        self.panels.clear();
+    }
+}
+
 /// The ring, if one is installed.
 fn log_ring(cx: &gpui::App) -> Option<LogRing> {
     cx.try_global::<LogRingGlobal>().map(|g| g.0.clone())

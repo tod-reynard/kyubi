@@ -10,6 +10,7 @@
 //! neutral label (D92, D96).
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
     Action, AnyElement, Context, Focusable as _, FontWeight, Role, SharedString, Toggled, Window,
@@ -20,14 +21,16 @@ use kyubi_core::broadcast::Checks;
 use kyubi_core::navigator::Step;
 
 use super::Workspace;
-use super::broadcast::{BroadcastStep, Flow, actions, rooms_text};
+use super::broadcast::{BroadcastStep, Flow, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::identity::Element;
 use super::key_tip::Words;
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
 use crate::assets::{Icon, MONO, icon};
+use crate::device_px::preview_size;
 use crate::live_region::{self, LiveRegion};
+use crate::picture::{Cut, pictured_later};
 use crate::scroll::scroll_bar;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
 
@@ -37,19 +40,59 @@ const ROW: f32 = 28.;
 const IN_VIEW: f32 = 13.5;
 /// How far each step of the tree is moved in.
 const INDENT: f32 = 16.;
+/// The longest side the question draws a picture at.
+const FILE_PICTURE: f32 = 56.;
 /// How many rooms the status line names of those not reached.
 const NAMED: usize = 2;
 
 /// What sending through several accounts tells whom.
-const LINKS: &str = "These accounts will post the same text at the same time. Anyone who reads \
-     rooms of more than one of them can tell they belong to one person, and so can their \
-     homeservers, from the text in unencrypted rooms and from the timing and size of the \
-     messages in encrypted ones.";
+fn links(flow: &Flow) -> String {
+    let what = sent(flow);
+    format!(
+        "These accounts will post the same {what} at the same time. Anyone who reads rooms of \
+         more than one of them can tell they belong to one person, and so can their homeservers, \
+         from the {what} in unencrypted rooms and from the timing and size of the messages in \
+         encrypted ones."
+    )
+}
 
-/// The shorter form of [`LINKS`] in the picker, which the question repeats
+/// The shorter form of [`links`] in the picker, which the question repeats
 /// in full.
-const LINKS_SHORT: &str = "Sending the same text through several accounts at once shows that they \
-     belong to one person.";
+fn links_short(flow: &Flow) -> String {
+    format!(
+        "Sending the same {} through several accounts at once shows that they belong to one \
+         person.",
+        sent(flow)
+    )
+}
+
+/// What a broadcast sends, in a word.
+fn sent(flow: &Flow) -> &'static str {
+    if flow.file().is_some() {
+        "file"
+    } else {
+        "text"
+    }
+}
+
+/// What the file still tells every room it goes to, if anything was found in
+/// it.
+fn holds(flow: &Flow) -> Option<String> {
+    let mut named = flow.file()?.holds.clone();
+    named.sort_unstable();
+    named.dedup();
+    (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
+}
+
+/// What is sent, in one line: the message, or the file and its caption.
+fn what_goes(flow: &Flow) -> String {
+    let text = first_line(flow.message());
+    match flow.file() {
+        None => text,
+        Some(file) if text.is_empty() => file.name.clone(),
+        Some(file) => format!("{}: {text}", file.name),
+    }
+}
 
 impl Workspace {
     /// What the open broadcast draws over the window: its picker or its
@@ -198,7 +241,7 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .text_color(t.text_muted)
-                        .child(crate::emoji::text(first_line(flow.message()))),
+                        .child(crate::emoji::text(what_goes(flow))),
                 ),
         )
         .child(
@@ -446,8 +489,9 @@ impl Workspace {
                 true,
             ));
         }
+        notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
-            notes.push((LINKS_SHORT.to_owned(), true));
+            notes.push((links_short(flow), true));
         }
         let keys = flow.filter.read(cx).focus_handle(cx);
         let total: usize = shares.iter().map(|(_, n)| n).sum();
@@ -601,8 +645,9 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
-            notes.push((LINKS.to_owned(), true));
+            notes.push((links(flow), true));
         }
         if flow.left_out() > 0 {
             notes.push((
@@ -620,6 +665,7 @@ impl Workspace {
             ));
         }
         let keys = flow.asking.clone();
+        let message = flow.message().trim();
         self.broadcast_frame("broadcast_confirm", "Send to these rooms?", window)
             .key_context("BroadcastConfirm")
             .track_focus(&flow.asking)
@@ -644,9 +690,29 @@ impl Workspace {
                     .py(scaled(6.))
                     .rounded(RADIUS_CONTROL)
                     .bg(t.surface)
-                    .line_clamp(3)
-                    .text_ellipsis()
-                    .child(crate::emoji::text(flow.message().trim().to_owned())),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scaled(12.))
+                    .children(flow.file().and_then(file_picture))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .children(flow.file().map(|file| {
+                                div()
+                                    .child(crate::emoji::text(file.name.clone()))
+                                    .child(div().text_color(t.text_muted).child(file.is.clone()))
+                            }))
+                            .children((!message.is_empty()).then(|| {
+                                div()
+                                    .line_clamp(3)
+                                    .text_ellipsis()
+                                    .child(crate::emoji::text(message.to_owned()))
+                            })),
+                    ),
             )
             .child(
                 div()
@@ -831,6 +897,23 @@ fn spoken_row(flow: &Flow) -> Option<LiveRegion> {
 /// How often a row at `depth` is moved in.
 fn depth(depth: usize) -> f32 {
     u16::try_from(depth).map_or(0., f32::from)
+}
+
+/// The small picture of the file that goes out, if there is one.
+fn file_picture(file: &SeveralFile) -> Option<AnyElement> {
+    let picture = Rc::clone(file.picture.as_ref()?);
+    let (width, height) = preview_size(None, Some(picture.dimensions()), FILE_PICTURE);
+    Some(
+        div()
+            .id("broadcast-file-picture")
+            .role(Role::Image)
+            .aria_label("The picture as it is sent")
+            .flex_none()
+            .w(scaled(width))
+            .h(scaled(height))
+            .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+            .into_any_element(),
+    )
 }
 
 /// The rooms the question would send to through the account at `account`, by

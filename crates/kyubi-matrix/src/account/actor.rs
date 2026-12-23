@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use kyubi_core::attachment::Unstrippable;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::notify::SharedEvent;
@@ -60,6 +61,7 @@ use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, Prepa
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
+    file_wait,
 };
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
@@ -78,6 +80,7 @@ use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
+use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -93,7 +96,7 @@ use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
-    RoomSettingsLookups, SealedRooms, read_inputs,
+    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs,
 };
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
@@ -108,7 +111,8 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{
-    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, Threads, next_generic,
+    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads,
+    next_generic,
 };
 use super::tor_service::AccountTor;
 use super::typing::Typists;
@@ -127,6 +131,7 @@ mod resend;
 mod restart;
 mod session;
 mod space_lists;
+mod space_settings;
 mod state;
 pub(super) mod sync;
 
@@ -540,6 +545,14 @@ pub enum Command {
     },
     /// Resolve every watched room's settings again: the settings changed.
     RefreshRoomSettings,
+    /// Report what a setting is in every space the account has joined, as
+    /// [`AccountEvent::SpaceSettings`], now and whenever it may have changed
+    /// (D450). Read from local state only: watching sends nothing. An
+    /// account started without a lookup route reports none.
+    WatchSpaceSetting {
+        /// The setting.
+        key: String,
+    },
     /// Stop watching a room's facts.
     UnwatchRoomFacts {
         /// The room.
@@ -696,6 +709,9 @@ pub enum Command {
     /// follow a room's member list, read it again, stop, or find a
     /// member's direct room.
     Members(MembersCommand),
+    /// Act on people in rooms, or read or change what a room is set to
+    /// (D470 to D473, `super::moderation`).
+    Moderation(ModerationCommand),
     /// Follow what a room is, for the room info view, or stop
     /// (`super::room_info`, D362).
     RoomInfo(RoomInfoCommand),
@@ -1005,6 +1021,15 @@ pub enum AccountEvent {
         /// hold.
         in_thread: RoomSettingValues,
     },
+    /// What the setting of [`Command::WatchSpaceSetting`] is in each space
+    /// the account has joined; a space not named here is no longer one. After
+    /// a change of a space's settings it comes before the change's answer.
+    SpaceSettings {
+        /// The setting.
+        key: String,
+        /// Each space, with its own value and the one that applies.
+        values: Vec<(RoomKey, SpaceSetting)>,
+    },
     /// An open space browser's hierarchy changed.
     Hierarchy {
         /// The browser.
@@ -1041,6 +1066,8 @@ pub enum AccountEvent {
     Pins(PinEvent),
     /// A followed room's member list was read (`super::members`).
     Members(MembersEvent),
+    /// What a followed room is set to was read (`super::moderation`).
+    Moderation(ModerationEvent),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
     /// A search's results changed (`super::search`).
@@ -1868,6 +1895,13 @@ pub async fn start_prepared(
         acct,
         options.room_settings.clone(),
     );
+    let moderation = Moderation::new(
+        client.clone(),
+        keys.clone(),
+        read_only.clone(),
+        events.clone(),
+        busy.clone(),
+    );
     let avatars = Avatars::new(
         client.clone(),
         acct,
@@ -1929,6 +1963,7 @@ pub async fn start_prepared(
             spaces,
             pins,
             members,
+            moderation,
             room_infos,
             searches,
             focused,
@@ -2028,6 +2063,7 @@ struct Actor {
     pins: Pins,
     /// The followed member lists.
     members: Members,
+    moderation: Moderation,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The open searches.
@@ -2599,6 +2635,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(result);
             }
             Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
+            Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
                 actor.start_services(module, &services);
@@ -2837,6 +2874,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.focused.paginate(focus, done, actor.busy.raise());
             }
             Command::Members(command) => actor.members.command(command),
+            Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
@@ -2997,13 +3035,14 @@ async fn serve(mut actor: Actor) {
     actor.polls.stop();
     actor.pins.stop();
     actor.members.stop();
+    actor.moderation.stop();
     actor.room_infos.stop().await;
     actor.searches.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
     actor.downloads.stop().await;
-    actor.gate.stop_all();
+    actor.gate.stop_all().await;
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted
@@ -3196,6 +3235,9 @@ impl Actor {
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
         self.gate.refresh_room_settings();
+        if room.is_space() {
+            self.gate.report_spaces().await;
+        }
         Ok(())
     }
 
@@ -3622,7 +3664,7 @@ impl Actor {
         let sent = match target {
             (Some(room), Some(user)) if share => room.invite_user_by_id(&user).await.is_ok(),
             (Some(room), Some(user)) => {
-                crate::room::invite_without_history(&self.client, &room, &user)
+                crate::room::invite_without_history(&self.client, &room, &user, None)
                     .await
                     .is_ok()
             }
@@ -4117,16 +4159,20 @@ impl Actor {
                     room,
                     thread,
                     body,
+                    file,
                     again,
                     done,
                 } = send;
+                let wait = file
+                    .as_ref()
+                    .map_or(SEND_WAIT, |file| file_wait(file.item.item().len()));
                 match self
-                    .queue_broadcast(send_as, room, thread, &body, again)
+                    .queue_broadcast(send_as, room, thread, &body, file, again)
                     .await
                 {
                     Ok(queued) => self.tasks.push(tokio::spawn(
                         async move {
-                            let _answered = done.send(queued.outcome(SEND_WAIT).await);
+                            let _answered = done.send(queued.outcome(wait).await);
                             drop(busy);
                         }
                         .in_current_span(),
@@ -4149,6 +4195,7 @@ impl Actor {
         room: RoomKey,
         thread: Option<ThreadKey>,
         body: &str,
+        file: Option<attachments::ReviewedFile>,
         again: bool,
     ) -> Result<Queued, BroadcastError> {
         let relation = thread.map(|_| Target {
@@ -4161,6 +4208,10 @@ impl Actor {
             .check(&self.client, &self.keys, send_as, room, target, relation)
             .await?;
         let room = self.permitted_room(&permit)?;
+        if let Some(file) = file {
+            let queued = self.queue_broadcast_file(permit, room, thread, body, file, again);
+            return Box::pin(queued).await;
+        }
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
@@ -4176,6 +4227,46 @@ impl Actor {
         let handle = self
             .threads
             .queue_reply(permit, thread, message, false, main)
+            .await?;
+        Ok(ready.queued(handle))
+    }
+
+    /// The same for a file the user reviewed, with `caption`, once `send` is
+    /// there: the target's own settings say whether it may go as it is.
+    async fn queue_broadcast_file(
+        &self,
+        send: SendPermit,
+        room: RoomKey,
+        thread: Option<ThreadKey>,
+        caption: &str,
+        file: attachments::ReviewedFile,
+        again: bool,
+    ) -> Result<Queued, BroadcastError> {
+        let sdk_room = self
+            .known_room(room)
+            .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
+        let target = LookupFor::of(thread.as_ref());
+        let unstrippable = self.unstrippable(room, target).await?;
+        let permit = file.item.permit(
+            self.send_checks.acct(),
+            room,
+            Some(caption).filter(|text| !text.is_empty()),
+            file.keep_name,
+            &file.confirmed,
+            unstrippable,
+        )?;
+        let Some(thread) = thread else {
+            return broadcasts::queue_file(send, &sdk_room, permit, file.item.item(), again).await;
+        };
+        let ready = Ready::of(&sdk_room, again).await?;
+        let main = self
+            .timelines
+            .get(&room)
+            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let message = ThreadMessage::File(permit, file.item);
+        let handle = self
+            .threads
+            .queue_reply(send, thread, message, false, main)
             .await?;
         Ok(ready.queued(handle))
     }
@@ -4199,6 +4290,7 @@ impl Actor {
             self.send_checks.lookups(),
             self.send_checks.acct(),
             room,
+            LookupFor::Room,
         )
         .await;
         let ready = match (resolved, self.gate.policy()) {
@@ -4243,20 +4335,34 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = attachments::room_attachments(
+        let policy = self.unstrippable(room, LookupFor::Room).await?;
+        let (attachment_permit, item) =
+            self.items
+                .permit(self.send_checks.acct(), room, send, policy)?;
+        let sdk_room = open.timeline.room();
+        attachments::upload(sdk_room, None, permit, attachment_permit, item.item())
+            .await
+            .map(|_handle| ())
+    }
+
+    /// `privacy.attachments.unstrippable` as it holds now for `room`, or for
+    /// a thread of it.
+    async fn unstrippable(
+        &self,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Result<Unstrippable, SendError> {
+        attachments::room_attachments(
             &self.client,
             &self.keys,
             self.send_checks.lookups(),
             self.send_checks.acct(),
             room,
+            target,
         )
         .await
-        .ok_or(SendError::UnstrippableUnread)?
-        .unstrippable;
-        let (attachment_permit, item) =
-            self.items
-                .permit(self.send_checks.acct(), room, send, policy)?;
-        attachments::upload(&open.timeline, permit, attachment_permit, item).await
+        .map(|settings| settings.unstrippable)
+        .ok_or(SendError::UnstrippableUnread)
     }
 
     /// Whether `action` on `item` asks the user first: the core's

@@ -337,8 +337,12 @@ pub mod navigator {
             ShowOutside,
             /// List the navigator's rooms in the next order: by latest
             /// activity, by name, then as each space orders them. The
-            /// choice is a setting, `navigator.sort` (D175).
+            /// choice is a setting, `navigator.sort` (D175); on a space's
+            /// tab it is that space's own (D450).
             NextSort,
+            /// List the shown space's rooms in the account's usual order
+            /// again: take away the order the space has of its own (D450).
+            UseUsualOrder,
             /// Show each room's latest message under its name in the
             /// navigator, with a larger picture, or go back to one line for
             /// each room. The choice is a setting, `navigator.rows` (D175).
@@ -361,7 +365,8 @@ pub mod navigator {
         pub space: usize,
     }
 
-    /// List the navigator's rooms in the order named (D175).
+    /// List the navigator's rooms in the order named (D175): on a space's
+    /// tab those of that space alone (D450).
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct SetSort {
@@ -514,6 +519,10 @@ pub struct AccountModel {
     /// The order and the rows its navigator lists its rooms in, as the
     /// settings gave them last (D175).
     pub navigator: kyubi_settings::groups::Navigator,
+    /// The order each of the account's spaces has of its own, as the account
+    /// reports it and as it is being changed (D450). One is kept for a space
+    /// that is gone, since a change to it may still be answered.
+    pub space_orders: HashMap<RoomKey, kyubi_core::space_order::SpaceOrder>,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -671,6 +680,9 @@ impl AccountModel {
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::RoomSettings { .. }
+            // And the workspace the settings of the spaces
+            // (`workspace/nav_style.rs`).
+            | AccountEvent::SpaceSettings { .. }
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }
@@ -680,6 +692,8 @@ impl AccountModel {
             | AccountEvent::Pins(_)
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
+            // And what a room is set to to the Manage views that show it.
+            | AccountEvent::Moderation(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)

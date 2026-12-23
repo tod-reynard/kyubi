@@ -611,6 +611,7 @@ impl Workspace {
             | PanelKind::ThreadList(account, _)
             | PanelKind::Event(account, ..)
             | PanelKind::Members(account, _)
+            | PanelKind::Manage(account, _)
             | PanelKind::Search(account, _)
             | PanelKind::RoomInfo(account, _)
             | PanelKind::Source(account, ..)

@@ -393,7 +393,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       CI's test job is their first run.
 
       Built 2026-12-12 (M6 4B): `secondary-shift-o` runs
-      `workspace::OpenLayout` (named layouts, below), and the palette's
+      `workspace::OpenLayout` (*Done*, "Named layouts"), and the palette's
       preset entries (below) reach `ToggleDock`, `ToggleDockAutoHide`,
       `MoveToRegion`, `MoveGroupToRegion` and
       `navigator::BrowseAccount` in `standard`; `preset_tests` checks
@@ -401,8 +401,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `keymap::tests` the new chord. Compiled under `just check`; CI's
       test job is their first run.
 
-      Left: `secondary-shift-s` has no action to bind (saving a named
-      layout, below, waits on a core function); module fragments are bound
+      Left: module fragments are bound
       whatever the preset, `space` and bare keys included
       ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
       sequences stay in both presets
@@ -413,61 +412,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       with no bare-key or `space` binding, and a test shows each listed
       chord dispatching its action and the palette reaching the rest.
 
-- [ ] Named layouts: open a preset or named layout, save the workspace
-      as one, and reset to `classic`
+- [ ] Saved layouts, what D480 leaves
       ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)).
-      No action exists for them (2026-12-07), so the vim-like preset
-      binds no `space w o`, `space w s` or `space w r`, and the
-      `standard` preset's `secondary-shift-o` and `secondary-shift-s`
-      (D50) wait on them. Done when the three actions exist, each bound
-      in both presets as the tables give it, with a test that runs each.
+      Saving, opening, renaming, replacing and deleting them is built
+      (*Done*, "Named layouts"). Four things are left, each its own
+      piece of work.
 
-      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `workspace/layouts.rs`):
-      `classic` and `two chats` are `LayoutDesc` values that the core's
-      loader reads, and a new window is `Layout::from_nested` of
-      `classic` (as built since D38: the navigator alone in the left
-      dock). `workspace::OpenLayout { name }` applies a preset through
-      `Layout::apply_layout`, and without a name opens the palette on
-      the layouts' entries; `workspace::ResetLayout` applies `classic`.
-      Bound: `space w o` and `space w r` (vim-like), `secondary-shift-o`
-      (`standard`; `ResetLayout` is in its palette). The swap drops the
-      shell's state kept by panel number and carries the focused
-      timeline's composer and selection to its carried panel. Tests:
-      `workspace::layouts_tests` (each preset loads; a new window is
-      `classic`; `space w o` lists the layouts and "two chats" keeps
-      the room being read and its draft with no stale composer; `space
-      w r` resets; no state of a replaced panel stays; an unknown name
-      is refused) and `preset_tests` (`secondary-shift-o` from the
-      composer). Compiled under `just check`; CI's test job is their
-      first run.
+      First, the mutation pass of component 116 and of its second check
+      by someone who wrote neither
+      ([D84](docs/architecture.md#decision-records)). *Done when* the
+      ledger records it.
 
-      Left:
-      - Saving: `kyubi-core` has no function from a workspace to its
-        description (`LayoutDesc`), and building one in the shell would
-        decide what a save keeps (D8, D17); it is the verus-specifier's
-        item below. So `workspace::SaveLayout`, `space w s` and
-        `secondary-shift-s` do not exist.
-      - Named layout files: reading `<config>/layouts/<name>.*` through
-        `kyubi-settings`' adapters, the nested file form's parser (a
-        fuzz target, EX-5) and its listing beside the presets; until
-        then a name that is no preset is refused.
-      - Built 2026-12-19 for the session (D110): each window's layout
-        is saved through `describe` after every edit and at quit, and
-        restored at start; see the items "Saved window layouts" below.
-        Named layouts still wait on everything in this list.
-      - The entry "previous" (the workspace replaced, kept for the
-        session), which needs the stored workspace cleared of panels of
-        an account removed meanwhile.
-      - The drafts of panels other than a carried timeline (a carried
-        thread panel's included): opening or resetting a layout loses
-        them, since they live in their composers until drafts are stored
-        with the account.
-      - The checked loaders: `apply_layout_within` and
-        `from_nested_within` need the registry's rows, which the shell
-        does not build yet ("The owner's answers to Q145 and Q195 in the
-        core and the shell", below); calling them would also make
-        [Q267](docs/open-questions.md#for-the-user)'s refuse-whole
-        reading behaviour.
+      Second, drafts that outlive the previous layout: a second layout
+      opened loses the unsent drafts of the first, since they live in
+      their composers until drafts are stored with the account. *Done
+      when* a draft is there again after two other layouts were open.
+
+      Third, an arrangement as a plain file, to share or to keep beside
+      one's configuration. It names no room, but its navigation panels
+      name `acct-id`s, which an export has to leave out. *Done when* one
+      is exported from one profile and opened in another.
+
+      Fourth, late answers in the workspace walk (B433, B434): sends,
+      links, direct chats and room names. *Done when* its actor holds
+      such answers over other steps, and it judges that a waiting send
+      or question is in a panel of the account and room it came from.
 
 - [ ] A workspace as its description, for saving (a spec for the
       verus-specifier; D8, D15, D17, D71, D77). Saving a named layout
@@ -566,7 +535,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       answered Q307 and replaced these readings (a save keeps every
       preview as a preview); what follows is kept as it was written.
 
-      Open for the shell: `kyubi-ui`'s session save and
+      Open for the shell (both done: the session on 2026-12-19,
+      `workspace::SaveLayout` on 2026-12-23): `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for
       the shape-only form), write the tables as the nested file form and
       keep the file they have on `Exhausted`. What a call would build
@@ -771,8 +741,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the place where reading stopped in a thread panel, and the line
     above the first unread message
     ([Q470](docs/open-questions.md#for-the-user));
-  - changing a room's name, topic and avatar from room info, where the
-    account may.
+  - changing a room's avatar, where the account may. Its name and topic
+    are in the Manage view (D471), which room info has a button to.
 
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
@@ -1802,6 +1772,56 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-22). Done when the tests exist, fail on the frozen spec's
       stubs and pass on the proved bodies.
 
+- [ ] The tests of moderation (MO-1 to MO-23;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D470 to D473](docs/architecture.md#decision-records) and the
+      authorization rules of room version 12 without reading the
+      specification functions of `moderation`. In `kyubi-matrix`: each
+      act by an account in the room or not, at a level below, at and
+      above what is asked and as a creator, on itself and on a person of
+      each membership and of none, below, at and above it, with and
+      without an entry of their own, against ruma-events'
+      `RoomPowerLevels::user_can_do_to_user` and the memberships the
+      rules name, as a `match` with no wildcard arm; the reason given
+      when several hold; which acts ask, with every mix of a pattern,
+      many, `--yes` and an agreement, and with agreements given for
+      another room, person, act or membership; each setting and its
+      warning; changed levels, `users_default` absent, added, taken out
+      and changed among them, against the rules, the permissions
+      everyone newly gets and the fall of the account's own level, with
+      agreements that name all, some and none of them, and one for
+      another room, as for the servers shut out; `admits` against ruma's
+      `RoomServerAclEventContent::is_allowed` over random lists and
+      names, and in bounded time for an entry of a thousand `*` on the
+      longest name; `entry_fault` against the names ruma's `ServerName`
+      accepts; an edited list against the design's words; and the actor
+      against the mock homeserver, where a list that shuts the account's
+      own server out, a refused act and an act that waits for the user
+      send nothing. Done when the tests exist, fail on the frozen spec's
+      stubs and pass on the proved bodies.
+
+- [ ] What the Manage view does not set yet
+      ([D471](docs/architecture.md#decision-records)): a room's picture
+      (its bytes go through the attachment pipeline first, D290), its
+      addresses, an upgrade to a newer room version, and the policy
+      lists and policy servers (MSC2313, MSC4284) many rooms moderate
+      with. Each is another client's work today. Outcome: each is a line
+      or a section of the view, through `kyubi_core::moderation` where
+      it can lock somebody out. Done when each is built with its tests
+      and checked live against the local homeserver.
+
+- [ ] A member list that misses a burst of others' changes (B410,
+      [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room
+      that no timeline shows one event at a time, so of several members
+      removed at once by somebody else an open list may keep some until
+      `members::Refresh`. Outcome: the rooms of open member lists are
+      subscribed to like those of open timelines, or a skipped stretch
+      marks the members as missing, without a `/members` request for
+      every message of a busy room. Done when an end-to-end test in
+      which a peer removes four members at once sees the list without
+      them.
+
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
       sender's server name is drawn over the time. Outcome: the time
@@ -1940,7 +1960,13 @@ What M6 built is under Done. What is left of the rules in
       than it), and `session_plan::window_seen`, which keeps the earlier
       geometry while the window is minimized or does not track its
       geometry. Move both into `kyubi-core` under `verus!` with
-      `ensures` stating what the harnesses check.
+      `ensures` stating what the harnesses check. D480 added more in
+      `saved_layouts.rs` and `session_file.rs`: what is left of a layout
+      when an account goes (`SavedLayouts::drop_accounts`), whether the
+      kept layouts may change while saving is off (`may_change`), which
+      layout a row's name and place mean (`layout_at`), and in
+      `layouts.rs` which of two drafts of one room a panel keeps
+      (`TimelineState::carry`).
 
 - [ ] Saved window layouts: a core edit that drops panels by LT-50's
       rules from a live workspace without recording them. A room its
@@ -10445,13 +10471,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       account removed while no window of its profile is open stays named
       (acct-id, room IDs) in that entry until that profile's window
       saves. *Intended outcome:* an account's removal drops its panels
-      and navigator entry from every entry of `session/windows.enc`.
-      *Done when:* a test removes an account of profile B from a
-      profile-A window and finds no B entry naming it. The D118 review
-      (2026-12-20) found the same in the set-aside copies: any set-aside
-      copies the whole file into `windows.enc.rejected-N`, other
-      profiles' stale entries included, against `session_plan.rs`'s
-      reason for not setting aside a removed account's panels.
+      and navigator entry from every entry of `session/windows.enc`, the
+      layouts kept there under a name (D480) among them. *Done when:* a
+      test removes an account of profile B from a profile-A window and
+      finds no B entry naming it. The D118 review (2026-12-20) found the
+      same in the set-aside copies: any set-aside copies the whole file
+      into `windows.enc.rejected-N`, other profiles' stale entries
+      included, against `session_plan.rs`'s reason for not setting aside
+      a removed account's panels.
 
 - [ ] What the log viewer left open
       ([plan](docs/plans/log-viewer.md#work),
@@ -10488,25 +10515,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] A file in a message to several rooms
-      ([plan](docs/plans/multi-room-send.md),
-      [D132](docs/architecture.md#decision-records),
-      [Q410](docs/open-questions.md#for-the-user)).
-      *Built (2026-12-22):* `/broadcast`, the picker, the question and
-      the run for text
-      ([D230, D231](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
-      *Problem:* the answer to Q410 lets a broadcast carry a file, and
-      it carries none. *Intended outcome:* the file goes through
-      `kyubi-media` and the review once, before the picker opens; each
-      room then gets its own upload through its account's client, under
-      its own `AttachmentPermit`, with a fresh key where the room is
-      encrypted, and the draft as its caption. *Done when:* a
-      `kyubi-ctl` script with two fixture accounts sends a file to rooms
-      of both and finds it in each peer's room, the question shown
-      first.
+- [ ] End an upload under way when its account is stopped
+      ([D322](docs/architecture.md#decision-records), B184 in
+      [bug-ledger.md](docs/bug-ledger.md)). *Problem:* the account actor
+      switches matrix-sdk's send queue off when it stops, which ends no
+      request that is being sent, so a large file goes on over a direct
+      route after "Require Tor" was turned on. Found by reading
+      matrix-sdk 0.20.1 on 2026-12-23, not reproduced.
+      *Intended outcome:* the connection ends in the same turn, and the
+      queue keeps the file for the next start. *Done when:* a test
+      against a server that takes its time with an upload stops the
+      account and sees the connection close.
 
 ## Done
+
+- [x] The test of a space's own room order (SO-1 to SO-8,
+      [verification.md](docs/verification.md#property-tests-in-the-shell)).
+      Done 2026-12-22 by the shell's author, for neither Verus role
+      (D77): `kyubi-ui`'s `tests/core/space_order.rs` has the eight
+      cases of `change_place`, the runs D450 puts in words, and random
+      runs of presses, answers and reports against a model of an
+      account. Its three tests fail on the frozen spec's stubs and pass
+      on the proved bodies.
 
 - [x] Hear of every message of a burst. *Problem:* in a room that no
       panel shows, only the newest of several messages that arrive
@@ -10641,6 +10671,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       tab out of sight draws attention beyond the notice and the
       navigator's banner stays open in Q251 (5).
 
+- [x] A file in a message to several rooms
+      ([D132, D232](docs/architecture.md#decision-records),
+      [Q410](docs/open-questions.md#for-the-user)). Done 2026-12-23:
+      *Send to several rooms…* in the attachment dialog opens the picker
+      with the reviewed file and its caption; each room gets its own
+      upload through its account's client, under its own
+      `AttachmentPermit` and that room's settings
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
+      Tested in `kyubi-matrix`'s `actor_timelines` (a room and a thread,
+      and a room that refuses) and `broadcast` (a failed upload leaves
+      nothing), in `workspace::view_tests::broadcast` with two accounts,
+      and against a homeserver in `kyubi-e2e`'s `gui` test, which sends
+      a picture to rooms of two fixture accounts after the question and
+      finds it in both as a peer.
+
 - [x] The form for a new account asks how it connects, and logs in
       through the browser
       ([D310, D311](docs/architecture.md#decision-records)). Done
@@ -10711,6 +10756,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for LT-36 the calls with nothing to do, after which `redo` is as
       it was. They run in CI's test job. Their author had read the
       specification, which D77 would rather not; the ledger says so.
+
+- [x] Named layouts: open a preset or a saved layout, save the workspace
+      as one, and reset to `classic`
+      ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts),
+      [D480](docs/architecture.md#decision-records)). Presets and the
+      reset were built 2026-12-12, the rest done 2026-12-23. A profile
+      keeps up to 100 layouts under a name, sealed in its entry of
+      `session/windows.enc`, each with its rooms or as the arrangement
+      alone; a list of them (`workspace/layout_list.rs`) opens, saves,
+      renames, replaces and deletes by key and by mouse; the workspace
+      the last one replaced comes back as "previous", drafts and member
+      lists with it; an account that leaves the profile leaves every
+      layout at once. What a name may be is component 116's (SV-1 to
+      SV-6, proved). Tested: `workspace::saved_layouts_tests` (keys
+      alone, the mouse alone, each refusal, a room that was left, an
+      account that leaves or lives in another profile, a layout from a
+      later build, the file round trip), `saved_layout_name_tests` (the
+      second check of component 116), `layout_swap_tests` (what waits
+      while another layout opens) and the `session_file` fuzz target.
 
 - [x] The property test of forwarding (ME-11 and ME-12, component 93;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

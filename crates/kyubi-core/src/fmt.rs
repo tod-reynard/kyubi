@@ -5248,6 +5248,31 @@ debug_variants!(crate::room_order::RoomOrder {
 
 debug_variants!(crate::room_order::WriteScope { Account, Profile });
 
+// A space's own order (SO-1 to SO-8). A state names no space, and a user's
+// own values are not written.
+debug_variants!(crate::space_order::OrderNotice {
+    Nothing,
+    Refused,
+    Overruled
+});
+
+impl fmt::Debug for crate::space_order::ChangePlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Space => f.write_str("Space"),
+            Self::File(scope) => f.debug_tuple("File").field(scope).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::space_order::SpaceOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceOrder").finish_non_exhaustive()
+    }
+}
+
+debug_model!(crate::space_order::SpaceOrderModel => "SpaceOrderModel");
+
 impl fmt::Debug for crate::room_order::NamedRoom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NamedRoom")
@@ -6978,5 +7003,369 @@ impl fmt::Debug for crate::switcher::Place {
             .field("mentions", &self.mentions)
             .field("unread", &self.unread)
             .finish()
+    }
+}
+
+// Moderation (MO-1 to MO-23): interned keys, power levels and answers. A
+// level says nothing of who holds it. The names of permissions hold types of
+// events, which a room may choose, so lengths and counts are printed (D30).
+impl fmt::Debug for crate::moderation::Power {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Creator => f.write_str("Creator"),
+            Self::Level(level) => f.debug_tuple("Level").field(level).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::moderation::Own {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Own")
+            .field("joined", &self.joined)
+            .field("power", &self.power)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::Person {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Person")
+            .field("own", &self.own)
+            .field("membership", &self.membership)
+            .field("power", &self.power)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::Needs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Needs")
+            .field("invite", &self.invite)
+            .field("kick", &self.kick)
+            .field("ban", &self.ban)
+            .field("power_levels", &self.power_levels)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::Act {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invite => f.write_str("Invite"),
+            Self::Remove => f.write_str("Remove"),
+            Self::Ban => f.write_str("Ban"),
+            Self::Unban => f.write_str("Unban"),
+            Self::SetLevel(level) => f.debug_tuple("SetLevel").field(level).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::moderation::Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotInRoom => f.write_str("NotInRoom"),
+            Self::Yourself => f.write_str("Yourself"),
+            Self::Creator => f.write_str("Creator"),
+            Self::Level(level) => f.debug_tuple("Level").field(level).finish(),
+            Self::Rank => f.write_str("Rank"),
+            Self::AboveOwn => f.write_str("AboveOwn"),
+            Self::NotThere => f.write_str("NotThere"),
+            Self::AlreadyIn => f.write_str("AlreadyIn"),
+            Self::IsBanned => f.write_str("IsBanned"),
+            Self::AlreadyBanned => f.write_str("AlreadyBanned"),
+            Self::NotBanned => f.write_str("NotBanned"),
+            Self::Unchanged => f.write_str("Unchanged"),
+        }
+    }
+}
+
+debug_variants!(crate::moderation::Lasting {
+    Equal,
+    OwnLevel,
+    NoUnban
+});
+
+impl fmt::Debug for crate::moderation::ActQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActQuestion")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .field("act", &self.act)
+            .field("membership", &self.membership)
+            .field("lasting", &self.lasting)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Asked")
+            .field("agreed", &self.agreed)
+            .field("many", &self.many)
+            .field("pattern", &self.pattern)
+            .field("yes", &self.yes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::ActPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActPermit")
+            .field("room", &self.room())
+            .field("user", &self.user())
+            .field("act", &self.act())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::ActStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Ask(question) => f.debug_tuple("Ask").field(question).finish(),
+            Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::moderation::History {
+    World,
+    Shared,
+    Invited,
+    Joined,
+    Other
+});
+
+impl fmt::Debug for crate::moderation::Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name => f.write_str("Name"),
+            Self::Topic => f.write_str("Topic"),
+            Self::Encrypt => f.write_str("Encrypt"),
+            Self::Join(rule) => f.debug_tuple("Join").field(rule).finish(),
+            Self::History(history) => f.debug_tuple("History").field(history).finish(),
+            Self::Listed(listed) => f.debug_tuple("Listed").field(listed).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::moderation::RoomNow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomNow")
+            .field("encrypted", &self.encrypted)
+            .field("join", &self.join)
+            .field("history", &self.history)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::EditRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotInRoom => f.write_str("NotInRoom"),
+            Self::Level(level) => f.debug_tuple("Level").field(level).finish(),
+            Self::Unchanged => f.write_str("Unchanged"),
+        }
+    }
+}
+
+debug_variants!(crate::moderation::Warning {
+    CannotUndo,
+    AnyoneJoins,
+    AnyoneReads
+});
+
+impl fmt::Debug for crate::moderation::EditPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditPermit")
+            .field("room", &self.room())
+            .field("edit", &self.edit())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::EditStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Ask(warning) => f.debug_tuple("Ask").field(warning).finish(),
+            Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::moderation::LevelEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelEdit")
+            .field("old", &self.old)
+            .field("new", &self.new)
+            .finish()
+    }
+}
+
+debug_variants!(crate::moderation::LevelRefusal {
+    HeldAbove,
+    AboveOwn
+});
+
+impl fmt::Debug for crate::moderation::Need {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Need")
+            .field("name_len", &self.name.len())
+            .field("before", &self.before)
+            .field("after", &self.after)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::LevelsAgreed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelsAgreed")
+            .field("room", &self.room)
+            .field("opens_count", &self.opens.len())
+            .field("own_falls", &self.own_falls)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::LevelsPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelsPermit")
+            .field("room", &self.room())
+            .field("default", &self.default())
+            .field("edits", self.edits())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::LevelsStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Entry(at, why) => f.debug_tuple("Entry").field(at).field(why).finish(),
+            Self::Ask(opened, own_falls) => {
+                f.debug_tuple("Ask").field(opened).field(own_falls).finish()
+            }
+            Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
+        }
+    }
+}
+
+// The entries of a server access list and a host's name are names of servers,
+// so counts and lengths are printed and never the text (D30).
+impl fmt::Debug for crate::moderation::server_acl::ServerAcl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServerAcl")
+            .field("allow_count", &self.allow.len())
+            .field("deny_count", &self.deny.len())
+            .field("ip_literals", &self.ip_literals)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::server_acl::Host {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Host")
+            .field("name_len", &self.name.len())
+            .field("ip", &self.ip)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::server_acl::AclEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AclEdit")
+            .field("allow_add_count", &self.allow_add.len())
+            .field("allow_remove_count", &self.allow_remove.len())
+            .field("deny_add_count", &self.deny_add.len())
+            .field("deny_remove_count", &self.deny_remove.len())
+            .field("ip_literals", &self.ip_literals)
+            .finish()
+    }
+}
+
+debug_variants!(crate::moderation::server_acl::EntryFault {
+    Empty,
+    Port,
+    Character
+});
+
+debug_variants!(crate::moderation::server_acl::AclHalf { Allow, Deny });
+
+impl fmt::Debug for crate::moderation::server_acl::ServersAgreed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServersAgreed")
+            .field("room", &self.room)
+            .field("names_count", &self.names.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::server_acl::AclPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AclPermit")
+            .field("room", &self.room())
+            .field("list", self.list())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::moderation::server_acl::AclStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Entry(half, at, fault) => f
+                .debug_tuple("Entry")
+                .field(half)
+                .field(at)
+                .field(fault)
+                .finish(),
+            Self::ShutsOutOwn => f.write_str("ShutsOutOwn"),
+            Self::Ask(out) => f.debug_tuple("Ask").field(out).finish(),
+            Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
+        }
+    }
+}
+
+// Saved layouts (SV-1 to SV-6): reasons and indices, never a name.
+debug_variants!(crate::saved_layouts::NameFault {
+    Empty,
+    TooLong,
+    Spaces,
+    Reserved
+});
+
+impl fmt::Debug for crate::saved_layouts::SaveStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(fault) => f.debug_tuple("Refused").field(fault).finish(),
+            Self::Full => f.write_str("Full"),
+            Self::Add => f.write_str("Add"),
+            Self::Ask(at) => f.debug_tuple("Ask").field(at).finish(),
+            Self::Replace(at) => f.debug_tuple("Replace").field(at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::saved_layouts::RenameStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gone => f.write_str("Gone"),
+            Self::Refused(fault) => f.debug_tuple("Refused").field(fault).finish(),
+            Self::Taken(at) => f.debug_tuple("Taken").field(at).finish(),
+            Self::Rename => f.write_str("Rename"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::saved_layouts::Named {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved(at) => f.debug_tuple("Reserved").field(at).finish(),
+            Self::Saved(at) => f.debug_tuple("Saved").field(at).finish(),
+            Self::Nothing => f.write_str("Nothing"),
+        }
     }
 }

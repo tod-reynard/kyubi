@@ -203,9 +203,15 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
     let item = prepared();
     let permit = permit(&r, &item, UploadDest::Room(r.room.0), None, false);
     assert_eq!(permit.name(), "file.txt");
-    upload(&r.timeline, r.send_permit().await, permit, item)
-        .await
-        .expect("queued");
+    upload(
+        r.timeline.room(),
+        None,
+        r.send_permit().await,
+        permit,
+        &item,
+    )
+    .await
+    .expect("queued");
     let sent = r.until_sent().await;
     let event = sent.first().expect("the media event was sent");
     assert_eq!(event["msgtype"], "m.file");
@@ -225,7 +231,7 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
 
 /// A photo of 3 by 2 pixels as a phone writes one: lying on its side, with
 /// what stands it up and a comment in the file.
-fn photo() -> Vec<u8> {
+pub(crate) fn photo() -> Vec<u8> {
     let image = kyubi_media::prepare(kyubi_media::ImageFormat::Png, PIXEL).expect("a PNG");
     let target = kyubi_media::EncodeTarget {
         width: 3,
@@ -283,9 +289,15 @@ async fn a_picture_goes_out_re_encoded_with_its_own_size() {
     };
     let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
         .expect("nothing is left to find");
-    upload(&r.timeline, r.send_permit().await, permit, item)
-        .await
-        .expect("queued");
+    upload(
+        r.timeline.room(),
+        None,
+        r.send_permit().await,
+        permit,
+        &item,
+    )
+    .await
+    .expect("queued");
     let sent = r.until_sent().await;
     let event = sent.first().expect("the media event was sent");
     let uploads = r.uploads().await;
@@ -368,9 +380,15 @@ async fn a_caption_is_the_body_and_a_kept_name_the_filename() {
         .await;
     let item = prepared();
     let permit = permit(&r, &item, UploadDest::Room(r.room.0), Some("Minutes"), true);
-    upload(&r.timeline, r.send_permit().await, permit, item)
-        .await
-        .expect("queued");
+    upload(
+        r.timeline.room(),
+        None,
+        r.send_permit().await,
+        permit,
+        &item,
+    )
+    .await
+    .expect("queued");
     let sent = r.until_sent().await;
     let event = sent.first().expect("the media event was sent");
     assert_eq!(event["body"], "Minutes");
@@ -385,7 +403,14 @@ async fn a_permit_for_something_else_uploads_nothing() {
     // Another item than the one uploaded.
     let other = prepared();
     let for_other = permit(&r, &other, UploadDest::Room(r.room.0), None, false);
-    let refused = upload(&r.timeline, r.send_permit().await, for_other, prepared()).await;
+    let refused = upload(
+        r.timeline.room(),
+        None,
+        r.send_permit().await,
+        for_other,
+        &prepared(),
+    )
+    .await;
     assert!(
         matches!(refused, Err(SendError::PermitMismatch)),
         "{refused:?}"
@@ -394,7 +419,14 @@ async fn a_permit_for_something_else_uploads_nothing() {
     for dest in [UploadDest::Room(r.room.0 + 1), UploadDest::ProfileAvatar] {
         let item = prepared();
         let elsewhere = permit(&r, &item, dest, None, false);
-        let refused = upload(&r.timeline, r.send_permit().await, elsewhere, item).await;
+        let refused = upload(
+            r.timeline.room(),
+            None,
+            r.send_permit().await,
+            elsewhere,
+            &item,
+        )
+        .await;
         assert!(
             matches!(refused, Err(SendError::PermitMismatch)),
             "{refused:?}"
@@ -414,7 +446,14 @@ async fn a_permit_for_something_else_uploads_nothing() {
         };
         attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse).expect("clean")
     };
-    let refused = upload(&r.timeline, r.send_permit().await, wrong_acct, item).await;
+    let refused = upload(
+        r.timeline.room(),
+        None,
+        r.send_permit().await,
+        wrong_acct,
+        &item,
+    )
+    .await;
     assert!(
         matches!(refused, Err(SendError::PermitMismatch)),
         "{refused:?}"

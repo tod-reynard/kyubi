@@ -15,7 +15,9 @@
 //! that parses to that form, the window's geometry with it (D121). A
 //! window's saved geometry is placed among two displays by kyubi-ui's
 //! `window_place`, also included: kept as saved, or moved within the main
-//! display and no larger than it.
+//! display and no larger than it. The layouts the profile keeps under a name
+//! (D480) go through the same loader, and once an account leaves, none of
+//! them names it.
 
 #![no_main]
 
@@ -24,6 +26,10 @@ use kyubi_core::layout::{
 };
 use libfuzzer_sys::fuzz_target;
 
+#[expect(
+    dead_code,
+    reason = "the workspace's own calls on saved layouts are not fuzzed here"
+)]
 #[path = "../../crates/kyubi-ui/src/workspace/session_file.rs"]
 mod session_file;
 #[path = "../../crates/kyubi-ui/src/workspace/window_place.rs"]
@@ -31,7 +37,8 @@ mod window_place;
 
 use session_file::{
     Contexts, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile, RegionName,
-    RegionsFile, RoleFile, TabsFile, VisibilityFile, WindowFile, Windows, WindowsFile,
+    RegionsFile, RoleFile, SavedLayouts, TabsFile, VisibilityFile, WindowFile, Windows,
+    WindowsFile,
 };
 
 /// Three views: the start panel, a navigator, and a timeline of the one
@@ -125,6 +132,7 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         mru: None,
         navigator: Vec::new(),
         window: None,
+        layouts: SavedLayouts::default(),
     };
     session_file::to_desc(&start, &mut Views).0
 }
@@ -184,6 +192,38 @@ fn placed_within_a_display(g: &session_file::GeometryFile) {
             }
         }
     }
+}
+
+/// The layouts of the profile's entry (D480): each one this build reads
+/// loads or is replaced, and describes itself; a list that lost an account
+/// names it nowhere, has the names it had, and has nothing more to lose.
+fn kept_layouts(first: &WindowFile, homes: &[AccountHome]) {
+    let layouts = &first.layouts;
+    let names = layouts.names();
+    for at in 0..names.len() {
+        let Some(kept) = layouts.layout(at) else {
+            continue;
+        };
+        assert_eq!(kept.name, names[at]);
+        let (desc, unavailable) = session_file::to_desc(&kept.window(), &mut Views);
+        let (layout, _report) = Layout::restore_session_within(
+            &desc,
+            &fallback(),
+            ContextKey::new(START),
+            ProfileRef::new(0),
+            homes,
+            &unavailable,
+        );
+        let described = layout.describe().expect("a loaded layout describes itself");
+        session_file::to_file(&described, None, &mut Views).expect("and goes to the file form");
+    }
+    let gone = |acct: &str| acct == "acct";
+    // The shell's own way to take the panels out needs GPUI's crate; one
+    // that gives the layout back unchanged leaves the name alone.
+    let mut left = layouts.clone();
+    left.drop_accounts(&gone, &Some);
+    assert!(!left.drop_accounts(&gone, &Some), "the account is gone");
+    assert_eq!(left.names(), names, "each layout keeps its name");
 }
 
 /// `w` with the value of every field it does not read made null: what a
@@ -252,6 +292,7 @@ fuzz_target!(|data: &[u8]| {
         account: AcctRef::new(1),
         profile: ProfileRef::new(0),
     }];
+    kept_layouts(&first, &homes);
     let fallback = fallback();
     let (desc, unavailable) = session_file::to_desc(&first, &mut Views);
     let (layout, _report) = Layout::restore_session_within(

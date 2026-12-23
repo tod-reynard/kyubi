@@ -370,12 +370,14 @@ impl Kyubi {
                 | AccountEvent::Deleted(_)
                 | AccountEvent::Activity(_)
                 | AccountEvent::Members(_)
+                | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
                 | AccountEvent::Held { .. }
                 | AccountEvent::SpaceChildren(_)
+                | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Preview { .. }

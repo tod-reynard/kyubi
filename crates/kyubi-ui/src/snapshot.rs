@@ -41,6 +41,8 @@ pub struct WorkspaceSnap {
     pub broadcast: Option<crate::workspace::BroadcastSnap>,
     /// The media viewer, while it is open (D301).
     pub viewer: Option<ViewerSnap>,
+    /// The question before people are acted on, while it is open (D470).
+    pub acting: Option<crate::workspace::ActingSnap>,
 }
 
 /// The open media viewer.
@@ -209,8 +211,11 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The text in the filter field.
         filter: String,
-        /// The value of `navigator.sort` for the browsed account.
+        /// The order the rooms are listed in: the value of `navigator.sort`
+        /// for the browsed account, or for the space shown (D450).
         sort: &'static str,
+        /// Whether that order is the shown space's own.
+        sort_own: bool,
         /// The value of `navigator.rows` for the browsed account.
         rows: &'static str,
         /// The dialog that creates or joins, while it is open in place of
@@ -424,6 +429,35 @@ pub enum ModelSnap {
         /// The question before a new direct chat with a member, while it
         /// waits (`room::StartDm`).
         chat: Option<ChatAskSnap>,
+    },
+    /// A Manage view of (account, room): what the room is set to, line by
+    /// line, and the changes that wait to be saved. No server's name and no
+    /// text another person wrote is in it.
+    Manage {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `loading`, `shown` or `failed`.
+        state: &'static str,
+        /// Whether it is a space.
+        space: bool,
+        /// The lines, in order.
+        lines: Vec<ManageLineSnap>,
+        /// The selected line's place, from 0.
+        selected: usize,
+        /// How many changes wait to be saved.
+        changes: usize,
+        /// How far a save is: `checking`, `asked` or `saving`.
+        saving: Option<&'static str>,
+        /// What the question before a save warns of, each by its name.
+        questions: Vec<&'static str>,
+        /// How many reasons are shown why something was not saved.
+        problems: usize,
     },
     /// A search view (D360): the messages of one room, or of every room of
     /// the account, that hold the query, newest first.
@@ -677,6 +711,19 @@ pub struct NewTabEntrySnap {
     pub name: String,
 }
 
+/// One line of a Manage view, `ModelSnap::Manage`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ManageLineSnap {
+    /// What it sets, such as `join`, `level.ban` or `entry.31`.
+    pub line: String,
+    /// Its value as edited, in words; the length alone for a text field.
+    pub value: String,
+    /// Whether it holds a change that waits to be saved.
+    pub changed: bool,
+    /// Whether the account may not change it.
+    pub locked: bool,
+}
+
 /// One member of a members view. No user ID: the member is named by the
 /// actor's interned key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -687,7 +734,7 @@ pub struct MemberSnap {
     pub display_name: Option<String>,
     /// Whether the member is the panel's account.
     pub own: bool,
-    /// `joined`, `invited`, `left` or `banned`.
+    /// `joined`, `invited`, `asking`, `left` or `banned`.
     pub membership: &'static str,
     /// The member's power level; `None` for a creator, whose power is
     /// above every number.
@@ -695,6 +742,8 @@ pub struct MemberSnap {
     /// `creator`, `administrator`, `moderator` or `user`: the SDK's reading
     /// of the power level.
     pub role: &'static str,
+    /// Whether the member is marked for an act on several (D473).
+    pub marked: bool,
 }
 
 /// One message a search found. No user ID and no event ID: the message is

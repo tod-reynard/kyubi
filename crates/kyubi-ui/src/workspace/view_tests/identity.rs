@@ -18,8 +18,10 @@
 
 use gpui::{Hsla, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
-use kyubi_matrix::account::actor::AccountState;
+use kyubi_core::quiet::Mute;
+use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::avatars::{Face, Profile, seed as id_seed};
+use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
 use kyubi_settings::groups::{FocusBorder, IdentityColours};
 
@@ -1118,5 +1120,188 @@ fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
     assert!(
         missed.is_empty(),
         "every account element was drawn: {missed:?} were not"
+    );
+}
+
+/// The marks at the end of the navigator's rows stand in one column (D451):
+/// a room's dot, its count of one digit and the open lock have their
+/// middles on one line from row to row, whatever the row's depth, and in
+/// their own row's middle. In a row with both, the lock stands before the
+/// other, on one line too, and a muted room's bell (D340) before both. The
+/// two kinds of row have the column at one place.
+#[gpui::test]
+fn the_marks_at_the_end_of_the_rows_line_up(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let marks = |cx: &mut VisualTestContext, name: &str| {
+        let place = workspace.update(cx, |ws, _| {
+            let rows = ws.nav_rows();
+            let row = rows.iter().find(|r| r.name == name).expect("a row");
+            let key = |room| ws.interned_context(0, room).expect("a drawn row");
+            match row.parent {
+                None => key(row.room).to_string(),
+                Some(s) => format!("{}.under.{}", key(row.room), key(s)),
+            }
+        });
+        let middle = |cx: &mut VisualTestContext, what: &str| {
+            let selector: &'static str = format!("navigator-{nav}-{what}-{place}").leak();
+            cx.debug_bounds(selector).map(|b| b.center())
+        };
+        let avatar = middle(cx, "avatar").expect("the row is drawn");
+        ["muted", "unencrypted", "unread", "count"].map(|what| {
+            middle(cx, what).map(|at| {
+                let off = f32::from(at.y - avatar.y).abs();
+                assert!(
+                    off <= 0.5,
+                    "{name}: {what} is {off} px off the row's middle"
+                );
+                f32::from(at.x)
+            })
+        })
+    };
+    workspace.update(cx, |ws, cx| {
+        let rows = ws.nav_rows();
+        let kernel = rows.iter().find(|r| r.name == "kernel").expect("a row");
+        let mutes = Mutes {
+            account: None,
+            rooms: vec![(kernel.room, Mute::Always)],
+        };
+        ws.account_event(0, AccountEvent::Mutes(mutes), cx);
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let set = |mut e: RoomEntry| {
+                let (encrypted, messages, notifications) = match e.name.as_str() {
+                    "general" => (false, 0, 0),
+                    "reviews" => (true, 1, 0),
+                    "sketches" => (false, 1, 0),
+                    "kernel" => (false, 2, 2),
+                    _ => (true, 0, 0),
+                };
+                e.encrypted = encrypted;
+                e.messages = messages;
+                e.notifications = notifications;
+                e
+            };
+            model.rooms = model.rooms.iter().cloned().map(set).collect();
+            model.tab_rooms = model.tab_rooms.iter().cloned().map(set).collect();
+        }
+        cx.notify();
+    });
+    let mut columns = Vec::new();
+    for _ in 0..2 {
+        draw(cx);
+        let general = marks(cx, "general");
+        let [None, Some(column), None, None] = general else {
+            panic!("only a lock: {general:?}");
+        };
+        let near = |at: f32| (at - column).abs() <= 0.5;
+        let reviews = marks(cx, "reviews");
+        assert!(
+            matches!(reviews, [None, None, Some(dot), None] if near(dot)),
+            "a dot in the lock's column at {column}: {reviews:?}"
+        );
+        let sketches = marks(cx, "sketches");
+        let [None, Some(before), Some(dot), None] = sketches else {
+            panic!("a lock and a dot: {sketches:?}");
+        };
+        assert!(near(dot) && before < column - 10., "{sketches:?}");
+        let kernel = marks(cx, "kernel");
+        assert!(
+            matches!(kernel, [Some(bell), Some(lock), None, Some(count)]
+                if near(count)
+                    && (lock - before).abs() <= 0.5
+                    && ((lock - bell) - (count - lock)).abs() <= 0.5),
+            "a bell, then a lock and a count as with a dot: {kernel:?}"
+        );
+        columns.push(column);
+        workspace.update(cx, |ws, cx| {
+            if let Some(model) = ws.accounts.get_mut(0) {
+                model.navigator.rows = kyubi_settings::groups::RoomRows::Preview;
+            }
+            cx.notify();
+        });
+    }
+    assert!((columns[0] - columns[1]).abs() <= 0.5, "{columns:?}");
+}
+
+/// The dot of an unread room is in the room's colour, and a folded
+/// subspace's in the subspace's; with `room_list_unread` off both are the
+/// theme's muted grey. A subspace's for a mention keeps the highlight colour
+/// and is larger (D451, after D128).
+#[gpui::test]
+fn a_room_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let (room, sub, hues) = workspace.update(cx, |ws, _| {
+        let room = ws.timeline_context(0, RoomKey(1)).raw();
+        let sub = ws.timeline_context(0, RoomKey(11)).raw();
+        let t = &ws.tokens;
+        (
+            room,
+            sub,
+            [
+                t.hashed(ROOM),
+                t.hashed(SUBSPACE),
+                t.text_muted,
+                t.highlight_badge,
+            ],
+        )
+    });
+    let [own, subspace, muted, highlight] = hues;
+    let room: &'static str = format!("navigator-{nav}-unread-{room}").leak();
+    let sub: &'static str = format!("navigator-{nav}-unread-{sub}").leak();
+    let unread = |cx: &mut VisualTestContext, mentions: u64| {
+        workspace.update(cx, |ws, cx| {
+            if let Some(model) = ws.accounts.get_mut(0) {
+                let set = |mut e: RoomEntry| {
+                    if !e.space {
+                        e.messages = 1;
+                        e.notifications = 0;
+                        e.highlights = mentions;
+                    }
+                    e
+                };
+                model.rooms = model.rooms.iter().cloned().map(set).collect();
+                model.tab_rooms = model.tab_rooms.iter().cloned().map(set).collect();
+            }
+            cx.notify();
+        });
+        draw(cx);
+    };
+    workspace.update(cx, |ws, _| ws.navigator.fold_too(0, &[RoomKey(11)]));
+    let switch = |cx: &mut VisualTestContext, on: bool| {
+        workspace.update(cx, |ws, cx| {
+            ws.identity_colours = identity::only(Element::RoomListUnread, on);
+            cx.notify();
+        });
+        draw(cx);
+    };
+    unread(cx, 0);
+    let mut plain = None;
+    for (selector, colour) in [(room, own), (sub, subspace)] {
+        switch(cx, true);
+        let on = painted_over(cx, selector);
+        assert!(on.iter().any(|c| same(*c, colour)), "{selector}: {on:?}");
+        plain = cx.debug_bounds(selector).map(|b| b.size.width);
+        switch(cx, false);
+        let off = painted_over(cx, selector);
+        assert!(
+            off.iter().any(|c| same(*c, muted)) && !off.iter().any(|c| same(*c, colour)),
+            "{selector} off: {off:?}"
+        );
+    }
+    switch(cx, true);
+    unread(cx, 1);
+    // A room that mentions the account has a count; a folded subspace says
+    // so with its dot.
+    assert_eq!(cx.debug_bounds(room), None);
+    let mention = painted_over(cx, sub);
+    assert!(
+        mention.iter().any(|c| same(*c, highlight)) && !mention.iter().any(|c| same(*c, subspace)),
+        "{mention:?}"
+    );
+    let larger = cx.debug_bounds(sub).map(|b| b.size.width);
+    assert!(
+        matches!((plain, larger), (Some(a), Some(b)) if b > a),
+        "{plain:?} and {larger:?}"
     );
 }

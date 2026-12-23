@@ -2392,8 +2392,8 @@ account's own homeserver ([TODO.md](../TODO.md), Reporting).
 ## Sending to several rooms
 
 Module `broadcast` (crate `kyubi-feature-broadcast`), built 2026-12-22
-([D132, D230, D231](architecture.md#decision-records)). It sends one
-message to several rooms and open threads, through one account or
+([D132, D230, D231, D232](architecture.md#decision-records)). It sends
+one message to several rooms and open threads, through one account or
 several. It defines no event type: every message is an ordinary
 `m.room.message`, and nothing marks it as one of several
 ([D23](architecture.md#decision-records)).
@@ -2425,7 +2425,12 @@ several. It defines no event type: every message is an ordinary
 
 How it looks and which keys it has is in
 [ui-and-keyboard.md](ui-and-keyboard.md#sending-to-several-rooms).
-Attachments are not sent to several rooms yet ([TODO.md](../TODO.md)).
+
+A file goes to several rooms from its review dialog
+([D232](architecture.md#decision-records)): processed and reviewed once,
+then uploaded for each room by that room's account, with its caption as
+the message.
+
 Tests: the module's gate and command, the actor's sends against
 `MatrixMockServer` (`account::broadcast`), and the picker and the run
 with two fake accounts (`workspace::view_tests::broadcast`).
@@ -2557,10 +2562,11 @@ kyubi's code must follow these rules:
   `m.room.create` sender plus `additional_creators`. They hold power
   above every number, and `m.room.power_levels` does not list them. The
   member list shows them as "creator". Moderation UI never offers to
-  demote or kick a creator. `kyubi-core` computes "can send", for
-  room-tier predicates and for moderation UI alike, from the room
-  version's rules and the creator set, not from the power-levels event
-  alone.
+  demote or kick a creator (built 2026-12-22, MO-2 of
+  [verification.md §115](verification.md#115-moderation)). `kyubi-core`
+  computes "can send", for room-tier predicates and for moderation UI
+  alike, from the room version's rules and the creator set, not from the
+  power-levels event alone.
 - **State resolution 2.1 (MSC4297)** is server-side. The client only
   renders the resulting state.
 - **Upgrades.** Room upgrades to v12 produce a tombstone and a successor

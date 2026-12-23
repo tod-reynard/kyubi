@@ -4101,7 +4101,9 @@ document in brackets at the end of an entry is the one that raised it.
   reports it. Is clearing the copies a step of the plan, before the
   registry entry? And does "everything kyubi holds for the account"
   reach named layouts under `<config>/layouts/`, which name the
-  account's `acct-id` and room IDs in plain text?
+  account's `acct-id` and room IDs in plain text? (2026-12-23: moot,
+  since D480 keeps them sealed in the profile's entry of `windows.enc`,
+  and an account that leaves the profile is taken out of them at once.)
   [privacy-and-security.md, accounts-and-crypto.md, verification.md]
 
 - **Q390. Screen capture: a broken settings file, and a failed call.**
@@ -4461,10 +4463,13 @@ document in brackets at the end of an entry is the one that raised it.
   that holds the pin counts as unreadable, so it holds the safest value
   of every security-ordered setting it may set. It applies after every
   space the pin could have brought, so nothing lost there can have been
-  safer. That reason fails for a setting whose max scope is `space`,
-  which a room's table may not set; none is registered, and a registry
-  test keeps it so. Being built as recommended since 2026-12-22.
-  [configuration.md, verification.md]
+  safer. That reason fails for a security-ordered setting whose max
+  scope is `space`, which a room's table may not set; none is
+  registered, and a registry test keeps it so. (`navigator.sort`, whose
+  max scope is `space` since [D450](architecture.md#decision-records),
+  has no such order: a lost value of it makes nothing less safe.) Being
+  built as recommended since 2026-12-22. [configuration.md,
+  verification.md]
 
 - **Q440. An agent and the unredacted log copy.** Since
   [D155](architecture.md#decision-records) the ring holds the log's
@@ -4713,6 +4718,21 @@ document in brackets at the end of an entry is the one that raised it.
   counts as absent. The recommendation is (a): the user may have turned
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
+
+- **Q770. Which other moderation acts count as ones the account cannot
+  take back?** (Raised 2026-12-22 with
+  [D470](architecture.md#decision-records).) The question before an act
+  says so today when it gives someone the account's own power or more,
+  lowers the account's own, or bans someone it could not unban. Three
+  more leave something it could not put back itself: a removal by
+  someone who may not invite, an invitation by someone who may not
+  remove, and lowering a person who had more power only because everyone
+  has it. If they count, their question says so and `--yes` never
+  answers it, so a command run by such a moderator always stops to ask.
+  **Recommended:** no. Another moderator can put each of them right, and
+  a warning that comes often is not read. Built that way
+  ([verification.md §115](verification.md#115-moderation)).
+  [architecture.md, D470]
 
 - **Q631. Where does a thread go when its split does not fit?** (Raised
   2026-12-22 with [D330](architecture.md#decision-records).) The first
