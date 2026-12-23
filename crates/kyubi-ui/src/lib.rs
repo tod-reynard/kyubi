@@ -61,6 +61,7 @@ pub mod paint;
 pub mod palette;
 pub mod paste_check;
 mod picture;
+pub mod platform;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
