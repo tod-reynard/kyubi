@@ -54038,3 +54038,2087 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   each system whether the condition is refused, and builds what is left
   for the one it runs on, moving the leaves and never copying the
   condition.
+
+### 2026-12-22, Message heads, not verified
+
+- **Component and properties**:
+  [94. Message heads](verification.md#94-message-heads), a new
+  component, MH-1 to MH-6, in a new module, `kyubi-core::message_heads`
+  (`row_heads`, with `Row` and `Message`). Specified and frozen
+  (`c248d1b0`), audited, and frozen again with what the audit led to:
+  `Message::replies` became `opens` and `closes`. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), which gave the design that D264 records. The
+  agent definition names Opus 5.5 at `high`; the session ran as Opus 5.6
+  and is not shown its effort setting. No switch of model. The change
+  after the audit, the same model and role in a later task of that
+  session. The audit, the verus-auditor, whose agent definition names
+  Claude Fable 5.2 at `high`; this task was not told the model it ran
+  as.
+
+- **Size**: `message_heads.rs` 363 lines, 241 without blank and comment
+  lines (330 and 218 as first frozen); six specification functions, four
+  lemmas with empty bodies, one exec function with a stub of eleven
+  lines. And two `Debug` impls in `fmt.rs`: `Message`'s says whether it
+  has a time and never the time.
+
+- **Effort**: two tasks of one session. First freeze, one draft: on the
+  draft commit (`3eb3db5c`), `check-verus` 51124836196: well formed,
+  5,518 verified and 4 errors, with six postconditions that failed,
+  every one in `message_heads.rs`: `row_heads` twice (its first clause
+  on the rows and the literal clause on two drawn rows),
+  `lemma_mh2_a_timeline_in_values`,
+  `lemma_mh5_an_undrawn_row_may_hold_anything`, and
+  `lemma_mh5_an_undrawn_row_may_go` twice; `lemma_mh2_the_gap_in_values`
+  verified with its empty body. `check` 51124836174: clippy passed, and
+  `lint` stopped at verusfmt, whose layout of two clauses was taken from
+  `on-ci.yml` run 51124833283. Nothing else of the module changed for
+  the frozen commit. No run failed on a type, a mode, a trigger or a
+  parse. A script outside the tree wrote the clauses and the rule again
+  in Python and tried every answer to each of the 40,495 lists of up to
+  three rows (not drawn, a divider, or a message of two senders, two
+  looks, four times and a reply or not): the literal clauses leave one
+  answer, the rule's. MH-3 and MH-5 held of the rule on 60,000 random
+  lists of four to seven rows, and the seventeen answers of the values
+  lemma are its answers.
+
+  Second freeze: a draft of the module on a branch of its own
+  (`95074738`), `on-ci.yml` run 51130232874: well formed, 5,518 verified
+  and 4 errors, the same six postconditions of the same function and
+  lemmas as before, and `lemma_mh2_the_gap_in_values` verified; the
+  layout of one row was taken from verusfmt 0.7.4, run 51130322603, and
+  nothing else changed for the frozen commit. The script, with `opens`
+  and `closes` for the reply, tried every answer to each of the 291,919
+  lists of up to three rows and found one that the literal clauses
+  leave, the rule's; MH-3 and MH-5 held of the rule on 60,000 random
+  lists of four to seven rows; and the twenty-four answers of the values
+  lemma, read from the module's own text, are its answers.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  MH-1: the clause on the length, in literal terms, with the values.
+  MH-2: the literal clause on a row without a head, the literal clause
+  on two drawn rows with nothing drawn between them,
+  `lemma_mh2_the_gap_in_values` and `lemma_mh2_a_timeline_in_values`.
+  MH-3: the clause through `spec_named_by` (some head above names the
+  sender) and the literal clause of the reader who looks up (the first
+  head met does); neither names `spec_continues`. MH-4: its literal
+  clause, and rows 0 and 1 of the values. MH-5: the two relational
+  lemmas, and rows 0, 3 and 4 of the values. What `closes` adds to MH-2
+  is in the clause on two drawn rows and in rows 17 to 23 of the values.
+  MH-6: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stub. The misreadings marked * were applied to the
+  script's rule, which showed the clauses named. Misreadings, applied to
+  the specification function and the body together: (1)* MH-2, the row
+  above taken for the nearest drawn row, so a row that is not drawn ends
+  a run: the clause on two drawn rows, row 4 of the values, and MH-5's
+  lemmas; (2)* MH-2 and MH-3, the nearest message above, so a run goes
+  on through a day divider: the same clause, both clauses of MH-3, and
+  row 12; (3)* the look not compared: the same clause, both of MH-3, and
+  row 7; (4)* the sender not compared, only the look: the same, and row
+  5; (5) the time measured from the head of the run: the clause on two
+  drawn rows and row 4; (6)* less than five minutes for at most: the
+  same clause, the gap's values and row 4; (7)* a message sent before
+  the one above it never continues: the same clause, the gap's values
+  and row 8; (8)* a time that is not known read as 0, or as near: the
+  clause on a row without a head and the gap's values; (9)* `opens` left
+  out, so a reply continues: the clause on a row without a head, the
+  clause on two drawn rows, and rows 9 and 20; (10)* `opens` read of the
+  row above too, so the message under a quoting reply has a head: the
+  clause on two drawn rows and row 10; (11) the gap in seconds (`GAP_MS`
+  300): the clause on two drawn rows, which writes the number, and the
+  gap's values; (12) a row that is not drawn, or no message, answered
+  `false`: the clause on a row without a head, and rows 0, 3 and 11;
+  (19)* `closes` left out, so a message continues under a thread's line
+  or a thread's reply: the clause on two drawn rows, and rows 18 and 22;
+  (20)* `closes` read from the lower row: the same clause, and rows 17,
+  18 and 22; (21)* `closes` of the row above and of the message itself,
+  so a thread's root never continues: the same clause and row 17; (22)*
+  `opens` and `closes` exchanged: the clause on a row without a head,
+  the clause on two drawn rows, and rows 9, 10, 17 and 18; (23) `closes`
+  of a row between that is not drawn counting: the clause on two drawn
+  rows, row 4, and MH-5's lemmas. Slips, the body alone: (13) the
+  remembered drawn row not moved on at a row without a head, which is
+  (5) in the body; (14) it moved on at a row that is not drawn; (15) it
+  not cleared at a divider: MH-3; (16)
+  `now.saturating_sub(before) <= GAP_MS` alone, which lets a clock run
+  back any distance: the clause on two drawn rows; (17) no entry pushed
+  for a row that is not drawn: MH-1; (18) the first row answered
+  `false`: MH-4; (24) `closes` kept once seen, and not taken from each
+  drawn row anew: the clause on two drawn rows, and rows 19 and 23.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the row "Message heads" of
+  verification.md's *Property tests in the shell*, for neither Verus
+  role (D77), and is an open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D264, which states
+  the design the session gave, with each wrong rule of *Mutants* traced
+  to the clause that rejects it. The properties were written before the
+  shell was read; then `timeline_view.rs`, `row_actions.rs` and
+  `rows.rs` were read for what the caller can give. That showed that
+  `drawn_positions` does not say which rows are drawn (it leaves the day
+  divider and the start of the room out), and that matrix-sdk-ui 0.20.1
+  already leaves a thread's fallback reply out in a thread's timeline;
+  section 94 says both. Not on the high-stakes list: it decides how rows
+  the account received are drawn, not what leaves the machine. Not
+  reviewed by a person.
+
+  Audit (D89): the verus-auditor, on 2026-12-22, on the spec of
+  `c248d1b0`. It found the contract sound and the second statements
+  strong, and three things to settle, which the session that owns the
+  design settled:
+
+  1. *A room message right under a thread's reply shown among the room's
+     messages, by the same person, had no head*, so it read as part of
+     the thread. The first freeze had this as a reading. Changed:
+     nothing continues such a reply.
+  2. *A message right under a thread's root had no head*, though the
+     root's row ends with a line that can name another person ("3
+     replies, Bob: latest text"). Changed: nothing continues a root with
+     that line. For both, `Message::replies` became `opens` (it has a
+     head whatever stands above it) and `closes` (nothing continues it),
+     in the rule, both literal clauses of MH-2, the values (rows 3 and
+     17 to 23), D264 and section 94. The other clauses, MH-3 to MH-5 and
+     the lemmas' statements are unchanged, and MH-3 still speaks of the
+     names in heads only.
+  3. *An undecryptable message counts as answering nothing, against
+     "what is not known gives a head"*, which D264 and the module said
+     without an exception. Kept, and both now name it as the one
+     exception: matrix-sdk-ui leaves out what such a message answers.
+     The specifier read `MsgLikeContent::unable_to_decrypt` at 0.20.1,
+     which leaves its thread out too, and D264 says so.
+
+  The second freeze was not audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and three of the lemmas, the
+  verus-prover's; the shell's conversion of the rows and its drawing by
+  the answer.
+
+- **Notes**: for the prover. One pass that remembers the last drawn
+  row's message is enough. `spec_drawn_above` recurs over a prefix, so
+  the loop can keep that the remembered row is its answer at the loop's
+  place. MH-3's first clause needs, for each row without a head, the
+  head of its run: a ghost place kept by the loop, or an induction from
+  the row above; its second follows from the first. The values lemma
+  needs `spec_drawn_above` unfolded with fuel 3, and MH-5's lemmas an
+  induction over it each.
+
+### 2026-12-22, Message heads, verified
+
+- **Component and properties**:
+  [94. Message heads](verification.md#94-message-heads), MH-1 to MH-6,
+  against the spec frozen in `162d27bd`. Proved: the whole contract of
+  `row_heads`, and the three lemmas the stub left failing,
+  `lemma_mh2_a_timeline_in_values`,
+  `lemma_mh5_an_undrawn_row_may_hold_anything` and
+  `lemma_mh5_an_undrawn_row_may_go`; `lemma_mh2_the_gap_in_values`
+  verified before with its empty body and is unchanged. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness); the agent
+    definition names Opus 5.5 at `high`, and the task is not shown its
+    effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `message_heads.rs` grows from 363 to 543 lines; the diff
+  against `162d27bd` removes only two of the stub's lines. Counted as
+  the non-blank, non-comment lines the diff adds, 159: exec, 26 (the
+  loop of `row_heads`, and the private helpers `is_near` and `goes_on`
+  without their contracts); proof, 133: two private specification
+  functions, four private lemmas, the bodies of three public lemmas, and
+  the helpers' contracts, the invariant and one proof block. Ratio of
+  proof to exec about 5 to 1.
+
+- **Effort**: one session, under an hour, with CI's queue. The proof
+  went through at the first Verus run; no run of the module or of the
+  gate failed. On the draft (`d8b7406f`): `check-verus` 51135050491
+  passed; `kyubi-core` with `--no-cheating` and `--check-toolchain`,
+  `on-ci.yml` run 51135047046, 5,528 verified, 0 errors, and in the same
+  run the module alone, 16 verified, 0 errors. `check` 51135050633
+  passed clippy and failed `verusfmt --check` on the layout of one line,
+  taken from the tool's diff. Then a scripted trim, `on-ci.yml` runs
+  51136591191 and 51137137113: the `verus` binary on the module alone,
+  each lemma call, assertion and `reveal` taken out in turn. Two calls
+  of `remove_ensures` went, the values lemma's fuel fell from 3 to 2,
+  and the module fails without any one of the others. On the trimmed
+  module (`9eea63d4`): alone and with `--no-cheating`, `on-ci.yml` run
+  51137048959, 16 verified, 0 errors, 0.3 s in the solver and 1.4
+  million rlimit units; `check-verus` 51137051055, `kyubi-core` with
+  `--no-cheating` and `--check-toolchain`, 5,528 verified, 0 errors, and
+  the erasure build; `check` 51137051312 passed clippy and `lint`. The
+  API scan (`verus-api-check.py`) found nothing.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, in the entry above, for the independent
+  mutation pass. The trim's runs took out hints, not code, and are no
+  mutants.
+
+- **Second check**: missing, as in the entry above; an open item of
+  `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `Vec::new`, `Vec::push`, `len` and indexing at the pinned release
+  carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. No slip or misreading was noticed that the spec
+  lets through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's conversion
+  of the rows and its drawing by the answer, as section 94's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof. The loop keeps the message of the
+  last drawn row (`spec_message_above`) and that each answer so far is
+  the rule's. `lemma_nearest`, an induction over the search, says that
+  `spec_drawn_above` gives the nearest drawn row, read from the rows;
+  with it the literal clauses of MH-2 and MH-4 follow without a hint.
+  MH-3's first clause is `lemma_named_by`, an induction from a row to
+  the drawn row above it, so the loop needs no ghost place for the head
+  of the run, and its second clause follows from the first. MH-5 takes
+  one induction over the search a lemma (`lemma_same_drawn_above`,
+  `lemma_drawn_above_without`). The times are compared by subtracting
+  the smaller, since vstd does not specify `abs_diff`. `lemma_nearest`
+  is stated of the search's answer, and not of any two rows with nothing
+  drawn between them: that form has a quantifier in its hypothesis whose
+  witness would trigger it again (a choice made before the first run,
+  not tried).
+
+### 2026-12-22, Message text, not verified
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), a new
+  component, MT-1 to MT-8, in a new module, `kyubi-core::message_text`
+  (`addresses`, `looked_through` and `only_emoji`, with `Address`).
+  Specified, and frozen twice (`669b1548`, and again the same day after
+  D266 changed where an address ends). Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, both times a subagent of the session that builds the
+  feature (Claude Code harness), which gave the design that D266
+  records; the second freeze was a new session of the same model. The
+  agent definition names Opus 5.5 at `high`; both ran as Opus 5.6 and
+  are not shown their effort setting. No switch of model.
+
+- **Size**: `message_text.rs` 1,031 lines, 735 without blank and comment
+  lines; 35 specification functions, eleven lemmas with empty bodies,
+  three exec functions with stubs of two, eleven and two lines. And one
+  `Debug` impl in `fmt.rs`, which prints two places and no text.
+
+- **Effort**: two sessions, one draft each. The first freeze's draft
+  (`b2a0fda0`), `check-verus` 51150678898: well formed, 5,602 verified
+  and 11 errors. The second's (`5dc975ef`), `check-verus` 51156390473:
+  well formed, 5,602 verified and 13 errors, every one in
+  `message_text.rs`: the three stubs, and ten of the eleven lemmas,
+  which have no proof yet; `lemma_mt3_the_end_rule_in_values` verified
+  with its empty body. Its `check` 51156390490: clippy passed, and
+  `lint` stopped at verusfmt, whose layout of three clauses was taken
+  over; two values (a link's open bracket and the next link's, and an
+  apostrophe inside a link) were added after it. No run failed on a
+  type, a mode, a trigger or a parse.
+
+  What the second freeze changed: the end of an address is one pass
+  forward with the number of brackets open of each kind (`spec_end`) and
+  one walk back over what is given back (`spec_kept`), where the first
+  counted brackets at each step back; the clauses count brackets instead
+  (`spec_stops`), so rule and clause no longer share that function. The
+  two lists of characters grew to D266's, `[` starts no address, and the
+  character after the scheme is none that is given back. The three
+  signatures, `looked_through` and `only_emoji` are as they were.
+
+  A script outside the tree wrote the rule again in Python, from D266,
+  and the literal clauses, with the second statements' lists read from
+  the module. The rule meets every clause, and the clauses leave no
+  other list of places, for each of 271,453 texts of up to five of
+  twelve pieces (both schemes, a letter, four brackets, a dot, U+201D, a
+  letter beyond ASCII, a space, an ideographic comma) and of 58,824
+  texts of one address with up to five characters more, most of them
+  brackets. The module's lists of characters are D266's for all
+  1,114,112 code points and the highest `u32`, and `spec_holds` and
+  `spec_sentence_mark` agree with them. The 166 values of the address,
+  start and end lemmas, read from the module's own text, are the rule's
+  answers. From the first freeze, whose functions these are: for
+  `looked_through`, the depth, the balance and a plain stack of open
+  elements agree on all 21,845 lists of up to seven tokens. The values
+  of `only_emoji` were worked out by hand and run against nothing.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  MT-1: two literal clauses. MT-2: the clause through
+  `spec_reads_as_start`, and `lemma_mt2_starts_in_values`. MT-3: the
+  clause through `spec_stops`, `lemma_mt3_the_end_rule_in_values`,
+  `lemma_mt3_markdown_in_values`, `lemma_mt3_brackets_in_values` and
+  `lemma_mt3_addresses_in_japanese_text`. MT-4: the clause on the last
+  character, the clause on what is left out,
+  `lemma_mt4_the_designs_example` and
+  `lemma_mt4_what_is_given_back_in_values`. MT-5: the clause that none
+  is missed, and `lemma_mt5_the_scan_in_values`. MT-6: the clause
+  through `spec_balance`, and `lemma_mt6_a_body_in_values`. MT-7: four
+  literal clauses, `lemma_mt7_only_emoji_in_values` and
+  `lemma_mt7_white_space_counts_for_nothing`. MT-8: the signatures.
+  `spec_reads_as_start`, `spec_holds`, `spec_sentence_mark`,
+  `spec_count`, `spec_stops` and `spec_balance` belong to the second
+  statements: a misreading of the rule leaves them alone.
+
+- **Mutants**: planned again for the second freeze, for the independent
+  mutation pass (D84); none run under Verus but the stubs. The ones
+  marked * were applied to the script's rule, which showed what is named
+  as rejecting them. "The bracket values" are
+  `lemma_mt3_brackets_in_values`, "the starts"
+  `lemma_mt2_starts_in_values`, "the values given back"
+  `lemma_mt4_what_is_given_back_in_values`. Misreadings, applied to the
+  specification function and the body together: (1)* the scheme read in
+  lower case only: MT-5's clause and the starts; (2)* the long s,
+  `U+017F`, folded to `s`: MT-2's clause and the starts; (3)* what
+  stands before the scheme not read: the same; (4)* a letter beyond
+  ASCII before it taken for a letter, so an address right after Japanese
+  text is missed: MT-5's clause, the starts and the Japanese values;
+  (5)* any character that ends no address allowed after the scheme:
+  MT-1's and MT-2's clauses, the starts and the scan's second value;
+  (6)* only an ASCII letter or digit allowed there: MT-5's clause and
+  the starts; (7)* `[` allowed there, as in the first freeze: MT-2's
+  clause, the starts and the scan's sixth value; (8)* a character that
+  is given back allowed there (D266's words): MT-1's and MT-2's clauses,
+  the starts and the scan's sixth value; (9)* the zero-width space, or
+  the soft hyphen, left off the list that ends an address: MT-2's and
+  MT-3's clauses and the end rule's values; (10)* `U+3001` and `U+3002`
+  left off it: the same clauses, the starts and the Japanese values;
+  (11)* `(` or `'` put on it, or the curly quotation marks, so that an
+  apostrophe ends a link: MT-4's clause on what is left out, and the
+  bracket values or the values given back; (12)* a kanji put on it: the
+  same clause, MT-5's, and the Japanese values; (13)* `;`, `U+201D` or
+  `U+2026` not given back: MT-4's clause on the last character and the
+  values given back; (14)* `/` given back: MT-4's clause on what is left
+  out, and the Japanese values; (15)* `(` and `[` given back: the same
+  clause, and the seventh and eighth bracket values; (16)* every closing
+  bracket ending an address: the same clause, D266's example, and the
+  second, fifth and ninth bracket values; (17)* none ending one, or only
+  `)`: MT-3's clause, the Markdown values and the bracket values; (18)*
+  a closing bracket given back at the end alone, as GitHub's rule and
+  the first freeze have it: MT-3's clause, the second Markdown value,
+  and the fourth, fifth and tenth bracket values; (19)* a closing
+  bracket at the end given back though it closes one of the address:
+  MT-4's clause on what is left out, D266's example and the bracket
+  values; (20)* both kinds counted together: MT-3's clause and MT-4's on
+  what is left out, and the seventh and eighth bracket values; (21)*
+  brackets counted from the text's start: both clauses, the Markdown
+  values and the first three bracket values; (22)* the brackets of the
+  whole stretch counted before any ends it: both clauses, D266's
+  example, and the second and fifth bracket values; (23)* the kinds
+  taken to nest, so that `([)]` ends early: MT-4's clause on what is
+  left out, and the ninth bracket value; (24)* one character given back
+  and no more: the clause on the last character, and the values given
+  back; (25)* a scheme inside an address beginning another: MT-1's
+  clause on the order, and the scan's first and third values; (26)* only
+  the first address found: MT-5's clause, the second Markdown value, the
+  Japanese values and the scan's; (27) only the innermost element looked
+  at, so the text of a `b` in an `a` is looked through: MT-6's clause
+  and place 7; (28) `pre` or `code` left out: MT-6's clause and places
+  13, 17 and 19; (29) a `Close` that closes nothing counted, so that the
+  next `a` keeps nothing out: MT-6's clause and place 5; (30) an element
+  left at the first `Close` after it opens: MT-6's clause and place 9;
+  (31) characters counted for clusters: the two families; (32) any
+  `Emoji=Yes` character taken for an emoji: the digit and the heart, and
+  the clause on ASCII text; (33) white space not allowed, or only the
+  space: the values with spaces, and the white-space relation; (34) a
+  text of white space, or an empty one, taken for only emoji: the clause
+  on some cluster, and two values; (35) fewer than ten for at most ten,
+  or no limit: the clause on emoji of one character each, and the values
+  of ten and eleven; (36) the zero-width space taken for white space:
+  its value, and the clause on every cluster; (37) a reaction key's rule
+  (EP-8) for a message's: the heart alone. Slips, the bodies alone:
+  (38)* the scan going on one character too far after the place where an
+  address stopped, so that an address right after a space is missed:
+  MT-5's clause, the last bracket value and the scan's first and fourth;
+  (39)* the numbers of open brackets kept from one address to the next:
+  MT-3's clause and the last bracket value; (40)* a number not taken
+  down when a bracket closes: MT-3's clause, D266's example, and the
+  second and fifth bracket values; (41) `at + 7` read past the text's
+  end; (42) the last address dropped where the text ends with it; (43)
+  the depth not started anew at a second `a`; (44) the emoji counted by
+  runs, so two emoji side by side are one: the clause on emoji of one
+  character each, and the values of eleven.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the row "Message text" of
+  verification.md's *Property tests in the shell*, for neither Verus
+  role (D77), and is an open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D266, sentence by
+  sentence, with each wrong rule of *Mutants* traced to the clause that
+  rejects it. `html.rs`, `rich_rows.rs` and the shell's `emoji.rs` were
+  read for what the caller can give, and component 50's contract for
+  what `only_emoji` can rest on. The first freeze reported that D266
+  left quotation marks and invisible characters in an address, and that
+  Markdown sent as plain text was linked past its bracket; D266 was
+  changed on both, and the second freeze takes it as changed, sentence
+  by sentence. Two things are left of D266, listed as readings in
+  verification.md. By its words a scheme before an ellipsis or a closing
+  quotation mark is an address, of which the bare scheme is left; the
+  spec has none there. And its list of characters that draw nothing
+  leaves some out, `U+034F` first; the spec takes the list as it is. Not
+  on the high-stakes list: a link found here is asked about before it
+  opens, as every link is (LA-1 to LA-11), and nothing leaves the
+  machine by itself. Not audited yet (D89), and not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and ten of the lemmas, the
+  verus-prover's; the shell's conversion of characters to places and
+  back, the links it writes into a body, and what it draws.
+
+- **Notes**: for the prover. `spec_found` recurs over a prefix and
+  pushes, so a loop can keep that the list so far is its value at the
+  loop's place, and an address found leaves it unchanged up to the
+  address's end. An address is longer than its scheme because the
+  character after the scheme is no bracket and none that is given back.
+  The number of brackets open in `spec_end` is the difference of the two
+  counts in `spec_stops` for as long as nothing has stopped the address,
+  and a scheme has no bracket. The specification functions of the
+  addresses hold no quantifier, so that `by (compute_only)` can evaluate
+  them: turn `spec_codes("..."@)` into a literal sequence first, with
+  `reveal_strlit`. `spec_char_faces` is closed in `emoji`, so the
+  literal clauses of `only_emoji` come from the `ensures` of
+  `emoji_runs`, the relation from `lemma_ep3_clusters_are_drawn_apart`,
+  and the values need a crate-private lemma in `emoji` that states the
+  rule for a cluster.
+
+### 2026-12-22, Message text, all but one clause proved
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), MT-1 to MT-8,
+  against the spec frozen in `0218aa1b` and audited (`3b70f7b9`; no
+  change to the spec). Proved: `looked_through` and `only_emoji` with
+  their whole contracts, all eleven lemmas, and every clause of
+  `addresses` but one. Not proved: MT-4's clause that a link leaves out
+  no character that belongs to it, as a postcondition of `addresses`.
+  The function keeps its full `ensures`, and the gate fails on it. The
+  same clause is proved as an assertion at the end of its body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness); the agent
+    definition names Opus 5.5 at `high`, and the task is not shown its
+    effort setting. No switch of model; no subagent was started.
+  - Escalation: one, to the specifier, for the clause above.
+
+- **Size**: `message_text.rs` grows from 1,031 to 3,163 lines; the diff
+  against `0218aa1b` removes only the stubs' lines and two imports, and
+  adds 2,010 lines that are neither blank nor comments. About half are
+  the values: 59 texts, each written out as code points, mostly one to a
+  line. In `emoji.rs` three private lemmas became `pub(crate)`; nothing
+  else there changed.
+
+- **Effort**: one session, five runs of `check-verus` on `kyubi-core`
+  with `--no-cheating` and `--check-toolchain`. No run failed on a value
+  or on a wrong answer.
+  - 51165345232 (`accae07a`): 5,652 verified, 4 errors. Three functions
+    ran out of the rlimit: the induction over the whole list of
+    addresses, `addresses` with its loop beside its clauses, and the
+    pass over the runs beside the contract of `emoji_runs`. One lemma
+    lacked the length of `spec_char_faces`, which is closed in `emoji`.
+  - 51167887339 (`5b7be88a`): 5,657 verified, 3 errors: the lemma was
+    mended; the first and the third still out of the rlimit, and the
+    clause above now failing without it.
+  - 51170629554 (`363a94be`): 5,662 verified, 1 error, the clause. The
+    induction was cut into three lemmas about one entry or two, and a
+    function that passes on two facts of `emoji_runs` stands before the
+    pass.
+  - 51171955073 (`184fa4e8`): 5,663 verified, 4 errors, with 50 hints
+    taken out and four probes of the clause put in. Two hints were
+    needed, each in one lemma, and one probe failed, as below.
+  - 51173862740 (`f6a609cd`), without the probes: 5,662 verified, 1
+    error, the clause.
+
+  `check` failed twice before it passed: 51165345194 on the layout,
+  taken over from verusfmt's diff, and 51167887429 on clippy's `ptr_arg`
+  for a private function. 51173862864 (`f6a609cd`) passed clippy and
+  `lint`. The API scan (`verus-api-check.py`) found nothing.
+
+- **The clause that stays open**: it reads, for each `k` below the
+  answer's length, "there is an `end` such that..", with the trigger
+  `found@[k]`. Three ways were tried: through a predicate that a lemma
+  gives for each address; with the loop in a function of its own, so
+  that only the clauses' lemma stands beside it; and with the clause
+  itself, word for word, asserted before the return. The assertion is
+  proved, and the postcondition fails after it. A probe shows that the
+  code has no part in it: a lemma with the clause as its only `requires`
+  and as its only `ensures` fails too. In the goal, `found@[k]` stands
+  only below the `exists`, so no term outside a quantifier triggers the
+  fact (that cause is inferred from the probes and from how the solver
+  matches; the failures were run). Two other forms followed from the
+  frozen clause with an empty body: the `exists` as a named
+  specification function of `text@`, `(#[trigger] found@[k]).from` and
+  `found@[k].to`; and the clause as it is with
+  `found@[k].from < found@[k].to` before the `==>`, which MT-1's clause
+  gives. The first says exactly what the frozen clause says. The
+  specifier chooses; with either, the proof here should go through as it
+  stands, which was not run.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved but the
+  clause named here.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, in the entry above. MT-4's clause on what is
+  left out, which the plan names for ten of them, rejects nothing while
+  it fails on the right code too.
+
+- **Second check**: missing, as in the entry above; an open item of
+  `TODO.md`. Outside the tree, the built function gave D266's examples
+  as D266 has them, and took under a millisecond for each of five texts
+  of some 64,000 characters: schemes alone, one address with only full
+  stops or only brackets after it, many addresses, and many with 300
+  marks each.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature. The clause above is true
+  and cannot be proved in its form. No slip or misreading was noticed
+  that the spec lets through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that clause of `addresses`; the shell's part, as
+  section 112's *Not proved* says.
+
+- **Notes**: the plan of the proof. The loop of `scan` keeps that the
+  list so far is `spec_found` at its place, and `lemma_found_inside`
+  carries that over an address. `lemma_end_stops` ties the number of
+  open brackets to the two counts of `spec_stops`, and `lemma_address`
+  says of one address what the clauses say. `looked_through` rests on
+  two inductions: where the depth is above 0 there is an element that is
+  still open, and while such an element is open the depth is at least
+  the balance since. `only_emoji` needs from component 50 only what a
+  cluster's start tells, and `lemma_parts` cuts a text where a cluster
+  starts. The values of the addresses are evaluated (`compute_only`) on
+  the texts written out as code points.
+
+### 2026-12-22, Message text, one clause frozen in another form, verified
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), MT-4: the one
+  clause of `addresses` that the entry above leaves open, that a link
+  leaves out no character that belongs to it. Frozen a third time, with
+  that clause in another form (`aa3c0554`), and proved in it. MT-1 to
+  MT-3 and MT-5 to MT-8, and every other clause, lemma and signature,
+  are as frozen in `0218aa1b`. With this clause all of MT-1 to MT-8 is
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), a new session; the agent definition names Opus
+  5.5 at `high`, and the task is not shown its effort setting. It
+  answers the escalation of the entry above. No switch of model; no
+  subagent was started.
+
+- **Size**: one specification function more, `spec_leaves_none_out`, of
+  five lines. The clause goes from five lines to six, and the
+  `assert forall` that ends the body of `addresses` says it in the new
+  form, with the same one-line proof.
+
+- **Effort**: one session and one run, no draft on CI before the freeze.
+  `check-verus` 51191277559 (`aa3c0554`): 5,663 verified, 0 errors in
+  `kyubi-core`, with `--no-cheating` and `--check-toolchain`, and the
+  erasure build passed. `check` 51191277620 of the same commit passed
+  clippy and `lint`. Whether the clause also follows without the closing
+  `assert forall` was not tried.
+
+- **The change**: the clause said, for each address, "there is an `end`
+  such that..", with `found@[k]` as the trigger of the outer quantifier
+  and no use of it outside the `exists`. The `exists` is now the body of
+  `spec_leaves_none_out(text, from, to)`, word for word with `from` and
+  `to` for `found@[k].from` and `found@[k].to`, and the clause asks it
+  of each address, with the trigger `(#[trigger] found@[k]).from` that
+  MT-1's and MT-2's clauses have. Unfolded, it is the old clause:
+  neither weaker nor stronger. Of the prover's two forms, the other put
+  `found@[k].from < found@[k].to` before the `==>`. That is a hypothesis
+  more, so the clause alone would say less and lean on MT-1's for the
+  rest, and a reader would have to ask why it stands there. The name
+  also reads as the property does.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the first entry. MT-4's clause on what is
+  left out is still written without the rule's functions:
+  `spec_leaves_none_out` names `spec_stops` and `spec_sentence_mark`,
+  and belongs to the second statements, so a misreading of the rule
+  leaves it alone.
+
+- **Mutants**: the plan stands as in the first entry; the ten that name
+  this clause name it in its new form. None run.
+
+- **Second check**: missing, as in the entries above; an open item of
+  `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier read the prover's finding and its
+  probes (`184fa4e8`) and agrees that the clause is true and that its
+  form was at fault. The new clause was compared with the old one by
+  substitution, as above, and with the `exists` in the prover's
+  `spec_is_address`, which is the same. The third freeze was not audited
+  again (D89), since what it says is what was audited; the auditor has
+  not said so.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's part, as
+  section 112's *Not proved* says.
+
+- **Notes**: for a specifier: where a clause says "for each `k`, there
+  is..", and the trigger's term stands only inside the `exists`, name
+  the `exists` as a specification function of the values it reads.
+
+### 2026-12-23, Message text, typed Matrix names, not verified
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), MT-9 to MT-16,
+  its second half: `matrix_names` and `name_target`, with `MatrixName`
+  and `NameKind`, in `kyubi-core::message_text`. Specified from D269 and
+  frozen. Not proved: both bodies are stubs. MT-1 to MT-8, their code
+  and their proofs are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  it ran as Opus 5.6 and is not shown its effort setting. No switch of
+  model; no subagent was started.
+
+- **Size**: 1,011 lines more in `message_text.rs` and none less: 36
+  specification functions, eight lemmas in values with empty bodies, two
+  exec functions with stubs of two lines. `ids.rs` names two lemmas and
+  one specification function of `ids::uri` more for the verified crate
+  alone (`cfg(verus_only)`), and `fmt.rs` has `Debug` for the two types,
+  which prints places and a kind and no text.
+
+- **Effort**: one session, two drafts on CI before the freeze. The first
+  (`521aab58`), `check-verus` 51204996396: did not resolve
+  `spec_format_matrix_to`, which `ids` did not name. The second
+  (`e32f657a`), `check-verus` 51205653580: well formed, 5,685 verified
+  and three errors, all in `message_text.rs`: the two stubs, and
+  `lemma_mt10_uris_in_values`, which ran out of its resource limit while
+  it evaluated 25 values in one body. That draft held evaluation proofs
+  of the lemmas in values, and the other six verified, so their values
+  are the rule's; the lemma that ran out was split in two for the
+  freeze, whose bodies are empty again. It also held nine probes, that
+  each quantified clause of `matrix_names` follows from itself (what
+  MT-4's first form did not); all nine verified. `check` 51205652909 of
+  the same commit: clippy passed, and `lint` stopped at verusfmt, whose
+  layout was taken over.
+
+  The freeze (`c1de0f1f`), `check-verus` 51207468520: well formed, 5,671
+  verified and nine errors, all in `message_text.rs`: the two stubs, and
+  the seven lemmas in values that have no proof yet;
+  `lemma_mt12_characters_in_values` verified with its empty body.
+  `check` 51207468633 passed whole.
+
+  A script outside the tree wrote the rule, the clauses and, from D269's
+  words, a regular expression in Python. The three agree on 74,963 texts
+  of up to four of 25 pieces and on 119,639 texts of one server name of
+  up to six of nine pieces; the rule meets the clauses, and they leave
+  no other answer, also on 60,000 texts with up to three random
+  stretches taken. The second statements were also translated by a
+  program from the module's own text, and agree with the script's on
+  1,326,774 random questions whether a stretch reads as a name, of which
+  1,117 do. All 114 values, read from the module's text, are the
+  script's answers, those of the lemma that ran out among them. The two
+  writings of each list of characters agree for all 1,114,112 code
+  points and the highest `u32`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  MT-9: three literal clauses, and
+  `lemma_mt9_beside_addresses_in_values`. MT-10: the clause through
+  `spec_reads_as_uri`, `lemma_mt10_uris_in_values` and
+  `lemma_mt10_no_uris_in_values`. MT-11: the clause through
+  `spec_reads_as_user`, and `lemma_mt11_user_ids_in_values`. MT-12: the
+  clause through `spec_reads_as_room`, and
+  `lemma_mt12_room_aliases_in_values`. For the characters of MT-10 to
+  MT-12: `lemma_mt12_characters_in_values`. MT-13:
+  `spec_reads_as_server` in the clauses of MT-11 and MT-12, and
+  `lemma_mt13_server_names_in_values`. MT-14: the three clauses that
+  none is missed, and `lemma_mt14_the_scan_in_values`. MT-15: the clause
+  that `parse_link` accepts every target, and the two that say what the
+  target of a user ID or an alias reads back as. MT-16: the signatures.
+  Rule and second statements share `spec_outside` alone, which MT-9's
+  third clause and its values hold; a misreading of the rule leaves the
+  others alone.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stubs. The ones marked * were applied to the
+  script's rule, which showed what is named as rejecting them. "The
+  URIs", "no URIs", "the user IDs", "the aliases", "the servers", "the
+  scan" and "beside addresses" are the lemmas in values, with the number
+  of the value of names. Misreadings, applied to the specification
+  function and the body together: (1)* `matrix:` in small letters only:
+  MT-14's clause and the URIs' second; (2)* the type in any case:
+  MT-10's clause and no URIs' first; (3)* `user/` and `room/` left out:
+  MT-14's clause and the URIs' fourth and fifth; (4)* other types
+  allowed: MT-10's clause and no URIs' second and third; (5)* before a
+  URI only what may stand before a name: MT-14's clause, the URIs'
+  seventh and the scan's fourth; (6)* what stands before a URI not read:
+  MT-10's clause and no URIs' twelfth and thirteenth; (7)* the
+  identifier starting only as an address goes on after its scheme
+  (D269's first words): MT-14's clause and the URIs' eighth and ninth;
+  (8)* starting with anything: MT-10's clause and no URIs' eighth and
+  tenth; (9)* nothing left after the type: MT-10's clause and no URIs'
+  seventh; (10)* a URI ending at a comma: the clauses of MT-10 and MT-14
+  and the URIs' eleventh; (11)* a URI giving nothing back at its end:
+  MT-10's clause and the URIs' third; (12)* a letter allowed before an
+  `@`, so that a mail address holds a user ID: MT-11's and MT-12's
+  clauses and the aliases' last; (13)* `/` allowed there: the same
+  clauses and the aliases' eighth and ninth; (14)* `@` and `#` allowed
+  there: the same clauses and the user IDs' last; (15)* a letter beyond
+  ASCII not allowed there: MT-14's clause, the user IDs' fifth and the
+  aliases' second; (16)* only small letters in a user ID: MT-14's clause
+  and the user IDs' second; (17)* a user ID's localpart as an alias's:
+  MT-11's clause and the user IDs' last three; (18)* an alias's as a
+  user ID's: MT-14's clause and the aliases' second, third and sixth;
+  (19)* a second `#` ending an alias's localpart: MT-14's clause and the
+  aliases' third; (20)* a comma allowed in it: MT-12's clause and the
+  aliases' fifth; (21)* brackets allowed in it: MT-12's clause and the
+  aliases' fourteenth and fifteenth; (22)* an empty localpart: MT-11's
+  and MT-12's clauses, the user IDs' ninth and the aliases' twelfth;
+  (23)* a server of one label: the same clauses, the user IDs' twelfth
+  and the aliases' tenth; (24)* the last label starting with a digit:
+  the clauses, the aliases' eleventh and the servers; (25)* every label
+  starting with a letter: MT-14's clause and the servers' 22nd and 24th;
+  (26)* the full stop after a name kept: MT-11's clause, the user IDs'
+  second and the servers' sixth and seventh; (27)* a label ending with
+  `-`: MT-11's clause and the servers' 16th and 17th; (28)* one starting
+  with `-`: the clauses and the servers' 32nd; (29)* a dot right after a
+  `-`: MT-11's clause and the servers' 33rd; (30)* `_` in a label: the
+  clauses and the servers' 18th and 35th; (31)* letters beyond ASCII in
+  a label: MT-11's clause, the user IDs' fifth, the aliases' second and
+  the servers' last two; (32)* no port: the clauses and the servers'
+  eighth to tenth; (33)* a port of any length, or (34)* one cut to five
+  digits: the clauses and the servers' eleventh; (35)* a `:` without
+  digits kept: MT-11's clause and the servers' twelfth and thirteenth;
+  (36)* no name where a letter, `-` or `_` follows the server: MT-14's
+  clause, the user IDs' fifth and the aliases' second; (37)* the web
+  addresses not left out: MT-9's third clause and beside addresses,
+  first, third, sixth and seventh; (38)* the place after an address
+  taken too: MT-14's clause and beside addresses, fourth; (39)* only a
+  name's start asked to be outside: MT-9's third clause and beside
+  addresses, third, sixth and seventh; (40)* a name starting inside
+  another: MT-9's second clause, the URIs' eleventh and the scan's
+  second; (41)* only the first name: MT-14's clauses and beside
+  addresses, second, the user IDs' sixth and the aliases' fourth; (42)
+  the target of a user ID or an alias written as a `matrix:` URI
+  (`format`): the clause that `spec_parse_matrix_to` reads it; (43) a
+  URI's target written anew as a `matrix.to` link: the clause that it is
+  the text; (44) a link only for a user ID that keeps to the grammar for
+  new ones: the clause that says when there is a target. Slips, the
+  bodies alone: (45)* the scan going on after the `:` of an alias that
+  has no server, so that a URI in it is missed: MT-14's clause and the
+  scan's fifth; (46)* what stands before a name read from the text
+  without its addresses: MT-11's and MT-12's clauses and beside
+  addresses, fifth; (47)* the end of the text taken one place too early:
+  the clauses of MT-10 and MT-14 and the URIs; (48) the last name
+  dropped where the text ends with it; (49) `at + 7` read past the
+  text's end; (50) the localpart's end kept for an alias used for a user
+  ID; (51) user and alias exchanged in `name_target`: the kind that the
+  target reads back as; (52) the name given without its sigil, or in
+  small letters: the bytes it reads back as. One slip that was tried
+  changes nothing: a name that starts right where the one before ends,
+  missed. None does: a user ID and an alias end with a letter or digit,
+  which keeps the next from starting, and a URI goes on through any `m`,
+  `@` or `#`.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the row "Message text, typed Matrix
+  names" of verification.md's *Property tests in the shell*, for neither
+  Verus role (D77), and is an open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D269, and against
+  D266 where D269 points to it, sentence by sentence, with each wrong
+  rule of *Mutants* traced to what rejects it. `ids.rs` and `ids/uri.rs`
+  were read for what the parsers accept and what ID-13 gives, component
+  43's HS-3 for what the sanitizer keeps, and `rich_rows.rs` for what
+  the caller can give. D269 was silent, or said otherwise, on four
+  points: what a URI's identifier starts with, where a URI ends before a
+  web address, what may follow a server name, and that a refused text is
+  text as a whole. They are written into it, and listed with the other
+  readings in verification.md. Not on the high-stakes list: what a name
+  opens is asked about first, as for every Matrix link (LA-8 to LA-10).
+  Audited later the same day (D89), and frozen again: the next entry.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of MT-9 to MT-16 until the prover has done
+  its part, and what section 112's *Not proved* says.
+
+- **Notes**: for the prover. The evaluation proofs in `e32f657a`
+  (`reveal_strlit`, the text as a literal sequence, `compute_only`) can
+  be taken over; split a lemma whose values run out of the limit into
+  helpers. ID-12's and ID-13's lemmas are named by `ids` for MT-15. The
+  end of an alias's localpart is the same for each `#` before it, so
+  keep it, and mark the taken characters once: both are needed for one
+  pass over the text (*Cost*).
+
+### 2026-12-23, Message text, typed Matrix names, after the audit, not verified
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), MT-9 to MT-16,
+  audited (D89) and frozen again for two changes of
+  [D269](architecture.md#decision-records): the identifier of a
+  `matrix:` URI may also start with `-`, `.`, `=` or `+` (MT-10), and
+  the last label of a server name has two or more characters (MT-13).
+  Not proved: both bodies are stubs. MT-1 to MT-8, their code and their
+  proofs are unchanged, and so are MT-15 and what MT-11, MT-12 and MT-14
+  say apart from the server name.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the second freeze, `claude-opus-5-6`, as the
+  verus-specifier, a new subagent of the session that builds the feature
+  (Claude Code harness), with the repository, the first freeze's scripts
+  and the auditor's, but not the first specifier's context. The agent
+  definition names Opus 5.5 at `high`; it ran as Opus 5.6, with a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: four specification functions changed (`spec_opens_id`,
+  `spec_host_end`, `spec_may_open`, `spec_reads_as_host`), one literal
+  clause (a name has seven characters or more, not six), and the values:
+  137 of names and servers, 23 more than before. One lemma in values is
+  new (`lemma_mt13_last_labels_in_values`): nine, of which
+  `lemma_mt12_characters_in_values` needs no proof.
+
+- **Effort**: one session, two drafts on CI before the freeze, both with
+  proofs of the values by evaluation. The first (`c2ba012e`),
+  `check-verus` 51213949956: well formed, 5,677 verified and three
+  errors, all in `message_text.rs`: the two stubs, and
+  `lemma_mt13_server_names_in_values`, which ran out of its resource
+  limit with 49 values in one body. Its ten new values became a lemma of
+  their own. The second (`f09e83ed`), `check-verus` 51219372023: 5,679
+  verified and two errors, the two stubs, so all nine lemmas in values
+  hold; the freeze leaves them without a proof, but for the characters'.
+  The `check` of both (51213950170, 51219372071): clippy passed, and
+  `lint` stopped at verusfmt, which asked for another layout of the
+  evaluation proofs and for none of the specification.
+
+  The freeze (`9cfef107`), `check-verus` 51220615778: well formed, 5,671
+  verified and ten errors, all in `message_text.rs`: the two stubs, and
+  the eight lemmas in values that have no proof yet. `check` 51220615589
+  passed whole.
+
+  Outside the tree, the first freeze's script and the auditor's were
+  each changed as D269 was. In the first, the rule, the clauses and a
+  regular expression from D269's words agree on 149,744 texts of up to
+  four of 30 pieces and on 119,486 texts of one server name, and the
+  second statements, translated by a program from the module's own text,
+  agree with it on 891,087 random questions whether a stretch reads as a
+  name. In the auditor's, the rule meets every clause on 240,000 random
+  texts, and no other answer that was tried does. The two scripts agree
+  on 100,000 more, on which 416,581 changed answers (a name left out,
+  its end moved, its kind another) each break a clause. All 137 values,
+  read from the module's text, are the script's answers, and the
+  auditor's gives the one of `spec_addresses`. The two writings of each
+  list of characters agree for all 1,114,112 code points and the highest
+  `u32`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as in the entry above, with these changes.
+  MT-10: `spec_may_open` is a list by the codes; twelfth to fifteenth of
+  `lemma_mt10_uris_in_values`, and 15th to 20th of
+  `lemma_mt10_no_uris_in_values`. MT-13: `spec_reads_as_host` asks where
+  the last dot stands, two or more places before the last character,
+  where the rule asks at each letter or digit whether it is the label's
+  first; `lemma_mt13_last_labels_in_values`, the seventeenth value of
+  the user IDs (`@5:30p.m.`) and the eighteenth of the aliases
+  (`#note:e.g.`).
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus. The 52 of the entry above stand. Where that plan says
+  "last", it counts to the lemma's end as first frozen: the aliases'
+  seventeenth in (12), the user IDs' sixteenth in (14) and fourteenth to
+  sixteenth in (17). (24), the last label starting with a digit, is now
+  caught by the aliases' nineteenth and the servers' 21st and 27th to
+  29th; those values have two digits there since the one-character rule
+  would refuse one digit anyway. New, each applied to the script's rule,
+  which showed what is named as rejecting it; misreadings: (53) the
+  identifier starting as first frozen, without `-`: MT-14's clause and
+  the URIs' twelfth; (54) without `.`, (55) without `=`, (56) without
+  `+`: MT-14's clause and the URIs' 13th, 14th and 15th; (57) with a
+  sigil too: MT-10's clause and no URIs' tenth and 17th to 19th; (58)
+  with `/` too: MT-10's clause and no URIs' twentieth; (59) a last label
+  of one letter, as first frozen: MT-11's and MT-12's clauses, the user
+  IDs' seventeenth, the aliases' eighteenth and all of the last labels
+  but the third; (60) of three characters or more: MT-14's clause, the
+  user IDs' third and the servers' third; (61) every label of two
+  characters or more: MT-14's clause and the last labels' third; (62) no
+  name at all where the last label is too short, instead of a shorter
+  one: MT-14's clause and the last labels' first and second. Slip: (63)
+  the mark that a label is fresh cleared before it is asked: as (59).
+
+- **Second check**: missing, as in the entry above; an open item of
+  `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (D89) on the first
+  freeze, `c1de0f1f`. Its definition names Fable 5.2 at `high`; the
+  model it ran as was not told to the specifier, who had its verdict and
+  its two points from the session that started both, and its scripts,
+  but not its report. The verdict: the specification says what D269
+  says. Two points are D269's own, and D269 changed for both:
+  1. A room ID of version 12 is URL-safe base64, so one in 64 starts
+     with `-`, and Kyubi writes that as it is into a `matrix:` URI,
+     which was then no link when it came as text. Taken over, with `.`,
+     `=` and `+`, which MT-11 allows first in a user ID. The sigils stay
+     out, and so does `/`, which MT-11 allows too: it divides a URI's
+     path.
+  2. `@5:30p.m.` and `#note:e.g.` were links, to the servers `30p.m` and
+     `e.g`. Taken over: the last label has two or more characters.
+
+  The changes were checked against D269 sentence by sentence, and what
+  else they touch: a URI of nothing but full stops after its type is
+  still none, and an IP address is still none for its digits, also with
+  two of them at its end. The second freeze has not been audited, and no
+  person has reviewed it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of MT-9 to MT-16 until the prover has done
+  its part, and what section 112's *Not proved* says.
+
+- **Notes**: for the prover. The notes of the entry above hold, but take
+  the evaluation proofs from `f09e83ed`, not from `e32f657a`: some
+  values differ, and there each lemma stays within its limit. In
+  `spec_host_end`, `fresh` is the label's state before the character
+  that is read, and the name can end there only when it is false.
+
+### 2026-12-23, Message text, typed Matrix names, verified
+
+- **Component and properties**:
+  [112. Message text](verification.md#112-message-text), MT-9 to MT-16,
+  against the second freeze (`9cfef107`). All proved: `matrix_names` and
+  `name_target` with their whole contracts, and the eight lemmas in
+  values that had no proof. MT-1 to MT-8 are untouched. With this all of
+  the component is proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness). The agent
+    definition names Opus 5.5 at `high`; it ran as Opus 5.6, with a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started.
+  - Escalation: none.
+
+- **Size**: `message_text.rs` grows from 4,249 to 7,670 lines and loses
+  only the stubs, an import and two lines of a comment. The code is 19
+  exec functions with 204 lines in their bodies, clauses and proof
+  blocks left out. The proof apart from the values is 27 lemmas and
+  seven specification functions, 598 lines, and 340 lines of clauses,
+  invariants and hints in the exec functions: 4.6 to one. (Counted by a
+  script, without blank lines and comments.) The proofs of the 137
+  values and of `spec_addresses`'s one take some 2,300 lines more, since
+  each text is written out as code points twice.
+
+- **Effort**: one session of an hour and a half, 40 minutes of it the
+  trim. Every run was on CI.
+  - `check-verus` 51230916355 (`c63bbf11`): 6,382 verified, 3 errors.
+    `alias_to` could not prove that the place it keeps is inside the
+    text: a missing invariant, one conjunct. Two lemmas in values
+    (`lemma_mt10_uris_in_values`, `lemma_mt12_room_aliases_in_values`)
+    ran out of the resource limit. `on-ci` 51230913625, the module
+    alone, says the same.
+  - `check-verus` 51232224370 (`3e4756c2`): 6,390 verified, 0 errors,
+    with the bound in the invariant and five values in lemmas of their
+    own. `lemma_mt10_no_uris_in_values` took 22 of its 30 million units.
+  - `on-ci` 51232945636, the module: the five helpers gone, and the rule
+    hidden in the lemmas in values: 142 verified, and the largest of
+    those eight took 4.2 million units.
+  - `on-ci` 51232948637, a scripted trim: of 137 assertions and lemma
+    calls 66 went, and one came back later. One lemma was then not
+    called any more and went too.
+  - `on-ci` 51239410619, the trimmed module: 141 verified, 0 errors.
+  - `on-ci` 51240840358, the gate on the file as committed, with
+    `--no-cheating` and `--check-toolchain`: 6,384 verified, 0 errors in
+    all of `kyubi-core`; the erasure build and the API scan passed. The
+    run before it (51240045699) stopped on warnings that `on-ci.yml`
+    denies ([check-ledger.md](check-ledger.md)).
+
+  In that run `matrix_names` took 0.21 s and 4.5 million units, the scan
+  it calls 0.40 s and 3.1 million, and `name_target` 0.01 s and 31,000.
+  What is new takes 4 to 7 s of solver time in the module, by the
+  runner, two thirds of them for the values.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entries above; an open item of
+  `TODO.md`. Outside the tree, the built function gave all the values of
+  the seven lemmas about names, server names among them through an
+  alias, as the lemmas have them, and took under a millisecond for each
+  of eight texts of some 64,000 characters: `#a!`, `#`, `#a@`, `#a:`,
+  `@a`, `matrix:u/_` and `@a:b.cd:9` over and over, and `#a!` over and
+  over before one `:` and 32,000 letters.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and noticed no slip or
+  misreading that the spec lets through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's part, as section 112's *Not proved*
+  says. That `matrix_names` takes one pass is no property. It holds for
+  stretches that are apart, as `addresses` gives them; stretches that
+  overlap are each marked whole.
+
+- **Notes**: the plan of the proof. `outside` writes the text as
+  `spec_outside` has it, once, and everything else reads that. The scan
+  is `scan`'s, with the same lemmas about the rule's list. For a name at
+  one place there are two lemmas a kind, that the rule's reads as one
+  and that the rule has one where something reads as one; the clauses
+  follow from these. A URI rests on the lemmas of an address's end
+  (`lemma_end_stops`, `lemma_kept`). For a server name,
+  `lemma_host_walk` goes with `spec_host_end` over the labels and keeps
+  what its three flags mean (`spec_reading`) and that the best end so
+  far is the longest (`spec_best`), from which both directions follow.
+  An alias's localpart and the server name after it are looked up once
+  for all the `#` in it (`Ahead`): with the localpart's end alone, many
+  `#` before one long server name would each read that name again. MT-15
+  is ID-13's round trip and ID-12's lemma that the two forms are apart.
+
+### 2026-12-23, Screen-capture exclusion (the notices), verified
+
+- **Component and properties**:
+  [23. Screen-capture exclusion](verification.md#23-screen-capture-exclusion),
+  SC-5 to SC-8, new properties for bug B60, in `kyubi-core::capture`
+  (`capture_notices` with `CaptureCall`, `WindowNotice` and
+  `CaptureNotices`). SC-1 to SC-4, verified in
+  [the entry of 2026-12-01](#2026-12-01-network-decisions-redirect-hops-the-socks-port-and-screen-capture-exclusion-verified),
+  are unchanged but for one doc comment: `CaptureRead::Failed` also
+  covers a value that stands in for one that could not be read (D147).
+  Specified, audited and verified the same day.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. The audit, `claude-fable-5-2`, as the
+  verus-auditor. The body, `claude-opus-5-6` in the session that built
+  the shell, which wrote none of the spec's clauses.
+
+- **Size**: one specification function, one contract over a stub, three
+  types and three lemmas with empty bodies: 211 lines added to
+  `capture.rs` and 4 removed, by `git diff --numstat`. Three `Debug`
+  impls in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module in the crate: 11
+  verified, 1 error, the stub of `capture_notices`. The three lemmas
+  verify as they stand. On a copy that was thrown away, a body that
+  branches as the specification function does proved the whole module,
+  12 verified, 0 errors, also without the clause that names that
+  function; so the statements can be met, and the literal clauses alone
+  fix the answer. Clippy with all targets, rustdoc and the API scan are
+  clean on `kyubi-core`. The body was then written in one attempt: 12
+  verified, 0 errors on the module.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SC-5: its two clauses and
+  `lemma_sc5_failed_read_in_values`. SC-6: its four clauses, that lemma
+  and `lemma_sc6_calls_in_values`. SC-7: its two clauses and
+  `lemma_sc7_given_once_and_owed_until_then`, over four calls in a row.
+  SC-8: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each on the copy above; Verus rejected all. Misreadings,
+  applied to the specification function and the body together: (1) SC-5
+  and SC-7, a hidden window gets the first-hidden notice before a failed
+  read is looked at (B60): the lemmas of SC-5 and SC-7, and the clauses
+  for the pair, `StaysHidden` and `FirstHidden`; (2) SC-6, `StaysHidden`
+  after a failed read on `Unsupported`: the clauses for `StaysHidden`
+  and for a platform that does not hide, and a value; (3) SC-6, every
+  failed call is `HideFailed`: the clauses for both failures, and both
+  value lemmas; (4) SC-7, any hidden window makes the notice count as
+  shown: the clause for the flag, and the lemmas of SC-5 and SC-7; (5)
+  SC-5, a failed read is said only where the window was hidden: the
+  clause for `read_failed`, and four values; (6) SC-7, every hidden
+  window gets the notice: the clause for `FirstHidden`, and the lemmas
+  of SC-6 and SC-7; (7) SC-6 and SC-7, a failed call to hide gives the
+  first-hidden notice: the clauses for the pair, `HideFailed` and
+  `FirstHidden`, and two lemmas; (8) SC-5 and SC-6, a failed read
+  silences a failed call: the clauses for both failures, and two values;
+  (9) SC-5, no settings (`Absent`) is a failed read: the clauses for
+  `read_failed`, `StaysHidden` and `FirstHidden`, and no lemma. Slips,
+  the body alone, each caught by the clauses of the function: (10)
+  `!hide` for `hide`; (11) the flag handed back as it came; (12)
+  `read_failed` negated; (13) nothing said at all, the stub.
+
+- **Second check**: `capture_notices_tests` in `kyubi-ui` (2026-12-23),
+  by an agent of neither Verus role that did not read the specification:
+  all five reads, all fifty inputs and all runs of three calls. It
+  passed at once. The test is described in the component's new row in
+  verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D42, D147,
+  privacy-and-security.md's *Screen capture*, finding HS23-1 of the
+  audit of 2026-12-19 and the cases the task listed; then, once the
+  contract was written, against the caller, `Workspace::apply_capture`,
+  and the profile switch in `stage.rs`. In this caller the direction of
+  a failed call follows from the read; it stays an argument, since the
+  sentence is about the call that was made. What reading them changed:
+  `Failed` covers the value that stands in for an unreadable one, since
+  the shell passes `Value(true)` for it and would then give the advice
+  SC-5 forbids; and the section asks the shell to take an earlier
+  answer's text out of the line. On the high-stakes list: the owner has
+  not read the top-level statements yet. Not reviewed by a person. The
+  audit (D89) found the clauses tight and four points about what the
+  shell passes. (1) The first-hidden notice counted as shown in a
+  workspace that is never drawn: bug B471, now an obligation of the
+  shell with its test. (2) When a value in force counts as not read was
+  left open: section 23 now says it, from the resolver's own report, and
+  `Inspection::stands_in` reads it there. (3) `HideFailed` claimed more
+  than is known: its words are hedged. (4) A failed read is also said on
+  a platform that hides nothing: kept, since it is true and rare.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and shows (section 23,
+  *Not proved*).
+
+- **Notes**: no hint was needed. The caller is
+  `Workspace::apply_capture`.
+
+### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
+
+- **Component and properties**: two additions decided the same day.
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-4 as
+  amended and the new ST-19 to ST-22 (`choose_secret_store`,
+  `passphrase_start`, `kdf_params_acceptable`, `check_new_passphrase`;
+  [D392](architecture.md#decision-records)); and
+  [106. Identity reset](verification.md#106-identity-reset), the new
+  IR-20 to IR-24 (`own_keys_step` and `OwnKeys::start` of the submodule
+  `own_keys`; [D393](architecture.md#decision-records), bug B336).
+  Specified and frozen; the new exec functions have stub bodies, but
+  `OwnKeys::start`, whose body is the fixed value it promises.
+  `choose_secret_store` keeps its body from before, which does not look
+  at the file. ST-3 and ST-5 stand, their lemmas stated for a root with
+  and without a `keys.enc`. IR-1 to IR-19 are not touched.
+  *Frozen again the same day, after the audit and before any proof:*
+  IR-22 with the new input `Online`; ST-8 and ST-18 amended, so that
+  `state_key_action` refuses with the passphrase store too; ST-9
+  amended, so that `session_place` takes the store. Both functions keep
+  their bodies from before, which do not say the new rule. The lemma of
+  IR-23 has another name and says no more than one step.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness), at a reasoning-effort setting of 8. No switch
+  of model; no subagent was started. The second freeze: the same model,
+  role and setting, in a session of its own.
+
+- **Size**: counted without blank and comment lines. `own_keys.rs` 371
+  lines (334 at the first freeze): two exec functions, eleven
+  specification functions, six lemmas with empty bodies and six types.
+  `storage.rs` 931 as a whole (880), with three new exec functions,
+  three new specification functions and five new lemmas with empty
+  bodies.
+
+- **Effort**: one session for each freeze. Neither Verus nor verusfmt is
+  installed where the spec was written; `cargo check`, clippy, rustdoc,
+  rustfmt and `scripts/verus-api-check.py` passed there. Run on CI of
+  `e20dbd1b`, the commit that freezes the spec: `check-verus`
+  51185111762, well formed, 5,871 verified and 8 errors. Five are the
+  bodies, `choose_secret_store`, `passphrase_start`,
+  `kdf_params_acceptable`, `check_new_passphrase` and `own_keys_step`,
+  each failing its mirror clause and a literal one. Three are the lemmas
+  over runs of inputs, whose empty bodies leave the induction to the
+  prover: `lemma_ir21_each_request_follows_its_wait`,
+  `lemma_ir22_two_requests_until_the_device_is_verified` and
+  `lemma_ir24_one_request_at_a_time`. The other six new lemmas and the
+  four of ST-3, ST-4, ST-5 and ST-18, stated anew, verified as they are.
+  `check` 51185111879: the lint stage failed on verusfmt 0.7.4's layout
+  of `own_keys.rs` and `storage.rs`, which the next commit applies,
+  changing nothing else in the code, and clippy stopped at `kyubi`'s
+  `main.rs`, which calls `choose_secret_store` without the new argument.
+  The second freeze, `b67677f4`, was run on CI as well: `check-verus`
+  51192305805, well formed, 5,871 verified and 10 errors, the seven
+  bodies (the five above, `state_key_action` and `session_place`) and
+  the three lemmas over runs, of which IR-22's is now
+  `lemma_ir22_two_requests_until_verified_or_online`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: ST-4: the literal clauses on `OsKeyring`,
+  `Passphrase` and the notice, the last over the arguments alone. ST-19:
+  the same clauses, and `lemma_st19_a_keys_file_is_used_whatever_opens`.
+  ST-20: the three literal clauses, and
+  `lemma_st20_accounts_are_never_given_up_for_a_passphrase`. ST-21: the
+  clause in bytes, the clause on Argon2's own least memory, and
+  `lemma_st21_kdf_bounds_in_values`. ST-22: the three literal clauses,
+  and `lemma_st22_new_passphrase_in_values`. ST-8 and ST-18 as amended:
+  the literal clauses on `SetAsideRegistry` and `Refuse`, and
+  `lemma_st18_only_an_open_keyring_moves_a_registry`. ST-9 as amended:
+  the two literal clauses, and `lemma_st9_no_session_in_a_keys_file`,
+  which replaces `lemma_st9_sealed_file_only_when_too_large`. IR-20: the
+  clause on `Ask`, and `lemma_ir20_the_run_of_a_stale_device_in_values`.
+  IR-21: the clauses on the two waits, the values, and
+  `lemma_ir21_each_request_follows_its_wait`. IR-22: the four clauses on
+  the count, the values, `lemma_ir22_coming_online_heals_a_spent_count`
+  and `lemma_ir22_two_requests_until_verified_or_online`. IR-23: the
+  clauses on `DropRequest` and on a running reset, and
+  `lemma_ir23_a_step_beside_a_reset_leaves_nothing_under_way`. IR-24:
+  the two clauses on what is under way, and
+  `lemma_ir24_one_request_at_a_time`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) ST-19, the file decides only where no keyring opens: the
+  clauses on `OsKeyring` and `Passphrase`, and ST-19's lemma; (2) ST-19,
+  the file comes before the harness: the clause of ST-3 on `FixtureFile`
+  and the lemmas of ST-3 and ST-5; (3) ST-4, the notice also where a
+  keyring opened and the file decided: the clause on the notice, and
+  ST-19's first case in values; (4) ST-20, a registry without the file
+  is asked for a new passphrase: the clauses on `AskNew` and `Refuse`,
+  and ST-20's lemma; (5) ST-20, a file without a registry is replaced by
+  a new one: the clause on `AskExisting` and the case in values; (6)
+  ST-21, the bounds read as MiB: the clause in bytes and the values; (7)
+  ST-21, a bound left out of its range: the same two; (8) ST-21, only
+  the least memory is asked for, so that a file can take all there is:
+  the same two; (9) ST-22, more than 8 characters: the clause on `Ok`
+  and the value 8; (10) ST-22, the difference is said first: the clauses
+  on both refusals and the value `(7, false)`; (11) IR-20, a state that
+  is not known asks too: the clause on `Ask`, the values and IR-21's
+  lemma; (12) IR-20, a key that could not be read counts as held: the
+  same; (13) IR-20, the end of a wait asks without looking at the facts
+  again: the same; (14) IR-21, the wait begins again at every reading:
+  the clauses on the waits, the second case in values; (15) IR-21, 30 s
+  before both requests: the clauses and the values; (16) IR-22, the
+  count is 0 again at a state that is not known: the clause on the count
+  and the last case in values; the lemma over runs too, since such a
+  stretch then holds more than two; (17) IR-22, three requests: the
+  clauses on `Ask` and on the waits, the values and the lemma over runs;
+  (18) IR-22, only answered requests count: the clause on the count
+  after an `Ask`; (19) IR-23, a stopped reset lets a request through:
+  the clause on `Ask` and IR-23's lemma; (20) IR-23, a request that is
+  out when a reset begins is waited for: the clause on `DropRequest` and
+  IR-23's lemma; (21) IR-24, a reading that still says unverified while
+  a request is out begins the next wait: the clause on what is under way
+  and IR-24's lemma. Slips, the body alone: (22) ST-19, `keys_file` not
+  looked at, which is the body as committed; (23) ST-20, the two
+  arguments swapped; (24) ST-21, `passes` compared twice and `lanes`
+  never; (25) ST-22, `<=` for `<`; (26) IR-20, `asked` not counted up;
+  (27) IR-21, the two waits swapped; (28) IR-22, the count set to 0 at
+  every `Answered`; (29) IR-23, `DropRequest` also where the request has
+  just ended. Added with the second freeze, misreadings: (30) IR-22,
+  `Online` leaves the count: the clause on `Online`, the values and the
+  relation; (31) IR-22, `Online` begins a wait beside the one under way:
+  the clauses on the waits, the values, the relation and IR-21's lemma;
+  (32) IR-22 and IR-24, `Online` gives up a request that is out and
+  begins again: the clause on what is under way, the values, the
+  relation and IR-24's lemma; (33) IR-22, `Online` asks at once: the
+  clause on `Ask`, the relation and IR-21's lemma; (34) IR-22, `Online`
+  counts only where the device reads as unverified: the clause on
+  `Online` and the relation; (35) ST-18, the registry is set aside with
+  the passphrase store as before: the clauses on `SetAsideRegistry` and
+  `Refuse`, and ST-18's second lemma; (36) ST-18, refused with every
+  store, the keyring included: the same clauses and the value of ST-18's
+  first lemma; (37) ST-9, the passphrase store is tried first and the
+  file used after its refusal: the clause on `SealedFile` and the value;
+  (38) ST-9, the fixture store's session is sealed in the file too: the
+  clause on `Keyring` and the value. Slips: (39) ST-9, `&&` for `||`;
+  (40) ST-18, `store` compared with `Passphrase` alone, so that the
+  fixture store sets aside; (41) ST-9 and ST-18, `store` not looked at
+  or as before, which are the bodies as committed.
+
+- **Second check**: none. The two rows of verification.md's
+  *Property tests in the shell* say what is owed; the `TODO.md` items
+  for them are the shell session's to open, which edits that file at the
+  same time.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D392 and D393,
+  privacy-and-security.md, the plan's 2.2 and 2.4, `argon2` 0.6.0's
+  `Params::new`, and matrix-sdk 0.20.1's `update_verification_state`,
+  `keys_query` and `request_user_identity`. The plan gives other numbers
+  to some of these properties (ST-18 to ST-21) and is not changed. A
+  throwaway Python model found no counterexample: `own_keys_step` for
+  every count, work, input and set of facts (41,472), where the literal
+  clauses leave one answer without the mirror clause; the lemmas over
+  runs for every run of up to three inputs and 60,000 random ones of up
+  to 30; the clauses of `choose_secret_store` over every argument, and
+  the clause in bytes at and beside each bound. Each stub fails its
+  contract: `passphrase_start` ST-20, `kdf_params_acceptable` ST-21,
+  `check_new_passphrase` ST-22, `own_keys_step` IR-21, and the old body
+  of `choose_secret_store` ST-19. Looking at the reset for D393 found
+  that a request made beside it could bring B333 back, which is IR-23.
+  The verus-auditor read the first freeze, `2e1cdeb7`, before any proof
+  (D89); its model and effort are those of its definition (`fable`,
+  `high`), and the specifier had its findings from the session that
+  started it, not its report. Accepted, and in the second freeze: (1) an
+  account that is offline spends both requests and nothing heals it
+  before the next start: the input `Online`; (2) `session_place` did not
+  ask which store: ST-9 takes it, and gets its first caller; (3) with
+  the passphrase store a missing state key beside a registry means
+  damage and not loss: `Refuse`; (4) IR-23's lemma was named for more
+  than it says: renamed, and what the actor owes is under *Not proved*;
+  and three corrections of text (what a failed read of the own identity
+  gives, a request in the middle of a recovery that was the second one,
+  and what D392 claimed of Tails, now
+  [Q690](open-questions.md#for-the-user)). Declined: a look for
+  `keys.enc` and for the registry with a third value for "could not
+  tell": the shell stops the start on such an error, so there is no fact
+  to hand to the core. A second throwaway model, of the amended clauses,
+  found no counterexample: `own_keys_step` for six counts and every
+  work, input and set of facts (1,944), where the literal clauses leave
+  one answer without the mirror clause, with the relations of IR-22 and
+  IR-23; the lemmas over runs for every run of up to three inputs and
+  60,000 random ones of up to 30; and `state_key_action`,
+  `session_place` and their lemmas over every argument. The old bodies
+  of both fail their contracts with the passphrase store. Both
+  components are on the high-stakes list; the owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the bodies and the proofs, the verus-prover's;
+  the window that asks for a passphrase, the file and its key (EX-4),
+  and the actor's timer and request.
+
+- **Notes**: `choose_secret_store` takes one argument more, so `kyubi`
+  does not build until its caller changes. `session_place` does too, and
+  had no caller. Until the proof lands a passphrase start is refused, no
+  file's numbers and no new passphrase are accepted, and no account asks
+  again.
+
+### 2026-12-22, The passphrase fallback, and asking for the own keys again, verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-4,
+  ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22
+  ([D392](architecture.md#decision-records)), and
+  [106. Identity reset](verification.md#106-identity-reset), IR-20 to
+  IR-24 ([D393](architecture.md#decision-records)), against the spec
+  frozen in `b67677f4`. Proved: the whole contracts of
+  `choose_secret_store`, `passphrase_start`, `kdf_params_acceptable`,
+  `check_new_passphrase`, `state_key_action`, `session_place` and
+  `own_keys_step`, whose bodies failed before, and the three lemmas over
+  runs that failed with empty bodies, those of IR-21, IR-22 and IR-24.
+  The other lemmas verified before with their empty bodies and are
+  unchanged. Not proved: none. The entry of the specification is
+  ["The passphrase fallback, and asking for the own keys again, not verified"](#2026-12-22-the-passphrase-fallback-and-asking-for-the-own-keys-again-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness); the
+    reasoning-effort setting was not shown to the task. No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines. `own_keys.rs` 487
+  lines and `storage.rs` 940. Added against `b67677f4`: 120 lines in
+  `own_keys.rs`, of which 87 are proof (the bodies of the three lemmas,
+  one private specification function and five private lemmas), and 27 in
+  `storage.rs`, all of them bodies.
+
+- **Effort**: one session, interrupted once by a restart of its server
+  while it waited for the last run. Runs on CI:
+  - `ec3db2cb`, the bodies and the first proofs: the gate `check-verus`
+    51194116844, 5,884 verified and 1 error, and the two modules alone
+    (`on-ci` 51194162847), 85 verified and the same error. All seven
+    bodies and the lemmas of IR-22 and IR-24 verified at this first run.
+    The private `lemma_a_wait_began`, on which IR-21 rests, spent the
+    rlimit in a matching loop, the one the proof of IR-9 met: an
+    unfolded run names the input before it, which triggers the
+    quantifiers over the inputs, which name the run before that. Hiding
+    `spec_own_run` there stopped it. The lint stage of `check`
+    51194116638 failed on verusfmt's layout of both files, since
+    verusfmt was not installed where the proof was written.
+  - `20dfb361`: the gate `check-verus` 51195209447, 5,886 verified, 0
+    errors, and the lint stage of `check` 51195209496 passed.
+  - The trim: each of six hints left out in turn (`on-ci` 51196459747),
+    two of them not needed. The run also showed IR-21's lemma at 6.5
+    million rlimit units, from the same loop; with the runs hidden there
+    too it takes 26 thousand (`on-ci` 51198133557, both changes
+    together, `own_keys` 24 verified, 0 errors).
+  - `f8d2c23d`, after the trim: the gate `check-verus` 51199105779,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    5,886 verified, 0 errors, with the erasure stage built and the lint
+    stage of `check` 51199105722 passed.
+
+  The clippy stage of `check` failed at each push, on `kyubi`'s
+  `main.rs` alone, which calls `choose_secret_store` without the new
+  argument until the shell session's change; clippy passed on
+  `kyubi-core` where the proof was written. `scripts/verus-api-check.py`
+  found nothing in 520 files.
+
+- **Exec bugs a failed proof exposed**: none. The bodies that failed in
+  the frozen spec were its stubs and the rules from before D392.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it; (22) and (41) of it are the bodies as they
+  stood in the frozen spec, which Verus rejected there.
+
+- **Second check**: none. The two rows of verification.md's
+  *Property tests in the shell* say what is owed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `RangeInclusive::contains` has a
+  specification in `vstd` and served for ST-21, so the comparisons and
+  the clippy exception that older modules use are not needed for `u32`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `b67677f4` holds the answers to the audit of the
+  first freeze (D89), as the entry above records. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no gap in the spec. Both components are on the high-stakes list;
+  the owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the window that asks for a passphrase, the file
+  and its key (EX-4), the actor's timer and request, and what sections
+  20 and 106 list under *Not proved*.
+
+- **Notes**: IR-21 rests on `lemma_a_wait_began`, an induction that
+  finds the input that began the wait of a waiting state; IR-22 on
+  `lemma_asks_are_counted`, that the count is at least the requests of
+  the stretch and at most two; IR-24 on `lemma_out_until_ended`.
+
+### 2026-12-23, Verification actions (messages whose key came late), not verified
+
+- **Component and properties**: an addition to
+  [25. Verification actions](verification.md#25-verification-actions),
+  the new KV-18 to KV-22 (`read_from` over a list of `LateMessage`, in
+  the new submodule `key_verification::late`), for
+  [D395](architecture.md#decision-records) and the part of
+  [Q247](open-questions.md#waiting-on-upstream) that
+  [D394](architecture.md#decision-records) leaves open. Specified and
+  frozen; the body is a stub that never reads. KV-1 to KV-17 are not
+  touched. Not proved: all five.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: counted without blank and comment lines, `late.rs` has 351
+  lines: three types, one exec function with a stub body, six
+  specification functions and eleven lemmas with empty bodies.
+
+- **Effort**: two sessions, the second after the audit.
+  **Verus has not run on this text**: neither it nor verusfmt is
+  installed where the spec was written, and the task was not to push, so
+  whether it is well formed is not known yet. The layout is verusfmt's
+  by hand. `cargo check`, rustfmt and `scripts/verus-api-check.py`
+  passed there. Expected of the first run: the stub's postconditions
+  fail, and so may the lemmas of KV-21 and KV-22, whose empty bodies are
+  the prover's to fill; those of KV-18 to KV-20 are linear arithmetic
+  with division by a constant and cases over small enums, and are
+  expected to verify as they stand *[inferred, not run]*.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: KV-18: the second and third clauses of
+  `read_from`'s `ensures`, `lemma_kv18_the_edges_in_values` and
+  `lemma_kv18_the_cut_moves_less_than_a_second`. KV-19: the second
+  clause and `lemma_kv19_wanted_kind_by_kind`. KV-20: the third clause,
+  `lemma_kv20_harmful_kind_by_kind`,
+  `lemma_kv20_what_the_sdk_takes_later_is_harmful_now` and
+  `lemma_kv20_never_wanted_and_harmful`. KV-21: the fourth clause,
+  `lemma_kv21_the_answer_in_values`,
+  `lemma_kv21_the_first_wanted_after_the_last_harmful` and
+  `lemma_kv21_one_answer`. KV-22: `lemma_kv22_too_old_stays_too_old` and
+  `lemma_kv22_a_later_reading_is_as_harmless`; its totality is the
+  signature, which has no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none run
+  under Verus. Misreadings, applied to the specification function and
+  the body together: (1) KV-18, the two bounds swapped, 300 seconds old
+  and 600 ahead; (2) KV-18, a bound that leaves out its last second, as
+  the SDK's comment on the future has it; (3) KV-18, the milliseconds
+  compared with no cut; (4) KV-18, the difference cut in place of the
+  two moments; (5) KV-18, no bound on a request ahead of the clock, or
+  none on an old one: each of (1) to (5) by the edges in values; (6)
+  KV-19, `opened` or `own` left out, a request wanted that has ended,
+  names somebody else or has a flow beside it, or a step wanted of any
+  flow: the second clause and the kinds; (7) KV-19, no step wanted, or a
+  step only while it is in time: the kinds; (8) KV-20, only a message
+  that a key opened is harmful; (9) KV-20, a request that is too far
+  ahead of the clock is harmless: the third clause, the kinds, the later
+  moment and KV-22's second lemma; (10) KV-20, a request that has ended
+  is harmless, or a new one beside another flow: with (8) by the third
+  clause, the kinds and the values; (11) KV-20, a harmful request stays
+  so however old: the kinds and the values; (12) KV-21, one harmful
+  message anywhere forbids every reading; (13) KV-21, the last place to
+  begin in place of the first; (14) KV-21, the first wanted message or
+  nothing; (15) KV-21, only the next message is looked at for harm; (16)
+  KV-21, a reading that begins at a message that is not wanted: each of
+  (12) to (16) by the values, and by the lemma on the last harmful
+  message. Slips, the body alone: (17) a loop that ends before index 0,
+  or skips the last message; (18) the walk back stops at a harmful
+  message and answers its index; (19) a subtraction of `u64` with no
+  guard, which overflows for a request ahead of the clock; (20) an index
+  counted from the end.
+
+- **Second check**: none yet: the `TODO.md` item "The test of from where
+  a room's last messages are read again for a verification", for neither
+  Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a first frozen text (commit 38e0d50e) asked about one
+  message at a time. The audit (D89) found the question put wrongly: a
+  reading brings every event from some point on, so a wanted message can
+  bring with it a request that has ended, which the SDK has forgotten
+  and takes for a new one, asking the user again and cancelling any
+  other flow with that user. *Answer:* accepted, and the text replaced
+  by this one, which decides over the whole list and for running flows
+  too, where D394's reading of 16 events does the same harm. The
+  auditor's model was not told to the specifier. This text was audited
+  too, before its proof: no statement found wrong. The audit asked that
+  a message pushed out of a reading, one a reading brought without
+  effect, and one set aside be looked at again, which D395 and the actor
+  do. Checked by the specifier against D394, Q247, B451 and
+  matrix-sdk-crypto 0.20.1's source (`is_timestamp_valid`,
+  `receive_any_event`, `insert_request`, `garbage_collect`). A throwaway
+  model outside the tree, not committed, held the least index against a
+  walk back from the end and against the three literal clauses over
+  233,042 lists: they agree on each, no answer became harmful at five
+  later moments, the fourteen values hold, and the times in seconds and
+  in milliseconds agree at 648 pairs about both bounds and both ends of
+  the clock. In it the values refuse the misreadings (8) to (16) one by
+  one. It is the specifier's own and no second check. The stub fails the
+  contract, as does a function that always answers 0. Reading the SDK
+  found that a flow that is done and not yet forgotten also has a new
+  request cancelled, so `beside` counts it. KV-18 to KV-22 are not on
+  the high-stakes list: they decide what is asked of the account's own
+  homeserver. Not read by the owner.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk may change the two
+  bounds or the cut, or what it forgets; KV-18 to KV-20 follow 0.20.1.
+
+- **Left unverified**: the body and the lemmas' proofs, the
+  verus-prover's; the asking and the reading, which are the actor's;
+  what section 25 lists under *Not proved* for KV-18 to KV-22.
+
+- **Notes**: none.
+
+### 2026-12-23, Verification actions (messages whose key came late), verified
+
+- **Component and properties**: KV-18 to KV-22 of
+  [25. Verification actions](verification.md#25-verification-actions),
+  in `kyubi_core::key_verification::late`, against the spec frozen in
+  `af414a1f`. Proved: all five, that is the whole contract of
+  `read_from` and the eleven lemmas. Not proved: none. KV-1 to KV-17 are
+  not touched. The entry of the specification is
+  ["Verification actions (messages whose key came late), not verified"](#2026-12-23-verification-actions-messages-whose-key-came-late-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `late.rs` has 408 lines without blank and comment lines. The
+  body of `read_from` has 30 exec lines and 15 of invariants and
+  measure; the lemmas have 4 lines of proof, all in one of them. The
+  other ten verify with empty bodies.
+
+- **Effort**: one session, all runs on CI. The proof went through at the
+  first run; no run of Verus on the proof failed.
+  - `6bb63bf3`, the first attempt: the gate `check-verus` 51264081092,
+    6,935 verified, 0 errors. The lint stage of `check` 51264081347
+    failed on verusfmt's layout, since verusfmt was not installed where
+    the proof was written. That holds of the frozen text too, whose
+    `lemma_kv21_the_answer_in_values` verusfmt lays out otherwise.
+  - The trim, `on-ci` 51264130908 on the same commit, each hint left out
+    in turn: of four, only the step that says at which places a reading
+    may begin is needed (without it 15 verified and 1 error of 16). An
+    assertion in the loop, a step about the places before the last
+    harmful message, and the fourteen lemma calls written for the lists
+    in values are gone.
+  - `04ac2acd`, trimmed: the module alone (`on-ci` 51266564676), 16
+    verified, 0 errors, 0.13 s of solver time and 1.0 million rlimit
+    units.
+  - `47a1c22e`, in verusfmt's layout: the gate `check-verus`
+    51267073105,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    6,935 verified, 0 errors, with the erasure stage; clippy and
+    `just lint` passed in `check` 51267073101, whose inventory test
+    failed on a row about `AccountSync::send_replies`, which the proof
+    does not touch. `scripts/verus-api-check.py`: 0 findings in 619
+    files.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+  The draft body the shell session had written since `6de00b2b` was
+  replaced before Verus finished a run on it.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. Since the lemma in values verifies with an
+  empty body, one check that it says something was made in `on-ci`
+  51266564676: with a wrong answer for its last list, Verus refuses the
+  module.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Nested patterns with alternatives
+  verify, so the body compares no enum with `==`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature; the specification differs
+  from `af414a1f` in comments, line breaks and trailing commas only,
+  compared token by token. It found no statement false or unprovable.
+  The audit of `af414a1f` (D89) came before the proof and is told of in
+  the entry above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the asking and the reading, which are the
+  actor's, and what section 25 lists under *Not proved* for KV-18 to
+  KV-22.
+
+- **Notes**: the loop walks back from the last message and stops at the
+  first harmful one. Its invariant says that no message from `i` on is
+  harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, A broadcast's message in the send queue, not verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  a new component, BQ-1 to BQ-8, in a new module,
+  `kyubi-core::broadcast_queue` (`admit`, `hear`, `look`,
+  `Unsent::settle`, `Removed::why`), for
+  [D231](architecture.md#decision-records) and, for an account that
+  stops, [D232](architecture.md#decision-records). Specified with stub
+  bodies, audited, revised and frozen in the commit that adds this
+  entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8, and the same again for the revision
+  after the audit. No switch of model; no subagent was started. The
+  audit was the verus-auditor's, `claude-fable-5-2`.
+
+- **Size**: `broadcast_queue.rs` 729 lines, 447 without blank and
+  comment lines (621 and 378 before the audit): nineteen specification
+  functions, seven lemmas with empty bodies, and five exec functions, of
+  which four are stubs and `Removed::why` reads its field. In `fmt.rs`
+  91 lines of `Debug`.
+
+- **Effort**: one session, and one for the revision. Verus was not run:
+  there is none in the container, and the session that asked for the
+  spec starts the run on CI. So it is not known yet that the
+  specification is well formed; the plain build does not check erased
+  code. `cargo check` and clippy of `kyubi-core` passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BQ-1: the four clauses of `admit`, one an
+  answer, and `lemma_bq1_admission_in_values`. BQ-2: the clauses of
+  `hear` that name the reports one by one. BQ-3: the clauses of `look`,
+  one an answer, and `lemma_bq3_a_look_in_values`. BQ-4: the clauses of
+  `settle` on the end and the reason, those of `hear` and `look` on a
+  step that ended, and `lemma_bq6_sends_in_values`. BQ-5: the clauses of
+  the three functions on `spec_stopped` and `restart`, the type
+  invariant of `Unsent`, and
+  `lemma_bq5_started_again_only_after_its_own_failure`. BQ-6: it is a
+  relation itself, `lemma_bq6_every_send_has_one_end`; in values
+  `lemma_bq6_sends_in_values`. BQ-7: `lemma_bq7_what_an_end_says_is_so`,
+  over a model of the message's place, and
+  `lemma_bq7_ways_of_a_message_in_values`, that the model holds the
+  cases it is there for. BQ-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. BQ-1, `again` also admits to a held-up queue: `admit`'s clause on
+     `HeldUp`, and BQ-1's lemma;
+  2. BQ-1, a held-up queue refuses only while it is stopped, or only the
+     first message counts: the same two;
+  3. BQ-1, any message that waits refuses (the letter of D231): the
+     clauses on `Take` and `StartAndTake`, and BQ-1's lemma;
+  4. BQ-1, a stopped queue is started without `again`: the clauses on
+     `Stopped` and `StartAndTake`;
+  5. BQ-2, another message's failure is waited through: `hear`'s clauses
+     on `Wait` and `HeldUp`;
+  6. BQ-2, another message's `Sent` or `Cancelled` ends this send:
+     `hear`'s clauses, and for `Sent` BQ-7's lemma;
+  7. BQ-3, a message the queue no longer holds was not sent: `look`'s
+     clause on `Sent`, and BQ-3's lemma;
+  8. BQ-3, another's failure comes before its own: the clauses on
+     `NotSent` and `HeldUp`, and the last value of BQ-3's lemma;
+  9. BQ-3, a stopped queue is waited for: the clauses on `Stopped` and
+     `Wait`;
+  10. BQ-4, a message the store refused to give back has failed:
+      `settle`'s clauses on `Failed` and `StillQueued`, and BQ-7's
+      lemma;
+  11. BQ-4, a message no longer in the queue has failed: `settle`'s
+      clauses, and BQ-7's lemma;
+  12. BQ-5, the queue is started after any end that found it stopped,
+      another's failure among them: `hear`'s and `look`'s clauses on
+      `spec_stopped`, the type invariant, and BQ-5's lemma;
+  13. BQ-5, it is started also when the message could not be taken out:
+      `settle`'s clause on `restart`, and BQ-5's lemma;
+  14. BQ-6, the end of the time only says that nothing was heard, and
+      the wait goes on: `hear`'s clauses, and BQ-6's lemma;
+  15. BQ-7, a cancelled message is told as sent: `hear`'s clauses, and
+      BQ-7's lemma;
+  16. BQ-2, a stop is like the end of the time, and the message is taken
+      out: `hear`'s clauses on `StillQueued` and `NoAnswer`, and BQ-6's
+      two lemmas;
+  17. BQ-2, a stop is waited through: `hear`'s clauses on `Wait` and
+      `StillQueued`, and BQ-6's lemma;
+  18. BQ-3, reports that wait to be read do not matter to a look, or
+      only where the queue still holds the message: `look`'s clauses,
+      and the last values of BQ-3's lemma;
+  19. BQ-5, the queue is started again also for an account that stops:
+      `settle`'s two clauses on `restart`, and BQ-5's lemma.
+
+  Slips, the body alone: (20) BQ-1, `enabled` and `again` exchanged;
+  (21) BQ-2, `own` not read for `Cancelled`; (22) BQ-3, the walk over
+  the queue stops at the message itself, so that a failure behind it is
+  not seen; (23) BQ-3, a failure of the message taken for another's;
+  (24) BQ-3, `pending` and `enabled` exchanged; (25) BQ-4, `Out` and
+  `Gone` exchanged; (26) BQ-4, the reason given is always `NotSent`;
+  (27) BQ-5, `stopped` set to `enabled`; (28) BQ-5, `running` negated;
+  (29) BQ-6, `Lost` answered with `Wait`; (30) BQ-7, `Refused` answered
+  with `Sent`; (31) BQ-8, the walk reads one place past the queue's end.
+
+- **Second check**: the row "A broadcast's message in the send queue" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role. The
+  present tests of `kyubi-matrix::account::broadcast` cover the
+  functions this replaces, against the real queue.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D231 and the two
+  guarantees of the `TODO.md` item, and against matrix-sdk 0.20.1's
+  `send_queue/mod.rs` and `upload.rs`. The specifier had read the
+  shell's four functions and their tests before writing, since the task
+  asked for a judgement on them; where the spec differs from them, in
+  when it is read whether a failure stopped the queue and in what a look
+  says of that, section 91 lists it as a reading. A script outside the
+  tree, not committed, held a transcription of the specification
+  functions against one of the literal clauses and of the lemmas of BQ-5
+  to BQ-7, over every queue of up to four messages and runs of up to
+  three steps: each answer's clause holds exactly where that answer is
+  given, and the lemmas hold. It was written anew for the revised
+  specification, with the same result, and shows that each end the model
+  of BQ-7 allows is reached. It is the specifier's own and no second
+  check. Not on the high-stakes list, like component 99: it does not
+  choose who sends what to whom. Not reviewed by a person.
+
+- **Audit (D89)**: the `verus-auditor` (`claude-fable-5-2`), on
+  2026-12-23, on the first form of the freeze, before any proof. Nothing
+  wrong and nothing that blocks the freeze; three places too weak and
+  one note.
+  1. Taken: a stopping account. Between the actor's `set_enabled(false)`
+     and the end of its tasks, a failure heard with the queue off had
+     the message taken out and the queue started again, against D232 and
+     D320. New: `Heard::Stopping`, which ends the send as `StillQueued`
+     with nothing taken out, and an argument `running` of `settle`,
+     without which nothing is restarted, for a stop between the failure
+     and the queue's answer. What the shell owes is in section 91
+     (*When the shell asks*, 6) and in the `TODO.md` item.
+  2. Taken: BQ-7's model said that a message taken out, or cancelled,
+     never reaches the room. matrix-sdk's `cancel_event` answers
+     `Ok(true)` also for a request on its way, and only notes a
+     redaction. New: the place `OnItsWay`; `spec_passes`, by which the
+     queue may send the message between what was met and its answer, so
+     that a look that held the message and the answer `Gone` no longer
+     contradict each other and the lemma is not empty there;
+     `lemma_bq7_ways_of_a_message_in_values`; and BQ-7's text, which now
+     says "in the room at most to be redacted".
+  3. Taken: after `Lagged` the receiver may still hold the message's own
+     failure or cancelling, and a look at a stopped queue gave `Stopped`
+     with no restart, where D231 wants `NotSent` and a restart. New: the
+     argument `pending` of `look`, which answers `Wait` while reports
+     are unread, and the shell's order (*When the shell asks*, 3). It
+     also narrows the assumption that a message no longer held was sent
+     to the case where no report is left to read.
+  4. Note, taken as a sentence in *Not proved*: one end is proved of
+     `spec_end` over a run, not of the functions, which a caller can ask
+     twice. No token was added: `hear` and `look` would have to consume
+     and give back one at every report, to guard what the shell's
+     `outcome(self)` has already.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 91 lists under *Not proved*.
+
+- **Notes**: for the prover. `admit` and `look` need one pass over the
+  queue that finds whether some message failed, whether the message is
+  there and whether it failed itself; the three are quantified over
+  places, so a loop carries them over its first `i`. `settle`'s last
+  clause needs `use_type_invariant`. BQ-6's lemma is an induction over
+  `more`, and one unfolding for a run with one step more. The lemmas in
+  values need the first message of a `seq!` named for the `exists` of
+  `spec_holds_own`. verusfmt was not at hand, so the file's layout
+  inside `verus!` is by hand.
+
+### 2026-12-23, A broadcast's message in the send queue, verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  BQ-1 to BQ-8, in `kyubi-core::broadcast_queue`, against the spec
+  frozen in `73ca95ee2`. Proved: the whole contracts of `admit`, `hear`,
+  `look`, `Unsent::settle` and `Removed::why`, and the seven lemmas. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent in the
+    Claude Code harness in a cloud container, at a reasoning-effort
+    setting of 8; the agent definition names Opus 5.5 at `high`. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: `broadcast_queue.rs` grows from 729 to 870 lines, and from
+  447 to 575 without blank and comment lines. By `git diff`, 139 such
+  lines are added; 8 are verusfmt's layout of two frozen clauses. The
+  other 131, counted by hand: 63 exec (the four bodies, and `walk` with
+  the struct it returns) and 68 proof (the contract, invariant and
+  `decreases` of `walk`, one `use_type_invariant`, a private
+  specification function, two private lemmas, and the bodies of five of
+  the seven lemmas). Ratio of proof to exec about 1.1 to 1.
+
+- **Effort**: one session of about an hour, most of it waiting for CI,
+  where all of Verus ran. Four runs of the module through `on-ci.yml`:
+  1. 51281566991: 22 verified, 1 error. `lemma_bq6_sends_in_values`
+     lacked the end of a run of one failure whose message was taken out:
+     one call of `lemma_end_of_one` was missing. Everything else went
+     through at this first run.
+  2. 51282124678: 23 verified, 0 errors. The job itself failed after
+     Verus, because it denies build warnings and Verus's build of the
+     crate has many (`CARGO_BUILD_WARNINGS=warn` in `just verify`), so
+     the trimming that was to follow did not run.
+  3. 51282665976: the same text, 23 verified, 0 errors, 212 ms in the
+     solver and 1.14 million rlimit units; then each of the 34 hints
+     taken out in turn, leaving out what the module verified without.
+     Eleven assertions went: both of BQ-1's lemma, six of the seven of
+     BQ-3's and three of BQ-6's. The other 23 are needed.
+  4. 51288613449: the final text, 23 verified, 0 errors, 313 ms in the
+     solver and 1.18 million rlimit units.
+
+  The gate of the whole crate, `check-verus` 51288625245 on the final
+  text:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,261 verified, 0 errors, with the erasure build; 51282126714 gave the
+  same count before the trimming. `scripts/verus-api-check.py`: 0
+  findings. `check` 51288615509 passed lint, with verusfmt 0.7.4, and
+  clippy; the one before the layout was mended, 51281568918, had failed
+  on verusfmt alone.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run lacked
+  a hint.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing. The test is described in the row "A
+  broadcast's message in the send queue" of verification.md's
+  *Property tests in the shell*, and is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+
+- **Human help**: none. The specifier's entry named the walk, the
+  `use_type_invariant`, the induction over `more` and the witnesses; the
+  proof follows it.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit is in the entry above. The prover changed
+  no specification function, `requires`, `ensures` or public signature,
+  apart from the layout of two clauses, which verusfmt asked for, and
+  the `decreases` that the induction of BQ-6's lemma needs. No statement
+  was found false or unprovable, and no slip or misreading was noticed
+  that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 91's
+  *Not proved* says. No caller exists yet.
+
+- **Notes**: the plan of the proof. `walk` passes over the queue once
+  and carries the three quantified facts over the places before `at`;
+  `admit` and `look` are then case splits, as `hear` and `settle` are.
+  BQ-6's lemma is an induction over `more` without its last. The lemmas
+  over runs in values rest on two private ones, the end of a send that
+  met one thing and of one that met two, stated through `spec_gives`,
+  the end a single step gives.

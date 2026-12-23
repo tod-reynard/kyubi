@@ -48,6 +48,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
+use super::questions::Answer;
 use kyubi_matrix::storage::AcctId;
 
 use super::staged::InPlace as _;
@@ -84,8 +85,7 @@ pub mod removal_actions {
 /// The warning the dialog shows when the keys are at stake (ST-16).
 pub(super) const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
      recovery set up (or that could not be checked): once it is removed, its encrypted history \
-     can become unreadable everywhere. Set up recovery first with alt-r, or go on with \
-     ctrl-enter.";
+     can become unreadable everywhere.";
 
 /// Where a removal dialog is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -531,7 +531,7 @@ impl Workspace {
         self.removal.pending = self.removal.pending.saturating_sub(1);
         self.close_run_dialog(panel, acct);
         self.status = Some(StatusLine::failed(
-            "Removal stopped: a step did not answer; restart kyubi",
+            "Removal stopped: a step did not answer; restart Kyubi",
         ));
         self.data_revision += 1;
         cx.notify();
@@ -642,62 +642,62 @@ impl Workspace {
             }
         });
         let base = format!("kyubi.panel.account_manager.{p}.removal");
-        let settings = if dialog.keep_settings {
-            "The account's settings are kept (alt-k deletes them)"
-        } else {
-            "The account's settings are deleted (alt-k keeps them)"
-        };
         let progress = match dialog.stage {
             Stage::Confirm | Stage::KeyLoss => None,
             Stage::Reading => Some("Checking the account's keys".to_owned()),
             Stage::Running(step) => Some(format!("Removing: {}", step_name(step))),
             Stage::Failed(step) => Some(format!(
-                "Stopped at {}; the account is still listed. enter runs the removal again",
+                "Stopped at {}; the account is still listed",
                 step_name(step)
             )),
         };
-        let keys = match dialog.stage {
-            Stage::Confirm | Stage::Failed(_) => {
-                "enter: remove      alt-k: keep or delete the settings      escape: cancel"
-            }
-            Stage::KeyLoss => {
-                "alt-r: set up recovery first      ctrl-enter: go on anyway      escape: cancel"
-            }
-            Stage::Reading | Stage::Running(_) => "",
+        let yes = |text: &str| Answer::strong("confirm", text.to_owned(), removal_actions::Confirm);
+        let mut answers = match dialog.stage {
+            Stage::Confirm => vec![yes(match dialog.kind {
+                RemovalKind::Remove => "Remove",
+                RemovalKind::ForgetLocally => "Forget",
+            })],
+            Stage::Failed(_) => vec![yes("Try again")],
+            Stage::KeyLoss => vec![
+                Answer::strong(
+                    "set_up_recovery",
+                    "Set up recovery first".to_owned(),
+                    removal_actions::SetUpRecoveryFirst,
+                ),
+                Answer::plain(
+                    "confirm_key_loss",
+                    "Go on anyway".to_owned(),
+                    removal_actions::ConfirmKeyLoss,
+                ),
+            ],
+            Stage::Reading | Stage::Running(_) => Vec::new(),
         };
+        if !answers.is_empty() {
+            answers.push(Answer::cancel(removal_actions::Cancel));
+        }
+        let ids = account.and_then(crate::accounts::AccountModel::drawn_id);
         Some(
-            div()
-                .id(SharedString::from(format!("removal-dialog-{p}")))
-                .role(Role::Dialog)
-                .aria_label(title.label)
-                .accessibility_id(base.clone())
+            self.question(Role::Dialog, &base, title.label)
                 .key_context("AccountRemoval")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(title.drawn)
-                .child(
-                    div()
-                        .id(SharedString::from(format!("removal-settings-{p}")))
-                        .role(Role::CheckBox)
-                        .aria_label("Keep the account's settings")
-                        .aria_toggled(if dialog.keep_settings {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                        .accessibility_id(format!("{base}.keep_settings"))
-                        .child(settings),
-                )
+                .child(super::navigator_view::id_wrap(
+                    &title.drawn,
+                    ids.as_slice(),
+                    &format!("{base}-text"),
+                ))
+                .child(self.tick(
+                    p,
+                    format!("{base}.keep_settings"),
+                    "Keep the account's settings",
+                    dialog.keep_settings,
+                    removal_actions::KeepSettings,
+                ))
                 .children((dialog.stage == Stage::KeyLoss).then(|| {
                     div()
                         .id(SharedString::from(format!("removal-key-loss-{p}")))
                         .role(Role::Alert)
                         .aria_label(KEY_LOSS_WARNING)
                         .accessibility_id(format!("{base}.key_loss"))
+                        .text_color(t.warning)
                         .child(KEY_LOSS_WARNING)
                 }))
                 .children(progress.map(|text| {
@@ -706,9 +706,10 @@ impl Workspace {
                         .role(Role::Status)
                         .aria_label(text.clone())
                         .accessibility_id(format!("{base}.progress"))
+                        .text_color(t.text_muted)
                         .child(text)
                 }))
-                .child(div().text_color(t.text_muted).child(keys))
+                .children((!answers.is_empty()).then(|| self.answers(p, &base, answers, &[])))
                 .into_any_element(),
         )
     }

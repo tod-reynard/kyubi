@@ -25,6 +25,8 @@ mod avatars;
 mod backup_refetch;
 #[path = "../broadcast.rs"]
 mod broadcast;
+#[path = "../broadcast_queue.rs"]
+mod broadcast_queue;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
@@ -65,12 +67,16 @@ mod membership;
 mod message_edits;
 #[path = "../message_search_rules.rs"]
 mod message_search_rules;
+#[path = "../message_text.rs"]
+mod message_text;
 #[path = "../mock_server.rs"]
 mod mock_server;
 #[path = "../moderation.rs"]
 mod moderation;
 #[path = "../notify.rs"]
 mod notify;
+#[path = "../notify_apart.rs"]
+mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
 #[path = "../permalink.rs"]

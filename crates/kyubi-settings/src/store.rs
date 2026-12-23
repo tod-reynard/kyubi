@@ -197,7 +197,7 @@ pub enum StackRefusal {
     #[error("a layer that is no space's has a place in the space chain")]
     StrayDepth,
     /// A policy layer claims a place policy never has.
-    #[error("a policy layer is not one kyubi derives")]
+    #[error("a policy layer is not one Kyubi derives")]
     StrayPolicy,
 }
 
@@ -446,6 +446,16 @@ pub struct Inspection {
     pub layers: Vec<LayerReport>,
 }
 
+impl Inspection {
+    /// Whether the value only stands in for one that could not be read: the
+    /// layer it came from is such a layer (D147).
+    pub fn stands_in(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.unread && layer.role == Role::Winner)
+    }
+}
+
 /// The settings of every scope, read from `<config>`.
 pub struct Settings {
     registry: Registry,
@@ -593,7 +603,7 @@ fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
             "",
             0..0,
             "unsealed-rooms",
-            "this file names rooms or spaces in plain text; kyubi keeps their settings sealed",
+            "this file names rooms or spaces in plain text; Kyubi keeps their settings sealed",
         )
     })
 }
@@ -920,7 +930,7 @@ impl Settings {
                 continue;
             };
             let why = match convert::conditions(names) {
-                None => Some(("unknown-key", "names a condition kyubi does not know")),
+                None => Some(("unknown-key", "names a condition Kyubi does not know")),
                 Some(set) => core::block_never_holds(set).then_some((
                     "never-holds",
                     "asks for two systems at once, so it never holds; write one block for each",

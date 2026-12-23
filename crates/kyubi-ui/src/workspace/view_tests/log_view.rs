@@ -665,7 +665,7 @@ fn a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing(cx: &mut TestApp
     cx.run_until_parked();
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Log filter set until kyubi exits; a policy keeps another in force")
+        Some("Log filter set until Kyubi exits; a policy keeps another in force")
     );
     assert_eq!(
         *reloads.reloaded.borrow(),
@@ -703,7 +703,7 @@ fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Log filter set until kyubi exits")
+        Some("Log filter set until Kyubi exits")
     );
     assert_eq!(
         session(cx),

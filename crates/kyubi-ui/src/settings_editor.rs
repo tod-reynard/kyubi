@@ -1253,16 +1253,21 @@ pub const EXPERIMENTAL: &str = "Experimental";
 pub const NEXT_START: &str = "Takes effect at the account's next start";
 
 /// The note on a setting read once, when kyubi starts.
-pub const NEXT_LAUNCH: &str = "Takes effect when kyubi is restarted";
+pub const NEXT_LAUNCH: &str = "Takes effect when Kyubi is restarted";
 
 /// The note on a setting that acts at once when it is turned on, and is
 /// read when kyubi starts otherwise.
-pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when kyubi is restarted";
+pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is restarted";
 
 /// The settings marked with [`NEXT_LAUNCH`]: the account manager is given
 /// them when kyubi starts, so accounts already connected stay as they are
 /// until then.
-const AT_LAUNCH: &[&str] = &["network.direct.ipv4_only"];
+const AT_LAUNCH: &[&str] = &[
+    "network.direct.ipv4_only",
+    "encryption.send_to",
+    "encryption.receive_from",
+    "encryption.backup_download",
+];
 
 /// The settings marked with [`OFF_AT_NEXT_LAUNCH`]: turning Tor's
 /// requirement on disconnects every account it refuses
@@ -1973,7 +1978,7 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
-    /// The setting the account manager is given at launch says that a
+    /// The settings the account manager is given at launch say that a
     /// change waits for a restart, and Tor's requirement that turning it
     /// off does; no other setting says either.
     #[test]
@@ -1988,7 +1993,17 @@ mod tests {
                 .map(|r| r.key)
                 .collect()
         };
-        assert_eq!(keys(|r| r.next_launch), ["network.direct.ipv4_only"]);
+        let mut at_launch = keys(|r| r.next_launch);
+        at_launch.sort_unstable();
+        assert_eq!(
+            at_launch,
+            [
+                "encryption.backup_download",
+                "encryption.receive_from",
+                "encryption.send_to",
+                "network.direct.ipv4_only",
+            ]
+        );
         assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);
         let _removed = std::fs::remove_dir_all(&dir);
     }

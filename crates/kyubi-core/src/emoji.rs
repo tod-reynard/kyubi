@@ -1353,7 +1353,7 @@ proof fn lemma_runs_grow(
 }
 
 // EP-3. A character that starts no cluster has the face of the one before it.
-proof fn lemma_faces_follow(
+pub(crate) proof fn lemma_faces_follow(
     text: Seq<EmojiChar>,
     kind: TextKind,
     setting: EmojiSetting,
@@ -1375,7 +1375,7 @@ proof fn lemma_faces_follow(
 }
 
 // EP-4, EP-8. An emoji cluster meets the rule, in literal terms.
-proof fn lemma_faces_emoji_rule(
+pub(crate) proof fn lemma_faces_emoji_rule(
     text: Seq<EmojiChar>,
     kind: TextKind,
     setting: EmojiSetting,
@@ -1411,7 +1411,7 @@ proof fn lemma_faces_emoji_rule(
 
 // EP-4, EP-8. `Emoji_Presentation`, `U+FE0F` second, a mark in the cluster or
 // the rule for reaction keys each make a cluster emoji, in literal terms.
-proof fn lemma_faces_made_emoji(
+pub(crate) proof fn lemma_faces_made_emoji(
     text: Seq<EmojiChar>,
     kind: TextKind,
     setting: EmojiSetting,

@@ -12,13 +12,11 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement, Pixels,
-    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, WindowAppearance, div,
-    prelude::*, relative, rems,
+    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
+    relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
-use kyubi_core::appearance::{
-    self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
-};
+use kyubi_core::appearance::{ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -43,7 +41,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
-use crate::capture::{self, Capture};
+use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
@@ -73,7 +71,6 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
-pub(crate) use avatars::initials;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -111,6 +108,7 @@ mod golden_tests;
 #[cfg(test)]
 mod guard_tests;
 mod head_line;
+mod header_fit;
 mod held_keys;
 #[cfg(test)]
 mod hint_tests;
@@ -175,11 +173,13 @@ mod pasted;
 mod people;
 mod person;
 mod pins;
+mod pointed;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
 mod previews;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
+mod questions;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod receipts;
@@ -203,6 +203,7 @@ mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod runs;
 mod saved_layouts;
 mod search;
 mod select;
@@ -226,6 +227,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod space_rows;
 #[cfg(test)]
 mod stage_tests;
 mod staged;
@@ -238,6 +240,7 @@ mod text_dialog;
 mod text_select;
 mod thread_rows;
 mod threads;
+mod threads_view;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
@@ -305,7 +308,7 @@ pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
 pub use status::ActionAnswer;
-use status::StatusLine;
+use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
@@ -321,15 +324,23 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// The notice of a window that opens on settings that could not all be read
 /// (D147).
-const CAPTURE_UNREAD: &str =
-    "The screen-capture setting could not be read; the window stays hidden from capture";
 const UNREAD_SETTINGS: &str =
     "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
 
-/// Whether this process has shown the screen-capture notice (D42). Nothing
-/// keeps it between runs yet: the window state file of D32 does not exist.
-static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// The setting that hides the window from screen capture (D42).
+const CAPTURE_SETTING: &str = "privacy.screen_capture.exclude";
+
+/// What a screen-capture call put in the notice of the status line.
+struct CaptureSaid {
+    /// The line it stands in.
+    line: Serial,
+    /// What failed, in the line's words.
+    failed: String,
+    /// Whether the line ends with the first-hidden notice.
+    first: bool,
+    /// The notice it was put beside.
+    beside: Option<StatusLine>,
+}
 
 /// What the status line says of an edit the navigator's sidebar does not
 /// take (D94).
@@ -453,6 +464,8 @@ pub struct Workspace {
     /// or the next successful edit. The automation endpoint never reports it
     /// as a refusal.
     notice: Option<StatusLine>,
+    /// What the last screen-capture call put in [`Self::notice`].
+    capture_said: Option<CaptureSaid>,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -744,6 +757,7 @@ impl Workspace {
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
+            capture_said: None,
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -877,7 +891,8 @@ impl Workspace {
     }
 
     /// What reading `privacy.screen_capture.exclude` for the window's profile
-    /// gives.
+    /// gives. A value that only stands in for one that could not be read is a
+    /// failed read (D147).
     fn capture_read(&self, cx: &gpui::App) -> CaptureRead {
         let read = cx.try_global::<SettingsGlobal>().map(|settings| {
             settings
@@ -885,73 +900,140 @@ impl Workspace {
                 .stack(&kyubi_settings::store::Context::Window {
                     profile: self.window_profile(),
                 })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
+                .and_then(|stack| {
+                    let group = stack.group::<kyubi_settings::groups::ScreenCapture>()?;
+                    let lost = stack.inspect(CAPTURE_SETTING)?.stands_in();
+                    Ok((group.exclude, lost))
+                })
         });
         match read {
-            Some(Ok(group)) => CaptureRead::Value(group.exclude),
-            Some(Err(_)) => CaptureRead::Failed,
+            Some(Ok((exclude, false))) => CaptureRead::Value(exclude),
+            Some(Ok((_, true)) | Err(_)) => CaptureRead::Failed,
             None => CaptureRead::Absent {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
         }
     }
 
-    /// Puts `text`, which says that something failed, in front of the notice
-    /// that stands, if one does.
-    fn also_notice(&mut self, text: &str) {
-        self.notice = Some(StatusLine::failed(match self.notice.take() {
-            None => text.to_owned(),
-            Some(said) if said.contains(text) => said.to_string(),
-            Some(said) => format!("{text}. {}", &*said),
-        }));
-    }
-
     /// Applies `privacy.screen_capture.exclude` for the window's profile
     /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
     /// failed read keeps the window hidden), `capture::apply` carries it
-    /// out. A failed read says so; the first window hidden in this process
-    /// shows the notice. The window's capture is that of the workspace it
-    /// shows, so one behind another changes nothing (D240).
+    /// out, and the status line says what the core answers (SC-5 to SC-7).
+    /// The window's capture is that of the workspace it shows, so one behind
+    /// another changes nothing (D240).
     pub(crate) fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !self.shown {
             return;
         }
         let read = self.capture_read(cx);
-        if matches!(read, CaptureRead::Failed) {
-            self.also_notice(CAPTURE_UNREAD);
+        let hide = kyubi_core::capture::capture_exclusion(read);
+        let call = match capture::apply(window, hide) {
+            Ok(Capture::Excluded) => capture::CaptureCall::Excluded,
+            Ok(Capture::Shown) => capture::CaptureCall::Shown,
+            Ok(Capture::Unsupported) => capture::CaptureCall::Unsupported,
+            // GPUI's test window has no Win32 handle, so on Windows every
+            // window of a view test would open with a failure.
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => capture::CaptureCall::Unsupported,
+            Err(_) => capture::CaptureCall::Failed { hide },
+        };
+        self.say_capture(read, call, cx);
+    }
+
+    /// The workspace leaves the window. Its status line goes with it, so a
+    /// first-hidden notice that still stands there is owed to the next one
+    /// (B471): the notice speaks of the window.
+    fn hand_back_first_hidden(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(said) = self.capture_said.take_if(|said| said.first) else {
+            return;
+        };
+        let line = self.notice.as_ref();
+        if line.is_some_and(|line| line.serial().is(said.line)) {
+            self.notice = said.beside;
+            cx.set_global(FirstHiddenShown(false));
         }
-        let exclude = kyubi_core::capture::capture_exclusion(read);
-        match capture::apply(window, exclude) {
-            Ok(Capture::Excluded) => {
-                if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    // The line is cut at the window's width, so what failed
-                    // comes first and this long notice last.
-                    self.notice = Some(match self.notice.take() {
-                        None => capture::NOTICE.into(),
-                        Some(said) => format!("{said} {}", capture::NOTICE).into(),
-                    });
+    }
+
+    /// Says in the status line what the core answers for `read` and `call`,
+    /// in place of what it answered before: what failed in front of the
+    /// notice that stands, and the first-hidden notice, which is long, behind
+    /// it, since the line is cut at the window's width.
+    fn say_capture(
+        &mut self,
+        read: CaptureRead,
+        call: capture::CaptureCall,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let shown = cx.default_global::<FirstHiddenShown>();
+        let said = kyubi_core::capture::capture_notices(read, call, shown.0);
+        shown.0 = said.first_hidden_shown;
+        let first = said.window == Some(capture::WindowNotice::FirstHidden);
+        let failed = capture::failures(said).join(". ");
+        let before = self.capture_said.take();
+        // The notice of the last call, if it is still in the line.
+        let stands = before.filter(|before| {
+            let line = self.notice.as_ref();
+            line.is_some_and(|line| line.serial().is(before.line))
+        });
+        if failed.is_empty() && !first {
+            if let Some(before) = stands {
+                // Nothing takes back the first-hidden notice but what takes
+                // any notice, while the window is hidden.
+                if before.first && call == capture::CaptureCall::Excluded {
+                    self.capture_said = Some(before);
+                } else {
+                    self.notice = before.beside;
                 }
             }
-            Ok(Capture::Shown | Capture::Unsupported) => {}
-            // GPUI's test window has no Win32 handle, so on Windows every
-            // window of a view test would open with this message.
-            Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
-            Err(_) => {
-                self.also_notice("The window could not be hidden from screen capture");
-            }
+            cx.notify();
+            return;
         }
+        if let Some(before) = stands {
+            if !first && before.failed == failed {
+                self.capture_said = Some(before);
+                return;
+            }
+            self.notice = before.beside;
+        }
+        let beside = self.notice.take();
+        let mut line = failed.clone();
+        if let Some(beside) = &beside {
+            if !line.is_empty() {
+                line.push_str(". ");
+            }
+            line.push_str(beside);
+        }
+        if first {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(capture::NOTICE);
+        }
+        let line = if failed.is_empty() {
+            beside.as_ref().map_or_else(
+                || StatusLine::from(line.clone()),
+                |beside| beside.with_text(line.clone()),
+            )
+        } else {
+            StatusLine::failed(line)
+        };
+        self.capture_said = Some(CaptureSaid {
+            line: line.serial(),
+            failed,
+            first,
+            beside,
+        });
+        self.notice = Some(line);
         cx.notify();
     }
 
-    /// Asks the core which theme mode to use and applies it (AP-1). The
-    /// conversions of `WindowAppearance` and `appearance.mode` are the only
-    /// shell part. Without a settings store, or where the setting cannot be
+    /// Asks the core which theme to use (`Look::wanted`) and applies it.
+    /// Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
     /// the identity colours' switches, the focused panel's border and the
     /// status bar's parts too (D116, D117, D420), each its default where it
     /// cannot be read. All of them are the window's profile's (D145). The
-    /// components' theme and the emoji face are one per process, so of two
-    /// windows the last one to apply its own wins
+    /// components' theme, the emoji face and the icons' thickness are one per
+    /// process, so of two windows the last one to apply its own wins
     /// ([Q424](../../../docs/open-questions.md)).
     ///
     /// A workspace behind another takes them when it comes forward (D240).
@@ -959,10 +1041,6 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let os = match window.appearance() {
-            WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
-        };
         let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
@@ -995,23 +1073,11 @@ impl Workspace {
         self.status_bar = status_bar;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
+        crate::assets::set_icon_stroke(setting.icon_stroke);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let contrast = match setting.contrast {
-            kyubi_settings::groups::Contrast::System => ContrastSetting::System,
-            kyubi_settings::groups::Contrast::Normal => ContrastSetting::Normal,
-            kyubi_settings::groups::Contrast::High => ContrastSetting::High,
-        };
-        let setting = match setting.mode {
-            kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
-            kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
-            kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
-        };
-        self.mode = appearance::resolve(setting, os);
-        let look = Look {
-            mode: self.mode,
-            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
-        };
+        let look = Look::wanted(&setting, window, cx);
+        self.mode = look.mode;
         self.tokens = Tokens::with_expansion(look, expand);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
@@ -1021,6 +1087,7 @@ impl Workspace {
             self.lists.remeasure();
             self.threads.remeasure();
             self.focused.remeasure();
+            self.search.remeasure();
             for editor in self.editors.values() {
                 editor.remeasure();
             }
@@ -1647,6 +1714,11 @@ impl Workspace {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
+        if let Some(composer) = self.thread_composer(panel) {
+            let handle = composer.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+            return;
+        }
         if !self.composers.contains_key(&panel.raw()) {
             self.reconcile_composers(window, cx);
         }
@@ -2208,7 +2280,7 @@ impl Workspace {
                 Some(made)
             }
             Err(err) => {
-                self.status = Some(format!("Refused: {err:?}").into());
+                self.status = Some(format!("Refused: {err}").into());
                 None
             }
         };
@@ -2285,7 +2357,8 @@ impl Workspace {
                     || "its button in the window bar hides it".to_owned(),
                     |keys| format!("{keys} hides it"),
                 );
-                let refused = format!("Refused: the {dock} is not closed or split; {hides}");
+                let refused =
+                    format!("Refused: the {dock} cannot be closed, split or collapsed; {hides}");
                 self.status = Some(refused.into());
                 cx.notify();
             }
@@ -2374,12 +2447,14 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(Listing::Actions, window, cx);
+        self.open_palette_with(None, Listing::Actions, window, cx);
     }
 
-    /// Opens the palette on `listing`.
+    /// Opens the palette on `listing`, with `query` already typed, if one
+    /// is given.
     fn open_palette_with(
         &mut self,
+        query: Option<&str>,
         listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2401,7 +2476,7 @@ impl Workspace {
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
-        let offer = self.palette_offer(listing, cx);
+        let offer = self.palette_offer(query, listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
@@ -2629,8 +2704,9 @@ impl Workspace {
                                 _ => None,
                             },
                             text: match &r.content {
-                                RowContent::Message { body } => {
-                                    Some(self.shown_body(panel.raw(), r, body))
+                                RowContent::Message { body, .. } => {
+                                    let text = self.shown_body(panel.raw(), r, body);
+                                    Some(rich_rows::as_said(r, text))
                                 }
                                 // The renderer's label, or what the
                                 // fallback shows; none for a hidden row.
@@ -3036,20 +3112,23 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, the members, a search,
-                // a room's info, a person and the settings run to the panel's
-                // edges.
+                // The navigator, the inbox, a timeline, a thread, the members,
+                // a search, a room's info, a person, the settings and a space's
+                // rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
                         PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
+                            | PanelKind::Thread(..)
+                            | PanelKind::ThreadList(..)
                             | PanelKind::Members(..)
                             | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
                             | PanelKind::Person(..)
                             | PanelKind::Settings(_)
+                            | PanelKind::SpaceBrowser(_)
                     ),
                     |d| d.gap_1().p_3(),
                 )
@@ -3154,13 +3233,13 @@ impl Workspace {
                 }
                 PanelKind::Settings(of) => body.child(self.render_settings(panel, of, cx)),
                 PanelKind::SpaceBrowser(context) => {
-                    body.child(self.render_space_browser(panel, context))
+                    body.child(self.render_space_browser(panel, context, cx))
                 }
                 PanelKind::Thread(account, room, thread) => {
                     body.child(self.render_thread(panel, account, room, thread, cx))
                 }
                 PanelKind::ThreadList(account, room) => {
-                    body.child(self.render_thread_list(panel, account, room))
+                    body.child(self.render_thread_list(panel, account, room, cx))
                 }
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus, cx)),
                 PanelKind::Members(account, room) => {
@@ -3383,6 +3462,7 @@ impl Workspace {
             }));
         let none = live.is_empty();
         let adding = self.adding_account(p);
+        let asking = self.renaming(p) || self.removing(p);
         let heading = div()
             .id(SharedString::from(format!("no-accounts-{p}")))
             .role(Role::Heading)
@@ -3390,13 +3470,13 @@ impl Workspace {
             .text_size(scaled(16.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("No accounts");
-        let add = div().flex().flex_row().child(self.text_button(
+        let add = account_manager::add_button(none);
+        let add = self.answers(
             p,
-            format!("kyubi.panel.account_manager.{p}.add_account"),
-            "Add an account",
-            none,
-            Box::new(add_account::actions::Add),
-        ));
+            &format!("kyubi.panel.account_manager.{p}"),
+            vec![add],
+            &[],
+        );
         let body = div()
             .id(SharedString::from(format!("manager-{p}")))
             .flex()
@@ -3404,10 +3484,15 @@ impl Workspace {
             .gap(scaled(12.))
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
-            .when(!adding, |d| d.child(add))
-            .children(self.render_add_form(p, cx))
+            .children(
+                (!adding && !asking)
+                    .then(|| self.account_buttons(p))
+                    .flatten(),
+            )
             .children(self.render_rename_dialog(p))
-            .children(self.render_removal_dialog(p));
+            .children(self.render_removal_dialog(p))
+            .when(!adding && !asking, |d| d.child(add))
+            .children(self.render_add_form(p, cx));
         scrolled(
             format!("manager-{p}-scroll"),
             div().size_full().min_h_0(),
@@ -3508,6 +3593,8 @@ struct DrawnRows<'a> {
     setting: UnsupportedEvents,
     /// Each row's place among the rows drawn, and how many are drawn.
     positions: &'a (Vec<Option<usize>>, usize),
+    /// How each row stands among its sender's messages (D264).
+    runs: &'a [runs::Run],
 }
 
 /// `index.generation`, the form snapshots use for a node.
@@ -4189,7 +4276,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
-                this.open_palette_with(Listing::Places, w, cx);
+                let query = this.nav_sought_in_vain(cx);
+                this.open_palette_with(query.as_deref(), Listing::Places, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
                 // The stage stops each profile at its own moment (D240).
@@ -4586,7 +4674,7 @@ impl Render for Workspace {
                 this.go_to_pinned(w, cx);
             }))
             .on_action(cx.listener(|this, a: &pins::actions::SelectPinned, _, cx| {
-                this.select_pinned(a.entry, cx);
+                let _listed = this.select_pinned(a.entry, cx);
             }))
             .on_action(cx.listener(|this, _: &search::actions::InRoom, w, cx| {
                 this.open_search(false, w, cx);
@@ -4712,7 +4800,7 @@ impl Render for Workspace {
             }))
             .on_action(
                 cx.listener(|this, a: &space_browser::actions::Select, _, cx| {
-                    this.browser_select_entry(a.entry, a.list, cx);
+                    let _listed = this.browser_select_entry(a.entry, a.list, cx);
                 }),
             )
             .on_action(
@@ -5432,6 +5520,7 @@ impl Workspace {
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
+                this.browse_found(index, &batch, cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);
@@ -5439,7 +5528,7 @@ impl Workspace {
             }
             if gates {
                 this.rows_shown_changed(index, cx);
-                this.threads_resolved(index, cx);
+                this.modules_resolved(index, cx);
                 this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {

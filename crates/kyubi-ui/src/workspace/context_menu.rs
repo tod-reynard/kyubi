@@ -22,8 +22,8 @@
 use gpui::{
     Action, AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, InteractiveElement,
     IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, anchored, div,
-    point, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
@@ -38,8 +38,10 @@ use super::inbox::Line;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::navigator::tab_key;
+use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
+use super::timeline_view::{OPEN_THREADS, THREADS};
 use super::unsent::actions as unsent;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
@@ -614,7 +616,7 @@ impl Workspace {
                 "Account"
             }
             Subject::Panel { panel } => {
-                self.panel_items(&mut items, *panel);
+                self.panel_items(&mut items, *panel, cx);
                 "Panel"
             }
             Subject::Member { panel, .. } => {
@@ -857,20 +859,7 @@ impl Workspace {
         // A room the account is not in yet sends it no messages.
         let offered = self.offers_for(account, row.room);
         if !offered.accept && !offered.withdraw {
-            if self.room_is_muted(account, row.room) {
-                items.on_chosen(
-                    "unmute",
-                    "Take the mute off",
-                    quiet_actions::Unmute::default(),
-                );
-            } else {
-                items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
-            }
-            items.on_chosen(
-                "why",
-                "Does this room notify?",
-                quiet_actions::Why { room: true },
-            );
+            self.quiet_items(items, account, row.room);
         }
         if !self.not_joined_yet(account, row.room) {
             Self::settings_items(items, false);
@@ -878,6 +867,18 @@ impl Workspace {
         items.line();
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries for how loud the chosen room is.
+    fn quiet_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        if self.room_is_muted(account, room) {
+            let unmute = quiet_actions::Unmute::default();
+            items.on_chosen("unmute", "Take the mute off", unmute);
+        } else {
+            items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+        }
+        let why = quiet_actions::Why { room: true };
+        items.on_chosen("why", "Does this room notify?", why);
     }
 
     /// The acts on a message's sender, where the account could act on
@@ -922,6 +923,11 @@ impl Workspace {
         if self.inbox_marks(line) {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
+        }
+        if !line.is_invitation() {
+            items.line();
+            let (account, room) = line.place();
+            self.quiet_items(items, account, room);
         }
     }
 
@@ -1049,7 +1055,7 @@ impl Workspace {
 
     /// The entries of panel `raw`, by where it is: a dock's panel is not
     /// split and has the dock's own entries (D160).
-    fn panel_items(&self, items: &mut Items, raw: u64) {
+    fn panel_items(&self, items: &mut Items, raw: u64, cx: &App) {
         let Some(panel) = self.panel_numbered(raw) else {
             return;
         };
@@ -1085,6 +1091,18 @@ impl Workspace {
                 items.on_chosen("unread", "Go to the first unread message", unread);
             }
             self.about_room(items, account, room);
+            // What a narrow header leaves out is here (`header_fit`), the
+            // members further down.
+            if !self.not_joined_yet(account, room) {
+                if self.pins_active(account) {
+                    items.on_chosen("pins", "Pinned messages", super::pins_actions::ShowPinned);
+                }
+                if self.features.account_active(account, THREADS) == Some(true)
+                    && let Ok(open) = cx.build_action(OPEN_THREADS, None)
+                {
+                    items.push("threads", "Threads", open, true);
+                }
+            }
             items.line();
         }
         items.named("close", "Close", panel::Close { panel: raw });
@@ -1096,6 +1114,10 @@ impl Workspace {
                 items.line();
                 items.on_chosen("split_right", "Move to a split right", ws::SplitOutRight);
                 items.on_chosen("split_down", "Move to a split below", ws::SplitOutDown);
+            } else if matches!(kind, PanelKind::Timeline(..)) {
+                items.line();
+                items.on_chosen("split_right", "Split right", ws::SplitRight);
+                items.on_chosen("split_down", "Split down", ws::SplitDown);
             }
             items.line();
             let zoomed = self.layout.zoomed() == Some(group);
@@ -1432,9 +1454,7 @@ impl Render for ContextMenu {
             .children(rows)
             // Its entries act on the selected text.
             .keep_text_selection("keep-text");
-        anchored()
-            .position(self.at)
-            .snap_to_window_with_margin(px(MARGIN))
-            .child(menu)
+        let corner = RADIUS_OVERLAY.to_pixels(window.rem_size());
+        pointed(self.at, px(MARGIN), corner, t, menu)
     }
 }

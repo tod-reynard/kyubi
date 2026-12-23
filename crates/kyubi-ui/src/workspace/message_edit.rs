@@ -359,7 +359,7 @@ fn question(asked: &Asked, account: &str, by: Option<&str>) -> String {
 /// reads Markdown or not, or `None` where it would show what the message
 /// hides.
 fn edit_draft_of(row: &TimelineRow, markdown: bool) -> Option<DraftText> {
-    let RowContent::Message { body } = &row.content else {
+    let RowContent::Message { body, .. } = &row.content else {
         return None;
     };
     if replaces(row) == (Replaces::Caption { given: false }) {
@@ -649,7 +649,7 @@ impl Workspace {
             from_edit,
             reason,
         };
-        self.ask(asked, window, cx);
+        self.put_deletion(asked, window, cx);
     }
 
     /// Asks before the message `held`, which was not sent and holds back the
@@ -671,10 +671,10 @@ impl Workspace {
             from_edit: false,
             reason: None,
         };
-        self.ask(asked, window, cx);
+        self.put_deletion(asked, window, cx);
     }
 
-    fn ask(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn put_deletion(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.edits.asked.insert(asked.at.panel.raw(), asked);
         self.status = None;
         // The question takes the keys: focus leaves the composer.

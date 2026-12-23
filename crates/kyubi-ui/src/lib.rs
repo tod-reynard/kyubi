@@ -18,6 +18,8 @@ pub mod assets;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
+#[cfg(test)]
+mod capture_notices_tests;
 pub mod clipboard;
 #[cfg(test)]
 mod command_rules_tests;
@@ -74,6 +76,7 @@ mod switcher_order_tests;
 pub mod syntax;
 pub mod text_editor;
 pub mod theme;
+pub mod unlock;
 pub mod views;
 pub mod which_key;
 pub mod widgets;

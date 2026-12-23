@@ -1879,12 +1879,13 @@ module's gate. It is backed by matrix-sdk-ui's
 `subscribe_to_items_updates()` streams changes. Each item has its root
 event, latest event and reply count
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source)).
-Rows show the root snippet, reply count, last activity, unread and
-mention markers, and subscription state. A filter toggles "all" or
+Rows show who started the thread, the root snippet, the reply count and
+the latest reply, last activity, and unread and mention markers (D260);
+the subscription state is in the label. A filter toggles "all" or
 "subscribed or participated", which without thread subscriptions also
-shows the threads the user was mentioned in (TH-10). Enter opens the
-thread panel. Pagination runs only while the panel is visible and only
-for its own account.
+shows the threads the user was mentioned in (TH-10). Enter or a click
+opens the thread panel. Pagination runs only while the panel is visible
+and only for its own account.
 
 **Threaded receipts.** The SDK picks the receipt's thread from the
 timeline's focus: `ReceiptThread::Thread(root)` in a thread timeline,
@@ -1994,15 +1995,19 @@ of the root's item; `msg_like.rs` and `state_transaction.rs` in the
 locked 0.20.0 source, read 2026-12-04; the event cache keeps thread
 summaries whatever the client's threading support, so roots are
 summarised with the module off too, tested), and an inline reply its
-thread, both by the key the thread list uses. Where the timeline hides
-thread replies, the forwarder also reads each root's facts, as the
-thread list does, and reads them again on the room's event-cache and
-room-info updates; the timeline panel asks the core's `thread_badge` for
-the mark it draws under the row. With threads off, the "in thread" link
-under an inline reply is `timeline::SelectThreadRoot` (`g r`), a core
-timeline action because the module's actions are not installed there; it
-selects the root when the root is loaded, and opens a root that is not
-in an event panel beside the timeline
+thread, both by the key the thread list uses. Since 2026-12-22 the
+forwarder also counts the replies the account's event cache holds and
+takes the larger number, because the SDK's own stays 0 for a thread that
+was opened before its replies were read back (B212); a count of 0 is
+drawn as "Thread", with no number. Where the timeline hides thread
+replies, the forwarder also reads each root's facts, as the thread list
+does, and reads them again on the room's event-cache and room-info
+updates; the timeline panel asks the core's `thread_badge` for the mark
+it draws under the row. With threads off, the "in thread" link under an
+inline reply is `timeline::SelectThreadRoot` (`g r`), a core timeline
+action because the module's actions are not installed there; it selects
+the root when the root is loaded, and opens a root that is not in an
+event panel beside the timeline
 ([D68](architecture.md#decision-records), built 2026-12-07). What is not
 built is in [TODO.md](../TODO.md), the threads module item.
 
@@ -2147,7 +2152,8 @@ number of its own on the panel's account's actor and under the core's
 (SH-5, SH-6). After an add or remove, the browser loads its space from
 the first page again (2026-12-05). Rows show name, topic, member count,
 join rule, room type (space or room), and whether each local account has
-joined. Actions:
+joined. How a row is drawn, and what a click on it does, is D263
+([architecture.md](architecture.md#decision-records)). Actions:
 
 - `spaces::Join` joins with a chosen account. The default is the panel's
   account, and the account is always shown before confirming.

@@ -19,6 +19,8 @@ mod check;
 mod convert;
 #[path = "../derive.rs"]
 mod derive;
+#[path = "../examples.rs"]
+mod examples;
 #[path = "../keymap.rs"]
 mod keymap;
 #[path = "../random_stacks.rs"]

@@ -2410,26 +2410,28 @@ document in brackets at the end of an entry is the one that raised it.
   not say what follows a fetch that found nothing. As specified on
   2026-12-13 ([verification.md §3](verification.md#3-key-pool-policy),
   KS-42; the section lists twelve readings and the runs walked through
-  them), proved on 2026-12-13 and not called by the shell: (1) a row
-  fetches at its first sight in a run and at no later one, whatever its
-  fetch gave, a failure in transit included. (2) Fetches are counted by
-  room and session: one at a time, and none in the run once the backup
-  returned a key. (3) After a fetch that found nothing the session is
-  fetched again at the first sight of another of its rows, a later
-  message or an older one paged to, with no limit and no wait; no timer
-  ever fetches, so a single row whose fetch found nothing stays
-  undecryptable until the next run. Confirm, or choose: once a session
-  and run; or a back-off in time as the SDK's own task has (two minutes
-  doubling to a day), which needs a clock in the core. (4) A restored
-  backup resets nothing, because a newly enabled backup key downloads
-  the whole backup (`OneShot`); a new run starts clean, the record being
-  kept in memory only. (5) Only a row with a missing session or an
-  unknown message index fetches. (6) Nothing lets the user ask again,
-  and the first fetch does not wait for the key to arrive, as the SDK's
-  task does: a live message whose key another client writes to the
-  backup a moment later loses that race. Should there be a named action
-  to fetch a row's key again, or a delay before the first fetch? Until
-  this is answered the shell builds no per-row fetch. [verification.md,
+  them), proved on 2026-12-13: (1) a row fetches at its first sight in a
+  run and at no later one, whatever its fetch gave, a failure in transit
+  included. (2) Fetches are counted by room and session: one at a time,
+  and none in the run once the backup returned a key. (3) After a fetch
+  that found nothing the session is fetched again at the first sight of
+  another of its rows, a later message or an older one paged to, with no
+  limit and no wait; no timer ever fetches, so a single row whose fetch
+  found nothing stays undecryptable until the next run. Confirm, or
+  choose: once a session and run; or a back-off in time as the SDK's own
+  task has (two minutes doubling to a day), which needs a clock in the
+  core. (4) A restored backup resets nothing, because a newly enabled
+  backup key downloads the whole backup (`OneShot`); when that download
+  fails, which matrix-sdk only logs, a row seen before the recovery
+  stays undecryptable until the next run; a new run starts clean, the
+  record being kept in memory only. (5) Only a row with a missing
+  session or an unknown message index fetches. (6) Nothing lets the user
+  ask again, and the first fetch does not wait for the key to arrive, as
+  the SDK's task does: a live message whose key another client writes to
+  the backup a moment later loses that race. Should there be a named
+  action to fetch a row's key again, or a delay before the first fetch?
+  Since 2026-12-22 the shell does what is written here (D391), under the
+  setting alone, which is off by default. [verification.md,
   accounts-and-crypto.md]
 
 - **Q310. An onion homeserver written with a trailing dot: refuse it,
@@ -2933,6 +2935,10 @@ document in brackets at the end of an entry is the one that raised it.
   "another verified device that is not dehydrated exists", which the
   shell can read from the same list? That changes the shell's read and
   the field's meaning, not the core's rule.
+
+  *(g), a working choice of 2026-12-22
+  ([D392](architecture.md#decision-records)):* yes, kyubi stops, says so
+  and changes nothing. The owner may still choose otherwise.
 
 - **Q337. Network decisions with nothing to say yet.** From the audit of
   2026-12-16 ([N](audits/2026-12-16-core-specs/N.md)). Nothing calls
@@ -4745,6 +4751,20 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+- **Q690. A keyring that forgets.** (Raised 2026-12-22 with
+  [D392](architecture.md#decision-records).) Kyubi asks for a passphrase
+  only where no keyring opens. On a live system such as Tails a Secret
+  Service may well open and lose its keys at shutdown, unless the user
+  made it persistent *[inferred, not tried]*. Kyubi would then store its
+  keys there, and find accounts and no keys at the next start: the
+  registry is set aside and the user signs in again (ST-8). Should kyubi
+  offer the passphrase there, and how would it know such a system: from
+  the user, who turns `privacy.at_rest.key_storage` to `passphrase`, or
+  by itself? **Recommended:** from the user, once that setting is built
+  ([the plan](plans/on-device-data-security.md)), with a line in the
+  documentation; a guess about the system would be wrong on the next
+  one. Someone with Tails should first try what happens.
+
 - **Q770. Which other moderation acts count as ones the account cannot
   take back?** (Raised 2026-12-22 with
   [D470](architecture.md#decision-records).) The question before an act
@@ -4822,6 +4842,19 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended: (b), since only a key that asks for the room should send
   its receipts. The default target avoids the navigator's own group for
   the same reason. [ui-and-keyboard.md, Preview panels]
+
+- **Q560. A long run of one person's messages.** Since
+  [D264](architecture.md#decision-records) a message that follows one of
+  the same person within five minutes has no name of its own. Each is
+  measured against the message above it, so a person who writes for an
+  hour without a longer pause is named once, and the name can be further
+  up than the window shows. Should a run end by itself, after an hour or
+  after a number of messages, or should the name of the first message on
+  screen be drawn at the top while its head is scrolled away?
+  Recommended: neither for now. The selected message says its sender to
+  a screen reader, and scrolling up finds the name. Ending a run after a
+  fixed time is a small change to MH-2; the name at the top is the
+  shell's alone. [ui-and-keyboard.md, The timeline]
 
 ## Settled by a test or prototype
 
@@ -6136,7 +6169,15 @@ document in brackets at the end of an entry is the one that raised it.
   *[the server's side is inferred from the client's timing]*. No
   matching tuwunel issue was found (matrix-construct/tuwunel issues
   searched 2026-12-12). A report waits for the owner (TODO.md, Late
-  in-room verification events).
+  in-room verification events). *Corrected, 2026-12-23:* a capture of
+  whole requests and answers shows a cause in the SDK that explains the
+  usual delay. The server answered each request within 10 ms and held no
+  event back; kyubi's reply left 30 seconds after the message it
+  answers, as the encryption's long poll ended (B450). The replies are
+  sent at once now ([D394](architecture.md#decision-records)), and none
+  of 72 runs waited for a long poll. The traced run of 2026-12-12 stays
+  unexplained: tuwunel may also be late at times, but nothing seen since
+  needs it, so there is nothing to report.
 
 - **Q126. ffmpeg and tiled HEIC on a pipe.** D51 had ffmpeg read a HEIC
   or AVIF attachment on stdin. Can it decode a tiled (grid) HEIF image,
@@ -6416,6 +6457,16 @@ document in brackets at the end of an entry is the one that raised it.
     next send reloads them and discards its room key (`client.rs`
     L1028), so the message after that comes with a new key, as in the
     first way.
+
+  *Kyubi's own way, 2026-12-23:* the first two are closed by reading the
+  room again once the key is there
+  ([D395](architecture.md#decision-records)). The third stays when the
+  key does not come again.
+
+  *A fifth way, seen 2026-12-23:* a sending device that was added while
+  the account started is not in the store at all, and stays out of it
+  until its user's devices change again ([B457](bug-ledger.md)). It
+  holds for requests between a user's own devices too.
 
   A request sent to-device, between two devices of one user, is lost in
   the same way when the asking device has just logged in: the machine

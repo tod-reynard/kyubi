@@ -14,21 +14,19 @@
 //! What a thread's badge shows, which threads the list shows under its
 //! filter, and whether subscribing is offered are
 //! `kyubi_core::thread_rules`' answers (TH-1 to TH-12); this file converts
-//! the actor's [`ThreadInfo`] into the core's facts and draws the answer.
+//! the actor's [`ThreadInfo`] into the core's facts, and `threads_view.rs`
+//! draws the answers.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use eyeball_im::Vector;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, FollowMode, Global,
-    InteractiveElement as _, IntoElement as _, ListAlignment, ListState, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, WindowId, div,
-    list, px,
+    IntoElement as _, ListAlignment, ListState, ParentElement as _, Role, WeakEntity, Window,
+    WindowId, div, px,
 };
-use gpui_base::ElementExt as _;
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
@@ -48,7 +46,7 @@ use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
+    Person, RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
@@ -58,16 +56,15 @@ use kyubi_matrix::account::threads::{
 
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
+use super::rich_rows::as_said;
 use super::row_actions::Act;
+use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::timeline_view::{ROW_ABOUT, RowFrame};
+use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in, row_readers};
-use crate::a11y::Pressable as _;
-use crate::accounts::{Reader, composer};
-use crate::assets::Icon;
-use crate::scroll::{list_scroll_bar, scrolled};
+use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 use crate::views::ViewKind;
@@ -111,7 +108,7 @@ pub mod actions {
 }
 
 /// An open thread's root (sender, text), once loaded, and its facts.
-type Header = (Option<(String, String)>, ThreadInfo);
+pub(super) type Header = (Option<(Person, String)>, ThreadInfo);
 
 /// One account's thread data, as the actor sent it.
 #[derive(Default)]
@@ -125,7 +122,7 @@ struct AccountThreads {
 }
 
 /// One room's thread list, as the actor sent it.
-struct ListData {
+pub(super) struct ListData {
     entries: Vector<ThreadEntry>,
     paging: Paging,
     /// Whether its first page has ended, loaded or not: the actor sent an
@@ -137,6 +134,15 @@ struct ListData {
     failed: bool,
     /// The room's main-timeline counts: the room badge's other input.
     main: UnreadCounts,
+}
+
+impl ListData {
+    /// The room's badge: the core's, over its main timeline's counts and
+    /// every listed thread (TH-6 to TH-8).
+    pub(super) fn room_badge(&self) -> RoomBadge {
+        let facts: Vec<_> = self.entries.iter().map(|e| e.info.facts()).collect();
+        thread_rules::room_badge(self.main, &facts)
+    }
 }
 
 impl Default for ListData {
@@ -330,6 +336,9 @@ struct ShownThread {
     thread: (usize, RoomKey, ThreadKey),
     /// The list GPUI draws.
     list: ListState,
+    /// How its rows stood among their senders' messages when they were last
+    /// drawn (D264).
+    runs: LastRuns,
 }
 
 /// How far above and below the viewport a thread panel's list measures
@@ -401,6 +410,23 @@ impl ThreadsUi {
     #[cfg(test)]
     pub(super) fn select(&mut self, panel: u64, row: RowKey) {
         self.panels.entry(panel).or_default().row = Some(row);
+    }
+
+    /// How the rows of thread panel `panel` stand among their senders'
+    /// messages, where `places` holds the rows it draws; the rows that
+    /// gained or lost their head since the last frame are measured again
+    /// (D264).
+    pub(super) fn runs(&self, panel: u64, places: &[Option<usize>]) -> Vec<Run> {
+        let Some(shown) = self.shown.get(&panel) else {
+            return Vec::new();
+        };
+        let (account, room, thread) = shown.thread;
+        let Some(rows) = self.rows(account, room, thread) else {
+            return Vec::new();
+        };
+        let runs = runs::runs(rows, |ix, _| places.get(ix).copied().flatten().is_some());
+        shown.runs.settle(&shown.list, rows, &runs);
+        runs
     }
 
     /// The list of thread panel `panel`, once it was reconciled.
@@ -535,7 +561,7 @@ impl ThreadsUi {
         list.failed = false;
     }
 
-    fn list(&self, account: usize, room: RoomKey) -> Option<&ListData> {
+    pub(super) fn list(&self, account: usize, room: RoomKey) -> Option<&ListData> {
         self.data.get(&account)?.lists.get(&room)
     }
 
@@ -581,8 +607,20 @@ impl ThreadsUi {
         hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
     }
 
-    fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
+    pub(super) fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
+    }
+
+    /// Thread list `panel`'s selected thread.
+    pub(super) fn selected_entry(&self, panel: u64) -> Option<ThreadKey> {
+        self.panels.get(&panel).and_then(|ui| ui.thread)
+    }
+
+    /// Thread list `panel`'s filter.
+    pub(super) fn filter(&self, panel: u64) -> ThreadFilter {
+        self.panels
+            .get(&panel)
+            .map_or(ThreadFilter::All, |ui| ui.filter)
     }
 
     /// Forgets a list the actor could not open at all (it did not know the
@@ -683,7 +721,7 @@ fn mentions_text(count: u64) -> String {
 /// it has not revealed masked.
 fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
     match &row.content {
-        RowContent::Message { body } => Some(ws.shown_body(p, row, body)),
+        RowContent::Message { body, .. } => Some(ws.shown_body(p, row, body)),
         RowContent::Undecryptable => Some(super::row_actions::undecryptable_text(row)),
         _ => None,
     }
@@ -691,7 +729,7 @@ fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
 
 /// Whether the core counts a thread's badge as something to go to: it
 /// makes its room unread (TH-7).
-fn wants_reading(badge: ThreadBadge) -> bool {
+pub(super) fn wants_reading(badge: ThreadBadge) -> bool {
     matches!(badge.mark, ThreadMark::Unread | ThreadMark::Mention)
 }
 
@@ -987,7 +1025,7 @@ impl Workspace {
                 continue;
             }
             self.status = Some(
-                "A change to the thread did not fit its rows; the thread is opened again".into(),
+                "The thread shown was out of step with the account; it is opened again".into(),
             );
             self.forget_revealed(account, room, Shows::Thread(thread));
             if let Some(model) = self.accounts.get(account) {
@@ -1085,9 +1123,14 @@ impl Workspace {
                 let _heard = this.update(cx, |_, cx| cx.notify());
             });
         });
-        self.threads
-            .shown
-            .insert(panel, ShownThread { thread, list });
+        self.threads.shown.insert(
+            panel,
+            ShownThread {
+                thread,
+                list,
+                runs: LastRuns::default(),
+            },
+        );
     }
 
     /// The rows of a thread as the selection reads them: every row of its
@@ -1184,7 +1227,7 @@ impl Workspace {
                     .any(|r| r.key.0 == row)
             });
         if !listed {
-            self.status = Some("Refused: the thread panel lists no such row".into());
+            self.status = Some("Refused: that message is not in this thread any more".into());
             cx.notify();
             return;
         }
@@ -1197,13 +1240,13 @@ impl Workspace {
 
     /// `thread_list::Select`: selects the focused thread list's entry of
     /// thread `thread`, where its filter shows it, as `j` and `k` move the
-    /// selection.
-    pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) {
+    /// selection. Answers whether it is selected.
+    pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel();
         let PanelKind::ThreadList(account, room) = self.panel_kind(panel) else {
             self.status = Some("Refused: the focused panel is no thread list".into());
             cx.notify();
-            return;
+            return false;
         };
         let shown = self
             .shown_entries(panel.raw(), account, room)
@@ -1212,12 +1255,33 @@ impl Workspace {
         if !shown {
             self.status = Some("Refused: the thread list shows no such thread".into());
             cx.notify();
-            return;
+            return false;
         }
         self.threads.panels.entry(panel.raw()).or_default().thread = Some(ThreadKey(thread));
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+        true
+    }
+
+    /// A press on the entry of `thread` in thread list `panel`: selects it
+    /// and opens it, as `threads::Open` does. A thread the list no longer
+    /// shows opens nothing, since the selection would be another thread,
+    /// which the press did not choose.
+    pub(super) fn press_thread(
+        &mut self,
+        panel: PanelId,
+        thread: ThreadKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.activate_panel(panel.raw(), window, cx);
+        if self.layout.focused_panel() == panel
+            && let PanelKind::ThreadList(account, room) = self.panel_kind(panel)
+            && self.select_thread_entry(thread.0, cx)
+        {
+            self.open_thread(panel, account, room, thread, window, cx);
+        }
     }
 
     /// Carries out a threads module request for `panel` (the panel its
@@ -1564,12 +1628,13 @@ impl Workspace {
 
     /// The thread list's entries its filter shows, in the actor's order:
     /// the core's `listed` (TH-10).
-    fn shown_entries(&self, panel: u64, account: usize, room: RoomKey) -> Vec<ThreadEntry> {
-        let filter = self
-            .threads
-            .panels
-            .get(&panel)
-            .map_or(ThreadFilter::All, |u| u.filter);
+    pub(super) fn shown_entries(
+        &self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+    ) -> Vec<ThreadEntry> {
+        let filter = self.threads.filter(panel);
         self.threads
             .list(account, room)
             .map_or_else(Vec::new, |list| {
@@ -1654,7 +1719,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(thread)) = answer.await else {
                 let _updated = this.update(cx, |this, cx| {
-                    this.status = Some("Refused: that row has no thread".into());
+                    this.status = Some("Refused: that message has no thread".into());
                     cx.notify();
                 });
                 return;
@@ -2128,7 +2193,7 @@ impl Workspace {
     /// What thread panel `panel` waits to send, as snapshots name it:
     /// `thread_reply`, the module's kind of a send held in it, or
     /// `pooled_thread_reply`; and the text of the dialog it waits behind.
-    fn thread_send_waiting(
+    pub(super) fn thread_send_waiting(
         &self,
         reader: Reader,
         panel: PanelId,
@@ -2317,244 +2382,11 @@ impl Workspace {
         )
     }
 
-    /// Draws a thread panel: a header naming the room, the root and the
-    /// account, the thread's badge and subscription, its rows and its
-    /// composer.
-    pub(super) fn render_thread(
-        &self,
-        panel: PanelId,
-        account: usize,
-        room: RoomKey,
-        thread: ThreadKey,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
-        let t = self.tokens.clone();
-        let p = panel.raw();
-        let Some(model) = self.accounts.get(account) else {
-            return div().into_any_element();
-        };
-        let room_name = model.room_name(room);
-        let (root, info) = self
-            .threads
-            .info(account, room, thread)
-            .map_or((None, None), |(root, info)| (root.clone(), Some(*info)));
-        let badge = info.map(|i| thread_rules::thread_badge(i.facts()));
-        let offered = info.is_some_and(|i| thread_rules::subscription_offered(i.subscription));
-        // The list holds one item for each row of the thread's mirror,
-        // drawn or not, and draws each by its place, as a timeline panel's
-        // does. The rows' places among those the selection rests on, for the
-        // feed's set positions, are counted once a frame.
-        let modules = super::row_actions::modules_or_none(cx);
-        let positions = Rc::new(self.thread_positions(account, room, thread, &modules, cx));
-        let rows = self.threads.list_of(p).cloned().map(|state| {
-            list(
-                state,
-                cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
-                        panel,
-                        (account, room, thread),
-                        ix,
-                        &modules,
-                        &positions,
-                        cx,
-                    )
-                }),
-            )
-            // The feed's column gives the list the height left over.
-            .flex_1()
-            .w_full()
-        });
-        let header_text = match &root {
-            Some((sender, text)) => format!("Thread in {room_name}: {sender}, {text}"),
-            None => format!("Thread in {room_name}"),
-        };
-        let status = {
-            let mut parts = Vec::new();
-            if let Some(b) = badge {
-                parts.push(badge_text(b));
-            }
-            match info.map(|i| i.subscription) {
-                Some(s) if offered => parts.push(format!("subscription: {}", subscription_name(s))),
-                _ => {}
-            }
-            parts.join(", ")
-        };
-        // The confirmation `composer.confirm_send` asks for, naming the
-        // account the reply goes out as, or the one for a reply to a pooled
-        // root, which names the account whose keys decrypted it (D46).
-        let asked = |reader| {
-            self.thread_send_waiting(reader, panel)
-                .map(|(_, text)| text)
-        };
-        let send_as = || {
-            super::navigator_view::id_wrap(
-                &format!("enter: send as {}", model.drawn_name()),
-                model.drawn_id().as_slice(),
-                &format!("thread-send-confirm-{p}-text"),
-            )
-        };
-        let send_confirm = asked(Reader::Eye)
-            .zip(asked(Reader::Tree))
-            .map(|(text, said)| {
-                div()
-                    .id(SharedString::from(format!("thread-send-confirm-{p}")))
-                    .role(Role::AlertDialog)
-                    .aria_label(said)
-                    .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm"))
-                    .border_1()
-                    .border_color(t.divider)
-                    .p_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(text)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_2()
-                            .text_color(t.text_muted)
-                            .child(div().flex_1().min_w_0().child(send_as()))
-                            .child("escape: cancel"),
-                    )
-            });
-        let composer = self.threads.composers.get(&p).map(|state| {
-            div()
-                .id(SharedString::from(format!("thread-composer-{p}")))
-                .role(Role::Group)
-                .aria_label(format!("Composer, replying in thread as {}", model.label))
-                .key_context(self.composer_context(p, state, cx))
-                .border_t_1()
-                .border_color(t.divider)
-                .pt_1()
-                .relative()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child("Replying in thread as")
-                        .child(self.marker(
-                            account,
-                            model.drawn_name(),
-                            true,
-                            model.drawn_id().as_slice(),
-                        )),
-                )
-                .children(self.render_edit_bar(p))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            self.hinted_input(
-                                model,
-                                (
-                                    account,
-                                    room,
-                                    format!("kyubi.panel.{THREAD_VIEW}.{p}.composer"),
-                                ),
-                                state,
-                                cx,
-                            )
-                            .flex_1()
-                            .min_w_0(),
-                        )
-                        .child(self.icon_button(
-                            format!("kyubi.panel.{THREAD_VIEW}.{p}.emoji"),
-                            Icon::React,
-                            "Insert an emoji",
-                            false,
-                            Some(p),
-                            Box::new(composer::PickEmoji),
-                        )),
-                )
-                .children(self.render_completion(p, THREAD_VIEW, cx))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .id(SharedString::from(format!("thread-header-{p}")))
-                    .role(Role::Heading)
-                    .aria_label(format!("{header_text}, as {}", model.label))
-                    .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.header"))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(self.marker(
-                        account,
-                        model.drawn_name(),
-                        true,
-                        model.drawn_id().as_slice(),
-                    ))
-                    .child(
-                        div()
-                            .text_color(t.text_muted)
-                            .child(crate::emoji::text(header_text)),
-                    ),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("thread-status-{p}")))
-                    .role(Role::Status)
-                    .aria_label(if status.is_empty() {
-                        "No facts yet".to_owned()
-                    } else {
-                        status.clone()
-                    })
-                    .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.badge"))
-                    .text_sm()
-                    .text_color(t.text_muted)
-                    .child(status),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("thread-rows-{p}")))
-                    .role(Role::Feed)
-                    .aria_label(format!("Replies in the thread in {room_name}"))
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_grow(1.)
-                    .min_h_0()
-                    .children(rows)
-                    .children(
-                        self.threads
-                            .list_of(p)
-                            .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
-                    )
-                    // A selection stays in its list (D207).
-                    .contain_text_selection("text"),
-            )
-            .children(send_confirm)
-            .children(self.render_held(p))
-            .children(self.render_deletion(p))
-            .children(self.render_emoji_picker(p))
-            .children(self.render_link_ask(p))
-            .children(self.render_rooms_question(p, THREAD_VIEW))
-            .children(self.render_paste_ask(THREAD_VIEW, panel))
-            .children(if self.reads_only(panel) {
-                Some(self.render_read_only(THREAD_VIEW, p, account))
-            } else {
-                composer.map(gpui::IntoElement::into_any_element)
-            })
-            .into_any_element()
-    }
-
     /// The place among the rows thread panel `panel` selects of each row of
     /// its thread's mirror, from 0, and how many it selects: the rows the
     /// core's `selectable` takes (KS-35). A row it does not select is drawn
     /// as an item without height.
-    fn thread_positions(
+    pub(super) fn thread_positions(
         &self,
         account: usize,
         room: RoomKey,
@@ -2584,15 +2416,16 @@ impl Workspace {
     /// module's row by its renderer, a message or an undecryptable row with
     /// its sender, the shared-key badge and its send state, and any other
     /// row as an item without height.
-    fn render_thread_row(
+    pub(super) fn render_thread_row(
         &self,
         panel: PanelId,
         (account, room, thread): (usize, RoomKey, ThreadKey),
         ix: usize,
         modules: &kyubi_feature_api::registry::Modules,
-        (places, loaded): &(Vec<Option<usize>>, usize),
+        ((places, loaded), runs): (&(Vec<Option<usize>>, usize), &[Run]),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
+        let run = runs.get(ix).copied().unwrap_or(Run::ALONE);
         let empty = || div().into_any_element();
         let Some(rows) = self.threads.rows(account, room, thread) else {
             return empty();
@@ -2623,6 +2456,7 @@ impl Workspace {
                 shown: self.selection_shown(p),
                 label: drawn.label,
                 readers: Some(row_readers::at_row(rows, places, ix)),
+                run,
                 select: Box::new(actions::SelectRow { row: r.key.0 }),
             };
             return self.row_frame(frame, vec![drawn.body]).into_any_element();
@@ -2639,7 +2473,8 @@ impl Workspace {
             }
             _ => None,
         };
-        let mut label = format!("{}, {text}", crate::accounts::sender_label(r));
+        let said = as_said(r, text.clone());
+        let mut label = format!("{}, {said}", crate::accounts::sender_label(r));
         if let Some(badge) = &badge {
             label.push_str(", ");
             label.push_str(badge);
@@ -2668,6 +2503,7 @@ impl Workspace {
             shown: self.selection_shown(p),
             label,
             readers: Some(row_readers::at_row(rows, places, ix)),
+            run,
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
         // A message's formatted body is drawn as the timeline draws it, and
@@ -2678,149 +2514,6 @@ impl Workspace {
             div().child(crate::emoji::text(text)).into_any_element()
         };
         self.row_frame(frame, vec![body]).into_any_element()
-    }
-
-    /// Draws a thread list: its room's badge, its filter and paging, and one
-    /// row per thread its filter shows, with the thread's badge.
-    pub(super) fn render_thread_list(
-        &self,
-        panel: PanelId,
-        account: usize,
-        room: RoomKey,
-    ) -> AnyElement {
-        let t = self.tokens.clone();
-        let p = panel.raw();
-        let Some(model) = self.accounts.get(account) else {
-            return div().into_any_element();
-        };
-        let room_name = model.room_name(room);
-        let ui = self.threads.panels.get(&p);
-        let filter = ui.map_or(ThreadFilter::All, |u| u.filter);
-        let selected = ui.and_then(|u| u.thread);
-        let list = self.threads.list(account, room);
-        let entries = self.shown_entries(p, account, room);
-        let room_badge = list.map(|l| {
-            let facts: Vec<_> = l.entries.iter().map(|e| e.info.facts()).collect();
-            thread_rules::room_badge(l.main, &facts)
-        });
-        let paging = list.map_or("loading", |l| paging_name(l));
-        let count = entries.len();
-        let rows: Vec<AnyElement> = entries
-            .iter()
-            .enumerate()
-            .map(|(at, e)| {
-                let badge = thread_rules::thread_badge(e.info.facts());
-                let is_selected = selected == Some(e.thread);
-                let mut label = format!(
-                    "{}: {}, {} replies, {}",
-                    e.root_sender,
-                    e.root_body,
-                    e.replies,
-                    badge_text(badge)
-                );
-                if thread_rules::subscription_offered(e.info.subscription) {
-                    label.push_str(", ");
-                    label.push_str(subscription_name(e.info.subscription));
-                }
-                div()
-                    .id(SharedString::from(format!(
-                        "thread-entry-{p}-{}",
-                        e.thread.0
-                    )))
-                    .role(Role::ListItem)
-                    .aria_label(label)
-                    .keys_on(is_selected)
-                    .aria_position_in_set(at + 1)
-                    .aria_size_of_set(count)
-                    .selectable(
-                        format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{}", e.thread.0),
-                        Some(p),
-                        Box::new(actions::Select { thread: e.thread.0 }),
-                    )
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .when(is_selected, |d| d.bg(t.selection))
-                    .when(
-                        badge.mark == ThreadMark::None || badge.mark == ThreadMark::Quiet,
-                        |d| d.text_color(t.text_muted),
-                    )
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(crate::emoji::text(e.root_sender.clone())),
-                    )
-                    .child(crate::emoji::text(e.root_body.clone()))
-                    .child(
-                        div()
-                            .text_color(t.text_muted)
-                            .child(format!("{} replies", e.replies)),
-                    )
-                    .when(wants_reading(badge), |d| {
-                        d.child(div().text_color(t.accent).child(format!("{}", badge.count)))
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        let filter_text = match filter {
-            ThreadFilter::All => "Showing every thread",
-            ThreadFilter::Mine => "Showing your threads",
-        };
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(
-                div()
-                    .id(SharedString::from(format!("thread-list-header-{p}")))
-                    .role(Role::Heading)
-                    .aria_label(format!("Threads of {room_name}, as {}", model.label))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(self.marker(
-                        account,
-                        model.drawn_name(),
-                        true,
-                        model.drawn_id().as_slice(),
-                    ))
-                    .child(
-                        div()
-                            .text_color(t.text_muted)
-                            .child(crate::emoji::text(format!("Threads of {room_name}"))),
-                    ),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("thread-list-badge-{p}")))
-                    .role(Role::Status)
-                    .aria_label(format!(
-                        "Room: {}; {filter_text}; {paging}",
-                        room_badge.map_or_else(|| "not loaded".to_owned(), room_badge_text)
-                    ))
-                    .accessibility_id(format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.filter"))
-                    .text_sm()
-                    .text_color(t.text_muted)
-                    .child(format!(
-                        "{filter_text} ({paging}); room {}",
-                        room_badge.map_or_else(|| "not loaded".to_owned(), room_badge_text)
-                    )),
-            )
-            .child(
-                scrolled(
-                    format!("thread-list-scroll-{p}"),
-                    div().flex_1().min_h_0(),
-                    div()
-                        .id(SharedString::from(format!("thread-list-entries-{p}")))
-                        .role(Role::List)
-                        .aria_label(format!("Threads of {room_name}"))
-                        .flex()
-                        .flex_col()
-                        .children(rows),
-                )
-                .follow(entries.iter().position(|e| selected == Some(e.thread))),
-            )
-            .into_any_element()
     }
 
     /// A thread panel's or thread list's view model.
@@ -2856,8 +2549,8 @@ impl Workspace {
                                     _ => None,
                                 },
                                 text: match (&r.content, dispatched) {
-                                    (RowContent::Message { body }, _) => {
-                                        Some(self.shown_body(panel.raw(), r, body))
+                                    (RowContent::Message { body, .. }, _) => {
+                                        Some(as_said(r, self.shown_body(panel.raw(), r, body)))
                                     }
                                     // The renderer's label, or what the
                                     // fallback shows, as the panel draws it.
@@ -2896,7 +2589,10 @@ impl Workspace {
                     room: room.0,
                     room_name: model.room_name(room),
                     thread: thread.0,
-                    root: info.and_then(|(root, _)| root.clone()),
+                    root: info.and_then(|(root, _)| {
+                        root.as_ref()
+                            .map(|(who, text)| (who.name.clone(), text.clone()))
+                    }),
                     rows,
                     draft_chars: self
                         .threads
@@ -2934,10 +2630,7 @@ impl Workspace {
                 let model = self.accounts.get(account)?;
                 let list = self.threads.list(account, room);
                 let ui = self.threads.panels.get(&panel.raw());
-                let room_badge = list.map(|l| {
-                    let facts: Vec<_> = l.entries.iter().map(|e| e.info.facts()).collect();
-                    thread_rules::room_badge(l.main, &facts)
-                });
+                let room_badge = list.map(ListData::room_badge);
                 let selected = ui.and_then(|u| u.thread);
                 let entries = self
                     .shown_entries(panel.raw(), account, room)
@@ -2946,7 +2639,7 @@ impl Workspace {
                         let badge = thread_rules::thread_badge(e.info.facts());
                         ThreadEntrySnap {
                             thread: e.thread.0,
-                            root_sender: e.root_sender.clone(),
+                            root_sender: super::people::label_of(&e.root),
                             root_text: e.root_body.clone(),
                             replies: e.replies,
                             mark: mark_name(badge.mark),
@@ -2983,7 +2676,7 @@ impl Workspace {
 
 /// How a thread list's paging stands: `loading`, `more`, `end` or
 /// `failed`.
-fn paging_name(list: &ListData) -> &'static str {
+pub(super) fn paging_name(list: &ListData) -> &'static str {
     if list.failed {
         return "failed";
     }
@@ -3043,6 +2736,7 @@ mod tests {
         Subscription, ThreadMark, UnreadCounts, UnreadMove, UnreadPress, UnreadWait,
     };
     use kyubi_matrix::account::rows::RoomKey;
+    use kyubi_matrix::account::rows::{Person, UserKey};
     use kyubi_matrix::account::threads::{
         ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
     };
@@ -3058,12 +2752,21 @@ mod tests {
         }
     }
 
+    fn sender() -> Person {
+        Person {
+            user: UserKey(1),
+            name: "Sender".to_owned(),
+            id: Some("@sender:example.org".to_owned()),
+            face: kyubi_matrix::account::avatars::Face::default(),
+        }
+    }
+
     fn entry(thread: u64, info: ThreadInfo) -> ThreadEntry {
         ThreadEntry {
             thread: ThreadKey(thread),
-            root_sender: "Sender".to_owned(),
+            root: sender(),
             root_body: format!("root {thread}"),
-            latest_sender: None,
+            latest: None,
             latest_body: None,
             replies: 1,
             last_activity: 0,
@@ -3138,7 +2841,7 @@ mod tests {
             ThreadEvent::Info {
                 room,
                 thread,
-                root: Some(("Sender".to_owned(), "root".to_owned())),
+                root: Some((sender(), "root".to_owned())),
                 info: quiet,
             },
         );

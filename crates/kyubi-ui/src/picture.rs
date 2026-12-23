@@ -87,6 +87,15 @@ impl Picture {
         }
     }
 
+    /// [`Self::large`] with `size` made, as [`viewed_size`] gives it, so that
+    /// the first frame it is drawn in has something to draw. That takes long:
+    /// call it off the main thread.
+    pub(crate) fn large_at(pixels: RgbaImage, (width, height): (u32, u32)) -> Self {
+        let picture = Self::large(pixels);
+        let _kept = picture.at(width, height);
+        picture
+    }
+
     /// Its width and height in pixels.
     pub(crate) fn dimensions(&self) -> (u32, u32) {
         self.pixels.dimensions()
@@ -226,15 +235,33 @@ pub(crate) fn paint_viewed(
     window: &mut Window,
     cx: &App,
 ) {
-    let own = picture.dimensions();
-    if let Some((width, height)) = covered(bounds, window) {
-        let size = if width >= own.0 && height >= own.1 {
-            own
-        } else {
-            (width, height)
-        };
+    if let Some(size) = viewed_size(picture.dimensions(), bounds, window) {
         paint_later(picture, size, Cut::Square, bounds, window, cx);
     }
+}
+
+/// [`paint_viewed`] for a preview that stands in for the picture. It is small
+/// enough to be resized while the frame waits, so it is sharp from its first
+/// frame on, and there is none without it.
+pub(crate) fn paint_standing(picture: &Picture, bounds: Bounds<Pixels>, window: &mut Window) {
+    if let Some((width, height)) = viewed_size(picture.dimensions(), bounds, window) {
+        paint_made(picture.at(width, height), Cut::Square, bounds, window);
+    }
+}
+
+/// The size [`paint_viewed`] makes a picture of `own` pixels at to cover
+/// `bounds`; none where they cover no device pixel.
+pub(crate) fn viewed_size(
+    own: (u32, u32),
+    bounds: Bounds<Pixels>,
+    window: &Window,
+) -> Option<(u32, u32)> {
+    let (width, height) = covered(bounds, window)?;
+    Some(if width >= own.0 && height >= own.1 {
+        own
+    } else {
+        (width, height)
+    })
 }
 
 /// The device pixels `bounds` cover, or `None` where they cover none.
@@ -259,8 +286,35 @@ fn paint_made(image: Arc<RenderImage>, cut: Cut, bounds: Bounds<Pixels>, window:
         Cut::Rounded(radius) => radius.to_pixels(window.rem_size()),
         Cut::Round => bounds.size.width.min(bounds.size.height) / 2.,
     };
+    #[cfg(test)]
+    painted::note(bounds, &image);
     // An image too large for the atlas is not drawn; nothing else fails.
     let _not_drawn = window.paint_image(bounds, bounds, Corners::all(radius), image, 0, false);
+}
+
+/// What was painted, for tests: a test window has no pixels to look at, and
+/// GPUI tells one nothing of its images.
+#[cfg(test)]
+pub(crate) mod painted {
+    use std::cell::RefCell;
+
+    use gpui::{Bounds, DevicePixels, Pixels, RenderImage, Size};
+
+    type Painted = (Bounds<Pixels>, Size<DevicePixels>);
+
+    thread_local! {
+        static PAINTED: RefCell<Vec<Painted>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn note(bounds: Bounds<Pixels>, image: &RenderImage) {
+        PAINTED.with_borrow_mut(|painted| painted.push((bounds, image.size(0))));
+    }
+
+    /// Where images were painted since this was last asked, and how many
+    /// pixels each had, in the order they were painted.
+    pub(crate) fn take() -> Vec<Painted> {
+        PAINTED.take()
+    }
 }
 
 /// The window's decoded thumbnails, by the bytes a module gave.

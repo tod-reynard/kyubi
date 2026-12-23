@@ -742,7 +742,7 @@ fn what_was_never_in_force_changes_nothing() {
             files.insert(POLICY.to_owned(), r#"{ "nothing.here": null }"#.to_owned());
             files
         }),
-        ("a condition kyubi does not know", |around| {
+        ("a condition Kyubi does not know", |around| {
             based(around, r#""[full_moon]": 1"#)
         }),
         ("a table keyed by an alias", |around| {

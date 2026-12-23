@@ -53,7 +53,7 @@ impl super::Actor {
             BridgeReport::Down
         };
         let stepped = self.state.bridge_reported(NetworkPolicy::Tor, report);
-        if stepped.next == AccountState::Starting {
+        if stepped.next == AccountState::Starting && !self.start_waits() {
             self.sync.start().await;
         }
     }

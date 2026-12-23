@@ -421,7 +421,7 @@ impl Kyubi {
     fn shows(&self, body: &str) -> bool {
         self.rows
             .iter()
-            .any(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+            .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if b == body))
     }
 }
 
@@ -533,7 +533,7 @@ async fn a_peer_message_reaches_kyubis_timeline_rows() {
     let row = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+        .find(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         .expect("the row");
     assert!(!row.own, "the row is not kyubi's own");
     assert_eq!(row.send_state, SendState::Remote);
