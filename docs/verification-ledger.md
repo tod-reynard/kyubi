@@ -56111,3 +56111,133 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   question for each return on `lemma_a_question_uses_up_the_return`.
   `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
   `f8d2c23d` with what is owed added.
+
+### 2026-12-23, The palette's order, not verified
+
+- **Component and properties**:
+  [122. The palette's order](verification.md#122-the-palettes-order), a
+  new component, PA-1 to PA-7, in a new module,
+  `kyubi-core::command_search` (`command_order`, with `Command`).
+  Specified and frozen, audited, amended and frozen again; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D550 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. The amendment after the
+  audit: the same model, role and effort, another subagent. The audit:
+  `claude-fable-5-2`, as the verus-auditor, at `high`.
+- **Size**: `command_search.rs`, 543 lines, 384 without blank and
+  comment lines: 25 specification functions, ten of them for the second
+  statements alone, six lemmas with empty bodies, one type, and one exec
+  function, whose stub is two lines. And `Command`'s `Debug` in
+  `fmt.rs`, which prints counts and never a title.
+- **Effort**: two sessions, the spec and its amendment, with Verus in
+  the session's own container and not on CI. The first text was well
+  formed at its first run, and the whole crate with `--no-cheating` and
+  `--check-toolchain` gave 7,635 verified and 6 errors, all in the new
+  module. The amended text was well formed at its first run too, of the
+  module alone: 2 verified and 7 errors, the stub, which fails
+  `spec_order` and the clause for terms that find a command, and the six
+  lemmas. The whole crate as before: 7,635 verified and 7 errors, the
+  same. Clippy with warnings denied, rustfmt, verusfmt 0.7.4 and the API
+  scan passed.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: PA-1 and PA-2: `lemma_pa2_a_grade_way_by_way`.
+  PA-3: the clauses of `command_order` on what is listed, on indices and
+  on repeats, and `lemma_pa4_the_report_in_values`. PA-4: the clause for
+  one term, `lemma_pa4_the_report_in_values`,
+  `lemma_pa5_two_terms_in_values`. PA-5: the clause for titles that
+  begin with the terms, `lemma_pa5_the_title_that_begins_so_in_values`,
+  `lemma_pa5_two_terms_in_values`. PA-6:
+  `lemma_pa6_the_last_resort_is_rank`, the clause for terms that find
+  nothing and the clause for nothing typed. PA-7:
+  `lemma_pa7_the_order_is_the_only_one`, and the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the specification function and
+  the body together: (1) PA-1, the plural for a word of two code points,
+  or measured by the term; (2) PA-1, `es` left out; (3) PA-1, one letter
+  finds inside a word: each of these by the clause on what is listed and
+  by the lemma on the grade; (4) PA-1, an empty term fits every word:
+  the same two; (5) PA-2, inside a hidden word counts: the same two; (6)
+  PA-2, a title's plural after a hidden word that starts with the term:
+  the lemma on the grade, the clause for one term; (7) PA-2, inside a
+  title's word before a hidden word: the lemma on the grade; (8) PA-2,
+  the first word that fits and not the best: the lemma on the grade; (9)
+  PA-3, one term that fits is enough: the clause on what is listed,
+  command 8 of the two terms; (10) PA-3, the commands that scattered
+  letters find listed behind those that fit: the clause on what is
+  listed, the report; (11) PA-4, the best grade or the product in place
+  of the sum: the two terms; (12) PA-2, a whole word before a start, as
+  the spec had it before the audit: the lemma on the grade, the two
+  terms, 6 before 5; (13) PA-5, a phrase that begins the title worth no
+  more than one further on, as before the audit: the clause for titles
+  that begin with the terms, `close`, the two terms; and PA-5, the terms
+  in any order, or with words between, or at the title's start only, or
+  whole words only, or in hidden words: the two terms, one command for
+  each; (14) PA-6, with no terms every command by index though something
+  is typed, so that `%` lists all: the clause for terms that find
+  nothing; (15) PA-6, the last resort by index and not by score:
+  `lemma_pa6_the_last_resort_is_rank`. Slips, the body alone: (16) a
+  phrase that begins the title added as one and not two; (17) the last
+  place a phrase could start not tried; (18) `<` for `<=` where the last
+  place inside a word is tried; (19) equal numbers listed by the higher
+  index; (20) an index into the commands that fit not taken back to the
+  command.
+- **Second check**: missing, a `TODO.md` item ("The second check of the
+  palette's order"), for neither Verus role (D77). The row in
+  verification.md's *Property tests in the shell* describes it.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D550,
+  ui-and-keyboard.md and the brief of the session that wrote them. A
+  script outside the tree, not committed, held an order written with
+  sorts against the literal clauses and the way-by-way grade on 150,000
+  seeded inputs of up to five commands and two terms, 15,496 of them
+  with a command that fits; they agreed every time, and the script gave
+  the lists of the two lemmas in values. It was the specifier's own and
+  is no second check. In a copy outside the tree Verus proved
+  `lemma_pa2_a_grade_way_by_way` and
+  `lemma_pa7_the_order_is_the_only_one` of the first text; the other
+  lemmas were not tried. The empty answer of the stub fails the
+  contract. The audit (D89) of the first text, `claude-fable-5-2` at
+  `high`, found nothing WRONG or WEAK and three DOUBTs, each answered in
+  D550, which was rewritten for them. (a) A title that begins with the
+  typed word had no precedence, so `close` listed "Open or close the
+  selected message's details" before "Close this tab", and `split`,
+  `message` and `write` did alike: the spec was changed, PA-5 now puts
+  titles that begin with the terms first among equal sums. (b) A whole
+  word beat a word's start, so `in`, `a`, `to` and the possessive's `s`
+  put titles with those small words before "Invite ...", "Add an
+  account" and "Open settings": the spec was changed, both now grade
+  alike, 5 in the title and 3 in a hidden word. (c) A typed action name
+  such as `tab_group::Close` could miss its action: answered in the
+  shell and not in the spec, since a query with `::` is passed with no
+  terms and PA-6 looks for the whole of it; the shell also leaves the
+  action's module out of `hidden`. The amendment was checked by the same
+  kind of script, written anew: 150,000 inputs of up to five commands
+  and three terms, 19,732 with a command that fits, agreed with the
+  clauses and the way-by-way grade, and the script gave the lists of the
+  three lemmas in values. The amended text was not audited again. Not on
+  the high-stakes list: it decides the order of a list. Not reviewed by
+  a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the verus-prover's; what
+  section 122 lists under *Not proved*.
+- **Notes**: for the prover. The number the list goes by, `spec_mark`,
+  is one `u128` for each listed command in both branches, three times
+  the sum and 2, 1 or 0 for the phrase, or `keys::best_total` of the
+  text. So one pass that lists levels of totals serves both, as the
+  second pass of `rank` does, and no copy of the texts is needed; that
+  pass and `greatest_below` would have to be shared in `keys`.
+  `is_subsequence`, `score`, `ranks_before`, `in_rank_order` and
+  `is_ranked` are `pub closed` there, as the auditor noted too, so
+  `lemma_pa6_the_last_resort_is_rank` needs exported lemmas in `keys.rs`
+  that say what they mean; the prover may add private or `pub(crate)`
+  helper lemmas there. `keys::lemma_strictly_ordered_lists_agree` gives
+  PA-7 in one call. A length of a title or a list of terms fits a
+  `usize`, and 15 times it plus two a `u128`. A title that begins with
+  the terms has the sum 5 for each, the highest there is, which gives
+  the clause on such titles.

@@ -3817,9 +3817,13 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   that every preset binds it where it acts.
 - **Order.** With nothing typed, the table's: what a newcomer looks for,
   then what the focused panel can do, then the modules' entries, then
-  the layout. With a query, the core's `rank` (KT-9 to KT-11) over the
-  title, the finding words, the group and the action's name, case-folded
-  by the shell; equal ranks keep the table's order.
+  the layout. With a query, the commands each typed word fits (D550):
+  one that starts a word of the title before one that starts a hidden
+  word (the finding words, the group, the action's name), and either
+  also with a plural `s` too many. Of equal commands those whose title
+  begins with what is typed stand first, then the table's order. Only
+  when nothing fits so, those that have the typed letters scattered over
+  them, by the core's `rank` (KT-9 to KT-11).
 - **The list** scrolls, twelve entries in view, and the selection wraps
   from the last to the first. An entry draws its title, its group and
   its key. The action's name is its accessible description. A query

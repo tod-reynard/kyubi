@@ -9734,6 +9734,59 @@ Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
 
+### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that the palette's search order was broken:
+`logs` listed "Open accounts" and "Add an account" before "Open the
+log", and after it eight commands that have nothing to do with a log.
+The palette matched one string for each command, its title, the words
+that find it, its group and its action's name in a row, letter by letter
+(KT-9). `logs` was thus in "log out ... accounts" and in "close this
+group", most of these scored the same, and equal scores stand in the
+table's order. This replaces what D165 says of a query's order; its
+order with nothing typed stands.
+
+- **Words, not letters** (**proposed**). What is typed is cut into
+  terms, and a title and its finding words into words, at spaces and
+  punctuation; letters, digits and symbols such as an emoji stay. The
+  hidden words that find a command are its own in the table, its group's
+  and its action's name, without the module before it: `work` must not
+  list each command whose action is `workspace::`. A command fits when
+  every term fits one of its words, in any order: `log open` finds "Open
+  the log".
+- **How well a term fits a word** (**proposed**). Best when the word
+  starts with it, the whole word or not, since a word is searched for
+  while it is typed: `in` must not list each title with that preposition
+  before "Invite someone to this room". Then when it is the word with a
+  plural's `s` or `es` after it, for words of three letters or more, so
+  that `logs` finds "log". Last when it stands inside the word, for
+  terms of two letters or more, and in a title only.
+- **What is seen comes first** (**proposed**). The two better ways in a
+  title each come before both in a hidden word, and those before a term
+  inside a title's word: 5, 4, 3, 2 and 1. A command's grade is the sum
+  over the terms, each by its best word.
+- **Equal grades** (**proposed**). First the commands whose title begins
+  with the terms in the order typed, each at the start of its word, so
+  that `close` finds "Close this tab" before "Open or close the selected
+  message's details"; then those whose title has them so further on;
+  then the table's order.
+- **Scattered letters are the last resort** (**proposed**). Only when no
+  command fits are the commands listed as before, by KT-9 to KT-11 over
+  the one string, so that `opnlog` and a slip of the finger still find
+  something. They never stand beside a command that fits. A query with
+  `::` in it is an action's name and is looked for this way at once.
+- **The core decides** (D15), in `kyubi_core::command_search`
+  ([verification.md §122](verification.md#122-the-palettes-order)). The
+  shell folds case and cuts the texts into words (EX-3).
+- **Other lists keep their order.** The quick switcher, the navigator's
+  filter and the pickers match one short name, where a name that has the
+  letters together already comes first (KT-11).
+
+Reason: the owner's report. VS Code's palette also matches words and
+runs of letters and not scattered ones. Hidden words were added so that
+"preferences" finds "Open settings", and must not outrank a title that
+says what was typed.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that
