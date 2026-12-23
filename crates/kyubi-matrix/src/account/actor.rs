@@ -89,7 +89,7 @@ use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::DraftText;
-use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
+use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -121,6 +121,7 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
+use super::steer::Turns;
 use super::threads::{
     self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads,
     next_generic,
@@ -2045,12 +2046,14 @@ pub async fn start_prepared(
         acct,
         options.room_settings.clone(),
     );
+    let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
         read_only.clone(),
         events.clone(),
         busy.clone(),
+        turns.clone(),
     );
     let avatars = Avatars::new(
         client.clone(),
@@ -2125,6 +2128,7 @@ pub async fn start_prepared(
             pins,
             members,
             moderation,
+            turns,
             room_infos,
             people,
             searches,
@@ -2240,6 +2244,8 @@ struct Actor {
     /// The followed member lists.
     members: Members,
     moderation: Moderation,
+    /// The turns of what acts on many rooms or people (D681).
+    turns: Turns,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The people the person panels follow.
@@ -3188,6 +3194,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 )
                 .await;
             }
+            Command::Links(LinkCommand::Join { href, stop, done }) => {
+                actor.join_listed(href, stop, done);
+            }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
@@ -3705,7 +3714,8 @@ impl Actor {
     /// keeps, so a `Stop` ends it: joining a large room can take a
     /// homeserver half a minute, and the account's other commands do not
     /// wait for it.
-    fn change_membership(&mut self, command: ChangeMembership) {
+    fn change_membership(&mut self, mut command: ChangeMembership) {
+        command.stop = command.stop.map(|stop| stop.at(&self.turns));
         let client = self.client.clone();
         let keys = self.keys.clone();
         let busy = self.busy.raise();
@@ -3713,6 +3723,30 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`LinkCommand::Join`], on a task of its own, as a change of
+    /// membership is.
+    fn join_listed(
+        &mut self,
+        href: String,
+        stop: Stop,
+        done: oneshot::Sender<Result<(), Failure>>,
+    ) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let read_only = self.read_only.clone();
+        let stop = stop.at(&self.turns);
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let outcome = links::join_listed(&client, &keys, &read_only, &href, &stop).await;
+                let _gone = done.send(outcome);
                 drop(busy);
             }
             .in_current_span(),

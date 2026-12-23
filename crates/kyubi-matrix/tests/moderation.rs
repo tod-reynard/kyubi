@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
-use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, run_batch, stopper};
+use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, Way, run_batch, stopper};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
@@ -517,6 +517,41 @@ async fn a_stop_sends_nothing_more() {
         );
     }
     assert_eq!(f.held.sent(), []);
+}
+
+/// While the user has a batch paused nothing is sent, and what they agreed
+/// to is judged again when it goes on: one of the two was let go meanwhile
+/// (D681). The view hears of each request that is on its way, and of the one
+/// the homeserver put off.
+#[tokio::test]
+async fn a_paused_batch_is_judged_again() {
+    let f = fixture().await;
+    let asked = f.asked(Act::Remove, &[BEN, CLEO]).await;
+    let batch = f.batch(Act::Remove, &[(BEN, asked[0]), (CLEO, asked[1])]);
+    let (answers, mut heard) = mpsc::unbounded_channel();
+    let (mut stopper, stop) = stopper();
+    let mut ways = stopper.ways().expect("asked for once");
+    stopper.hold();
+    let run = run_batch(&f.client, &f.keys, &f.gate, &batch, false, stop, &answers);
+    let ((), ()) = tokio::join!(run, async {
+        let quiet = tokio::time::timeout(std::time::Duration::from_millis(80), heard.recv());
+        assert!(quiet.await.is_err(), "it is paused");
+        assert_eq!(f.held.sent(), []);
+        f.held
+            .set("m.room.member", BEN, json!({ "membership": "leave" }));
+        *f.held.pauses.lock().expect("lock") = 1;
+        stopper.go_on();
+        assert_eq!(
+            heard.recv().await,
+            Some((0, Answer::Refused(Refusal::NotThere)))
+        );
+        assert_eq!(heard.recv().await, Some((1, Answer::Done)));
+    });
+    for way in [Way::Out, Way::PutOff, Way::Out] {
+        assert_eq!(ways.recv().await, Some((1, way)));
+    }
+    assert_eq!(ways.recv().await, None);
+    assert_eq!(f.held.sent().len(), 1);
 }
 
 /// In a room the user keeps read-only (D350) no act and no edit is sent,

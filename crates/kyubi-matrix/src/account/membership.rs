@@ -35,6 +35,7 @@ use matrix_sdk::ruma::room::JoinRule;
 use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
 use tokio::sync::oneshot;
 
+use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::rows::{Keys, Person, RoomKey};
 use crate::log_events;
 
@@ -47,6 +48,9 @@ pub struct ChangeMembership {
     pub ask: MembershipAsk,
     /// Whether the user agreed to the leave question.
     pub confirmed: bool,
+    /// Pauses and cancels it, where it is one of a list: a leave the user
+    /// agreed to takes the account's turn then (D681).
+    pub stop: Option<Stop>,
     /// Answered with what came of it.
     pub done: oneshot::Sender<MembershipOutcome>,
 }
@@ -151,6 +155,9 @@ pub enum MembershipError {
     /// No usable answer came back: the homeserver may have done it.
     #[error("no answer came back, and the homeserver may have done it")]
     Unclear,
+    /// The user cancelled before it was sent.
+    #[error("cancelled before this one")]
+    Stopped,
 }
 
 impl MembershipError {
@@ -166,6 +173,7 @@ impl MembershipError {
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
             Self::Unclear => "unclear",
+            Self::Stopped => "stopped",
         }
     }
 
@@ -323,6 +331,46 @@ async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), 
                 },
             }
         }
+    }
+}
+
+/// Leaves `key` as one of a list, in the account's turn: the one `/leave`
+/// request alone, whatever way the permit names, so that a pause the
+/// homeserver wants is seen and counted down (D681). After a pause it is
+/// judged again.
+async fn leave_in_turn(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    stop: &Stop,
+) -> Result<(), MembershipError> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let sdk_room = room_of(client, keys, key);
+        let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
+            Step::Leave(permit) => permit,
+            Step::Refuse(refusal) => return Err(MembershipError::refused(refusal)),
+            // No answers to a confirmed leave (JL-1, JL-3).
+            Step::Confirm | Step::Join => return Err(MembershipError::Refused),
+        };
+        let id = keys
+            .room_id(RoomKey(permit.room()))
+            .ok_or(MembershipError::UnknownRoom)?;
+        let request = client
+            .send(leave_room::v3::Request::new(id))
+            .with_request_config(once());
+        let sent = tries
+            .act(async move { request.await.map(|_left| ()).map_err(Into::into) })
+            .await;
+        return match sent {
+            // Not allowed: it is not in the room, as in `leave`.
+            Ok(Sent::Got(())) | Err(Failure::NotAllowed) => Ok(()),
+            Ok(Sent::Paused) => continue,
+            Err(Failure::Stopped) => Err(MembershipError::Stopped),
+            Err(Failure::TooManyTries) => Err(MembershipError::TooManyTries),
+            Err(Failure::Unclear) => Err(MembershipError::Unclear),
+            Err(_) => Err(MembershipError::Refused),
+        };
     }
 }
 
@@ -493,9 +541,17 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
         room,
         ask,
         confirmed,
+        stop,
         done,
     } = command;
-    let outcome = change(client, keys, room, ask, confirmed).await;
+    let outcome = match stop {
+        Some(stop) if confirmed && ask == MembershipAsk::Leave => {
+            leave_in_turn(client, keys, room, &stop)
+                .await
+                .map(|()| MembershipChange::Left)
+        }
+        _ => change(client, keys, room, ask, confirmed).await,
+    };
     tracing::info!(
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),

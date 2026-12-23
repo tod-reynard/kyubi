@@ -44,6 +44,7 @@ async fn ask(
             room,
             ask,
             confirmed,
+            stop: None,
             done,
         }))
         .expect("the actor takes commands");

@@ -60,6 +60,7 @@ use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
+use matrix_sdk::ruma::api::client::membership::join_room_by_id_or_alias;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
@@ -68,6 +69,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
+use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
@@ -85,6 +87,17 @@ pub enum LinkCommand {
         confirmed: bool,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
+    },
+    /// Join the room a link names, as one of a list the user agreed to, for
+    /// `/join` ([`join_listed`]). It runs beside the account's other
+    /// commands.
+    Join {
+        /// The link to the room.
+        href: String,
+        /// Pauses and cancels the list.
+        stop: Stop,
+        /// Answered with how it went.
+        done: oneshot::Sender<Result<(), Failure>>,
     },
     /// Find an event the profile's interner has named, as the inbox names
     /// a message (D430), for the UI to go to it in its room.
@@ -274,6 +287,10 @@ pub(super) async fn command(
             confirmed,
             done,
         } => (href, confirmed, done),
+        LinkCommand::Join { href, stop, done } => {
+            let _gone = done.send(join_listed(client, keys, read_only, &href, &stop).await);
+            return;
+        }
         LinkCommand::Locate { room, event, done } => {
             let named = ids
                 .and_then(|ids| ids.event_id(event))
@@ -487,9 +504,8 @@ pub(super) async fn locate(
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
-/// Joins the room the link names, over its routing servers (inventory row
-/// 29), on the account's own client.
-async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+/// The room the link names, and the servers to join it over.
+fn target(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -502,10 +518,74 @@ async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
+/// Joins the room the link names, over its routing servers (inventory row
+/// 29), on the account's own client.
+async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+    let (id, via) = target(uri)?;
     client
         .join_room_by_id_or_alias(&id, &via)
         .await
         .map_err(|_failed| LinkError::JoinFailed)
+}
+
+/// How long the SDK's join may take, which sends its request again by itself
+/// while the homeserver wants a pause.
+const JOIN_WAITS: Duration = Duration::from_secs(120);
+
+/// Joins the room `href` names, one of a list the user agreed to (inventory
+/// row 29). The core judges it as it does a link (LA-8 to LA-10), again
+/// after each pause. Only an invited account takes the SDK's join, which then
+/// takes the history the inviter shared: for any other room it is the one
+/// request alone, so that a pause the homeserver wants is seen and counted
+/// down (D681), and the sync brings the room.
+pub async fn join_listed(
+    client: &Client,
+    keys: &Keys,
+    read_only: &ReadOnly,
+    href: &str,
+    stop: &Stop,
+) -> Result<(), Failure> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let (uri, answer) = decide(client, keys, href, true)
+            .await
+            .map_err(|_unnamed| Failure::UnknownRoom)?;
+        match answer {
+            // It is in the room already.
+            LinkOpens::Room { .. } => return Ok(()),
+            LinkOpens::Join => {}
+            LinkOpens::AskJoin | LinkOpens::AskChat | LinkOpens::Chat => {
+                return Err(Failure::UnknownRoom);
+            }
+        }
+        read_only.check_account(Act::Join).await?;
+        let (id, via) = target(&uri).map_err(|_unnamed| Failure::UnknownRoom)?;
+        let invited = named(client, &uri)
+            .await
+            .is_ok_and(|rooms| rooms.iter().any(|room| room.state() == RoomState::Invited));
+        let sent = if invited {
+            match tries.sdk(JOIN_WAITS, Box::pin(join(client, &uri))).await? {
+                Sent::Got(joined) => {
+                    Sent::Got(joined.map(drop).map_err(|_failed| Failure::Refused)?)
+                }
+                Sent::Paused => Sent::Paused,
+            }
+        } else {
+            let mut request = join_room_by_id_or_alias::v3::Request::new(id);
+            request.via = via;
+            let request = client.send(request).with_request_config(once());
+            tries
+                .act(async move { request.await.map(|_joined| ()).map_err(Into::into) })
+                .await?
+        };
+        if let Sent::Got(()) = sent {
+            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = true);
+            return Ok(());
+        }
+    }
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):

@@ -72,6 +72,7 @@ pub mod services;
 mod space_children;
 pub mod space_edits;
 pub mod spaces;
+pub mod steer;
 pub mod threads;
 pub mod tor_service;
 mod typing;

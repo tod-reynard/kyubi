@@ -1361,13 +1361,13 @@ impl Change<'_> {
             // try once.
             Edit::Encrypt => {
                 let sent = tries
-                    .stop
-                    .within(ENCRYPT_WAITS, self.room.enable_encryption())
+                    .sdk(ENCRYPT_WAITS, Box::pin(self.room.enable_encryption()))
                     .await
                     .map_err(EditAnswer::Failed)?;
                 match sent {
-                    Ok(()) => Ok(Sent::Got(EditAnswer::Done)),
-                    Err(error) => Err(EditAnswer::Failed(failure(&error))),
+                    Sent::Got(Ok(())) => Ok(Sent::Got(EditAnswer::Done)),
+                    Sent::Got(Err(error)) => Err(EditAnswer::Failed(failure(&error))),
+                    Sent::Paused => Ok(Sent::Paused),
                 }
             }
             Edit::Listed(listed) => made(list(self.client, self.room, listed, tries).await),
@@ -1457,7 +1457,7 @@ async fn list(
     let request = set_room_visibility::v3::Request::new(room.room_id().to_owned(), visibility);
     let request = client.send(request).with_request_config(once());
     tries
-        .send(async move { request.await.map(|_done| ()).map_err(Into::into) })
+        .act(async move { request.await.map(|_done| ()).map_err(Into::into) })
         .await
 }
 
@@ -1505,9 +1505,9 @@ async fn one(
     read_only: &ReadOnly,
     change: &RoomChange,
     dry: bool,
-    stop: &Stop,
+    (stop, at): (&Stop, usize),
 ) -> EditAnswer {
-    let mut tries = Tries::new(stop);
+    let mut tries = Tries::new(stop, vec![at]);
     loop {
         match once_made(client, keys, read_only, change, dry, &mut tries).await {
             Ok(Sent::Got(answer)) | Err(answer) => return answer,
@@ -1540,7 +1540,7 @@ pub async fn run_edits(
         let answer = if stop.asked() {
             EditAnswer::Failed(Failure::Stopped)
         } else {
-            one(client, keys, read_only, change, dry, &stop).await
+            one(client, keys, read_only, change, dry, (&stop, at)).await
         };
         if !dry {
             tracing::info!(
