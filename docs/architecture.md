@@ -10210,3 +10210,40 @@ both stands. Whoever set a value keeps it.
 
 Reason: the owner's preference. Lucide's icons are designed at that
 weight, and a user who finds them faint can make them thicker.
+
+### D650. A feature's switch turns all of it off, or the feature has none (accepted)
+
+The owner found on 2026-12-23 that `features.spaces` set to off changed
+nothing in the navigator, and asked for one of two things: that a core
+feature is no "feature" at all, or that its switch really disables it.
+Both hold now, each where it fits.
+
+- **A module has a switch only if Kyubi is whole without it.** Spaces
+  has none: the navigator's tabs, a space's settings (D145, D450) and a
+  room's home space rest on spaces, and a switch for the browser alone
+  promised more than it did. A value left under `features.spaces` in a
+  settings file is an unknown key: it draws a warning and changes
+  nothing, and the file counts as read (D147).
+- **Where a switch is off, nothing of the feature is offered, sent or
+  asked for**, at once, or its description says when.
+- **What others sent never vanishes for it.** It keeps one plain row
+  that says what it is and that the feature is off here, whatever
+  `timeline.unsupported_events` says: `hide` is for events Kyubi does
+  not know.
+- **A switch can be set no more narrowly than its off can be kept.** The
+  switches of threads and of reporting go no narrower than an account
+  now: whether replies are hidden is one answer for an account, and
+  reports are offered from places that are no room. A value set for one
+  room or space no longer counts. Q151's answer stands: reporting keeps
+  an ordinary switch.
+- **A switch's description says what off means.**
+
+The full rule for a new module, and what off means for each of today's,
+is in [features-and-mscs.md](features-and-mscs.md#flag-tier). Its
+decisions are the core's `kyubi_core::switch`
+([verification.md §133](verification.md#133-what-a-feature-switch-turns-off)).
+
+Reason: a switch that leaves half a feature in place is worse than none,
+since whoever sets it believes something is off that is not. A message
+that disappears without a word is worse still, because the reader cannot
+know to ask about it.

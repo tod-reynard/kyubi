@@ -751,7 +751,7 @@ impl Workspace {
         }
         if joined {
             for list in [
-                self.pins_button(p, account),
+                self.pins_button(p, (account, room)),
                 self.threads_button(p, account),
             ]
             .into_iter()
@@ -1538,7 +1538,7 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(&thread_rows::label_part(thread));
         }
-        if r.pinned {
+        if r.pinned && self.pins_shown(account, room) {
             label.push_str(", pinned");
         }
         match r.send_state {
@@ -1570,7 +1570,7 @@ impl Workspace {
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
         let mut below = vec![body];
-        below.extend(self.render_row_thread(p, r));
+        below.extend(self.render_row_thread(p, account, r));
         below.extend(self.render_reactions(p, r));
         self.row_frame(frame, below)
             .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
@@ -1585,11 +1585,12 @@ impl Workspace {
                     let above = (!run.head).then(|| {
                         let above = drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
                         let beside = !drawn_rows.runs.get(above)?.head;
-                        let notes = self.row_notes(Reader::Eye, rows.get(above)?).len();
+                        let above = rows.get(above)?;
+                        let notes = self.row_notes(Reader::Eye, (account, room), above).len();
                         beside.then_some(notes)
                     });
                     let above = above.map(Option::unwrap_or_default);
-                    d.child(self.render_row_buttons(p, account, r, (named, above), cx))
+                    d.child(self.render_row_buttons(p, (account, room), r, (named, above), cx))
                 } else {
                     d
                 }
@@ -1868,7 +1869,7 @@ impl Workspace {
         let baseline = self.head_baseline.below_top();
         // D138: the row's notes as icons.
         let notes = self
-            .row_notes(Reader::Eye, r)
+            .row_notes(Reader::Eye, (account, room), r)
             .iter()
             .map(|note| note.element(view, p, key, t))
             .collect::<Vec<_>>();
@@ -2177,7 +2178,7 @@ impl Workspace {
     fn render_row_buttons(
         &self,
         p: u64,
-        account: usize,
+        (account, room): (usize, RoomKey),
         r: &TimelineRow,
         (named, above): (bool, Option<usize>),
         cx: &Context<'_, Self>,
@@ -2192,7 +2193,7 @@ impl Workspace {
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
         // the buttons reach into both.
-        let own = self.row_notes(Reader::Eye, r).len();
+        let own = self.row_notes(Reader::Eye, (account, room), r).len();
         let marks = match above {
             None => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
             Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),

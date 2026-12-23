@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 133: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 136: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B650, B652, B654 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 49: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 15: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -71,7 +71,7 @@ found is answered under I or V, which would have come before it.
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 13: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
-| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
+| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 4: B24, B25, B26, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 14: B49, B109, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 6: B58, B81, B211, B407, B474, B475 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
@@ -84,7 +84,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -7963,3 +7963,85 @@ found is answered under I or V, which would have come before it.
   `palette_tests::a_word_lists_only_the_commands_that_have_it`, and
   `command_search_tests`.
 - **Fixed by**: this entry's commit (D550, component 122).
+
+### B650. 2026-12-23, a switch that turns off half of a feature
+
+- **Found by**: the owner, using the app.
+- **Where**: the `spaces` module's flag, `features.spaces`; unverified
+  shell.
+- **What goes wrong**: set to off it took the space browser away and
+  left the navigator's space tabs, a space's settings and a room's home
+  space, so that it seemed to do nothing.
+- **Since**: the module (M6).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a random module switched off,
+  judged by "nothing on screen names or serves a module that is off".
+- **Regression test**: `kyubi`'s
+  `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`.
+- **Fixed by**: this entry's commit: spaces have no switch (D650).
+
+### B651. 2026-12-23, pinned messages switched off for a room stay there
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s `Workspace::pins_active`, unverified shell.
+- **What goes wrong**: the button, the menu entry and the list asked
+  only the account's answer, so `features.pins` off for one room left
+  them in it, and the pinned mark stayed on messages under any value. An
+  open list stayed open and went on being followed.
+- **Since**: the module (M6).
+- **Would have caught it first**: the walk of B650, or a lint for
+  settings read in too broad a place
+  ([J](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::pins_off_for_one_room_leave_nothing_of_them_there`.
+- **Fixed by**: this entry's commit, through the core's
+  `offered_in_room`.
+
+### B652. 2026-12-23, a thread's reply count is a button that does nothing
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s `Workspace::render_row_thread`, unverified
+  shell.
+- **What goes wrong**: with threads off, the reply count under a
+  thread's first message still took a press and asked for
+  `threads::Open`, which nothing handled. With threads off for one room
+  only, the "Threads" button and the row's thread button did nothing in
+  the same way, while the replies stayed hidden.
+- **Since**: the thread rows (M6).
+- **Would have caught it first**: the walk of B650, which presses what
+  it finds, judged by "a press does something or says why not"
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::a_reply_count_is_no_button_where_threads_are_off`.
+- **Fixed by**: this entry's commit; the switch goes no narrower than an
+  account now.
+
+### B653. 2026-12-23, a poll vanishes where polls are off
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-feature-api`'s `Modules::choose`, unverified shell.
+- **What goes wrong**: with polls off and `timeline.unsupported_events`
+  at `hide`, a poll had no row at all, though the setting is for events
+  Kyubi does not know. Under the other values it was tagged
+  "unsupported" with its event type, as if Kyubi had no polls.
+- **Since**: the generic fallback (M6).
+- **Would have caught it first**: a second statement of the fallback's
+  rule from the design ([V](#checks-the-entries-call-for)): "an event
+  whose module is only inactive is never hidden".
+- **Regression test**: `kyubi-ui`'s
+  `features::tests::a_row_of_an_inactive_module_says_what_it_is`.
+- **Fixed by**: this entry's commit, through the core's
+  `fallback_setting`.
+
+### B654. 2026-12-23, a report can be sent after reporting is switched off
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s report dialog, unverified shell.
+- **What goes wrong**: a report dialog that was open when
+  `features.reporting` was set to off stayed open and sent its report.
+- **Since**: the module (M6).
+- **Would have caught it first**: the walk of B650, with a settings
+  write between any two steps ([W](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::reporting_off_closes_its_dialog`.
+- **Fixed by**: this entry's commit: the dialog closes.

@@ -6508,6 +6508,17 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
+- [ ] An open thread panel when threads are switched off. Turning
+      `features.threads` off closes nothing: a thread panel that is open
+      stays, can still send a reply into its thread, and its module's
+      keys do nothing. The switch's rule wants all of it gone at once
+      ([D650](docs/architecture.md#decision-records)), and
+      features-and-mscs.md says so as an exception. Such a panel could
+      become the placeholder a restored layout shows ("Threads are
+      off"), with its draft kept. Done when a thread panel open at the
+      change shows that, sends nothing, and comes back with its draft
+      when threads are on again, by a view test.
+
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
       module's gate names from ruma's `Capabilities` serialized again,
@@ -10131,6 +10142,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       timeline, a key press, the page after an answer, a selection after
       an answer, and no randomness. The key pool, the timeline list and
       the inbox share one definition of the gaps' bounds.
+
+- [x] Feature switches that mean what they say
+      ([D650](docs/architecture.md#decision-records)). Done 2026-12-23:
+      spaces have no switch, pins, polls, threads, reporting and
+      broadcast keep theirs, and what off left behind is gone (B650 to
+      B654). Evidence: `kyubi`'s
+      `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`
+      over the linked modules, `kyubi-ui`'s
+      `workspace::view_tests::switches`, and
+      `a_setting_that_is_gone_leaves_its_file_readable` in
+      `kyubi-settings` for a value of `features.spaces` left in a file.
+      The one exception, an open thread panel, is an item under Feature
+      modules.
 
 - [x] Two walk findings that are gone, checked 2026-12-23: the keys left
       with an element not drawn after a zoom and a corner press (B73),

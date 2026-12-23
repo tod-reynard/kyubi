@@ -5874,3 +5874,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy of the feature switches, slip
+
+- **Check**: clippy, `check` on CI (run 51342160453), and the same in
+  the cloud container over the whole workspace, to see every finding at
+  once.
+- **Change under test**: a feature's switch turns all of it off (D650).
+- **What failed**: `assertions_on_result_states` in a settings test,
+  `unwrap_in_result` in a view test's stand-in for an actor, and
+  `too_many_arguments` for `flag_meta`, whose eighth is the flag's
+  widest scope.
+- **Cause**: the tests had run in the container, and clippy had not.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

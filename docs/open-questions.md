@@ -930,7 +930,8 @@ document in brackets at the end of an entry is the one that raised it.
   configuration.md]
 
   *Answered by the user, 2026-12-06:* the flag stays an ordinary module
-  flag, as built.
+  flag, as built. Since 2026-12-23 it goes no narrower than an account
+  ([D650](architecture.md#decision-records)).
 
 - **Q152. Where does an event that is not loaded open?** Jumping from a
   pinned-events list entry, or from an "in thread" link, to an event the
