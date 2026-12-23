@@ -65,7 +65,7 @@ use kyubi_matrix::account::crypto::{
 use kyubi_matrix::account::rows::UserKey;
 
 use super::status::StatusLine;
-use super::{PanelKind, Workspace, move_in};
+use super::{PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::secret_clipboard::{self, ClipboardError};
 
@@ -564,7 +564,7 @@ impl Workspace {
     pub(super) fn panel_account(&self, panel: PanelId) -> Option<usize> {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, _)
-            | PanelKind::Settings(Some(account))
+            | PanelKind::Settings(SettingsOf::Account(account) | SettingsOf::Room(account, _))
             | PanelKind::Thread(account, ..)
             | PanelKind::ThreadList(account, _)
             | PanelKind::Event(account, ..)

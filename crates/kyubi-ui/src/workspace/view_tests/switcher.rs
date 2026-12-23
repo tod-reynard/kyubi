@@ -20,7 +20,7 @@ use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 
-use super::super::{PanelKind, Workspace};
+use super::super::{PanelKind, SettingsOf, Workspace};
 use crate::a11y::Pressables;
 use crate::actions;
 use crate::views::ViewKind;
@@ -340,7 +340,7 @@ fn a_space_a_panel_and_a_view_are_gone_to(cx: &mut TestAppContext) {
     });
     assert_eq!(browsed, (0, Tab::Space(RoomKey(10))));
 
-    let settings = PanelKind::Settings(None);
+    let settings = PanelKind::Settings(SettingsOf::Window);
     press(cx, "secondary-k");
     cx.simulate_input("settings");
     assert_eq!(ids(&workspace, cx), ["kyubi.switcher.item.view.settings"]);

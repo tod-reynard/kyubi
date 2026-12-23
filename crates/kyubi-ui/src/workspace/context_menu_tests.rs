@@ -396,6 +396,8 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "info",
                 "mute",
                 "why",
+                "settings",
+                "reset_settings",
                 "leave"
             ],
             0
@@ -448,7 +450,7 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(8), "wraps");
+    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(10), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");

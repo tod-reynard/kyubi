@@ -21,6 +21,7 @@ use crate::views::ViewKind;
 /// [`ViewKind`] and no module of their own here.
 pub(super) const TIMELINE_VIEW: &str = "timeline";
 pub(super) const SPACE_BROWSER_VIEW: &str = "space_browser";
+pub(super) const ROOM_SETTINGS_VIEW: &str = "room_settings";
 
 /// A view whose panel shows one room or thread of one account, and that a
 /// restore opens again once the account answers that it still has it.
@@ -38,6 +39,8 @@ pub(super) enum RoomView {
     ThreadList,
     /// A thread.
     Thread,
+    /// The settings editor of a room or a space.
+    Settings,
 }
 
 impl RoomView {
@@ -50,6 +53,7 @@ impl RoomView {
             Self::RoomInfo,
             Self::ThreadList,
             Self::Thread,
+            Self::Settings,
         ]
         .into_iter()
         .find(|v| v.name() == view)
@@ -64,6 +68,7 @@ impl RoomView {
             Self::RoomInfo => room_info::ROOM_INFO_VIEW,
             Self::ThreadList => threads::THREAD_LIST_VIEW,
             Self::Thread => threads::THREAD_VIEW,
+            Self::Settings => ROOM_SETTINGS_VIEW,
         }
     }
 
@@ -74,6 +79,7 @@ impl RoomView {
             Self::Members | Self::Search | Self::RoomInfo | Self::ThreadList => {
                 PanelRole::Navigation
             }
+            Self::Settings => PanelRole::Other,
         }
     }
 
@@ -516,6 +522,7 @@ mod tests {
             RoomView::RoomInfo,
             RoomView::ThreadList,
             RoomView::Thread,
+            RoomView::Settings,
         ] {
             assert_eq!(revive_plan(view, false, Some(true)), Revive::Close);
             assert_eq!(revive_plan(view, true, Some(true)), Revive::Show);

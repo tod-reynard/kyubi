@@ -99,6 +99,7 @@ impl Workspace {
             || self.hints.running()
             || self.navigator.create.is_some()
             || self.editors.get(&panel).is_some_and(EditorState::choosing)
+            || self.asks_room_reset(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.poll_dialogs.dialogs.contains_key(&panel)

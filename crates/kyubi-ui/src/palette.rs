@@ -290,6 +290,10 @@ pub struct Offer {
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
+    /// Whether there is a room in the focused panel or selected in the
+    /// navigator, and a space whose tab the navigator shows, whose own
+    /// settings can be opened.
+    pub own_settings: [bool; 2],
 }
 
 /// Whether `row`'s action does something with focus where `stack` says.

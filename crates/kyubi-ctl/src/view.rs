@@ -441,6 +441,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         }
         PanelModel::Settings {
             account,
+            room,
+            resetting,
             targets,
             format,
             notice,
@@ -460,6 +462,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             let mut panel = panel
                 .attr_opt("account", account.clone())
+                .attr_opt("room", room.clone())
+                .flag("resetting", *resetting)
                 .attr("format", format.clone())
                 .flag("editing", *editing)
                 .attr("draft", format!("{draft_chars} chars"))

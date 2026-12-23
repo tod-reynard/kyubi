@@ -9,7 +9,7 @@
 
 use jsonc_parser::ast::{ObjectPropName, Value as Ast};
 use jsonc_parser::common::Ranged;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use jsonc_parser::{CollectOptions, CommentCollectionStrategy, ParseOptions, parse_to_ast};
 use serde_json::Value;
 
@@ -240,6 +240,30 @@ pub fn edit(
             };
             let (first, rest) = keys.split_first().ok_or(EditError::Ambiguous)?;
             obj.append(first, nest(rest, &value));
+        }
+    }
+    Ok(format!("{bom}{root}"))
+}
+
+/// `text` without anything at the literal path `[table, name]`, however
+/// often it is written.
+pub(crate) fn without_table(text: &str, table: &str, name: &str) -> Result<String, EditError> {
+    parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let (bom, body) = split_bom(text);
+    let root = CstRootNode::parse(body, &options()).map_err(|_syntax| EditError::Syntax)?;
+    let named = |object: &CstObject, name: &str| -> Vec<_> {
+        object
+            .properties()
+            .into_iter()
+            .filter(|p| p.decoded_name().as_deref() == Some(name))
+            .collect()
+    };
+    let tables = root
+        .object_value()
+        .map_or_else(Vec::new, |o| named(&o, table));
+    for table in tables.iter().filter_map(CstObjectProp::object_value) {
+        for property in named(&table, name) {
+            property.remove();
         }
     }
     Ok(format!("{bom}{root}"))

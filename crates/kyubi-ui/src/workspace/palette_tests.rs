@@ -213,6 +213,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("settings_editor::Edit", &[]),
     ("settings_editor::Apply", &[]),
     ("settings_editor::Cancel", &[]),
+    ("room::ConfirmReset", &[]),
+    ("room::CancelReset", &[]),
     ("log::SelectNext", &[]),
     ("log::SelectPrev", &[]),
     ("log::SelectFirst", &[]),

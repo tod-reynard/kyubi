@@ -15,7 +15,9 @@
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
-use kyubi_matrix::account::room_settings::{RoomChange, RoomRequest, RoomSettingsLookups};
+use kyubi_matrix::account::room_settings::{
+    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups,
+};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
@@ -98,9 +100,13 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .expect("the store takes them");
             let _gone = given.taken.send(());
         }
+        // This test asks for no report, and clears no room.
+        RoomRequest::Report(_) => {}
         RoomRequest::Edit(edit) => {
-            let edits: Vec<Edit> = edit
-                .changes
+            let RoomEditKind::Change(changes) = &edit.kind else {
+                return;
+            };
+            let edits: Vec<Edit> = changes
                 .iter()
                 .map(|change| Edit {
                     target: Target::Room {

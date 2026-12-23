@@ -64,7 +64,7 @@ pub enum Target {
 }
 
 impl Target {
-    fn file(&self) -> FileId {
+    pub(crate) fn file(&self) -> FileId {
         match self {
             Self::Application => FileId::Application,
             Self::Profile(name) => FileId::Profile(name.clone()),
@@ -76,7 +76,7 @@ impl Target {
         }
     }
 
-    fn table(&self) -> Table {
+    pub(crate) fn table(&self) -> Table {
         match self {
             Self::Space { space, .. } => Table::Space(space.clone()),
             Self::Room { room, .. } => Table::Room(room.clone()),
@@ -84,7 +84,7 @@ impl Target {
         }
     }
 
-    fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         match self {
             Self::Application => Scope::Application,
             Self::Profile(_) => Scope::Profile,
@@ -524,6 +524,40 @@ impl Settings {
             return Err(mismatch());
         }
         Ok(new)
+    }
+
+    /// `old`, a sealed file's text, without a room's or a space's table, and
+    /// with every other section as it was.
+    pub(crate) fn cleared(&self, target: &Target, old: &str) -> Result<String, WriteError> {
+        let table = target.table();
+        let path = table.path();
+        let [kind, name] = path.as_slice() else {
+            return Err(WriteError::InvalidTarget);
+        };
+        let new = crate::jsonc::without_table(old, kind, name)?;
+        let kept = |read: ReadFile| {
+            let mut sections = read.sections;
+            sections.retain(|section, values| section.table != table && !values.is_empty());
+            let mut parents = read.settings_parents;
+            parents.remove(&table);
+            (sections, parents)
+        };
+        let file = target.file();
+        let before = self.pipeline(&file, old, FileFormat::Jsonc)?;
+        let mismatch = || WriteError::Mismatch {
+            old: old.to_owned(),
+            new: new.clone(),
+        };
+        let after = self
+            .pipeline(&file, &new, FileFormat::Jsonc)
+            .map_err(|_error| mismatch())?;
+        let gone = !after.sections.keys().any(|s| s.table == table)
+            && !after.settings_parents.contains_key(&table);
+        if gone && kept(before) == kept(after) {
+            Ok(new)
+        } else {
+            Err(mismatch())
+        }
     }
 
     /// Where a file of `id` is, or would be created.

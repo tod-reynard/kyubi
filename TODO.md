@@ -8962,14 +8962,14 @@ What is left:
       filters `@stored:`, `@managed` and `@deprecated`; an editor for a
       map's entries in place of JSON; the row menu ("Use for all
       profiles" (D145), copy ID, copy as JSONC, YAML or TOML, open in
-      file); space, room and condition-block targets and the user's lock
-      file; fan-out to all accounts in a room; the confirmation before
-      moving a security-ordered setting toward its unsafe end; hiding
-      deprecated settings; the settings text view and the Problems
-      panel; and writes off the UI thread. A file edited outside kyubi
-      is seen only at the next start until the watcher exists (the
-      settings store item below). Done when each is built or dropped
-      from configuration.md.
+      file); condition-block targets and the user's lock file; fan-out
+      to all accounts in a room; the confirmation before moving a
+      security-ordered setting toward its unsafe end; hiding deprecated
+      settings; the settings text view and the Problems panel; and
+      writes off the UI thread. A file edited outside kyubi is seen only
+      at the next start until the watcher exists (the settings store
+      item below). Done when each is built or dropped from
+      configuration.md.
 
 - [ ] Settings per profile, account and room
       ([D145, D146](docs/architecture.md#decision-records),
@@ -8979,9 +8979,10 @@ What is left:
       (D150). Built 2026-12-22: what cannot be read counts as its safest
       value (D147), and a room's and a space's own values are sealed in
       the account's `rooms.enc`, changed through its actor
-      (`Command::ChangeRoomSettings`), which nothing in the interface
-      sends yet. A profile the account manager was not told of at the
-      start refuses every login without Tor, saying that
+      (`Command::ChangeRoomSettings`). Built 2026-12-22: the editor of
+      one room or space, opened from its menu, and
+      `room::ResetSettings`. A profile the account manager was not told
+      of at the start refuses every login without Tor, saying that
       `network.require_tor` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
@@ -8991,14 +8992,13 @@ What is left:
       leaves before that profile's last frame is replaced: lift it only
       after the new profile's first frame, by a rule beside SC-1 to
       SC-3, with a test, before a switch is offered. To do, in the
-      plan's order: the editor's room and space targets, the menu's
-      `room::OpenSettings` and `room::ResetSettings`, the move of old
-      plain tables into the sealed file, and dropping a room's values
-      when the user forgets it; presets; the two-window theme test
-      (Q424). Q422 and Q423 are open. Done when a view test sets a
-      setting on two profiles and one room and each context reads its
-      own value, and a test shows that no file under `<config>` holds a
-      room ID after a room edit.
+      plan's order: the move of old plain tables into the sealed file,
+      and dropping a room's values when the user forgets it, once the
+      app can forget a room; presets; the two-window theme test (Q424).
+      Q422 and Q423 are open. Done when a view test sets a setting on
+      two profiles and one room and each context reads its own value,
+      and a test shows that no file under `<config>` holds a room ID
+      after a room edit.
 
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is

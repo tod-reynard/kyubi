@@ -245,7 +245,7 @@ fn offered(
         ws.menu_entries(&subject, window, cx)
     });
     ids.into_iter()
-        .filter(|id| ["mute", "accept", "decline", "withdraw", "leave"].contains(id))
+        .filter(|id| ["mute", "settings", "accept", "decline", "withdraw", "leave"].contains(id))
         .collect()
 }
 
@@ -362,7 +362,7 @@ fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
-    assert_eq!(offered(&workspace, cx, HOME), ["mute", "leave"]);
+    assert_eq!(offered(&workspace, cx, HOME), ["mute", "settings", "leave"]);
     assert_eq!(offered(&workspace, cx, INVITED), ["accept", "decline"]);
     assert_eq!(offered(&workspace, cx, KNOCKED), ["withdraw"]);
 
