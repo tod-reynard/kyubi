@@ -58068,8 +58068,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [143. Previews of rooms not joined](verification.md#143-previews-of-rooms-not-joined),
   RV-1 to RV-11, in the new module `kyubi-core::room_preview`, for
   [D730 and D731](architecture.md#decision-records). Specified and
-  frozen; the four deciding functions have stub bodies. Not proved: all
-  eleven.
+  frozen as `be00f077`; the four deciding functions have stub bodies.
+  Not proved: all eleven.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -58088,10 +58088,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   invariant included, and six lemmas, two of them worked examples proved
   by computation.
 
-- **Effort**: one session. Verus ran on CI alone. The run on this
-  commit's push checks that the text is well formed; its result is added
-  here in the commit that follows. verusfmt is not installed in the
-  container either. Before that a script outside the tree, in Python,
+- **Effort**: one session. Verus ran on CI alone. The first freeze,
+  `702f9694`, did not type-check: three clauses used a name behind the
+  `&&` that bound it ([check-ledger.md](check-ledger.md)). The second,
+  `be00f077`, says the same and is well formed: on its push (CI run
+  51374829712) the whole crate gave 8,136 verified and 5 errors, which
+  are the four stubs, each failing its mirror clause and a literal one,
+  and `lemma_rv5_one_act_sends_little`, whose induction is the prover's.
+  The other five lemmas verify as they stand, the two worked examples by
+  computation. The erasure build, clippy, rustdoc and verusfmt passed on
+  the same commit. Before that a script outside the tree, in Python,
   modelled `spec_rows`, `spec_next_request` and `spec_sent`: over 60,000
   random lists of up to four events the literal clauses of `drawn` held
   of the model's rows, and over the 48,000 of up to three no other rows
