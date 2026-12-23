@@ -4408,7 +4408,6 @@ impl fmt::Debug for crate::notify::NotifySettings {
             .field("from_own_accounts", &self.from_own_accounts)
             .field("encrypted_text", &self.encrypted_text)
             .field("show_room", &self.show_room)
-            .field("muted", &self.muted)
             .field("do_not_disturb", &self.do_not_disturb)
             .finish()
     }
@@ -4418,7 +4417,6 @@ debug_variants!(crate::notify::Silence {
     PushRules,
     Thread,
     Disabled,
-    Muted,
     DoNotDisturb,
     OwnAccount,
     AlreadyNamed,
@@ -5880,6 +5878,79 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
             Self::New { number } => f.debug_struct("New").field("number", number).finish(),
             Self::Refused => f.write_str("Refused"),
         }
+    }
+}
+
+// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// No value a file holds comes to the core, so none can be written here. The
+// files a queue holds are left out of what it writes.
+debug_variants!(crate::exposure::TraceKind {
+    Place,
+    Time,
+    Serial,
+    Person,
+    Software,
+    Thumbnail,
+    Other,
+    Camera,
+    Lens,
+    Exposure
+});
+debug_variants!(crate::exposure::CheckOwn {
+    Never,
+    Downloaded,
+    Fetch
+});
+debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::TagGroup {
+    Image,
+    Exif,
+    Gps,
+    Interop,
+    Thumbnail
+});
+debug_variants!(crate::exposure::TrackTag {
+    Make,
+    Model,
+    Software,
+    CreateDate,
+    DurationMs,
+    Width,
+    Height,
+    Place,
+    Author,
+    Unknown
+});
+
+impl fmt::Debug for crate::exposure::Checks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::exposure::LookFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookFacts")
+            .field("own", &self.own)
+            .field("asked", &self.asked)
+            .field("check_own", &self.check_own)
+            .field("mark", &self.mark)
+            .field("may_delete", &self.may_delete)
+            .field("image", &self.image)
+            .field("size", &self.size)
+            .field("loads", &self.loads)
+            .field("pending", &self.pending)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("looked", &self.looked)
+            .field("places", &self.places)
+            .field("others", &self.others)
+            .finish()
     }
 }
 
@@ -8108,6 +8179,47 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+debug_variants!(crate::levels::Level {
+    All,
+    Mentions,
+    Quiet,
+    Mute
+});
+debug_variants!(crate::levels::LevelFrom {
+    Room,
+    Homeserver,
+    Direct,
+    Outer
+});
+debug_variants!(crate::levels::Matched {
+    Nothing,
+    Ordinary,
+    Loud
+});
+
+impl fmt::Debug for crate::levels::LevelFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelFacts")
+            .field("own", &self.own)
+            .field("rule", &self.rule)
+            .field("direct", &self.direct)
+            .field("direct_level", &self.direct_level)
+            .field("outer", &self.outer)
+            .field("account_muted", &self.account_muted)
+            .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::RoomLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomLevel")
+            .field("level", &self.level)
+            .field("from", &self.from)
+            .finish()
+    }
+}
+
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {
     Missing,
@@ -8514,6 +8626,36 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
             .field("end", &self.end)
             .field("restart", &self.restart)
             .finish()
+    }
+}
+
+// Reactions (RX-1 to RX-7): the shell's own numbers and places, never a key or
+// a user ID.
+impl fmt::Debug for crate::reactions::SentKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentKey")
+            .field("meaning", &self.meaning)
+            .field("people", &self.people)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::reactions::MergedReaction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MergedReaction")
+            .field("keys", &self.keys)
+            .field("people", &self.people)
+            .field("own", &self.own)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::reactions::Press {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send => f.write_str("Send"),
+            Self::TakeBack { keys } => f.debug_struct("TakeBack").field("keys", keys).finish(),
+        }
     }
 }
 

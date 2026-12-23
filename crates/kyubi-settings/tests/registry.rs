@@ -45,6 +45,8 @@ fn inventory_collects_every_first_setting() {
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
+        "privacy.media.check_own",
+        "privacy.media.mark_exposed",
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -68,10 +70,11 @@ fn inventory_collects_every_first_setting() {
         "network.tor.detect_environment",
         "notifications.enabled",
         "notifications.content",
+        "notifications.show_encrypted_text",
+        "notifications.show_room",
         "notifications.images",
         "notifications.show_account",
         "notifications.from_own_accounts",
-        "notifications.muted",
         "notifications.quiet_hours",
         "notifications.quiet_from",
         "notifications.quiet_to",
@@ -141,6 +144,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.device_name", json!("")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
+        ("privacy.media.check_own", json!("downloaded")),
+        ("privacy.media.mark_exposed", json!(false)),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -169,10 +174,11 @@ fn defaults_are_the_documented_ones() {
         ("network.tor.bridges", json!([])),
         ("notifications.enabled", json!(true)),
         ("notifications.content", json!("generic")),
+        ("notifications.show_encrypted_text", json!(true)),
+        ("notifications.show_room", json!(false)),
         ("notifications.images", json!(false)),
         ("notifications.show_account", json!(true)),
         ("notifications.from_own_accounts", json!(false)),
-        ("notifications.muted", json!(false)),
         ("notifications.quiet_hours", json!(false)),
         ("notifications.quiet_from", json!("22:00")),
         ("notifications.quiet_to", json!("08:00")),
@@ -313,6 +319,8 @@ fn documented_scopes_and_merge_kinds() {
         meta("privacy.media.autoload_other_servers").max_scope,
         Scope::Room
     );
+    assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
     assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);
@@ -320,12 +328,16 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);
     assert_eq!(meta("notifications.images").max_scope, Scope::Room);
     assert_eq!(
+        meta("notifications.show_encrypted_text").max_scope,
+        Scope::Room
+    );
+    assert_eq!(meta("notifications.show_room").max_scope, Scope::Room);
+    assert_eq!(
         meta("notifications.from_own_accounts").max_scope,
         Scope::Room
     );
     assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
     // D66: an account's mute is set at account scope.
-    assert_eq!(meta("notifications.muted").max_scope, Scope::Account);
     // D341: quiet hours can be set for one room, and a more specific set of
     // days replaces the wider one.
     for key in [

@@ -13,7 +13,8 @@ orders it and groups it. When a milestone finishes, its TODO items move
 to *Done* there, with their evidence. Where a milestone below says what
 is left, it names the open TODO items rather than repeating them.
 
-Status (checked 2026-12-18 against the code, TODO.md's Done list,
+Status (M0 to M5 checked 2026-12-18 and M6 checked 2026-12-23, against
+the code, TODO.md's Done list,
 [verification-ledger.md](verification-ledger.md) and `git log`): M0 to
 M5 are done, and M6 is under way. The order was proposed on 2026-11-29
 and kept; M0 to M5 took five days, 2026-11-29 to 2026-12-03. Each
@@ -31,11 +32,12 @@ names them.
 - [M4. Network privacy](#m4-network-privacy)
 - [M5. Encryption complete](#m5-encryption-complete)
 - [M6. First usable release](#m6-first-usable-release)
-- [After M6](#after-m6)
+- [M7. Proofs, tests and the rest of the features](#m7-proofs-tests-and-the-rest-of-the-features)
+- [After M7](#after-m7)
 
 ## Where each milestone stands
 
-| Milestone | State on 2026-12-18 | Dates | Main evidence |
+| Milestone | State on 2026-12-23 | Dates | Main evidence |
 |---|---|---|---|
 | M0. Workspace | done | 2026-11-29 | `e127062cc`; TODO.md Done, "Create the Cargo workspace from the crate map" and "Add the Verus toolchain to the workspace" |
 | M1. Shell and layout | done | 2026-11-29 to 2026-11-30 | `f9081ed53`, `f8e3d6f4b`, `ab8cf10a2`; ledger entry "2026-11-30, Workspace and layout tree (rects and transfer), verified" |
@@ -44,11 +46,13 @@ names them.
 | M4. Network privacy | done | 2026-11-30 to 2026-12-02 | `4e3d606c1`, `463eac1a4`, `0404d73b3`; TODO.md Done, "The network-leak harness for D16 and D20, in-process tier" |
 | M5. Encryption complete | done | 2026-12-02 to 2026-12-03 | `d42f4bb9c`, `be7586ee6`, `6d2e910d3`; TODO.md Done, "The local key pool between accounts of one profile" |
 | M6. First usable release | under way | since 2026-12-03 | [M6's state](#m6-first-usable-release) |
+| M7. Proofs, tests and the rest of the features | not started | | [M7](#m7-proofs-tests-and-the-rest-of-the-features) |
 
-Commit hashes are those on `master` after the history was rewritten on
-2026-12-04 (`01751f64d`). The exit conditions of M0 to M5 each asked
-that `just ci` exit 0; the Done items record the checks that ran, and
-the first run of CI on GitHub was on 2026-12-02 (TODO.md Done,
+The commit hashes on this page are older than the last rewrite of the
+history (2026-12-22) and no longer name a commit; the dates and the
+items under Done are the evidence. The exit conditions of M0 to M5 each
+asked that `just ci` exit 0; the Done items record the checks that ran,
+and the first run of CI on GitHub was on 2026-12-02 (TODO.md Done,
 "Continuous integration with the jobs and operating systems in
 testing-and-automation.md").
 
@@ -462,126 +466,115 @@ in "The end-to-end harness".
 
 ## M6. First usable release
 
-**Delivers.**
+**Delivers.** A release that a person can install and use daily, without
+losing data, having their accounts linked, or needing the mouse or the
+keyboard for lack of the other. The owner chose these contents on
+2026-12-23 ([D820](architecture.md#decision-records)); until then M6
+also asked for every *Verified core* item to be closed, which moved to
+[M7](#m7-proofs-tests-and-the-rest-of-the-features).
 
 - **The "first release" features:** the threads and spaces modules and
   the other rows marked first release in
-  [features-and-mscs.md](features-and-mscs.md#roadmap).
-- **Panels finished:** docks, links and previews complete in the UI.
-- **Accessibility:** the accessibility pass and its out-of-process
-  checks.
-- **The rest of the verified components** in
-  [verification.md](verification.md#order-of-work)'s order. The verified
-  islands were planned here too; the owner moved them out of M6 on
-  2026-12-12 ([TODO.md](../TODO.md), "Verified islands in the shell
-  crates").
-- **The release-artifact check**, proving the automation endpoint is
-  absent from release builds.
+  [features-and-mscs.md](features-and-mscs.md#roadmap). Built.
+- **No known bug of kyubi's own that loses data, leaks something or acts
+  as the wrong account**, and no weak specification in those three
+  areas.
+- **Daily use by the mouse alone and by the keyboard alone** (D200).
+- **A package for Windows and one for Linux**
+  ([D826](architecture.md#decision-records)).
 
-**Closes:**
+**Closes**, most important first (titles in [TODO.md](../TODO.md)):
 
-- the remaining *Verified core* items;
-- the test layers item;
-- the rest of the `kyubi-ctl` item.
+1. "kyubi's single-instance lock on `<data>`";
+2. "Ask before one of the user's accounts reaches another";
+3. "Storage and removal, the shell's part", for D-3 (Windows' `<data>`
+   in the roaming profile), and "The Unix startup check of file modes"
+   (done);
+4. "Attachment review, what the audit found and is left", for AT-3
+   (audio files);
+5. "Network decisions not yet made", for onion addresses that end in a
+   dot, and "The name typed at login stays in clear in the log";
+6. "Removing an account", for what a failed login leaves behind;
+7. "Late answers that move the focus" and "The navigator's selection
+   follows its room";
+8. "Say that a deletion is being repeated";
+9. "The platform's wake hooks beyond Windows", for Linux;
+10. "The restore tests' stop hang came back after the re-ask fix";
+11. "What the mouse cannot do yet";
+12. "Packages for Windows and Linux", with "Build paths in a release
+    binary", "Audit the keyring crates before a public release" and the
+    Linux icon of "Ship the chosen marks with the app".
 
-**Settles:**
+Three known faults wait on other projects and do not hold M6: the
+verification request lost before its key arrives
+([Q247](open-questions.md#waiting-on-upstream)), "A malformed media
+preview setting never reaches kyubi" and "Orca's flat review reaches
+nothing in kyubi's window".
 
-- Q11 (screen readers and the virtualized timeline);
-- Q44, Q47, Q48, Q49, Q108 and Q109;
-- Q88 and Q89.
+**Settled:** Q44, Q47, Q48, Q88, Q89, Q108 and Q109, and Q11 and Q49 in
+part. **Answered first**, on 2026-12-03: Q19, Q20, Q68, Q102, Q106 and
+Q112.
 
-**Needs answered first:**
+**State: under way since 2026-12-03, not done on 2026-12-23.** The six
+blocking questions were answered on 2026-12-03. The owner changed the
+scope three times. On 2026-12-06 the room list's thread-count badge
+(TH-6, TH-7) and the MSC4238 pinned read marker left the first release,
+and the polls create dialog and its key bindings stayed in it. On
+2026-12-12 the verified islands left M6. On 2026-12-23 D820 set the
+contents above. On 2026-12-23 every open item under *Workspace*,
+*Accessibility*, *Verified core*, *Testing and automation* and
+*Feature modules* in [TODO.md](../TODO.md) was checked against the code,
+the tests and CI's runs. Each deliverable stands as follows.
 
-- Q19 (calls on proxy accounts);
-- Q20 (accepted-but-unreleased MSCs in stable releases);
-- Q68 (never publishing the timezone);
-- Q102 (the chord-only keymap preset);
-- Q106 (HEIC and AVIF attachments);
-- Q112 (the EXIF parser).
+- **The first-release features: built.** Threads, spaces, polls, pins
+  and reporting work and are tested end to end. What is left of each is
+  small: "Threads: the rest of the module", "Spaces: the rest of the
+  module", "Pinned events: the rest of the module", "The polls module,
+  what is left" and "The rest of the module UI".
+- **Panels finished: built.** Docks, links, previews, splits, dragging,
+  resizing by mouse and saved layouts are in the UI (D160, D480; TODO.md
+  Done, "Named layouts"). Left: the focus jumps "Late answers that move
+  the focus" lists, "Moving a group to a centre that shows only the
+  start panel", and what a saved layout still restores less of.
+- **Accessibility: the pass is done.** Its checks run in CI on every
+  landing, and the login, recovery-key and passphrase fields are masked.
+  Left: Orca's flat review (Q131), moving a split divider through UI
+  Automation, which waits on AccessKit (Q314), and small readings of the
+  owner's.
+- **The rest of the verified components: every planned one is
+  verified.** [verification.md's summary](verification.md#summary) lists
+  86 components, about twice as many as on 2026-12-18, since each new
+  feature adds one, and `kyubi-core`'s trusted module is still empty.
+  The findings of the audits of
+  [2026-12-16](audits/2026-12-16-core-specs.md) and
+  [2026-12-19](audits/2026-12-19-fable-second-look.md) that a live bug
+  or a wrong statement stood behind are repaired, but for B270, which
+  waits on matrix-sdk. Left, under *Verified core*: one mutation pass
+  over 20 components, about thirty independent tests, decisions the
+  shell still makes itself, and rules the core has that nothing calls
+  yet, such as the check of file modes on Unix.
+- **The release-artifact check: done.** It passes in CI
+  (`release-check.yml`). Left: "Build paths in a release binary".
 
-**Counted in for now:** the gaps for someone who uses only the mouse,
-which are the items "One place that a click opens into" and "What the
-mouse cannot do yet" in [TODO.md](../TODO.md). This is a working choice
-of 2026-12-22, not yet the user's answer
-([Q501](open-questions.md#for-the-user)).
+Of what M6 was to close until 2026-12-23, the test layers item and the
+`kyubi-ctl` item are done; "kyubi's single-instance lock on `<data>`" is
+open, so two running copies would sync the same accounts and overwrite
+each other's files. Of the questions, Q11 and Q49 are partly answered
+and the others are answered.
 
-**State: under way since 2026-12-03, not done on 2026-12-18.** The six
-blocking questions were answered on 2026-12-03 (`aa9d12534`). The owner
-changed the scope twice. On 2026-12-06 (`4a3cf0d2b`) the room list's
-thread-count badge (TH-6, TH-7) and the MSC4238 pinned read marker left
-the first release, and the polls create dialog and its key bindings
-stayed in it. On 2026-12-12 (`192fb8f54`) the verified islands left M6.
-Each deliverable stands as follows.
+Against the exit condition on 2026-12-23: the first-release rows are
+built and tested, the accessibility, verification and release-artifact
+checks pass, and what `master` holds has passed CI. The items above are
+open and there is no package, so the condition is not met.
 
-- **The first-release features: built, not finished.** All five
-  first-release modules were built on 2026-12-03: threads (`4687689bb`),
-  spaces (`a5fe462cf`), polls (`dd2fc2e72`), and pins and reporting
-  (`c04feed95`). Reporting is complete (TODO.md Done, "Reporting: the
-  rest of the module"), and so are the polls module's first-release
-  items (TODO.md Done, "The polls module's first-release items",
-  2026-12-06). Open: "Threads: the rest of the module", "Spaces: the
-  rest of the module", "Pinned events: the rest of the module", "The
-  polls module, what is left after 2026-12-06" and "The rest of the
-  module UI", under *Feature modules* in [TODO.md](../TODO.md).
-- **Panels finished: in part.** Drops, previews and the drag of a whole
-  tab group were specified, audited and verified on 2026-12-17 (D99,
-  D100, D102; ledger "Drops and previews, verified" and "Drops and
-  layout tree (a whole tab group, D102), verified"), and the left dock
-  became the navigator's sidebar the same day (D94; TODO.md Done, "The
-  navigator's sidebar"). Saved layouts followed on 2026-12-23 (D480;
-  TODO.md Done, "Named layouts"). Open: "A workspace as its description,
-  for saving" and the items of the owner's notes of 2026-12-18 (D104)
-  under *Workspace*; "Moving a group to a centre that shows only the
-  start panel" and "The layout in the shell, what the audit found" under
-  *Verified core*.
-- **Accessibility: the pass is done; items remain.** The accessibility
-  pass and `kyubi-ctl a11y` were built on 2026-12-03 (`532bd0044`;
-  TODO.md Done, "The accessibility pass and its out-of-process checks"),
-  and the a11y tier runs in CI on every landing and nightly
-  (`a11y-linux.yml`). Open: every item under *Accessibility* in
-  [TODO.md](../TODO.md), among them the split dividers as `Splitter`s,
-  the live-region announcer, masked inputs for login, and Orca's flat
-  review (Q131).
-- **The rest of the verified components: most are verified, the rest and
-  the audit's findings are open.**
-  [verification.md's summary](verification.md#summary) lists 44
-  components, each with ledger entries; `kyubi-core`'s trusted module is
-  still empty. The one-time audit of every specification proved before
-  D89 (2026-12-16,
-  [audits/2026-12-16-core-specs.md](audits/2026-12-16-core-specs.md))
-  found specifications that say the wrong thing and shell code that
-  departs from the design. Open, under *Verified core* in
-  [TODO.md](../TODO.md): "Every other verified component" (the smaller
-  decisions), "Specifications that say the wrong thing, from the
-  one-time audit", "Specifications that Fable's second look found weak"
-  (the second look, 2026-12-19:
-  [audits/2026-12-19-fable-second-look.md](audits/2026-12-19-fable-second-look.md)),
-  each audit batch's item, the items for the verus-specifier and
-  verus-prover, and the shell tasks that call verified decisions
-  ("Matrix links in the shell", "Timed delays in the shell", "Hint mode
-  in the shell", "Callers for the components verified without one").
-- **The release-artifact check: done.** Built on 2026-12-03
-  (`512a6dc19`), it passes in CI (`release-check.yml` runs 47748442497
-  and 48941235629) and passed locally on 2026-12-14 (TODO.md Done, "The
-  release-artifact check's local run"). Open: "Build paths in a release
-  binary", under *Testing and automation*.
-
-Of what M6 closes, the test layers item is done (TODO.md Done, "The test
-layers in testing-and-automation.md as `just` recipes", 2026-12-06),
-with "What the test layers still lack" open, and the `kyubi-ctl` item is
-done (TODO.md Done, "The automation endpoint and `kyubi-ctl`", closed
-2026-12-12), with "kyubi's single-instance lock on `<data>`" open. Of
-the questions, Q89 was answered on 2026-12-03, Q47 on 2026-12-06, and
-Q44, Q48, Q88, Q108 and Q109 on 2026-12-14; Q11 (NVDA answered on
-2026-12-03, Orca split into Q131) and Q49 are partly answered.
-
-Against the exit condition on 2026-12-18: the release-artifact check
-passes on a release build; the accessibility checks pass in CI;
-`just verify` passes in CI on every landing, and every component in the
-summary has ledger entries, but components and corrections are still
-open; every commit on `master` has passed CI whole since D93
-(2026-12-17); and the first-release rows are built but not finished. The
-condition is not met.
+**Exit condition.** Every roadmap row marked first release is built and
+tested; no known bug of kyubi's own loses data, leaks something or acts
+as the wrong account; a weak specification in those three areas is
+repaired; everything a user needs daily works with the mouse alone and
+with the keyboard alone; a package installs and starts on a clean
+Windows and a clean Linux machine; and the last commit on `master` has
+passed CI, with the accessibility, verification and release-artifact
+checks.
 
 **Goal.** Paste this into a Claude Code session in auto mode. It is the
 whole brief, because the goal text is also the first instruction:
@@ -591,9 +584,8 @@ whole brief, because the goal text is also the first instruction:
 docs/milestones.md#m6-first-usable-release specifies. First read
 AGENTS.md, that milestone's section, every document and TODO.md item it
 links, and the skill and docs/implementation/ companion for each
-technology you touch. Check that every question the section lists under
-"Needs answered first" is answered in docs/open-questions.md; if one is
-not, report it and stop. Follow AGENTS.md's rules throughout: logic in
+technology you touch. Take the items under "Closes" in their order.
+Follow AGENTS.md's rules throughout: logic in
 kyubi-core (D15), nothing leaves the machine without the egress review
 (D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
 the verus-prover subagent. Never weaken a spec, never add to a
@@ -602,25 +594,46 @@ docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
 date. Commit each coherent change once `just lint` passes, naming only
 your paths, land it on master with `just land`, and move finished TODO.md items to Done with their evidence.
-The goal is met when: every roadmap row in features-and-mscs.md marked
-first release is implemented and its tests pass under `just test` and
-`just e2e`; the accessibility checks pass; `just verify` exits 0 with a
-ledger entry for every verified component; the release-artifact check
-passes on a release build; and the ci.yml run on master's last commit passes. Before claiming it,
+The goal is met when the section's exit condition holds: every item
+under "Closes" is under Done in TODO.md for the part named there; the
+bug ledger has no open entry of kyubi's own that loses data, leaks
+something or acts as the wrong account; both packages were installed
+and started on clean machines; and the ci.yml, a11y, verify and
+release-check runs on master's last commit pass. Before claiming it,
 print `git log --oneline` for the milestone's commits and
 `git diff --stat` of any trusted.rs since the milestone began. Stop
 instead if a decision only the user can make blocks progress, after
 reporting it, or after 150 turns.
 ```
 
-## After M6
+## M7. Proofs, tests and the rest of the features
 
-No milestone after M6 is defined. The work planned for after the first
+**Delivers.** What M6 no longer asks for
+([D820](architecture.md#decision-records)): the open items of
+*Workspace*, *Accessibility*, *Verified core*, *Testing and automation*
+and *Feature modules* in [TODO.md](../TODO.md) that M6 does not name.
+
+- **Proof work:** "The independent mutation pass over the components
+  proved since 2026-12-17", the independent tests (D77), and the
+  decisions the shell still makes itself (D15).
+- **Testing:** the benchmarks, the fuzz targets, the random fault runs,
+  and the tests that fail now and then in CI.
+- **The rest of built features:** what threads, spaces, pins, polls,
+  search, saved layouts and custom emoji leave out.
+- **Dependencies:** the small crates to replace and the ones to certify.
+- **macOS:** the wake hooks, the icon and a package.
+
+**State: not started as a milestone.** Its items may be worked on before
+M6 ends. Its exit condition is not written yet.
+
+## After M7
+
+No milestone after M7 is defined. The work planned for after the first
 release is in [TODO.md](../TODO.md), under
 *Planned features and exploratory plans*, with a plan for each in
 [plans/](plans/README.md), and in "Verified islands in the shell crates"
 under *Verified core*. The owner's notes of 2026-12-18 added items there
-that are not yet placed in or after M6: images in the timeline and the
+that are not yet placed in a milestone: images in the timeline and the
 media design, a log viewer, a profile switcher, the window's
 user-visible words and context menus. All but the context menus have a
 proposed plan in [plans/](plans/README.md) since that day (`cf4b70523`).

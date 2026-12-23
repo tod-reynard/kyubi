@@ -107,9 +107,11 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
 mod extents_tests;
+mod file_facts;
 mod focused;
 mod focused_row;
 pub(crate) mod forward;
@@ -194,6 +196,8 @@ pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, Broad
 mod questions;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
+mod reason_field;
+pub use reason_field::actions as reason_actions;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
@@ -296,6 +300,7 @@ pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use deed_dialog::{DeedSnap, actions as account_deed_actions};
 pub use devices_sheet::{DeviceSnap, DevicesSnap, actions as account_devices_actions};
 pub use emoji_picker::actions as emoji_picker_actions;
+pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
@@ -517,6 +522,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// What the files of messages give away (`file_facts.rs`).
+    file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
     packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
@@ -811,6 +818,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
@@ -1421,9 +1429,9 @@ impl Workspace {
             profile: start.profile,
             // No tag until the store is read just below.
             marker: Marker::default(),
-            muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: HashMap::new(),
+            levels: HashMap::new(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -1516,7 +1524,6 @@ impl Workspace {
             return;
         };
         let mut failed = false;
-        let mut mute_failed = false;
         let mut list_failed = false;
         // A removed account's slot keeps its last look; the settings store
         // has forgotten it, so its context resolves nothing.
@@ -1546,23 +1553,10 @@ impl Workspace {
                 }
                 Err(_) => failed = true,
             }
-            // An account's mute (D66). What reading it gave counts as for
-            // the badge total is the core's (NT-20): one that cannot be read
-            // hides no highlights, and the status line says so.
-            let muted = notifier::account_muted(&settings.0, &acct);
-            mute_failed |= muted.is_none();
-            account.muted = kyubi_core::notify::muted_for_badge(&muted.map_or(
-                kyubi_core::notify::Read::Failed,
-                kyubi_core::notify::Read::Value,
-            ));
         }
         if failed {
             self.status = Some(StatusLine::failed(
                 "An account marker could not be read from the settings",
-            ));
-        } else if mute_failed {
-            self.status = Some(StatusLine::failed(
-                "An account's mute could not be read from the settings",
             ));
         } else if list_failed {
             self.status = Some(StatusLine::failed(
@@ -1604,6 +1598,8 @@ impl Workspace {
         // (`privacy.media`).
         self.avatars.ask_again(None);
         self.previews.ask_again(None);
+        // And whether a file is looked at, or marked, is one.
+        self.file_facts.ask_again(None, None);
         self.data_revision += 1;
         cx.notify();
     }
@@ -2060,6 +2056,7 @@ impl Workspace {
         self.keep_membership(&live, cx);
         self.room_commands.keep(&live);
         self.acting.keep(&live);
+        self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -2198,7 +2195,7 @@ impl Workspace {
                     .get(&panel.raw())
                     .and_then(|editor| editor.field_handle(cx))
             })
-            .or_else(|| self.edits.reason_focus(panel.raw(), cx));
+            .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -2673,6 +2670,7 @@ impl Workspace {
             PanelKind::View(ViewKind::Navigator) => {
                 let browsed = self.accounts.get(self.nav.account);
                 let spaces = browsed.map_or_else(Vec::new, |m| m.strip.iter().cloned().collect());
+                let marked = self.marked_rooms(self.nav.account);
                 Some(ModelSnap::Navigator {
                     account: browsed.map(|_| self.nav.account + 1),
                     rail: self
@@ -2690,8 +2688,11 @@ impl Workspace {
                     tabs: self
                         .nav_tabs()
                         .into_iter()
-                        .map(|tab| TabSnap {
+                        .map(|tab| (tab, self.tab_mark(self.nav.account, &marked, tab)))
+                        .map(|(tab, mark)| TabSnap {
                             key: navigator::tab_key(tab),
+                            unread: mark.unread,
+                            mentions: mark.mentions,
                             space: matches!(tab, Tab::Space(_)),
                             name: navigator::pinned_title(tab).map_or_else(
                                 || {
@@ -2710,7 +2711,7 @@ impl Workspace {
                     sort_own: self.nav_order_is_own(),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
-                    leaving: self.leaving_snap(panel.raw()),
+                    leaving: self.leaving_snap(panel.raw(), cx),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -2802,7 +2803,7 @@ impl Workspace {
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     command: self.command_snap(panel, cx).map(Box::new),
-                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
@@ -2827,7 +2828,7 @@ impl Workspace {
                     invite: self.invite_snap(panel.raw(), cx),
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
-                    leaving: self.leaving_snap(panel.raw()).map(Box::new),
+                    leaving: self.leaving_snap(panel.raw(), cx).map(Box::new),
                     members: self
                         .sidebar_on(panel.raw(), SidebarList::Members)
                         .then(|| self.sidebar_model(panel, cx))
@@ -2841,7 +2842,7 @@ impl Workspace {
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
-            PanelKind::SpaceBrowser(context) => self.browser_model(context),
+            PanelKind::SpaceBrowser(context) => self.browser_model(context, cx),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
@@ -2906,7 +2907,8 @@ impl Workspace {
                 id: node_name(id),
                 panels: panels
                     .into_iter()
-                    .map(|p| PanelSnap {
+                    .map(|p| (p, self.panel_marks(p)))
+                    .map(|(p, marks)| PanelSnap {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
@@ -2915,6 +2917,8 @@ impl Workspace {
                             PanelKind::View(_) | PanelKind::Kept(_)
                         ),
                         preview: self.layout.is_preview(p),
+                        unread: marks.unread,
+                        mentions: marks.mentions,
                         model: self.panel_model(p, cx),
                     })
                     .collect(),
@@ -3130,9 +3134,7 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
-                PanelKind::Timeline(..) if self.reactions_open(panel.raw()) => {
-                    "Timeline reactions_open"
-                }
+                PanelKind::Timeline(..) if self.card_open(panel.raw()) => "Timeline reactions_open",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
                     "SettingsEditor resetting"
@@ -4628,6 +4630,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::MentionSender, w, cx| {
                 this.mention_sender(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::ShowEmoji, _, cx| this.show_emoji(cx)))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))
@@ -4683,6 +4686,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
                 this.why(a, w, cx);
             }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Levels, w, cx| {
+                this.ask_level(a.space, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::SetLevel, _, cx| {
+                this.set_level(a, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -4727,6 +4736,26 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &previews::actions::ShowImage, _, cx| {
                     this.show_image(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::ShowDetails, _, cx| {
+                    this.show_file_details(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::HideWarning, _, cx| {
+                    this.hide_file_warning(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::TellSender, w, cx| {
+                    this.tell_sender(a, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::ShowExposed, w, cx| {
+                    this.show_exposed(a, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
@@ -4978,6 +5007,7 @@ impl Render for Workspace {
             )
             .map(|d| membership::on_actions(d, cx))
             .map(|d| room_commands::on_actions(d, cx))
+            .map(|d| reason_field::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
@@ -4989,6 +5019,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &invites::actions::Cancel, w, cx| {
                 this.cancel_invite(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &invites::actions::NextField, w, cx| {
+                this.next_invite_field(w, cx);
             }))
             .on_action(
                 cx.listener(|this, action: &invites::actions::RetryWithHistory, _, cx| {
@@ -5647,6 +5680,10 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
+                this.file_looked_at(index, room, file, answer);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -5764,6 +5801,7 @@ impl Workspace {
             );
             let heard = announcer::added_rows(&event, &account.timelines);
             let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
+            let levels = matches!(event, kyubi_matrix::account::actor::AccountEvent::Levels(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(
@@ -5772,6 +5810,18 @@ impl Workspace {
                     | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
                     | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
             );
+            // So did what decides whether a file is looked at or marked
+            // (`file_facts.rs`).
+            let looks = match &event {
+                kyubi_matrix::account::actor::AccountEvent::RedactRights { room, .. } => {
+                    Some(Some(*room))
+                }
+                kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. } => Some(None),
+                _ => None,
+            };
+            if let Some(room) = looks {
+                this.file_facts.ask_again(Some(index), room);
+            }
             // A timeline's batch goes to the mirror through the
             // core's calls, and then to the panels' lists.
             let timeline = match event {
@@ -5794,6 +5844,9 @@ impl Workspace {
             this.settle_reveal(cx);
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
+            if levels {
+                this.inbox_is_stale();
+            }
             if rooms {
                 this.inbox.rooms_changed();
                 this.read_invitations_again(index, cx);
@@ -5802,6 +5855,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);
                 // A restored panel that waits for this account is
                 // asked about again (D110).

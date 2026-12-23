@@ -229,6 +229,8 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         name: "fox".to_owned(),
         bytes: None,
         pending: false,
+        own: true,
+        picture: true,
     });
     let (done, answer) = oneshot::channel();
     downloads.view(file, room, done);

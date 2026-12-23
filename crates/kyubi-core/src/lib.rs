@@ -89,6 +89,9 @@
 //! switcher and the new-tab panel: which places a query lists, and in which
 //! order ([`switcher`]). For a profile's saved layouts: whether one may be
 //! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! For a room's notifications: which level applies in it, which messages that
+//! lets through, and which unread marks the room and its space show under it
+//! ([`levels`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -113,11 +116,16 @@
 //! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
 //! long until a time without input does ([`lock`]); and what a log file is by
 //! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]).
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
+//! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
 //! the file, while they are edited as text ([`sealed_settings`]).
+//!
+//! For what a file gives away: which files are looked at for metadata, which
+//! are downloaded for that, which of the values found reach the window, and
+//! when the user is warned or a message marked ([`exposure`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -191,6 +199,8 @@ pub mod egress;
 
 pub mod emoji;
 
+pub mod exposure;
+
 pub mod gate;
 
 pub mod id_escape;
@@ -216,6 +226,8 @@ pub mod keys;
 pub mod lock;
 
 pub mod log_file;
+
+pub mod levels;
 
 pub mod log_filter;
 
@@ -256,6 +268,8 @@ pub mod poll;
 pub mod profiles;
 
 pub mod quiet;
+
+pub mod reactions;
 
 pub mod readers;
 

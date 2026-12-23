@@ -669,8 +669,7 @@ Rules. Status: **proposed**.
 ### Composer slash commands
 
 The composer has commands of its own, and a feature module adds more
-([D460, D461 and D462](architecture.md#decision-records); built
-2026-12-23):
+([D460 to D463](architecture.md#decision-records); built 2026-12-23):
 
 | Command | What it does | Flags |
 |---|---|---|
@@ -678,12 +677,12 @@ The composer has commands of its own, and a feature module adds more
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
 | `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
-| `/join` | join rooms by address, and open the room where there is one | `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
-| `/leave`, `/part` | leave this room, or the rooms named | `-n`, `--dry-run` |
+| `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
-| `/invite` | invite people | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
@@ -696,6 +695,11 @@ message to somebody. Where there is no direct chat, the question a link
 to a person asks comes first (LA-9). `/leave` always asks, and has no
 `--yes`, since a room may let nobody back in. `/join` asks where it
 names several rooms.
+
+A `--reason` is told to everyone in the rooms it goes to, and one of
+several words stands in quotation marks: `/leave -r "moving on"`. Behind
+`/leave` and `/join` it needs the flag, since plain text there is as
+often a mistyped room (D463).
 
 The commands about people take any number of them, each a mention or a
 whole user ID, and all but `/invite` and `/op` take patterns such as
@@ -2546,7 +2550,7 @@ with what each one reveals and how each network policy routes it.
 | (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | [Pinned events](#pinned-events); module built 2026-12-03. Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
-| 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read, since the SDK gives out neither |
+| 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | Merged, unreleased | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |

@@ -129,6 +129,7 @@ impl Workspace {
             room: self.room_in_view().is_some(),
             message: row.is_some(),
             mutable,
+            on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
             muted,
             muted_accounts: (0..self.accounts.len())
                 .filter(|account| self.account_mute_holds(*account))
@@ -382,7 +383,10 @@ impl Workspace {
         needs(self.mutual_selected(), &["person::OpenRoom"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
-        needs(offered.decline, &["room::DeclineInvitation"]);
+        needs(
+            offered.decline,
+            &["room::DeclineInvitation", "room::DeclineWithReason"],
+        );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
@@ -433,6 +437,11 @@ impl Workspace {
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        let (sent, warned, tells) = self.file_facts_offered();
+        needs(sent, &["media::ShowDetails"]);
+        needs(warned, &["media::HideWarning"]);
+        needs(tells, &["media::TellSender"]);
+        needs(self.has_exposed(), &["media::ShowExposed"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

@@ -30,16 +30,19 @@ language. The accounts, rooms and messages are made up.*
 
 ## Current state
 
-As of 2026-12-16, Kyubi is under active development in milestone
+As of 2026-12-23, Kyubi is under active development in milestone
 **M6 (first usable release)**
 ([docs/milestones.md](docs/milestones.md)). Milestones M0 through M5 are
 complete: the workspace, GPUI shell, verified layout tree, multi-account
 Matrix actors, scoped settings, Tor helper, network-leak harness, and
 end-to-end encryption stack are all built and tested in CI on Linux and
-Windows.
+Windows. Of M6, the features planned for the first release are built:
+threads, spaces, pins, polls, reporting, and panels that split, dock and
+come back after a restart.
 
-Kyubi is not packaged for daily end-user release yet, and several M6
-items remain open in [TODO.md](TODO.md).
+There is no installable package yet. What is still open before a first
+release is listed under
+[M6](docs/milestones.md#m6-first-usable-release).
 
 ## Screenshots
 
@@ -209,8 +212,9 @@ which depend on `vstd` alone and do no I/O:
 
 ## Still open
 
-Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
-[docs/open-questions.md](docs/open-questions.md). Notable gaps today:
+Work remaining for M6, M7 and beyond is tracked in [TODO.md](TODO.md)
+and [docs/open-questions.md](docs/open-questions.md). Notable gaps
+today:
 
 - Platform icons and mascot art, high-contrast themes, theme files, and
   showing images in the timeline.
