@@ -5736,6 +5736,19 @@ Backfilled on 2026-12-19 (issue 2).
   binary is copied only from a build that ended well.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `a_word_lists_only_the_commands_that_have_it`, wrong check
+
+- **Check**: a new view test of `kyubi-ui`, in the cloud container.
+- **Change under test**: the palette's search by words (D550).
+- **What failed**: for `space` it wanted that word in each title listed,
+  and "Leave the room" was listed.
+- **Cause**: "space" is among that command's hidden words, as it should
+  be.
+- **Bug**: none.
+- **Follow-up**: the test asks that a command without the word is not
+  listed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, rustdoc of the icons' thickness, slip
 
 - **Check**: `cargo doc` with warnings denied, in the cloud container,

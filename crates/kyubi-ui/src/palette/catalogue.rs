@@ -240,14 +240,14 @@ pub(crate) const ROWS: &[Row] = &[
         ANYWHERE,
         "app::ZoomIn",
         "Zoom in",
-        "larger bigger text size scale",
+        "larger bigger text font size scale",
     ),
     found_by(
         APP,
         ANYWHERE,
         "app::ZoomOut",
         "Zoom out",
-        "smaller text size scale",
+        "smaller text font size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
     each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
@@ -347,7 +347,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the menu of what is selected",
         "context right click",
     ),
-    one(APP, ANYWHERE, "app::Quit", "Quit Kyubi"),
+    found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
     one(
         ROOM,
