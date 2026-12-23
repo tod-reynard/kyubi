@@ -60122,6 +60122,230 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that an invitation names nobody, are choices D452 lists as proposed.
   If the owner decides otherwise, RO-9 changes with them.
 
+### 2026-12-23, The privacy audit, not verified
+
+- **Component and properties**:
+  [126. The privacy audit](verification.md#126-the-privacy-audit), a new
+  component, PD-1 to PD-14, in a new module, `kyubi-core::privacy_audit`
+  (`audit`, `section`, `is_looser`, `name_kind`, `undo`, `mark`,
+  `covers`, `is_dismissed`, `open_high`), for
+  [D590 to D593](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of the privacy audit
+  (component 126)", and frozen again after its audit in "Re-freeze the
+  spec of the privacy audit after its audit (component 126)"; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the dashboard
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The audit (D89),
+  the verus-auditor, Claude Fable 5.2 at `high`. The amendment after it,
+  another verus-specifier, `claude-opus-5-6` at a setting of 8.
+
+- **Size**: `privacy_audit.rs` 2,736 lines, 2,013 without blank and
+  comment lines: 70 specification functions, eighteen lemmas with empty
+  bodies and nine exec functions, all stubs. In `fmt.rs` 257 lines of
+  `Debug`. In `settings.rs` SR-3's order is exported to specifications.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The module was well formed at its first full run; two
+  triggers and one enum with a field of two types had to be written
+  otherwise. The module alone: 27 verified, 22 errors, all
+  postconditions, of the nine stubs and of thirteen lemmas that need a
+  proof; the other four lemmas verify with empty bodies. The whole crate
+  with `--no-cheating` and `--check-toolchain`: 7,659 verified and 23
+  errors. The one error more is not this component's:
+  `lemma_expansion_says` of `kyubi-core::palette`, which no change here
+  touches, ran out of the default rlimit (30 million units), while the
+  commit before gave 7,633 verified and none. Alone it takes 12.2
+  million units with this module and without; in its module 11.5 million
+  without and more than 30 with. With `#[verifier::spinoff_prover]`,
+  tried in a scratch copy, it takes 6.8 million; that change is left to
+  the proof, since the file is not this component's. Clippy with
+  warnings denied, rustdoc, verusfmt 0.7.4 and the API scan passed. The
+  amendment took one session more, and put that attribute on the lemma
+  (`palette.rs`). The module alone then gave 27 verified and 23 errors,
+  all postconditions, of the nine stubs and of fourteen lemmas; the
+  whole crate with `--no-cheating` and `--check-toolchain` 7,660
+  verified and the same 23. One new clause was wrong at first: that a
+  number of equal entries is the count or, past the largest `u32`, that
+  largest number allowed both there, which the scratch proof of
+  `lemma_pa7_everything_and_nothing_else` showed. The same checks passed
+  again.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: PD-1 to PD-6: `spec_is_found`, the rows of
+  D590's table as a predicate over one line, with accounts by
+  quantifiers and numbers as sizes of sets, where `spec_audit` builds
+  the list by recursion; `audit` promises both, and
+  `lemma_pa7_everything_and_nothing_else` ties them. Beside it PD-1:
+  `lemma_pa1_in_common_in_values`; PD-2: `lemma_pa2_rooms_in_values` and
+  `lemma_pa2_key_pool_in_values`; PD-3: `lemma_pa3_devices_in_values`;
+  PD-4: `lemma_pa4_profiles_in_values`; PD-5:
+  `lemma_pa5_settings_in_values`; PD-6:
+  `lemma_pa6_only_another_profile_makes_it_serious`. PD-7:
+  `lemma_pa7_in_order`, and the clauses of `section`. PD-8: the clauses
+  of `is_looser` for each order, `lemma_pa8_looser_in_values`. PD-9: the
+  clauses of `name_kind`, `lemma_pa9_names_in_values`,
+  `lemma_pa9_the_words`. PD-10: the clauses of `undo`,
+  `lemma_pa10_places_in_values` and `lemma_pa10_the_default_or_safer`, a
+  relation between the values before and after. PD-11: the clauses of
+  `mark`, `lemma_pa11_no_number_no_mark`. PD-12: the clauses of
+  `covers`, and its three lemmas. PD-13: the clauses of `open_high`.
+  PD-14: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). Of the
+  misreadings, the specifier ran those marked with a star on the
+  specification function alone, in a scratch copy: each breaks the
+  second statement it names. Misreadings, for the specification function
+  and the body together: (1*) PD-1, one account is enough without
+  another profile: the lemmas in values; (2*) PD-1, an address across
+  profiles is Medium: `lemma_pa7_everything_and_nothing_else`; (3*)
+  PD-1, the numbers of addresses and names exchanged:
+  `lemma_pa1_in_common_in_values`; (4) PD-1, a value that another
+  profile has is a finding only with two accounts here, or stands once
+  for each pair: the same lemma; (5*) PD-2, a room that names one
+  account twice is shared: `lemma_pa2_rooms_in_values`; (6*) PD-2, a
+  place no account has counts as an account: the same; (7*) PD-2, every
+  room of an account counts as one with another profile: the same; (8*)
+  PD-3, this device can be long unseen or unsigned:
+  `lemma_pa3_devices_in_values`; (9*) PD-3, more than 90 days, not 90:
+  the same; (10*) PD-3, not known to be signed is unsigned: the same;
+  (11*) PD-3, never seen is long unseen: the same; (12*) PD-4, pictures
+  without a place are no finding: `lemma_pa4_profiles_in_values`; (13*)
+  PD-5, an account without an entry is safe:
+  `lemma_pa5_settings_in_values`; (14*) PD-5, looser rooms alone are no
+  finding: the same; (15*) PD-2, the key pool on for one account is
+  enough: `lemma_pa2_key_pool_in_values`; (16*) PD-7, chats without
+  encryption in the public profile: the clauses of `section`; (17) PD-8,
+  a stricter value is looser too: the clauses of `is_looser`; (18*)
+  PD-9, the words before the user's own strings: the clauses of
+  `name_kind`, and `lemma_pa9_names_in_values`; (19) PD-9, the whole
+  name compared, or with its case: the same lemma; (20*) PD-10, the
+  default written over a value of the profile's own that is not looser:
+  the clauses of `undo` and both lemmas; (21*) PD-10, the application's
+  value read past that of a profile this one extends: the same; (22*)
+  PD-10, the profile's own looser value taken out where a looser one
+  then comes through: the same; (23*) PD-11, the number of shared rooms
+  kept: the clauses of `mark`, and
+  `lemma_pa12_what_brings_a_finding_back`; (24*) PD-12, the accounts
+  compared the wrong way round: the clauses of `covers`; (25*) PD-12,
+  the severity not compared: the same; (26*) PD-12, a device's reasons
+  not compared: the clauses of `covers`, and
+  `lemma_pa12_devices_and_settings_come_back`; (27*) PD-12, the accounts
+  with looser rooms not compared: the same; (28) PD-12, the number of
+  accounts compared, not which: the clauses of `covers`; (29) PD-12, two
+  dismissals that cover a part each are enough: the clause of
+  `is_dismissed`; (30*) PD-13, a line `dismissed` does not reach is
+  dismissed: the clauses of `open_high`; (40*) PD-1, other profiles
+  counted as one however many of their accounts have the value:
+  `lemma_pa1_in_common_in_values`; (41*) PD-3, one time of asking for
+  all devices: `lemma_pa3_devices_in_values`; (42*) PD-10, a value of
+  the profile's that is ignored hides the application's: the clauses of
+  `undo` and both lemmas; (43*) PD-10, a looser session toggle not told
+  of: the same; (44*) PD-11, the number of other profiles' accounts not
+  kept: the clauses of `mark`, and
+  `lemma_pa12_what_brings_a_finding_back`; (45*) PD-11, which address,
+  name or homeserver not kept: the same. Slips, the body alone: (31) the
+  last account, room, device or setting left out; (32) the sum of rooms
+  that wraps, or stops a step below the largest number; (33)
+  `asked - seen` taken without a look at a time in the future; (34)
+  `stale` and `unsigned`, or `places` and `others`, exchanged in a
+  finding or a mark; (35) a value's accounts listed again at the second
+  of them; (36) a room's list searched once for each account, with the
+  count of an account named twice taken twice; (37) `base` looser and
+  `application` read; (38) `room_accounts` of a mark filled from
+  `accounts`; (39) the last of the 48 words not looked for; (46)
+  `elsewhere` that wraps at the largest `u32` instead of stopping.
+
+- **Second check**: not built: an open item of [TODO.md](../TODO.md)
+  ("The property test of the privacy audit"), by neither Verus role
+  (D77); its row is in verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D590 to D593, D134,
+  configuration.md's safety orders and layer order, and the brief of the
+  session that builds the dashboard. In a scratch copy outside the tree
+  every lemma was proved once, and every literal clause of the nine
+  functions from the clause on its specification function, so no
+  statement contradicts another; `ensures false` does not follow from
+  what the lemmas in values require. Each stub fails its contract. A
+  script held the 48 words against the words `generate` puts together:
+  none stands in one. These are the specifier's own and no second check.
+  PD-10 is on the high-stakes list: it decides what is written over a
+  privacy setting. Not read by the owner.
+
+  The audit (D89), by the verus-auditor (Claude Fable 5.2, `high`) on
+  2026-12-23, of the spec first frozen. Its ten findings and the
+  answers:
+
+  1. *Wrong*: that the key pool is on could never be listed, since
+     `key_pool.enabled` is on by default with off as its safe end, so it
+     is never looser than its default. Changed: `Finding::KeyPool`, from
+     `AccountFacts::pool`, for two accounts of the profile or more
+     (D590); `SettingFacts::minor` is gone, and every `Relaxed` is
+     Medium.
+  2. *Weak*: a dismissed finding across profiles stayed dismissed when
+     another account of another profile joined it. Changed:
+     `Common::elsewhere` is the number of these accounts, and the mark
+     keeps it as its `count`.
+  3. *Weak*: `undo` could leave a looser value of a setting that no
+     profile may hold in force without a word, where the profile's file
+     held a safe one that is ignored. Changed: `held` is then true
+     whatever stands there, and `lemma_pa10_the_default_or_safer` no
+     longer requires these places to be empty.
+  4. *Doubt*: clearing a session toggle reaches other profiles. Decided
+     in D592: it is left and counts as held. `Undoing::session` is gone.
+  5. *Doubt*: the dismissal of a shared address or name covered another
+     one. Decided in D593: `subject` is kept for `Common` too.
+  6. *Doubt*: `undo` is modelled on the `replace` fold outside rooms.
+     Kept: section 126 states it as an assumption, with the auditor's
+     example of a `tighten-only` anchor, and why no registered setting
+     is concerned.
+  7. *Doubt*: shared rooms are one line for the profile. Kept: D590 says
+     so now.
+  8. *Doubt*: pictures were not in the records. Kept: D590's table has
+     them now, with the same severities.
+  9. *Doubt*: the 90 days were counted to now. Decided in D591: to the
+     time of the homeserver's answer. `DeviceFacts::asked` replaces
+     `Facts::now`.
+  10. *Doubt*: a device without device keys was neither signed nor not.
+      Decided in D590: not signed. The shell passes `Some(false)`; only
+      the caller's note changed.
+
+  The amended spec was checked again as the first was: every lemma
+  proved once and every literal clause derived in a scratch copy, with
+  31 misreadings run against it. It was not audited a second time.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 126 lists under *Not proved*.
+
+- **Notes**: for the prover. The proof in the scratch copy needed: that
+  `spec_places` lists exactly the places of which its predicate holds
+  (`spec_exactly`), ascending, and as many as `spec_number` counts; that
+  a list that is `spec_exactly` so is the only one; that `spec_collect`
+  holds a line exactly when some place gives it, in the order of
+  `spec_input_place`; and that two ordered runs with a smaller key
+  before a greater join into one. With these the order and the content
+  of the list follow run by run. To count rooms in linear time, one pass
+  over the rooms can keep, for each account, the number of its rooms
+  with another profile and whether it shares one. `spec_same` has a name
+  because two closures that compare a `u64` were not seen as equal
+  across functions.
+
 ### 2026-12-23, Reactions of one meaning, not verified
 
 - **Component and properties**:

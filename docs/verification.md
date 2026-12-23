@@ -135,6 +135,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [123. Vim keys](#123-vim-keys)
   - [124. Text files](#124-text-files)
   - [125. What a file gives away](#125-what-a-file-gives-away)
+  - [126. The privacy audit](#126-the-privacy-audit)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
@@ -618,6 +619,7 @@ existing one:
 | What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
+| What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the status bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -35253,6 +35255,261 @@ there is to return.
   claims that the rest are clean.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 126. The privacy audit
+
+**Purpose.** The privacy dashboard lists what the accounts of the
+window's profile give away ([D590](architecture.md#decision-records) to
+D593). What is a finding, how serious it is, what restoring a setting's
+default changes, what a dismissal covers and what the status bar counts
+are choices over plain data, so under D15 the core makes them:
+`kyubi-core::privacy_audit`, specified on 2026-12-23 by the
+verus-specifier (ledger entry "The privacy audit, not verified").
+Audited (D89) and amended the same day; not proved yet.
+
+*Sketch (as frozen again after the audit):*
+
+```rust
+pub const STALE_AFTER_MS: u64 = 7_776_000_000;
+pub enum Severity { High, Medium, Info }
+pub enum Shared { Address, Name, Server }
+pub enum DeviceName { Unnamed, Reveals, Software, Other }
+pub struct Facts { accounts: Vec<AccountFacts>, elsewhere: Elsewhere, rooms: Vec<RoomFacts>,
+    devices: Vec<DeviceFacts>, settings: Vec<SettingFacts> }
+pub enum Finding {
+    Common { what: Shared, accounts: Vec<usize>, elsewhere: u32 },
+    SharedRooms { accounts: Vec<usize>, rooms: usize },
+    RoomsElsewhere { account: usize, rooms: usize },
+    KeyPool { accounts: Vec<usize> },
+    Device { device: usize, account: usize, name: bool, stale: bool, unsigned: bool },
+    TimeZone { account: usize },
+    Bound { account: usize, count: u32 },
+    PlainChats { account: usize, count: u32 },
+    Pictures { account: usize, places: u32, others: u32 },
+    Relaxed { setting: usize, accounts: Vec<usize>, room_accounts: Vec<usize>, in_rooms: u32 },
+}
+pub struct Listed { finding: Finding, severity: Severity }
+pub enum Section { Between, Devices, Profile, Settings }
+pub struct Places { application, base, profile, account, command_line, session, policy: Option<bool> }
+pub enum OwnValue { Keep, Remove, SetDefault }
+pub struct Undoing { profile: OwnValue, account: bool, held: bool }
+pub struct Mark { kind: Kind, subject: u64, accounts: Vec<u64>, room_accounts: Vec<u64>,
+    severity: Severity, count: u32, others: u32, name: bool, stale: bool, unsigned: bool }
+pub fn audit(facts: &Facts) -> (listed: Vec<Listed>);
+pub fn section(finding: &Finding) -> (part: Section);
+pub fn is_looser(order: SafeOrder, value: &Value, default: &Value) -> (looser: bool);
+pub fn name_kind(name: Option<&str>, own: &[String]) -> (kind: DeviceName);
+pub fn undo(places: Places, in_profile: bool) -> (undoing: Undoing);
+pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>);
+pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool);
+pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool);
+pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize);
+```
+
+**The caller** is the dashboard's shell, in the same feature: the view
+in `kyubi-ui` and, for what the SDK knows, `kyubi-matrix`. No address,
+name or identifier enters, but for the text `name_kind` is given. What
+the shell is to do:
+
+- **Numbers that stand for something** (`server`, `address`, `name`) are
+  equal exactly for equal things. `None` is for what is not known, and
+  for the address of an account that has a Tor circuit of its own. The
+  lists of `Elsewhere` have one entry for each account of another
+  profile, so that the entries equal to a value are the accounts that
+  have it.
+- **`rooms`** holds each room once, and need hold only those that
+  several accounts are in. There may be 20,000, so the core is to count
+  them in time linear in their number.
+- **`signed`** is `None` only where the account's cross-signing identity
+  is not known, for which matrix-sdk 0.20.1
+  (`Device::is_cross_signed_by_owner`) answers `false`. Where it is
+  known, a device of the homeserver's list that the crypto store does
+  not have has no device keys, and is `Some(false)` (D590). `seen` is
+  the homeserver's `last_seen_ts`, which ruma-client-api 0.26.0 has as
+  optional, and `asked` the time its answer came (D591).
+- **`pool`** is `key_pool.enabled` as it resolves for the account.
+- **`settings`** holds the settings with a safety order that are tagged
+  `privacy`, `security` or `network`, each value judged by `is_looser`
+  as it resolves for the account outside any room. The key pool is on by
+  default, so it is never looser than that and is a finding of its own.
+- **`undo`** is asked once for each of the profile's accounts. The
+  answer for the profile's file is the same for each. `in_profile` is
+  false exactly for a max scope of `application`.
+- **`ids`** are stable numbers of the accounts, in the order of `Facts`,
+  no two the same. `subject` is a stable number of the setting's key, of
+  the device's ID with its name, so that a new name is a new subject, or
+  of the address, display name or homeserver in common (D593): not the
+  number in `Facts`, which need be good only until kyubi ends.
+- **To bring a finding back**, the shell forgets every dismissal that
+  `covers` it.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- PD-1. In common. Accounts of the profile with one address, display
+  name or homeserver are one finding with all of them, when two or more
+  have it or an account of another profile has it too, with the number
+  of those that do. Second statements: the rows of `spec_is_found`,
+  which `audit` promises beside the walk over the lists, and
+  `lemma_pa1_in_common_in_values`.
+- PD-2. Rooms and keys. The rooms that two or more accounts of the
+  profile are in are one finding, with these accounts and the number of
+  rooms; the rooms an account has in common with another profile are one
+  finding for each account; and the key pool is one finding, with all
+  accounts of the profile it is on for, when they are two or more.
+  Second statements: the rows of `spec_is_found`, which count by the
+  size of a set, `lemma_pa2_rooms_in_values` and
+  `lemma_pa2_key_pool_in_values`.
+- PD-3. Devices. A device is a finding when it has a public name, and
+  another device than this one also when it was last seen 90 days or
+  more before the homeserver was asked, or is known not to be signed.
+  One finding says all its reasons. Second statements: the row of
+  `spec_is_found` and `lemma_pa3_devices_in_values`.
+- PD-4. The profile. A published time zone, bound addresses with their
+  number, and the account's own pictures that carry data, those with a
+  place counted apart. Second statements: the rows of `spec_is_found`
+  and `lemma_pa4_profiles_in_values`.
+- PD-5. Settings and chats. Direct chats without encryption with their
+  number, and a setting that is looser than its default for an account
+  or in rooms, with the accounts of each and the number of rooms. Second
+  statements: the rows of `spec_is_found` and
+  `lemma_pa5_settings_in_values`.
+- PD-6. Severity. As D590's table has it. What accounts of one profile
+  have in common is Info, and more only where another profile has it.
+  Second statements: the severity in each row of `spec_is_found`, the
+  lemmas in values, and
+  `lemma_pa6_only_another_profile_makes_it_serious`.
+- PD-7. The list. It holds every finding, nothing else and nothing
+  twice, in the order of the sections, in each the more serious first,
+  then by the rows of D590's table, then as the shell's lists have it.
+  `section` names the section. Second statements:
+  `lemma_pa7_everything_and_nothing_else`, `lemma_pa7_in_order` with
+  `spec_before`, and the clauses of `section`, which name the findings
+  of each.
+- PD-8. Looser. A value is looser exactly when it is not at least as
+  safe as the default by the setting's order (SR-3). Second statements:
+  the clauses of `is_looser`, order by order, and
+  `lemma_pa8_looser_in_values`.
+- PD-9. A device's name. None, or one of white space alone, gives away
+  nothing; one that holds one of the user's own strings reveals it,
+  whatever else it says; any other that holds one of 48 words says which
+  app or system it is; the rest are other names. Both lists are matched
+  as DN-6 matches. Second statements: the clauses of `name_kind`,
+  `lemma_pa9_names_in_values`, and `lemma_pa9_the_words` on the list.
+- PD-10. Restoring a default. A looser value in the account's or the
+  profile's own file is taken out; over a looser one that the profile
+  inherits, its own file gets the default; what the command line, a
+  policy or a session toggle holds is left, and so is the application's
+  value of a setting that no profile may hold, and the answer says so
+  whatever else has a value. Only the files of this profile and its
+  accounts change. Second statements: the clauses of `undo`,
+  `lemma_pa10_places_in_values`, and the relation
+  `lemma_pa10_the_default_or_safer`: unless the answer says that a value
+  is held, the setting then resolves to the default or safer, and one
+  that did already keeps its value, whatever stands, ignored, in a
+  profile or an account that may not hold the setting.
+- PD-11. The mark of a finding holds its kind, its accounts by their
+  stable numbers, the setting, device, address, name or homeserver it is
+  about, its severity, a device's reasons and the numbers whose growth
+  brings it back, that of the accounts of other profiles with the same
+  in common among them. There is none when an account has no number.
+  Second statements: the clauses of `mark`, finding by finding, and
+  `lemma_pa11_no_number_no_mark`.
+- PD-12. What a dismissal covers. The same finding of the same setting,
+  device, address, name or homeserver, for no other account, with no
+  greater number, no more serious and with no other reason. A finding is
+  dismissed when one dismissal covers it. Second statements: the clauses
+  of `covers`, one for each thing that brings a finding back,
+  `lemma_pa12_a_dismissal_covers_its_own`,
+  `lemma_pa12_what_brings_a_finding_back` and
+  `lemma_pa12_devices_and_settings_come_back`.
+- PD-13. The status bar counts the High findings that are not dismissed.
+  Second statements: the clauses of `open_high`, by the size of a set
+  and by what zero means.
+- PD-14. Totality. No function has a precondition, and none panics,
+  whatever places and numbers it is given.
+
+**Readings chosen**, where D590 to D593 are silent:
+
+- **What the shell left out is read as the worse case.** An account
+  without an entry in a setting counts as looser, and a line that
+  `dismissed` says nothing about as open. A finding without a mark
+  cannot be dismissed. What is not known is never a reason.
+- **Places that name nothing.** A place in a room's list that no account
+  has counts for nothing, and an account named twice once. A device of
+  no account is still listed, and has no mark.
+- **Exactly 90 days** is long ago. A time in the future is not.
+- **This device** is a finding only for its name.
+- **A device without a name** may still be long unseen or unsigned, and
+  is as serious as the most serious of its reasons.
+- **Pictures** of one account are one finding: High where one says where
+  it was taken, else Medium. More of either kind bring it back.
+- **The key pool** stands last among what links accounts, as in D590's
+  table.
+- **A number of rooms never brings a finding back**, neither of those
+  shared within the profile, as D593 says, nor of those with another
+  profile, by the same reason. Of these rooms only that an account of
+  another profile is in them enters, not how many are, so a second such
+  account brings nothing back there either.
+- **Of the accounts of another profile** that have the same in common
+  only the number is kept. That one leaves and another joins between two
+  looks is not told apart from no change. The view need not say the
+  number.
+- **A finding across profiles that is no longer one** stays dismissed;
+  the other way round it comes back, being more serious.
+- **A setting names two lists of accounts**, those with the looser value
+  and those with rooms that have one. D593's "those accounts and no
+  more" holds for each.
+- **A value the order cannot compare** with the default is looser, such
+  as a list that has other entries than the default's.
+- **A looser value in a profile that this one extends** is treated as
+  one in the application's file: it stays, and this profile gets the
+  default as its own.
+- **A value of the profile's own that is not looser stays**, also where
+  it stands over a looser one: the default could be looser than it.
+- **A setting that no profile may hold** (max scope `application`) and
+  that is looser in the application's file is not undone here, since
+  that would change every profile: the answer says that it is held, also
+  where the profile's file or the account's has a safe value of it,
+  which is ignored. No setting with a safety order is such today.
+- **A held value is told of even where another stands over it**, since
+  it would come through later. A looser session toggle is one (D592).
+- **The words** for apps and systems are **proposed**: Matrix clients,
+  browsers, and systems and makes of phones. None stands in a name
+  `generate` can give (DN-1), for which "edge", "brave", "arch", "app"
+  and "tor" were left out.
+
+**Assumed of the settings.** PD-10 takes a setting outside any room to
+have the value of the narrowest place that sets one: the fold of a
+`replace` setting. It says nothing of rooms. A `tighten-only` setting
+shows the difference: its broadest value is an anchor that a room's own
+value cannot loosen, so taking out one that is looser than the default,
+but stricter than what a room sets, frees the room's looser value, and
+the answer does not say so. No registered setting is concerned
+(2026-12-23). The one `tighten-only` setting that a room may hold,
+`privacy.attachments.unstrippable`, has the loosest value as its
+default, so nothing is looser; `network.require_tor`,
+`encryption.receive_from` and `encryption.send_to` cannot be set in a
+room, and outside rooms the same promise holds of the `tighten-only`
+fold (every combination of four values in seven places was tried once).
+A new `tighten-only` setting of max scope `room` with more than one
+value looser than its default needs another look.
+
+**Not proved.**
+
+- That the numbers are equal exactly for equal things, that the stable
+  ones are stable and different, that they are passed in the accounts'
+  order, and that `Elsewhere` has one entry for each account.
+- That the shell passes every account, room, device and setting it knows
+  of, and says of the others that it did not look.
+- That `own` holds the user's own strings, and none so short that it
+  stands in every name.
+- That no name `generate` gives holds one of the words: a script checked
+  it once, and the second check is to.
+- That the shell does what `undo` says, in the files it was asked about.
+
+**Effort.** The ledger entry gives what the specification took.
 
 ### 128. The room's sidebar
 

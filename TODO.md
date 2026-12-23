@@ -943,6 +943,23 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The property test of the privacy audit (PA-1 to PA-14, component
+      126;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::privacy_audit`'s specification functions (D77),
+      written from [D590 to D593](docs/architecture.md#decision-records)
+      in `kyubi-ui`. What it covers is in the row. Done when it fails on
+      the frozen spec's stub bodies and passes on the proved ones.
+
+- [ ] Prove the privacy audit
+      ([component 126](docs/verification.md#126-the-privacy-audit), D590
+      to D593). Its spec is frozen and its bodies are stubs that list
+      nothing, so the dashboard shows nothing until then. The
+      verus-auditor's findings were answered and the spec frozen again
+      on 2026-12-23 (D89). Done when PA-1 to PA-14 are proved and the
+      ledger says so.
+
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component
