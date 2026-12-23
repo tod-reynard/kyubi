@@ -58277,3 +58277,265 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   locks. Every old key file stays where it is, and every log file is of
   a kind kyubi does not know. The new types have their `Debug` in
   `fmt.rs` (D30) since the second freeze.
+
+### 2026-12-23, Storage decisions (folders and moves of the keys), verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-23
+  to ST-30, in `kyubi-core::storage`, against the spec frozen for the
+  second time in `dc63b072`. Proved: all eight, that is the contracts of
+  `mode_others`, `acl_others`, `folder_step`, `key_storage_at_start`,
+  `key_move_admitted`, `forget_in_keyring`, `old_keys_file_step` and
+  `passphrase_wait_secs`, whose bodies were stubs, and the five lemmas
+  that failed with empty bodies: `lemma_st23_folders_in_values`,
+  `lemma_st26_the_wait_never_falls`, `lemma_st27_modes_in_values` and
+  the two of ST-28. The other lemmas verified before and are unchanged.
+  Not proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `storage.rs` has
+  1792 lines, 187 more than the frozen spec: 97 lines of bodies in place
+  of the stubs' 16, and 106 of proof, by hand count.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module storage`).
+  - First run: Verus refused a match arm of `folder_step`, so nothing
+    was checked, in any of the three components.
+  - Second: 122 verified, 7 functions failed, each for a missing hint:
+    `mode_others` and `lemma_st27_modes_in_values` for facts over single
+    bits, which `lemma_write_bits` and `by (bit_vector)` give, and with
+    them `lemma_st23_folders_in_values`; `acl_others` and the two lemmas
+    of ST-28 for the step from the list of what each entry names to the
+    entries, which is `lemma_acl_by_entry`;
+    `lemma_st26_the_wait_never_falls` for the values of the wait, which
+    are `lemma_waits_in_values`.
+  - Third: 146 verified, 0 errors.
+  - A trim: of five hints taken out together two were needed and were
+    put back; 146 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for the match arm of `folder_step` named above.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "Folders and moves of the keys
+  (ST-23 to ST-30)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: a match arm with both an or-pattern and
+  a guard, which is gotcha 11 of the companion; one arm for each pattern
+  instead.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  second freeze has not been audited. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading and mending the folders, moving the keys,
+  and what section 20 lists under *Not proved*.
+
+- **Notes**: `passphrase_wait_secs` is a table of the values, not the
+  doubling, so its contract with the recursive specification is what
+  ties the two.
+
+### 2026-12-23, The lock, verified
+
+- **Component and properties**:
+  [136. The lock](verification.md#136-the-lock), LK-1 to LK-6, in
+  `kyubi-core::lock`, against the spec of `dc63b072`, which is that of
+  the first freeze here. Proved: all six, that is the contracts of
+  `lock_answer` and `idle_wait_ms`, whose bodies were stubs. The three
+  lemmas verified before with their empty bodies and are unchanged. Not
+  proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `lock.rs` has 224
+  lines, 28 more than the frozen spec: 30 lines of bodies in place of
+  the stubs' 4, and 2 of proof, the contract of the helper
+  `idle_limit_ms`.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module lock`). It
+  verified the first time that Verus looked at it: 9 verified, 0 errors.
+  The run before stopped at `storage.rs`, as the entry above says.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for its layout.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "The lock" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  audit of the first freeze had no finding here. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the timer, the clock, the system's messages and
+  all that a lock does then, which are the shell's; what section 136
+  lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-23, Log files, verified
+
+- **Component and properties**:
+  [137. Log files](verification.md#137-log-files), LE-1 to LE-10, in
+  `kyubi-core::log_file`, against the spec frozen for the second time in
+  `dc63b072`. Proved: all ten, that is the contracts of
+  `LogReader::frame`, `FrameTicket::opened`, `log_file_step`,
+  `log_file_kind`, `file_is_full` and `files_to_delete`, whose bodies
+  were stubs, and the two lemmas that failed with empty bodies,
+  `lemma_le5_a_run_is_in_order_and_ends_once` and
+  `lemma_le10_first_bytes_in_values`. The other lemmas verified before
+  and are unchanged. Not proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `log_file.rs` has
+  696 lines, 143 more than the frozen spec: 58 lines of bodies in place
+  of the stubs' 12, and 97 of proof, by hand count.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module log_file`).
+  - The first run stopped at `storage.rs`, as that entry says.
+  - Second: 31 verified, 2 errors, the two lemmas. The one of LE-5 is an
+    induction whose own statement is too weak to carry it: it does not
+    say that a frame is of one of the two kinds. `lemma_run_by_frame`
+    says that too, and what the reader's flag means.
+  - Third: no result, a cache hit after a run on another module; it says
+    nothing.
+  - Fourth: 34 verified, 1 error, `lemma_kind_by_byte`, which states
+    LE-10 byte by byte for the values and needed the prefixes spelled
+    out.
+  - Fifth: 35 verified, 0 errors.
+  - A trim: of the hints taken out together two were needed and were put
+    back; 35 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for its layout.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "Log files" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  second freeze has not been audited. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading and writing the files, the seals and the
+  header's random bytes, which are the shell's; what section 137 lists
+  under *Not proved*.
+
+- **Notes**: `log_file_kind` needed no proof but the loop's invariant
+  and what holds after it. The loop compares with the whole mark and
+  counts how many bytes agree, so one count answers for the mark and for
+  the letters.
