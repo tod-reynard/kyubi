@@ -415,7 +415,7 @@ impl Account {
             .command(Command::SendText {
                 send_as: SendAs::new(self.acct),
                 room,
-                body: body.to_owned(),
+                body: body.to_owned().into(),
                 done,
             })
             .expect("the actor takes commands");
@@ -2205,7 +2205,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 acct: as_b,
                 room: at_b,
             },
-            body: "unconfirmed".to_owned(),
+            body: "unconfirmed".to_owned().into(),
             confirmed: false,
             done,
         })
@@ -2316,7 +2316,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 acct: as_b,
                 room: at_b,
             },
-            body: "no account confirmed".to_owned(),
+            body: "no account confirmed".into(),
             confirmed: true,
             done,
         })
@@ -2335,7 +2335,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 acct: as_b,
                 room: at_b,
             },
-            body: reply.clone(),
+            body: reply.clone().into(),
             confirmed: true,
             done,
         })
@@ -2603,7 +2603,7 @@ async fn a_second_device_that_is_not_verified_says_why_its_send_fails() {
         .command(Command::SendText {
             send_as: SendAs::new(second.acct),
             room,
-            body: body.clone(),
+            body: body.clone().into(),
             done,
         })
         .expect("the actor takes commands");
@@ -2674,7 +2674,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
                 target: Target { acct, room: at_a },
                 room: at_a,
                 thread,
-                body: reply.clone(),
+                body: reply.clone().into(),
                 confirmed: false,
                 done,
             })
@@ -2747,7 +2747,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
                 },
                 room: at_b,
                 thread: b_thread,
-                body,
+                body: body.into(),
                 confirmed,
                 done,
             })

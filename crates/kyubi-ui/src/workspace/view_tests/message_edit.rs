@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_feature_api::host::Broadcast;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
@@ -137,7 +138,7 @@ fn sent(changes: &Changes) -> Vec<(Option<u64>, u64, Change, bool)> {
 /// every room of these tests but one.
 fn edit_to(text: &str) -> Change {
     Change::Edit {
-        text: text.to_owned(),
+        text: text.into(),
         markdown: false,
     }
 }
@@ -325,6 +326,33 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<S
         let status = workspace.read(cx).status.clone();
         status.as_deref().map(str::to_owned)
     })
+}
+
+/// What an edit has in the composer is no message to send, so it is not
+/// taken for one that goes to several rooms (B358).
+#[gpui::test]
+fn an_edit_is_not_broadcast(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(2)], false);
+    workspace.update_in(cx, Workspace::edit_last);
+    cx.run_until_parked();
+    let held = draft(&workspace, cx, panel, false);
+    assert_ne!(held, "");
+    workspace.update_in(cx, |ws, window, cx| {
+        let asked = Broadcast {
+            text: None,
+            to: None,
+        };
+        ws.open_broadcast(panel.raw(), asked, window, cx)
+            .expect("a panel with a composer");
+        assert!(ws.broadcasts.flow.is_none());
+    });
+    let says = status(&workspace, cx).expect("it says why");
+    assert!(says.contains("finish the edit"), "{says}");
+    assert_eq!(state(&workspace, cx, panel).0, Some(2));
+    assert_eq!(draft(&workspace, cx, panel, false), held);
+    assert_eq!(sent(&changes), []);
 }
 
 /// `e` on the selected message puts its text in the composer, where typing
@@ -792,7 +820,7 @@ fn an_edit_in_a_thread_goes_by_its_markdown_setting(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let edit = Change::Edit {
-        text: "message 2?".to_owned(),
+        text: "message 2?".into(),
         markdown: true,
     };
     assert_eq!(sent(&changes), [(Some(7), 2, edit, false)]);
@@ -887,7 +915,8 @@ fn an_edit_left_behind_ends(cx: &mut TestAppContext) {
     let _second = split(&workspace, cx);
     let shown = load_layout(&workspace, cx);
     assert_eq!(state(&workspace, cx, shown).0, None);
-    assert_eq!(draft(&workspace, cx, shown, false), "");
+    // The room's one draft, which the edit had put aside, shows here (D412).
+    assert_eq!(draft(&workspace, cx, shown, false), "half a thought");
     assert_eq!(status(&workspace, cx).as_deref(), Some(EDIT_ENDED));
 
     load_layout_named(&workspace, cx, "previous");
@@ -1074,7 +1103,7 @@ fn hidden_text_stays_hidden(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let edit = Change::Edit {
-        text: "||secret|| and more".to_owned(),
+        text: "||secret|| and more".into(),
         markdown: true,
     };
     assert_eq!(sent(&changes), [(None, 1, edit, false)]);

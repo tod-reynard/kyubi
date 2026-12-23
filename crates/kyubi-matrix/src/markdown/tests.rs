@@ -5,7 +5,10 @@
 
 use proptest::prelude::*;
 
-use super::{MAX_FORMATTED, Mark, Outgoing, SpoilerTooLong, marks, render};
+use super::{
+    MAX_FORMATTED, Mark, Named, Outgoing, SpoilerTooLong, marks, marks_with, render, render_with,
+    typed_with,
+};
 
 fn sent(draft: &str) -> Outgoing {
     render(draft).expect("the draft is short")
@@ -589,6 +592,169 @@ proptest! {
     fn every_mark_covers_text(draft in drafts()) {
         for (range, _) in marks(&draft) {
             prop_assert!(draft.get(range).is_some_and(|text| !text.is_empty()));
+        }
+    }
+}
+
+const CAROL: &str = "https://matrix.to/#/@carol:example.org";
+
+/// `draft` without its `{` and `}`, and a mention where each pair stood;
+/// `@room` has no link.
+fn mentioning(draft: &str) -> (String, Vec<Named>) {
+    let mut text = String::new();
+    let mut named = Vec::new();
+    let mut start = 0;
+    for c in draft.chars() {
+        match c {
+            '{' => start = text.len(),
+            '}' => {
+                let range = start..text.len();
+                let href = (text.get(range.clone()) != Some("@room")).then(|| CAROL.to_owned());
+                named.push(Named { range, href });
+            }
+            c => text.push(c),
+        }
+    }
+    (text, named)
+}
+
+fn sent_with(draft: &str) -> Outgoing {
+    let (text, named) = mentioning(draft);
+    render_with(&text, &named).expect("the draft is short")
+}
+
+#[test]
+fn a_mention_goes_out_as_a_link() {
+    let carol = |name: &str| format!("<a href=\"{CAROL}\">{name}</a>");
+    let sent = sent_with("hi {@Carol}, 2 * 3");
+    assert_eq!(sent.body, "hi @Carol, 2 * 3");
+    assert_eq!(sent.html, Some(format!("hi {}, 2 * 3", carol("@Carol"))));
+    // Around it Markdown is read, and in it is not.
+    assert_eq!(
+        sent_with("**{@*Ca*_rol_}** and {@<b>}").html,
+        Some(format!(
+            "<strong>{}</strong> and {}",
+            carol("@*Ca*_rol_"),
+            carol("@&lt;b&gt;")
+        ))
+    );
+    assert_eq!(
+        sent_with("{@Carol}\n{@Carol}").html,
+        Some(format!("{0}<br>{0}", carol("@Carol")))
+    );
+}
+
+/// The room has no link, so a message that mentions it alone stays plain.
+#[test]
+fn the_whole_room_is_text() {
+    assert_eq!(sent_with("hi {@room}"), Outgoing::plain("hi @room"));
+    assert_eq!(
+        sent_with("*hi* {@room}").html.as_deref(),
+        Some("<em>hi</em> @room")
+    );
+}
+
+/// In code, in a link and in an address a mention is its text.
+#[test]
+fn a_mention_makes_no_link_where_none_may_stand() {
+    for (draft, html) in [
+        ("`{@Carol}`", "<code>@Carol</code>"),
+        ("```\n{@Carol}\n```", "<pre><code>@Carol</code></pre>"),
+        (
+            "[to {@Carol}](https://example.org/)",
+            "<a href=\"https://example.org/\">to @Carol</a>",
+        ),
+        (
+            "*see* https://example.org/{@Carol}",
+            "<em>see</em> <a href=\"https://example.org/@Carol\">https://example.org/@Carol</a>",
+        ),
+    ] {
+        assert_eq!(sent_with(draft).html.as_deref(), Some(html), "{draft}");
+    }
+}
+
+#[test]
+fn a_hidden_text_leaves_the_mentions_beside_it_in_the_body() {
+    let sent = sent_with("{@Carol} ||{@Carol} did it||");
+    assert_eq!(sent.body, "@Carol [Spoiler]");
+    assert!(
+        sent.html
+            .is_some_and(|html| html.matches(CAROL).count() == 2)
+    );
+}
+
+/// Without Markdown a mention is still a link, and the rest is text.
+#[test]
+fn a_typed_message_links_its_mentions_alone() {
+    let (text, named) = mentioning("**a** {@Carol}\n<b>");
+    assert_eq!(
+        typed_with(&text, &named),
+        Outgoing {
+            body: text.clone(),
+            html: Some(format!("**a** <a href=\"{CAROL}\">@Carol</a><br>&lt;b&gt;")),
+        }
+    );
+    assert_eq!(typed_with("**a**", &[]), Outgoing::plain("**a**"));
+    let long = format!("@Carol {}", "word ".repeat(20_000));
+    let named = [Named {
+        range: 0..6,
+        href: Some(CAROL.to_owned()),
+    }];
+    assert_eq!(typed_with(&long, &named), Outgoing::plain(&long));
+}
+
+#[test]
+fn the_marks_stand_around_a_mention() {
+    let (text, named) = mentioning("a {@Carol} **b {@Carol}** *c*");
+    assert_eq!(text, "a @Carol **b @Carol** *c*");
+    let marks = marks_with(&text, &named);
+    assert!(marks.contains(&(9..21, Mark::Bold)), "{marks:?}");
+    assert!(marks.contains(&(19..21, Mark::Markup)), "{marks:?}");
+    assert!(marks.contains(&(22..25, Mark::Italic)), "{marks:?}");
+}
+
+/// Mentions that are not in the draft, or not in order, are text.
+#[test]
+fn a_mention_out_of_place_is_text() {
+    let named = |range| Named {
+        range,
+        href: Some(CAROL.to_owned()),
+    };
+    for mentions in [
+        vec![named(3..99)],
+        vec![named(2..2)],
+        vec![named(1..2), named(0..1)],
+        vec![named(0..4), named(2..6)],
+    ] {
+        let sent = render_with("abcdef", &mentions).expect("short");
+        assert_eq!(sent.body, "abcdef");
+        let links = sent.html.map_or(0, |html| html.matches("<a ").count());
+        assert!(links <= 1, "{mentions:?}");
+    }
+}
+
+proptest! {
+    /// Whatever stands around and in a mention, the message holds its text
+    /// and every mark is a stretch of the draft.
+    #[test]
+    fn a_mention_leaves_the_message_whole(
+        before in "[a *_`|>\\[\n\u{f0000}]{0,12}",
+        name in "@[a *_`|<é]{1,8}",
+        after in "[a *_`|>\\]\n]{0,12}",
+    ) {
+        let text = format!("{before}{name}{after}");
+        let named = [Named {
+            range: before.len()..before.len() + name.len(),
+            href: Some(CAROL.to_owned()),
+        }];
+        if let Ok(sent) = render_with(&text, &named) {
+            let hidden = sent.body.contains("[Spoiler]");
+            prop_assert!(hidden || sent.body == text);
+            let html = sent.html.unwrap_or_default().replace("&lt;", "<");
+            prop_assert!(html.contains(&name) || html.is_empty() || name.contains("  "));
+        }
+        for (range, _) in marks_with(&text, &named) {
+            prop_assert!(text.get(range).is_some_and(|t| !t.is_empty()));
         }
     }
 }

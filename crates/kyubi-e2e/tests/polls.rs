@@ -289,7 +289,7 @@ async fn round(kind: RoomKind) {
             .command(Command::SendText {
                 send_as: SendAs::new(kyubi.handle.acct()),
                 room,
-                body: hello.clone(),
+                body: hello.clone().into(),
                 done,
             })
             .expect("the actor takes commands");

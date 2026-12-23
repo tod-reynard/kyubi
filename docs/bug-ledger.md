@@ -61,26 +61,26 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 102: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B381, B382, B391, B420, B431, B432, B433, B434, B435, B436 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 44: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 105: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B381, B382, B391, B420, B431, B432, B433, B434, B435, B436 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 45: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 8: B7, B51, B130, B141, B240, B262, B300, B380 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 9: B7, B51, B130, B141, B240, B262, B300, B356, B380 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 6: B52, B53, B54, B55, B193, B195 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 10: B17, B21, B22, B23, B59, B74, B140, B200, B234, B392 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 4: B16, B93, B126, B269 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 9: B49, B110, B173, B177, B197, B238, B437, B438, B439 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 11: B49, B110, B173, B177, B197, B238, B354, B355, B437, B438, B439 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 6: B56, B71, B111, B116, B120, B216 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 6: B82, B83, B85, B86, B121, B390 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 4: B88, B244, B245, B269 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 6: B89, B94, B165, B166, B168, B170 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 7: B89, B94, B165, B166, B168, B170, B357 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
@@ -5624,6 +5624,162 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `workspace::room_settings_tests`, whose every
   frame the contract checks.
 - **Fixed by**: this entry's commit: a lone scope is a plain label.
+
+### B350. 2026-12-22, an emoji on Linux is a black outline where another installed font has it
+
+- **Found by**: an agent looking at the emoji picker in the running app,
+  in a container with DejaVu Sans and Noto Color Emoji installed.
+- **Where**: `kyubi_ui::emoji` against `gpui_renderer_wgpu` 0.3.0's
+  `load_family`.
+- **What goes wrong**: `load_family` skips a face without a glyph for
+  `m`. Noto Color Emoji has none, so the family the text asks for (D133)
+  is not found, and the characters go to the first installed face that
+  has them. Of the picker's first eighteen emoji eleven were outlines,
+  as they are in messages and reactions.
+- **Since**: D133 (2026-12-21) on Linux; gpui 0.3.0.
+- **Would have caught it first**: the same tests on every system
+  ([O](#checks-the-entries-call-for)), judged by "the family a text asks
+  for resolves there": it does not on Linux, where that test reads the
+  font files and not GPUI's answer.
+- **Regression test**: none yet.
+- **Fixed by**: open, with the bundled faces on macOS and Linux
+  ([TODO.md](../TODO.md)).
+
+### B351. 2026-12-22, a message found while a word is composed throws the word away
+
+- **Found by**: the `shell-reviewer`'s review of D410 to D412.
+- **Where**: `kyubi_ui::workspace::drafts`, unverified shell.
+- **What goes wrong**: a stored draft answers a message that loads while
+  an IME composition is open. The composer was marked to take the whole
+  draft when the composition ends, though only the message it answers
+  had changed, and then took the half-composed text in place of what was
+  composed.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with compositions among its input,
+  judged by "what was typed is in the composer". It has none.
+- **Regression test**:
+  `drafts::a_found_message_leaves_a_composition_alone`.
+- **Fixed by**: this entry's commit.
+
+### B352. 2026-12-22, a reply that waits for the user comes back as a plain message, and a draft can go out twice
+
+- **Found by**: the same review.
+- **Where**: `kyubi_ui::workspace::send_as` and `drafts`.
+- **What goes wrong**: sending took the reply target out of the
+  composer, and the draft, which is the room's since D412, was stored
+  and shown elsewhere without it: after a quit behind the question of
+  `composer.confirm_send`, or a failed send of a closed panel, the reply
+  went out as no reply. Whether a draft was being sent was known to its
+  panel only, so another panel of the room could send it again.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with two panels of one room and
+  answers that come late, judged by "a message goes out once, with the
+  target its composer showed". It does not judge that.
+- **Regression test**:
+  `drafts::a_reply_that_waits_for_the_user_stays_a_reply` and
+  `drafts::a_draft_is_sent_once`.
+- **Fixed by**: this entry's commit.
+
+### B353. 2026-12-22, a mention taken out of an edit still notifies a person whose ID holds a slash
+
+- **Found by**: the same review.
+- **Where**: `kyubi_matrix::account::mentions::of_edit`.
+- **What goes wrong**: whether the old text showed a mention was looked
+  up as the user ID in the HTML, but a link escapes more than that
+  looked for, such as the `/` in IDs that bridges make. Such a person
+  counted as mentioned without the text showing it, and stayed.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) over every kind of user ID the
+  core's parser takes, through the core's own link writer.
+- **Regression test**:
+  `mentions::an_edit_keeps_the_mentions_its_text_did_not_show`.
+- **Fixed by**: this entry's commit.
+
+### B354. 2026-12-22, a caption does not say whom it mentions
+
+- **Found by**: the same review.
+- **Where**: `kyubi_matrix::account::attachments::upload`.
+- **What goes wrong**: D410 has every message carry `m.mentions`, so
+  that other clients do not search its text for their user's name. An
+  attachment's caption had none.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), written over every way to send
+  text and not the composer's alone.
+- **Regression test**:
+  `attachments::a_caption_is_the_body_and_a_kept_name_the_filename`.
+- **Fixed by**: this entry's commit.
+
+### B355. 2026-12-22, a restored reply to a message of another account's keys fails without asking
+
+- **Found by**: the same review.
+- **Where**: `kyubi_ui::workspace::send_as`.
+- **What goes wrong**: a reply that a stored draft brings back was not
+  confirmed (D46), the actor refuses it, and the panel only said that
+  the send failed, each time. Choosing Reply on the message again was
+  the way out.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)): the comment beside the code
+  promised the question, and no test asked for it.
+- **Regression test**: `drafts::a_kept_reply_to_a_pooled_message_asks`.
+- **Fixed by**: this entry's commit.
+
+### B356. 2026-12-22, a quit right after sending brings the sent message back as a draft
+
+- **Found by**: the same review.
+- **Where**: `kyubi_ui::workspace::drafts::save_drafts_now`.
+- **What goes wrong**: closing the window waited for the writes it
+  began, and not for those that were with the account's actor already.
+  The removal of a sent draft could be lost, and the message shown as a
+  draft after the restart.
+- **Since**: the change under review; it never reached `master`.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the window's close with an
+  actor that is slow, judged by "what was sent is no draft".
+- **Regression test**: `drafts::a_closing_window_stores_its_drafts`.
+- **Fixed by**: this entry's commit.
+
+### B357. 2026-12-22, a skin tone beside an emoji the system's font lacks is a coloured square
+
+- **Found by**: looking at the picker in the running app on Linux.
+- **Where**: `kyubi_ui::emoji_table::toned`.
+- **What goes wrong**: the two thumb signs of Emoji 18 in a skin tone
+  came out as a yellow hand from a bundled face and a brown square from
+  the system's, over the neighbouring cells. In the same look a toned
+  emoji had lost its short code in the menu and in the picker's last
+  line.
+- **Since**: the change that brought the tones; it never reached
+  `master`.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) with each toned sequence in the
+  system face, judged by one glyph for one emoji.
+- **Regression test**:
+  `emoji_table::tests::a_tone_goes_on_the_emoji_that_have_it` and
+  `completion::a_skin_tone_by_key_and_by_mouse`.
+- **Fixed by**: this entry's commit: the characters new in Emoji 17 and
+  18 stay plain. A toned one that somebody else sends still comes out so
+  where the font lacks it.
+
+### B358. 2026-12-23, a message begun to several rooms while one is edited sends the edited text and empties the edit
+
+- **Found by**: reading, while drafts were fitted to both features.
+- **Where**: `kyubi-ui::workspace::broadcast`, unverified shell, never
+  in a release: the two features met on `ci/landing`.
+- **What goes wrong**: the composer holds the message being edited, and
+  the broadcast takes it for a draft. The old message goes to the ticked
+  rooms, and the edit stays open with nothing in it.
+- **Since**: message edits and messages to several rooms first ran
+  together (2026-12-23).
+- **Would have caught it first**: the workspace walk with both actions
+  in it, judged by "a composer that edits a message is emptied only by
+  the edit's end". It does not exist.
+- **Regression test**:
+  `view_tests::message_edit::an_edit_is_not_broadcast`.
+- **Fixed by**: this entry's commit: it is refused until the edit ends.
 
 ### B420. 2026-12-22, a failed move of an account is not marked as a failure
 

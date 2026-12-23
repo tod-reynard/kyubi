@@ -25,11 +25,11 @@ use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 use super::{
     account_removal_actions as removal, acting_actions as moderate,
     attachment_review_actions as review, broadcast_actions as broadcast,
-    context_menu_actions as menu, device_rename_actions as rename, forward_actions as forward,
-    invite_actions as invite, link_actions as link, manage_actions as manage,
-    media_actions as media, media_viewer_actions as viewer, members_actions as members,
-    message_edit_actions as edits, poll_dialog_actions as poll, quiet_actions as quiet,
-    report_dialog_actions as report, unsent_actions as unsent,
+    context_menu_actions as menu, device_rename_actions as rename, emoji_picker_actions as emoji,
+    forward_actions as forward, invite_actions as invite, link_actions as link,
+    manage_actions as manage, media_actions as media, media_viewer_actions as viewer,
+    members_actions as members, message_edit_actions as edits, poll_dialog_actions as poll,
+    quiet_actions as quiet, report_dialog_actions as report, unsent_actions as unsent,
     verification_actions as verification,
 };
 use crate::accounts::{self, composer, paste, pooled_row, send_as};
@@ -125,6 +125,9 @@ fn once_a_press(action: &dyn Action) -> bool {
             accounts::Reply::name_for_type(),
             accounts::Quote::name_for_type(),
             composer::Send::name_for_type(),
+            composer::Accept::name_for_type(),
+            emoji::Take::name_for_type(),
+            accounts::MentionSender::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
             paste::Confirm::name_for_type(),

@@ -149,6 +149,15 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// The stored drafts were asked for; `read` says whether the store could be
+/// read.
+pub const ACCOUNT_DRAFTS_READ: &str = "account.drafts_read";
+/// A draft was stored or taken away; `written` says whether the store took
+/// it.
+pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
+/// Whom a room's composer may mention was read; `ok` says whether it could
+/// be and `full` whether the homeserver may have been asked.
+pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
 /// A timed mute was set or taken off (D340); `written` says whether the
 /// store took it.
 pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
@@ -662,6 +671,21 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_THREAD_MEMORY,
         level: "info",
         fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_DRAFTS_READ,
+        level: "info",
+        fields: &[("read", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_DRAFTS_WRITTEN,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MENTIONABLE_READ,
+        level: "info",
+        fields: &[("ok", "boolean"), ("full", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_MUTES_KEPT,

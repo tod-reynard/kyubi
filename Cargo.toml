@@ -166,6 +166,10 @@ skrifa = "0.44.0"
 # versions the lockfile already holds through gpui-pre and rustybuzz.
 unicode-properties = { version = "0.1.3", default-features = false, features = ["emoji"] }
 unicode-segmentation = "1.13.3"
+# Every emoji with its names, short codes and category, for the composer's
+# completion and the emoji picker (D410, D411), in kyubi-ui only, at the
+# version matrix-sdk-ui brings.
+emojis = "0.9.1"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui already locks for its manifest. A build-dependency only.

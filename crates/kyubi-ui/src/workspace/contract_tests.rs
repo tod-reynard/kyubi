@@ -115,12 +115,13 @@ pub(super) fn violations(dump: &str) -> Vec<String> {
 }
 
 /// Roles whose selected element is the one the arrow keys are on.
-const CHOSEN: [&str; 5] = [
+const CHOSEN: [&str; 6] = [
     "ListBoxOption",
     "ListItem",
     "MenuItem",
     "Article",
     "CheckBox",
+    "GridCell",
 ];
 
 /// Lists whose mark no key moves: the settings editor's sections follow the
@@ -189,7 +190,8 @@ fn silent_selection(dump: &Value, nodes: &serde_json::Map<String, Value>) -> Opt
             .filter(|inside| inside.iter().any(|node| std::ptr::eq(*node, focused)))
             .min_by_key(Vec::len)?;
         let list = within.iter().find(|node| {
-            text(node, "role") == "ListBox" && !LEFT_FIRST.contains(&text(node, "label"))
+            ["ListBox", "Grid"].contains(&text(node, "role"))
+                && !LEFT_FIRST.contains(&text(node, "label"))
         })?;
         let (key, _) = nodes.iter().find(|(_, node)| std::ptr::eq(*node, *list))?;
         selected(&under(nodes, key))?

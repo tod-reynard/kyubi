@@ -846,7 +846,7 @@ async fn every_send_goes_out_as_markdown() {
     account.command(Command::SendText {
         send_as,
         room,
-        body: text(1),
+        body: text(1).into(),
         done,
     });
     account.answer(sent).await.expect("the message is queued");
@@ -857,7 +857,7 @@ async fn every_send_goes_out_as_markdown() {
         target,
         room,
         row,
-        body: text(2),
+        body: text(2).into(),
         confirmed: false,
         done,
     });
@@ -873,7 +873,7 @@ async fn every_send_goes_out_as_markdown() {
         target,
         room,
         thread,
-        body: text(3),
+        body: text(3).into(),
         confirmed: false,
         done,
     }));
@@ -1239,7 +1239,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::SendText {
             send_as,
             room,
-            body: "hello".to_owned(),
+            body: "hello".into(),
             done,
         });
         let text = account.answer(text).await;

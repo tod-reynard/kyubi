@@ -45792,6 +45792,269 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   character and the reader the first; `lemma_as_markup_of_two`, that the
   escape of two texts together is their escapes together, joins the two.
 
+### 2026-12-22, Completion, the emoji grid and stored drafts, not verified
+
+- **Component and properties**:
+  [108. Completion, the emoji grid and stored drafts](verification.md#108-completion-the-emoji-grid-and-stored-drafts),
+  a new component, CM-1 to CM-13, in a new module,
+  `kyubi-core::completion` (`completion_at`, `menu_move`, `space_after`,
+  `grid_move`, `load_step`, `store_step` and `mirror_step`). Specified
+  and frozen; not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D410 to D412
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  the session ran as Opus 5.6 and is not shown its effort setting. No
+  switch of model; no subagent was started.
+
+- **Size**: `completion.rs` 1,167 lines, 832 without blank and comment
+  lines, counted by `grep`; 24 specification functions, 16 lemmas with
+  empty bodies, seven exec functions with stubs of two lines. And
+  `Debug` impls in `fmt.rs`, which print offsets, places and names of
+  variants, never text.
+
+- **Effort**: one session. Draft commits `312e2f57` and `27dbcb3e`. Runs
+  on CI: `check-verus` 51129045606 on the first refused five lemmas,
+  public ones whose `ensures` named a private specification function;
+  51130446381 on the second is well formed, 5,551 verified and 19
+  errors, every one in `completion.rs`: the seven stubs and twelve
+  lemmas. `lemma_cm7_in_values`, `lemma_cm10_in_values`,
+  `lemma_cm11_storing_settles` and `lemma_cm12_in_values` verified with
+  their empty bodies. `check` 51130446603 on the second passed
+  `just lint` with verusfmt, and clippy. The frozen commit's
+  `kyubi-core` is `27dbcb3e`'s.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  CM-1: `lemma_cm1_in_values`, `lemma_cm1_beside_a_mention`,
+  `lemma_cm1_a_word_of_128_bytes_is_the_longest`, and the clauses on the
+  bytes replaced. CM-2: the clause on the byte at `start`,
+  `lemma_cm2_in_values` and
+  `lemma_cm2_an_edit_has_all_but_the_commands`. CM-3:
+  `lemma_cm3_a_sign_that_starts_a_word_opens`. CM-4: the clause for
+  `query == start`, `lemma_cm4_in_values` and
+  `lemma_cm4_asking_only_adds`. CM-5: the two clauses on the caret, and
+  `lemma_cm5_only_over_a_mention_list`. CM-6: a clause for each case,
+  and `lemma_cm6_a_step_and_back`. CM-7: the literal clause, and
+  `lemma_cm7_in_values`. CM-8: the clauses for `Left` and `Right`, and
+  `lemma_cm8_left_and_right_step_through_every_cell`. CM-9: the clauses
+  for `Up` and `Down`, and `lemma_cm9_in_values`. CM-10: the literal
+  clause, and `lemma_cm10_in_values`. CM-11: a clause for each answer,
+  and `lemma_cm11_storing_settles`. CM-12: a clause for each answer, and
+  `lemma_cm12_in_values`. CM-13: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) CM-1, a sign opens wherever it stands: the
+  value of `name@host`; (2) CM-1, a sign opens only at the draft's start
+  or behind white space: the values of `(@ca`, `*#ro` and the character
+  outside ASCII; (3) CM-1, a mention's end does not start a word:
+  `carol@ca`; (4) CM-1, white space does not end the word: the literal
+  clause on the bytes replaced, and the value of `@ca x`; (5) CM-1, the
+  sign not counted in the 128 bytes: the literal bound, and
+  `lemma_cm1_a_word_of_128_bytes_is_the_longest`; (6) CM-1, the word
+  read to its end past the caret: the value of `:sm` with the caret at
+  2; (7) CM-2, `:` opens after one byte: the clause for `Emoji`, and the
+  value of `:s`; (8) CM-2, any byte counts behind `:`: the value of
+  `:s)`; (9) CM-2, `/` completes a command behind white space too: the
+  clause for `Command`, and the value of `/me` behind a space; (10)
+  CM-2, `//x` completes a command: the same clause and value; (11) CM-2,
+  an edit has commands: the clause, and
+  `lemma_cm2_an_edit_has_all_but_the_commands`; (12) CM-2, an edit
+  completes nothing: that lemma; (13) CM-3, the first open sign counts:
+  the value of `#a(@b`; (14) CM-4, the word completed without `tab`: the
+  clause for `query == start`, and the value of `name@host`; (15) CM-4,
+  the word reaches back over a mention: the clause on mentions, and the
+  value of `carolca`; (16) CM-4, `tab` completes the word whatever sign
+  is open: `lemma_cm4_asking_only_adds`; (17) CM-5, a caret at a
+  mention's bound refused as if inside it:
+  `lemma_cm3_a_sign_that_starts_a_word_opens`, whose mentions may start
+  at the caret; (18) CM-5, the mention list not looked at:
+  `lemma_cm5_only_over_a_mention_list`, and the values of the four bad
+  lists; (19) CM-6, the menu's ends stop: the clauses for the ends, and
+  `lemma_cm6_a_step_and_back`; (20) CM-6, a selection past the end
+  counts as the first: the clause for `Next`; (21) CM-7, only a space
+  counts as one: the literal clause, and the value of a line feed; (22)
+  CM-8, `Left` and `Right` stay in their row: the clauses, and
+  `lemma_cm8_left_and_right_step_through_every_cell`; (23) CM-8, they
+  wrap at the grid's ends: the same; (24) CM-9, a shorter row is passed
+  over: the clause that the rows between have no cell, and the values;
+  (25) CM-9, a row without a cell stops the step: the clauses, and the
+  values; (26) a place that is no cell stays: the clause that the answer
+  is a cell; (27) CM-10, a stored draft replaces what was typed: the
+  clause, and the values; (28) CM-11, an emptied draft waits like
+  another: the clause for `ClearNow`, and `lemma_cm11_storing_settles`;
+  (29) CM-11, an urgent draft written before the stored one was read:
+  the clauses for `Nothing` and `WriteNow`, and the lemma; (30) CM-12, a
+  composition open behind an edit makes its draft wait: the clause for
+  `Held`, and the values; (31) CM-12, a composer that shows the draft
+  waits when it composes: the clause for `Leave`. Slips, the body alone:
+  (32) `completion_at` never looking at place 0; (33) `query` left at
+  the sign; (34) the emoji's bytes tested from the sign itself; (35)
+  `text[1]` read of a draft of one byte; (36) `menu_move` subtracting
+  from 0; (37) `Right` reading the row after the last; (38) `Down`
+  keeping the column in a shorter row; (39) `stored` and `stored_same`
+  swapped: each the first clause of its function, and (35) to (37) the
+  bounds and overflow checks.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, and is an open `TODO.md` item ("The
+  property test of completion, the emoji grid and stored drafts"), for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D410, D411, D412 and
+  "The composer", and against the brief of the session that writes the
+  shell. Before the freeze the specification functions were written over
+  in Python and run against the statements about them, to find a false
+  one early: every text of up to five of seven bytes (`@`, `#`, `:`,
+  `/`, `a`, `(`, a space) with every caret, no mention, any one mention
+  and one pair, for the clauses of CM-1 to CM-4 and the lemmas of CM-2
+  to CM-4; every grid of up to four rows of up to three cells for CM-8's
+  lemma; the values of CM-9, and some of CM-1's, CM-2's and CM-4's. None
+  was false. The script was the specifier's, so it checks nothing about
+  the readings, and it is not kept. Read in gpui-base 1.0.0: `cursor`,
+  `token_boundary`, `normalize_token_range` and
+  `InputContent::with_token`. The caller is the composer and the emoji
+  picker of `kyubi-ui`, written in parallel against these signatures;
+  every function has one planned. Not on the high-stakes list. The audit
+  (D89), by the verus-auditor (Claude Fable 5.2, 2026-12-22), read the
+  frozen spec with the amendments made after the freeze and found six
+  things. Changed for it: a space no longer goes before a closing `**`,
+  `_`, `~~` or `||`, a hyphen or a slash, since comrak leaves the mark
+  open behind a space (CM-7); `:-D` and `:-P` open no menu (CM-2); the
+  bytes a word may start behind are stated a second time, each by its
+  code (CM-1); and section 108 says how a write begun before the store
+  answered counts, that a stored draft reaches a composer with an edit
+  through `mirror_step`, and what the shell owes for `escape` and for
+  more than one caret. Left with the shell: who is listed and in which
+  order. The statements were run in Python by the auditor on random
+  small inputs, and none was false. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and twelve lemmas, the
+  verus-prover's; and what section 108's *Not proved* names.
+
+- **Notes**: for the prover. `composer::spec_mentions_ok` is closed; its
+  meaning is the last clause of
+  `lemma_sl6_an_edit_leaves_a_mention_list` and those of
+  `spec_is_command` and `spec_name_end` are
+  `lemma_sl4_every_draft_is_one_of_three` and
+  `lemma_sl3_a_commands_name_ends_in_one_place`. The values want fuel
+  for `spec_nearest` and `spec_word_start` and the literals' bytes
+  named.
+
+### 2026-12-22, Completion, the emoji grid and stored drafts, verified
+
+- **Component and properties**:
+  [108. Completion, the emoji grid and stored drafts](verification.md#108-completion-the-emoji-grid-and-stored-drafts),
+  CM-1 to CM-13, against the spec as `a3d4707e` left it after its audit.
+  Proved: the whole contracts of `completion_at`, `menu_move`,
+  `space_after`, `grid_move`, `load_step`, `store_step` and
+  `mirror_step`, and the thirteen lemmas that spec left failing: the
+  twelve the entry above counts and
+  `lemma_cm1_what_a_word_starts_behind`, which the audit added. The
+  other four verified before with their empty bodies and are unchanged.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "Completion, the emoji grid and
+    stored drafts, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D410 to D412 (Claude Code harness); the agent
+    definition names Opus 5.5 at `high`, and the task is not shown its
+    effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `completion.rs` grows to 2,204 lines, 1,770 without blank
+  and comment lines, against 892 in `a3d4707e`, by `grep`. The diff
+  against `a3d4707e` removes only the stubs' lines. Of the 878 added,
+  counted by a script: exec, 201 (the seven bodies and thirteen private
+  functions); proof, 677 (six private specification functions, 70;
+  thirteen private lemmas and the bodies of the thirteen public ones,
+  499; the contracts, invariants and proof blocks of the exec functions,
+  108). Ratio of proof to exec about 3.4 to 1. The values take a good
+  part of the proof: one assertion each.
+
+- **Effort**: one session. The proof went through at the first Verus
+  run; no run of Verus failed. On `aaaee7de`: `on-ci.yml` run
+  51138116075, the module alone, 71 verified, 0 errors, though the job
+  exited 101 on warnings (check-ledger.md, same day); and `check-verus`
+  51138120958, `kyubi-core` with `--no-cheating` and
+  `--check-toolchain`, 5,605 verified, 0 errors, with the erasure build.
+  The trim: `on-ci.yml` run 51139174063 took out each of 111 hints in
+  turn with the `verus` binary on `composer.rs` and `completion.rs`
+  alone, 4 to 5 s a try, and dropped those the module verified without;
+  51141756223 did so for the bindings and the empty `if` this left. On
+  the trimmed `1b513fe9`: `check-verus` 51142893326 gave the same count,
+  with the erasure build, and the crate's stage took 4 min 23 s. The
+  module takes about 14 million rlimit units, the most in
+  `lemma_cm2_in_values`, 3.6 million. `scripts/verus-api-check.py`: 0
+  findings. `check` 51142893561 passed lint and clippy.
+
+- **Exec bugs a failed proof exposed**: none; no run failed. One slip
+  was seen in reading before the first run: a draft of `sign_at` read
+  the byte behind a `:` before it tested that there is one, which would
+  have panicked on a draft that ends in `:`.
+
+- **Second statements**: as in the entry "Completion, the emoji grid and
+  stored drafts, not verified", with
+  `lemma_cm1_what_a_word_starts_behind` for CM-1; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing. The test is described in the component's
+  row in verification.md's *Property tests in the shell*, and is an open
+  `TODO.md` item ("The property test of completion, the emoji grid and
+  stored drafts"), for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, which a script compared
+  with `a3d4707e`, and found no statement false or unprovable. No slip
+  or misreading was noticed that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what section 108's
+  *Not proved* names.
+
+- **Notes**: the plan of the proof. The specification says where a sign
+  opens with quantifiers over the word and the mentions. `floor_of`
+  checks the mention list once and gives where the last mention before
+  the caret ends; between there and the caret no mention matters. The
+  exec walk goes back from the caret to the word's start, and is proved
+  equal to `spec_walk`, the same walk as a specification function
+  without a quantifier; `lemma_walk` proves that equal to
+  `spec_completion_at`, by induction. `by (compute)` then decides the
+  values, through `lemma_plain` for drafts without mentions. The menu's
+  steps want four lemmas of `vstd::arithmetic::div_mod`, and CM-8's
+  lemma is a prefix sum that rows without a cell leave as it is.
+
 ### 2026-12-22, Pinned events (an unpin removes every entry), not verified
 
 - **Component and properties**:

@@ -129,6 +129,35 @@ async fn the_members_arrive_by_key_with_membership_power_and_role() {
     let listed = members::list(&client, &keys, room)
         .await
         .expect("the members are read");
+    // Those a composer may mention: who is in the room or invited, without
+    // the account, which may notify the whole room. With every member in the
+    // store the homeserver is not asked again.
+    for full in [false, true] {
+        let mentionable = members::mentionable(&client, &keys, room, full)
+            .await
+            .expect("the store reads");
+        let mut people: Vec<(String, Option<String>)> = mentionable
+            .people
+            .iter()
+            .map(|p| (p.user_id.clone(), p.display_name.clone()))
+            .collect();
+        people.sort();
+        let named = |id: &str, name: Option<&str>| (id.to_owned(), name.map(ToOwned::to_owned));
+        assert_eq!(
+            people,
+            [
+                named("@alice:hs.test", Some("Alice")),
+                named("@bob:hs.test", None),
+                named("@erin:hs.test", Some("Erin")),
+            ]
+        );
+        assert!(mentionable.everyone && mentionable.whole);
+    }
+    assert!(
+        members::mentionable(&client, &keys, RoomKey(9_999), false)
+            .await
+            .is_none()
+    );
     let mut wanted: Vec<Seen> = vec![
         (
             "@alice:hs.test".to_owned(),

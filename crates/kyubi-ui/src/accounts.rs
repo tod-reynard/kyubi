@@ -132,10 +132,13 @@ actions!(
         /// edited, pinned, the key pool's and its send state, as the icons
         /// before its time show them.
         ShowRowNotes,
+        /// Mention the sender of the selected message in the composer, and
+        /// go there.
+        MentionSender,
         /// Show who reacted to the selected row, and each reaction large,
         /// or close that again.
         ShowReactions,
-        /// Pick a reaction to the selected row from a list.
+        /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
 );
@@ -239,16 +242,29 @@ pub mod composer {
         composer,
         [
             /// Clear the reply, or leave the composer: what `escape` does
-            /// there. The core answers the one step a press does (`kyubi_core::composer::escape_step`, SL-10), which
-            /// today is to clear the reply target, or else to leave the
-            /// composer and focus the timeline.
+            /// there. The core answers the one step a press does
+            /// (`kyubi_core::composer::escape_step`, SL-10): close the
+            /// completion menu, cancel the edit, clear the reply target,
+            /// or else leave the composer and focus the timeline.
             Leave,
+            /// Select the next entry of the composer's completion menu.
+            NextCompletion,
+            /// Select the previous entry of the composer's completion menu.
+            PrevCompletion,
+            /// Complete the word before the caret as a person's name to
+            /// mention: what `tab` does in the composer. Without a menu it
+            /// opens one, from which a second `tab` takes the selected
+            /// entry (`composer::Accept`).
+            Complete,
+            /// Pick an emoji for the composer from the emoji picker.
+            PickEmoji,
         ]
     );
 
     /// Send the draft: what `enter` does in the composer, or
-    /// `secondary-enter` with `secondary`. The core answers whether the press sends the draft through the panel's
-    /// account or accepts a completion (`kyubi_core::composer::enter_step`,
+    /// `secondary-enter` with `secondary`. The core answers whether the
+    /// press sends the draft through the panel's account or accepts a
+    /// completion (`kyubi_core::composer::enter_step`,
     /// SL-12 and SL-13). With no arguments it is `enter`.
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = composer)]
@@ -256,6 +272,16 @@ pub mod composer {
         /// Whether the key is `secondary-enter`, which always sends.
         #[serde(default)]
         pub secondary: bool,
+    }
+
+    /// Put an entry of the composer's open completion menu in the draft:
+    /// the selected one, or the one at place `entry`, from 1.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct Accept {
+        /// The entry's place, from 1; none takes the selected entry.
+        #[serde(default)]
+        pub entry: Option<usize>,
     }
 
     /// Attach a file in a timeline panel: the platform's file dialog asks

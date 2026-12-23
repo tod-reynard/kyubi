@@ -699,6 +699,12 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// The composer's completion menu, while it is open (protocol 51).
+        #[serde(default)]
+        completion: Option<Box<CompletionSnapshot>>,
+        /// The emoji picker, while it is open over this panel (protocol 51).
+        #[serde(default)]
+        emoji_picker: Option<Box<EmojiPickerSnapshot>>,
         /// The pinned-events list above the rows, while it is shown.
         #[serde(default)]
         pinned: Option<PinnedSnapshot>,
@@ -862,6 +868,12 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// The composer's completion menu, while it is open (protocol 51).
+        #[serde(default)]
+        completion: Option<Box<CompletionSnapshot>>,
+        /// The emoji picker, while it is open over this panel (protocol 51).
+        #[serde(default)]
+        emoji_picker: Option<Box<EmojiPickerSnapshot>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         #[serde(default)]
@@ -2109,6 +2121,32 @@ pub struct DeletionSnapshot {
     /// (protocol 48).
     #[serde(default)]
     pub reason_chars: Option<usize>,
+}
+
+/// The open emoji picker (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EmojiPickerSnapshot {
+    /// What it picks for: `composer` or `reaction`.
+    pub of: String,
+    /// How many characters the filter holds.
+    pub query_chars: usize,
+    /// How many emoji it lists.
+    pub listed: usize,
+    /// The selected emoji's category, while the filter is empty.
+    pub category: Option<String>,
+    /// The selected emoji.
+    pub selected: Option<String>,
+}
+
+/// The composer's open completion menu (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CompletionSnapshot {
+    /// `people`, `rooms`, `emoji` or `commands`.
+    pub kind: String,
+    /// The entries' labels, or length markers. None holds a user ID.
+    pub entries: Vec<String>,
+    /// The selected entry's place, from 1.
+    pub selected: usize,
 }
 
 /// What holds back the sends of a panel's room, a request the homeserver

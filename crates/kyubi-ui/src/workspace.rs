@@ -20,6 +20,7 @@ use kyubi_core::appearance::{
     self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
 };
 use kyubi_core::capture::CaptureRead;
+use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
 };
@@ -36,7 +37,7 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
@@ -76,6 +77,7 @@ mod broadcast_tree;
 mod broadcast_view;
 mod chrome;
 mod commands;
+mod completion;
 mod composer_marks;
 mod context_menu;
 #[cfg(test)]
@@ -85,11 +87,14 @@ pub(crate) mod create_join;
 mod create_join_tests;
 pub use attachment_review::ReviewSnap;
 mod dividers;
+mod draft_text;
+mod drafts;
 mod drag;
 #[cfg(test)]
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+mod emoji_picker;
 mod focused;
 mod focused_row;
 mod forward;
@@ -254,6 +259,7 @@ pub use broadcast::actions as broadcast_actions;
 pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
+pub use emoji_picker::actions as emoji_picker_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
@@ -478,6 +484,10 @@ pub struct Workspace {
     /// What each composer's Markdown colours were made from
     /// (`composer_marks.rs`).
     composer_marks: composer_marks::ComposerMarks,
+    /// Each room's and thread's draft (`drafts.rs`).
+    drafts: drafts::DraftsUi,
+    /// The composers' completion menu (D410).
+    completion: completion::CompletionUi,
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
@@ -520,9 +530,13 @@ pub struct Workspace {
     /// The messages' text the window's selection takes in
     /// (`text_select.rs`).
     picked: text_select::Picked,
-    /// The panel and the message the open reaction picker is for
-    /// (`row_actions.rs`).
-    picking: Option<(u64, RowKey)>,
+    /// The emoji picker, while it is open (D411).
+    emoji_picker: Option<emoji_picker::OpenPicker>,
+    /// The emoji picked since the window opened, the last first.
+    recent_emoji: Vec<&'static emojis::Emoji>,
+    /// The skin tone of the emoji picked and completed, by its place in
+    /// `emoji_table::TONES`. Like the recent ones it is in memory only.
+    emoji_tone: usize,
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
@@ -633,7 +647,7 @@ impl Workspace {
         window.on_window_should_close(cx, move |window, cx| {
             let _saved = closing.update(cx, |this, cx| {
                 this.see_window(window, cx);
-                this.save_now(cx)
+                this.save_at_close(cx);
             });
             true
         });
@@ -731,6 +745,8 @@ impl Workspace {
             window_units: window_units(window),
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
+            drafts: drafts::DraftsUi::default(),
+            completion: completion::CompletionUi::default(),
             timeline_ui: HashMap::new(),
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
@@ -748,7 +764,9 @@ impl Workspace {
             drag: drag::DragUi::default(),
             held_keys,
             picked: text_select::Picked::default(),
-            picking: None,
+            emoji_picker: None,
+            recent_emoji: Vec::new(),
+            emoji_tone: 0,
             room_picker: None,
             layout_list: None,
             layout_list_back: None,
@@ -1619,9 +1637,8 @@ impl Workspace {
 
     /// Carries out a press of `enter` in `panel`'s composer, or of
     /// `secondary-enter` when `secondary`, as the core answers it (SL-12,
-    /// SL-13). The composer has no completion menu yet, so none is passed,
-    /// and without one both keys send; with one, `enter` on a menu with no
-    /// selected entry is Q271's.
+    /// SL-13): `enter` takes the completion menu's selected entry while it
+    /// is open, which always has one, and else sends.
     fn enter_from(
         &mut self,
         panel: PanelId,
@@ -1634,26 +1651,25 @@ impl Workspace {
         } else {
             EnterKey::Enter
         };
-        match enter_step(key, None) {
+        match enter_step(key, self.completion.open_in(panel.raw())) {
             EnterStep::Send => self.send_from(panel, window, cx),
-            // TODO (TODO.md, "The composer's `enter`"): accepting an entry
-            // waits for a completion menu; with no menu passed the core
-            // never answers it, and there is nothing to accept.
-            EnterStep::Accept { .. } => {}
+            EnterStep::Accept { entry } => self.accept_completion(Some(entry), window, cx),
         }
     }
 
     /// Carries out a press of `escape` in `panel`'s composer, as the core
-    /// answers it from what is open there (SL-10): clear the reply target,
-    /// or an edit, or leave the composer. The composer has no completion
-    /// menu yet, so none is open.
+    /// answers it from what is open there (SL-10): close the completion
+    /// menu, cancel the edit, clear the reply target, or leave the composer.
     fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
         let replying = self
             .timeline_ui
             .get(&panel.raw())
-            .is_some_and(|u| u.reply_to.is_some());
+            .is_some_and(|u| u.reply_to.is_some())
+            || self
+                .messages_at(panel)
+                .is_some_and(|at| self.drafts.reply_waits(at));
         let state = ComposerState {
-            completing: false,
+            completing: self.completion.open_in(panel.raw()).is_some(),
             editing: self.is_editing(panel.raw()),
             replying,
         };
@@ -1661,6 +1677,9 @@ impl Workspace {
             EscapeStep::CancelReply => {
                 if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
                     ui.reply_to = None;
+                }
+                if let Some(at) = self.messages_at(panel) {
+                    self.drop_waiting_reply(at, cx);
                 }
                 self.data_revision += 1;
                 cx.notify();
@@ -1673,10 +1692,7 @@ impl Workspace {
                     self.focus_composer_at(at, window, cx);
                 }
             }
-            // TODO (TODO.md, "The draft's mentions and the order of
-            // `escape`"; Q176): closing a menu waits for the completion
-            // menu; with none open the core never answers it.
-            EscapeStep::CloseMenu => {}
+            EscapeStep::CloseMenu => self.close_completion(cx),
         }
     }
 
@@ -1690,20 +1706,28 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
-        // The draft stays until its message is queued; a second send of it
-        // waits for that answer.
-        if self
-            .timeline_ui
-            .get(&panel.raw())
-            .is_some_and(|u| u.sending)
-        {
+        // The draft stays until its message is queued; a second send of it,
+        // from any panel of the room, waits for that answer.
+        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
             return;
-        }
+        };
         let Some(composer) = self.composers.get(&panel.raw()).cloned() else {
             return;
         };
-        let body = composer.read(cx).value().to_string();
-        if body.trim().is_empty() {
+        let body = self.draft_in(&composer, account, cx);
+        if body.text.trim().is_empty() {
+            return;
+        }
+        if let Some(why) = self.asks_elsewhere(at) {
+            self.refuse(why, cx);
+            return;
+        }
+        // Sent now, it would not answer the message it was written to.
+        if self.drafts.reply_waits(at) {
+            self.refuse(
+                "Refused: the message this draft answers is not loaded yet; escape drops it",
+                cx,
+            );
             return;
         }
         // A slash command is run here and never sent; a dispatched one
@@ -1719,12 +1743,9 @@ impl Workspace {
         };
         // A reply target set by `timeline::Reply` makes this message its
         // reply, carrying the confirmation the user gave for a pooled row
-        // and the row's context. The draft stays until the message is
-        // queued (`send_as.rs`).
-        let reply = self
-            .timeline_ui
-            .get_mut(&panel.raw())
-            .and_then(|u| u.reply_to.take());
+        // and the row's context. The draft and its target stay until the
+        // message is queued (`send_as.rs`).
+        let reply = self.timeline_ui.get(&panel.raw()).and_then(|u| u.reply_to);
         let pending = send_as::PendingSend::Text { body, reply };
         self.dispatch_send(panel.raw(), account, room, pending, false, window, cx);
     }
@@ -1853,6 +1874,7 @@ impl Workspace {
     /// Makes a composer for every timeline panel and an editor state for
     /// every settings panel that has none, and drops those of closed panels.
     fn reconcile_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.absorb_drafts(cx);
         let panels = self.layout.panels();
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
@@ -1963,6 +1985,7 @@ impl Workspace {
             || self.palette.is_some()
             || self.layout_list.is_some()
             || self.menu.is_some()
+            || self.emoji_picker.is_some()
             || self.quiet.dialog.is_some()
             || self.focus_broadcast(window, cx)
             || self.viewer_stays(cx)
@@ -2053,6 +2076,8 @@ impl Workspace {
         all.extend(self.receipts.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.edits.panel_keys());
+        all.extend(self.drafts.panel_keys());
+        all.extend(self.completion.panel_keys());
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
@@ -2349,14 +2374,7 @@ impl Workspace {
 
     /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.picking = None;
         self.forwards.unpick();
-        self.close_palette_to_run(window, cx);
-    }
-
-    /// Closes the palette before the action chosen in it runs, which still
-    /// finds the message a reaction was picked for.
-    pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
         let back = self.palette_back.take();
         self.sync_focus(window, cx);
@@ -2621,6 +2639,8 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    completion: self.completion_snap(panel.raw()).map(Box::new),
+                    emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
                         ConfirmSnap {
@@ -3031,6 +3051,24 @@ impl Workspace {
                     if this.composer_has_keys(panel, w, cx) && this.paste_attachment(panel, w, cx) {
                         cx.stop_propagation();
                     }
+                }))
+                .on_action(cx.listener(|this, _: &composer::NextCompletion, _, cx| {
+                    this.step_completion(MenuStep::Next, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PrevCompletion, _, cx| {
+                    this.step_completion(MenuStep::Previous, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PickEmoji, w, cx| {
+                    this.pick_emoji(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
+                    this.complete(w, cx);
+                }))
+                .on_action(cx.listener(|this, a: &composer::Accept, w, cx| {
+                    // A menu's places count from 1, the core's from 0; 0 is
+                    // no place.
+                    let entry = a.entry.map(|n| n.checked_sub(1).unwrap_or(usize::MAX));
+                    this.accept_completion(entry, w, cx);
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
@@ -3448,6 +3486,9 @@ impl Render for Workspace {
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
+        self.mirror_drafts(window, cx);
+        self.update_completion(window, cx);
+        self.keep_emoji_picker(window, cx);
         self.leave_read_only(window, cx);
         self.colour_composers(cx);
         self.reconcile_focused();
@@ -4306,6 +4347,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
                 this.show_row_notes(cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::MentionSender, w, cx| {
+                this.mention_sender(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);

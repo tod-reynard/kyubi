@@ -1,0 +1,1020 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The composers' completion menu
+//! ([D410](../../../../docs/architecture.md#decision-records);
+//! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#the-composer)):
+//! people, rooms, emoji and slash commands, offered as the user types.
+//!
+//! What the menu completes, and which bytes of the draft an entry replaces,
+//! is the core's `completion_at` (CM-1 to CM-5), asked in every frame about
+//! the focused composer; so is which entry a step selects (`menu_move`,
+//! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
+//! `enter` and `escape` do while the menu is open is `enter_step`'s and
+//! `escape_step`'s. The entries for a query are in the order of the core's
+//! `keys::rank`. This file gathers what there is to offer, shows it, and
+//! puts an entry in the draft.
+//!
+//! A person or a room goes in as one inline token (`draft_text.rs`). The
+//! people are the room's members as the panel's account has them: from its
+//! store, and from its homeserver where the store does not hold them all.
+
+use std::collections::{HashMap, HashSet};
+
+use emojis::Emoji;
+use gpui::{
+    AnyElement, App, Context, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
+    prelude::FluentBuilder as _,
+};
+use gpui_base::input::{Textarea, TextareaState};
+use kyubi_core::completion::{Completes, MenuStep, Trigger, completion_at, menu_move, space_after};
+use kyubi_core::composer::{CompletionMenu, Mention};
+use kyubi_core::ids::MatrixUri;
+use kyubi_feature_api::composer::SlashCommand;
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
+use kyubi_matrix::account::mentions::{self, DraftText, MentionTo};
+use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
+use kyubi_matrix::account::spaces::JoinedRoom;
+use tokio::sync::oneshot;
+
+use super::Workspace;
+use super::draft_text;
+use super::identity::Element;
+use super::messages_at::MessagesAt;
+use super::navigator_view::id_text;
+use super::people::{UNNAMED_PERSON, plain_name};
+use super::rich_rows::PILL_WASH;
+use crate::a11y::{Pressable as _, click_handler};
+use crate::accounts::composer;
+use crate::assets::MONO;
+use crate::features::ModulesGlobal;
+use crate::live_region;
+use crate::palette::fold;
+use crate::snapshot::CompletionSnap;
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
+
+/// How many entries the menu shows.
+const SHOWN: usize = 8;
+
+/// An entry of the menu.
+#[derive(Clone)]
+enum Choice {
+    Person(Candidate),
+    /// `@room`.
+    Everyone,
+    Room {
+        room: RoomKey,
+        name: String,
+        face: Option<Face>,
+    },
+    Emoji(&'static Emoji),
+    Command(SlashCommand),
+}
+
+/// What an entry puts in the draft.
+enum Put {
+    Mention(MentionTo, String),
+    Text(String),
+}
+
+/// A person's name for the menu and a mention: their display name on one
+/// line, or none where they set none.
+fn person_name(person: &Candidate) -> Option<String> {
+    let name = plain_name(person.display_name.as_deref()?);
+    (!name.is_empty()).then_some(name)
+}
+
+/// The text that mentions a person: their name behind an `@`, or their user
+/// ID, which starts with one.
+fn person_text(name: Option<String>, user_id: &str) -> String {
+    name.map_or_else(|| user_id.to_owned(), |name| format!("@{name}"))
+}
+
+/// A user ID without its server, by which a person is found too.
+fn local_part(user_id: &str) -> &str {
+    let id = user_id.strip_prefix('@').unwrap_or(user_id);
+    id.split_once(':').map_or(id, |(local, _)| local)
+}
+
+impl Choice {
+    fn put(&self) -> Put {
+        match self {
+            Self::Person(person) => Put::Mention(
+                MentionTo::User(person.user),
+                person_text(person_name(person), &person.user_id),
+            ),
+            Self::Everyone => Put::Mention(MentionTo::Everyone, mentions::ROOM.to_owned()),
+            Self::Room { room, name, .. } => {
+                Put::Mention(MentionTo::Room(*room), format!("#{name}"))
+            }
+            Self::Emoji(emoji) => Put::Text(emoji.as_str().to_owned()),
+            Self::Command(command) => Put::Text(format!("/{}", command.name)),
+        }
+    }
+
+    /// What a label and a snapshot call the entry: no user ID (D92).
+    fn label(&self) -> String {
+        match self {
+            Self::Person(person) => {
+                person_name(person).unwrap_or_else(|| UNNAMED_PERSON.to_owned())
+            }
+            Self::Everyone => format!("{}, notifies everybody here", mentions::ROOM),
+            Self::Room { name, .. } => name.clone(),
+            Self::Emoji(emoji) => {
+                format!("{}, {}", emoji.as_str(), crate::emoji_table::code(emoji))
+            }
+            Self::Command(command) => format!("/{}, {}", command.name, command.summary),
+        }
+    }
+}
+
+/// The open menu.
+struct Menu {
+    panel: u64,
+    trigger: Trigger,
+    /// The caret, where the replaced bytes end.
+    caret: usize,
+    /// What was typed of the entry.
+    query: String,
+    entries: Vec<Choice>,
+    selected: usize,
+}
+
+/// The members a composer may mention, as far as they are known.
+#[derive(Default)]
+struct People {
+    known: Mentionable,
+    asked: bool,
+}
+
+/// The rooms an account has joined.
+#[derive(Default)]
+struct Rooms {
+    known: Vec<JoinedRoom>,
+    asked: bool,
+}
+
+/// The completion menu and what it offers.
+#[derive(Default)]
+pub(super) struct CompletionUi {
+    menu: Option<Menu>,
+    /// The panel and the word that `composer::Complete` asked for.
+    wanted: Option<(u64, usize)>,
+    /// The panel, the kind and the start of what `escape` closed the menu
+    /// of, until no menu would open there.
+    closed: Option<(u64, Completes, usize)>,
+    /// What the menu would complete, for telling when it opens anew.
+    last: Option<(u64, Completes, usize)>,
+    /// By the account's index and the room.
+    people: HashMap<(usize, RoomKey), People>,
+    /// By the account's index.
+    rooms: HashMap<usize, Rooms>,
+    /// Counts the answers, each of which may change the entries.
+    answers: u64,
+    /// The answers the menu was last made with.
+    made_with: u64,
+}
+
+impl CompletionUi {
+    /// Forgets a removed account's people and rooms.
+    pub(super) fn forget_account(&mut self, account: usize) {
+        self.menu = None;
+        self.people.retain(|(a, _), _| *a != account);
+        self.rooms.remove(&account);
+    }
+
+    /// Closes the menu of a panel whose number another workspace may use.
+    pub(super) fn forget_panels(&mut self) {
+        self.menu = None;
+        self.wanted = None;
+        self.closed = None;
+        self.last = None;
+    }
+
+    /// The menu open in panel `panel`, as `enter_step` and `escape_step`
+    /// take it.
+    pub(super) fn open_in(&self, panel: u64) -> Option<CompletionMenu> {
+        let menu = self.menu.as_ref().filter(|menu| menu.panel == panel)?;
+        Some(CompletionMenu {
+            entries: menu.entries.len(),
+            selected: Some(menu.selected),
+        })
+    }
+
+    /// The panels this keeps state for, by what it keeps, for the workspace
+    /// walk's check that each names a live panel.
+    #[cfg(test)]
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![(
+            "CompletionUi.menu",
+            self.menu.iter().map(|menu| menu.panel).collect(),
+        )]
+    }
+}
+
+/// The entries of `all` in the order of the core's `rank` of `query` over
+/// `names`, at most [`SHOWN`].
+fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+    let names: Vec<Vec<u32>> = all.iter().map(|one| fold(&name(one))).collect();
+    let mut all: Vec<Option<T>> = all.into_iter().map(Some).collect();
+    kyubi_core::keys::rank(&fold(query), &names)
+        .into_iter()
+        .filter_map(|at| all.get_mut(at)?.take())
+        .take(SHOWN)
+        .collect()
+}
+
+/// Whether `timeline::MentionSender` may mention the sender of `row`: it
+/// has one, who is not the account itself, which the specification asks
+/// clients not to mention.
+pub(super) fn may_mention(row: &TimelineRow) -> bool {
+    row.sender.is_some() && !row.own
+}
+
+/// The mentions in a composer's text, by their bytes.
+fn mentions_in(state: &TextareaState) -> Vec<Mention> {
+    let ranges = state.tokens().iter().map(|span| span.range().clone());
+    ranges
+        .map(|range| Mention {
+            start: range.start,
+            end: range.end,
+        })
+        .collect()
+}
+
+impl Workspace {
+    /// Opens, changes or closes the completion menu after what the focused
+    /// composer holds now. It runs in every frame.
+    pub(super) fn update_completion(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.close_code(window, cx) {
+            self.completion.menu = None;
+        }
+        let Some((at, text, trigger, caret)) = self.completing(window, cx) else {
+            self.completion.menu = None;
+            self.completion.wanted = None;
+            self.completion.closed = None;
+            self.completion.last = None;
+            return;
+        };
+        let panel = at.panel.raw();
+        let here = (panel, trigger.kind, trigger.start);
+        if self.completion.closed == Some(here) {
+            self.completion.menu = None;
+            return;
+        }
+        self.completion.closed = None;
+        if self.completion.last != Some(here) {
+            self.completion.last = Some(here);
+            match trigger.kind {
+                // What the store holds may have changed since the menu was
+                // last open.
+                Completes::People => self.ask_people(at.account, at.room, false, cx),
+                Completes::Rooms => self.ask_joined(at.account, cx),
+                Completes::Emoji | Completes::Command => {}
+            }
+        }
+        let query = text.get(trigger.query..caret).unwrap_or_default();
+        let open = self.completion.menu.as_ref();
+        if open.is_some_and(|menu| {
+            (menu.panel, menu.trigger, menu.caret) == (panel, trigger, caret) && menu.query == query
+        }) && self.completion.made_with == self.completion.answers
+        {
+            return;
+        }
+        // An answer that comes while the menu is open keeps the selection.
+        let selected = open
+            .filter(|menu| menu.panel == panel && menu.trigger == trigger && menu.query == query)
+            .map_or(0, |menu| menu.selected);
+        self.completion.made_with = self.completion.answers;
+        let entries = self.choices(at, trigger.kind, query, cx);
+        self.completion.menu = (!entries.is_empty()).then(|| Menu {
+            panel,
+            trigger,
+            caret,
+            query: query.to_owned(),
+            selected: selected.min(entries.len() - 1),
+            entries,
+        });
+        self.data_revision += 1;
+    }
+
+    /// Puts the emoji for a short code that the colon just typed behind it
+    /// closes (`:tada:`), if the menu was open on it: a code whose menu
+    /// `escape` closed, a pasted one, and one that undo brought back stay
+    /// text. No space is put behind it, since the person goes on typing.
+    fn close_code(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        let open = self.completion.menu.as_ref();
+        let Some(menu) = open.filter(|menu| menu.trigger.kind == Completes::Emoji) else {
+            return false;
+        };
+        let at = self.messages_at(self.layout.focused_panel());
+        let at = at.filter(|at| at.panel.raw() == menu.panel);
+        let Some(composer) = at.and_then(|at| self.composer_at(at)) else {
+            return false;
+        };
+        let tone = self.emoji_tone;
+        composer.update(cx, |state, cx| {
+            if state.is_composing() {
+                return false;
+            }
+            let selections = state.selections();
+            let [(caret, _)] = selections.as_slice() else {
+                return false;
+            };
+            let word = menu.trigger.start..caret.end;
+            let text = state.value();
+            let emoji = text
+                .get(word.clone())
+                .filter(|_| caret.is_empty())
+                .and_then(|word| word.strip_prefix(':')?.strip_suffix(':'))
+                .and_then(crate::emoji_table::with_code)
+                .map(|emoji| crate::emoji_table::toned(emoji, tone));
+            let Some(emoji) = emoji else {
+                return false;
+            };
+            state.set_selected_range(word, cx);
+            state.replace(emoji.as_str().to_owned(), window, cx);
+            true
+        })
+    }
+
+    /// What the focused composer completes: its text, what the core answers
+    /// about it, and the caret.
+    fn completing(
+        &mut self,
+        window: &Window,
+        cx: &App,
+    ) -> Option<(MessagesAt, SharedString, Trigger, usize)> {
+        let at = self.messages_at(self.layout.focused_panel())?;
+        let panel = at.panel.raw();
+        let composer = self.composer_at(at)?;
+        let state = composer.read(cx);
+        // An open composition has its own menu and keys.
+        if state.is_composing() || !state.focus_handle(cx).is_focused(window) {
+            return None;
+        }
+        // One caret and nothing selected.
+        let selections = state.selections();
+        let [(caret, _)] = selections.as_slice() else {
+            return None;
+        };
+        if !caret.is_empty() {
+            return None;
+        }
+        let caret = caret.start;
+        let text = state.value();
+        let mentions = mentions_in(state);
+        let editing = self.is_editing(panel);
+        let answer = |wanted| completion_at(text.as_bytes(), caret, &mentions, editing, wanted);
+        let wanted = self.completion.wanted.filter(|(p, _)| *p == panel);
+        let trigger = match (wanted, answer(wanted.is_some())) {
+            (Some((_, start)), Some(trigger)) if trigger.start == start => Some(trigger),
+            // Another word than the one that was asked for.
+            (Some(_), _) => {
+                self.completion.wanted = None;
+                answer(false)
+            }
+            (None, trigger) => trigger,
+        }?;
+        Some((at, text, trigger, caret))
+    }
+
+    /// The entries for `query`, the best first.
+    fn choices(&self, at: MessagesAt, kind: Completes, query: &str, cx: &App) -> Vec<Choice> {
+        match kind {
+            Completes::People => self.people_for(at, query),
+            Completes::Rooms => {
+                let rooms = self.completion.rooms.get(&at.account);
+                let model = self.accounts.get(at.account);
+                let rooms: Vec<Choice> = rooms
+                    .into_iter()
+                    .flat_map(|rooms| &rooms.known)
+                    .filter_map(|joined| {
+                        let name = plain_name(&joined.name);
+                        let entry = model.and_then(|m| Self::timeline_entry(m, joined.room));
+                        (!name.is_empty() && !joined.is_space).then(|| Choice::Room {
+                            room: joined.room,
+                            name,
+                            face: entry.map(|entry| entry.face),
+                        })
+                    })
+                    .collect();
+                ranked(query, rooms, Choice::label)
+            }
+            Completes::Emoji => crate::emoji_table::by_code(query)
+                .into_iter()
+                .take(SHOWN)
+                .map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone))
+                .map(Choice::Emoji)
+                .collect(),
+            Completes::Command => {
+                let resolutions = self.features.resolutions(at.account, Some(at.room));
+                let active = |id| resolutions.iter().any(|(of, r)| *of == id && r.active);
+                let commands: Vec<SlashCommand> = cx
+                    .try_global::<ModulesGlobal>()
+                    .into_iter()
+                    .flat_map(|modules| modules.0.commands())
+                    .filter(|(id, _)| active(*id))
+                    .map(|(_, command)| *command)
+                    .collect();
+                let found = ranked(query, commands, |command| command.name.to_owned());
+                // A command typed whole is run by `enter`, and not completed
+                // first.
+                if let [only] = found.as_slice()
+                    && only.name == query
+                {
+                    return Vec::new();
+                }
+                found.into_iter().map(Choice::Command).collect()
+            }
+        }
+    }
+
+    /// The people to mention for `query`, and `@room`: those whose name it
+    /// matches, and then those whose user ID does. Those who wrote last in
+    /// what the panel has loaded stand first among equals.
+    fn people_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+        let Some(people) = self.completion.people.get(&(at.account, at.room)) else {
+            return Vec::new();
+        };
+        let mut latest: HashMap<UserKey, usize> = HashMap::new();
+        for row in self.rows_at(at).into_iter().flatten().rev() {
+            let place = latest.len();
+            if let Some(sender) = row.sender {
+                latest.entry(sender).or_insert(place);
+            }
+        }
+        let mut known: Vec<(usize, Vec<u32>, &Candidate)> = people
+            .known
+            .people
+            .iter()
+            .map(|person| {
+                let name = person_name(person);
+                let name = name.as_deref().unwrap_or(local_part(&person.user_id));
+                let place = latest.get(&person.user).copied().unwrap_or(usize::MAX);
+                (place, fold(name), person)
+            })
+            .collect();
+        known.sort_by(|(p, a, _), (q, b, _)| (p, a).cmp(&(q, b)));
+        let mut all: Vec<Choice> = known
+            .into_iter()
+            .map(|(_, _, person)| Choice::Person(person.clone()))
+            .collect();
+        if people.known.everyone {
+            all.push(Choice::Everyone);
+        }
+        let named = ranked(query, all.clone(), |choice| match choice {
+            Choice::Everyone => mentions::ROOM.trim_start_matches('@').to_owned(),
+            Choice::Person(person) => person_name(person).unwrap_or_default(),
+            _ => String::new(),
+        });
+        let key = |choice: &Choice| match choice {
+            Choice::Person(person) => Some(person.user),
+            _ => None,
+        };
+        let seen: HashSet<Option<UserKey>> = named.iter().map(key).collect();
+        all.retain(|choice| key(choice).is_some_and(|user| !seen.contains(&Some(user))));
+        let by_id = ranked(query, all, |choice| match choice {
+            Choice::Person(person) => local_part(&person.user_id).to_owned(),
+            _ => String::new(),
+        });
+        named.into_iter().chain(by_id).take(SHOWN).collect()
+    }
+
+    /// Asks whom account `account` may mention in `room`: its store, or with
+    /// `full` its homeserver.
+    fn ask_people(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        full: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let people = self.completion.people.entry((account, room)).or_default();
+        let Some(model) = self.accounts.get(account).filter(|_| !people.asked) else {
+            return;
+        };
+        let (done, answer) = oneshot::channel();
+        let command = Command::Members(MembersCommand::Mentionable { room, full, done });
+        if model.handle.command(command).is_err() {
+            return;
+        }
+        people.asked = true;
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await.ok().flatten();
+            let _updated = this.update(cx, |this, cx| {
+                let people = this.completion.people.entry((account, room)).or_default();
+                people.asked = false;
+                let Some(known) = answer else {
+                    return;
+                };
+                let whole = known.whole;
+                people.known = known;
+                this.completion.answers += 1;
+                if !whole && !full {
+                    this.ask_people(account, room, true, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks which rooms account `account` has joined, from its store.
+    fn ask_joined(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let rooms = self.completion.rooms.entry(account).or_default();
+        let Some(model) = self.accounts.get(account).filter(|_| !rooms.asked) else {
+            return;
+        };
+        let (done, answer) = oneshot::channel();
+        if model.handle.command(Command::JoinedRooms { done }).is_err() {
+            return;
+        }
+        rooms.asked = true;
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                let rooms = this.completion.rooms.entry(account).or_default();
+                rooms.asked = false;
+                if let Ok(known) = answer {
+                    rooms.known = known;
+                    this.completion.answers += 1;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `composer::NextCompletion` and `PrevCompletion`: selects another
+    /// entry of the menu.
+    pub(super) fn step_completion(&mut self, step: MenuStep, cx: &mut Context<'_, Self>) {
+        if let Some(menu) = &mut self.completion.menu {
+            menu.selected = menu_move(menu.entries.len(), menu.selected, step);
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// `composer::Complete`: opens the menu for the word before the caret as
+    /// a person's name, or again where `escape` closed it.
+    pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let start = self.wanted_word(cx);
+        self.completion.wanted = start.map(|start| (panel, start));
+        self.completion.closed = None;
+        self.update_completion(window, cx);
+        cx.notify();
+    }
+
+    /// Where the word before the caret of the focused composer starts, if it
+    /// may be a person's name.
+    fn wanted_word(&self, cx: &App) -> Option<usize> {
+        let at = self.messages_at(self.layout.focused_panel())?;
+        let composer = self.composer_at(at)?;
+        let state = composer.read(cx);
+        let mentions = mentions_in(state);
+        let editing = self.is_editing(at.panel.raw());
+        completion_at(
+            state.value().as_bytes(),
+            state.cursor(),
+            &mentions,
+            editing,
+            true,
+        )
+        .map(|trigger| trigger.start)
+    }
+
+    /// `escape` with the menu open: closes it until another word is begun.
+    pub(super) fn close_completion(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(menu) = self.completion.menu.take() {
+            self.completion.closed = Some((menu.panel, menu.trigger.kind, menu.trigger.start));
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// Puts the menu's entry at place `entry`, from 0, in the draft of its
+    /// composer, and a space behind it where the core says so.
+    pub(super) fn accept_completion(
+        &mut self,
+        entry: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(menu) = self.completion.menu.take() else {
+            return self.refuse("Refused: nothing is offered to complete", cx);
+        };
+        let Some(put) = menu
+            .entries
+            .get(entry.unwrap_or(menu.selected))
+            .map(Choice::put)
+        else {
+            self.completion.menu = Some(menu);
+            return self.refuse("Refused: the menu has no entry at that place", cx);
+        };
+        let at = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| p.raw() == menu.panel);
+        if let Some(at) = at.and_then(|panel| self.messages_at(panel)) {
+            self.put_in(at, menu.trigger.start..menu.caret, &put, window, cx);
+        }
+    }
+
+    /// Puts `put` in the composer of `at` for the bytes in `range`.
+    fn put_in(
+        &mut self,
+        at: MessagesAt,
+        range: std::ops::Range<usize>,
+        put: &Put,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(composer), Some(model)) = (self.composer_at(at), self.accounts.get(at.account))
+        else {
+            return;
+        };
+        let acct = model.acct;
+        composer.update(cx, |state, cx| {
+            let spaced = space_after(state.value().as_bytes(), range.end);
+            state.set_selected_range(range.clone(), cx);
+            let text = match put {
+                Put::Text(text) => text,
+                Put::Mention(to, text) => {
+                    let token = draft_text::token(acct, to, text.clone());
+                    if state
+                        .replace_range_with_token(range, token, window, cx)
+                        .is_ok()
+                    {
+                        ""
+                    } else {
+                        // A name the field takes no token for.
+                        text
+                    }
+                }
+            };
+            if !text.is_empty() {
+                state.replace(text.to_owned(), window, cx);
+            }
+            if spaced {
+                state.insert(" ", window, cx);
+            }
+        });
+        // An entry in a preview's draft keeps it, as typing does (D99).
+        self.keep_preview(at.panel.raw(), cx);
+        self.completion.wanted = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Puts an emoji at the caret of the composer of `at`, over what is
+    /// selected there.
+    pub(super) fn put_emoji(
+        &mut self,
+        at: MessagesAt,
+        emoji: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(composer) = self.composer_at(at) {
+            composer.update(cx, |state, cx| state.replace(emoji.to_owned(), window, cx));
+            self.keep_preview(at.panel.raw(), cx);
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// `timeline::MentionSender`: mentions the sender of the focused panel's
+    /// selected message at the caret of its composer, and goes there.
+    pub(super) fn mention_sender(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.refuse_read_only(self.layout.focused_panel(), cx) {
+            return;
+        }
+        let Some((at, row)) = self.focused_message() else {
+            return self.refuse("Refused: no message selected", cx);
+        };
+        let Some(sender) = row.sender.filter(|_| may_mention(row)) else {
+            return self.refuse("Refused: nobody else sent this message", cx);
+        };
+        // `sender_name` is the user ID of a sender without a display name.
+        let named = Some(plain_name(&row.sender_name));
+        let named = named.filter(|name| row.sender_id.is_some() && !name.is_empty());
+        let id = row.sender_id.as_deref().unwrap_or(&row.sender_name);
+        let put = Put::Mention(MentionTo::User(sender), person_text(named, id));
+        let Some(composer) = self.composer_at(at) else {
+            return self.refuse("Refused: the focused panel has no composer", cx);
+        };
+        let range = composer.read(cx).selected_range();
+        self.put_in(at, range, &put, window, cx);
+        self.focus_composer_at(at, window, cx);
+    }
+
+    /// The colour of each mention in `draft`, by its token's ID: that of the
+    /// person or the room, as a timeline draws a mention.
+    pub(super) fn mention_colours(
+        &self,
+        account: usize,
+        room: RoomKey,
+        draft: &DraftText,
+    ) -> HashMap<String, Hsla> {
+        let Some(model) = self.accounts.get(account) else {
+            return HashMap::new();
+        };
+        let seed = |to: &MentionTo| match to {
+            MentionTo::User(user) => {
+                let people = self.completion.people.get(&(account, room));
+                people
+                    .and_then(|people| people.known.people.iter().find(|p| p.user == *user))
+                    .map(|person| person.face.seed)
+                    .or_else(|| {
+                        let rows = model.timelines.get(&room)?;
+                        let row = rows.iter().find(|row| row.sender == Some(*user))?;
+                        Some(row.face.seed)
+                    })
+            }
+            MentionTo::Room(of) => Self::timeline_entry(model, *of).map(|entry| entry.face.seed),
+            MentionTo::Everyone => None,
+            MentionTo::Link(href) => {
+                let uri = MatrixUri::parse_link(href)?;
+                let id = std::str::from_utf8(uri.id()).ok()?;
+                Some(kyubi_matrix::account::avatars::seed(id))
+            }
+        };
+        draft
+            .mentions
+            .iter()
+            .filter_map(|mention| {
+                let colour = self.identity(Element::TimelineMentions, seed(&mention.to)?)?;
+                Some((draft_text::token_id(model.acct, &mention.to), colour))
+            })
+            .collect()
+    }
+
+    /// `field` with each mention of its draft drawn as a pill.
+    pub(super) fn mention_pills(
+        &self,
+        field: Textarea,
+        account: usize,
+        room: RoomKey,
+        state: &Entity<TextareaState>,
+        cx: &App,
+    ) -> Textarea {
+        if state.read(cx).tokens().is_empty() {
+            return field;
+        }
+        let draft = self.draft_in(state, account, cx);
+        let colours = self.mention_colours(account, room, &draft);
+        let t = &self.tokens;
+        let (accent, selection) = (t.accent, t.selection);
+        field.token(move |of, _, _| {
+            let colour = colours
+                .get(of.token().id().as_ref() as &str)
+                .copied()
+                .unwrap_or(accent);
+            div()
+                .px(scaled(3.))
+                .rounded(RADIUS_CONTROL)
+                .max_w(of.available_width())
+                .h(of.line_height())
+                .line_height(of.line_height())
+                .truncate()
+                .bg(if of.is_selected() {
+                    selection
+                } else {
+                    colour.opacity(PILL_WASH)
+                })
+                .text_color(colour)
+                .child(crate::emoji::text(of.token().text().clone()))
+        })
+    }
+
+    /// The menu of panel `p`, over its composer.
+    pub(super) fn render_completion(&self, p: u64, view: &str) -> Option<AnyElement> {
+        let menu = self.completion.menu.as_ref().filter(|m| m.panel == p)?;
+        let panel = self.layout.panels().into_iter().find(|id| id.raw() == p)?;
+        let at = self.messages_at(panel)?;
+        let t = &self.tokens;
+        let base = format!("kyubi.panel.{view}.{p}.completion");
+        let what = match menu.trigger.kind {
+            Completes::People => "People to mention",
+            Completes::Rooms => "Rooms to mention",
+            Completes::Emoji => "Emoji",
+            Completes::Command => "Commands",
+        };
+        let count = menu.entries.len();
+        // The keys stay in the composer, so what they chose is spoken here.
+        let chosen = menu.entries.get(menu.selected).map(Choice::label);
+        let chosen = live_region::selection(
+            "kyubi.completion.selection",
+            chosen.as_deref(),
+            menu.selected,
+            count,
+        );
+        let rows = menu.entries.iter().enumerate().map(|(n, choice)| {
+            let selected = n == menu.selected;
+            let (mark, name, note) = self.completion_row(at, choice);
+            div()
+                .id(SharedString::from(format!("completion-{p}-{n}")))
+                .role(Role::ListBoxOption)
+                .aria_label(choice.label())
+                .aria_selected(selected)
+                .aria_position_in_set(n + 1)
+                .aria_size_of_set(count)
+                .pressable(
+                    format!("{base}.entry.{}", n + 1),
+                    click_handler(None, Box::new(composer::Accept { entry: Some(n + 1) })),
+                )
+                .debug_selector(|| format!("completion-{p}-{n}"))
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .px(scaled(8.))
+                .h(scaled(28.))
+                .rounded(RADIUS_CONTROL)
+                .when(selected, |d| d.bg(t.selection))
+                .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(scaled(20.))
+                        .flex()
+                        .justify_center()
+                        .child(mark),
+                )
+                .child(name)
+                .child(note)
+        });
+        Some(
+            deferred(
+                div()
+                    .id(SharedString::from(format!("completion-{p}")))
+                    .role(Role::ListBox)
+                    .aria_label(what)
+                    .accessibility_id(base.clone())
+                    .occlude()
+                    // The composer keeps the focus, and with it the menu.
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .absolute()
+                    .bottom_full()
+                    .left_0()
+                    .right_0()
+                    .mb(scaled(6.))
+                    .max_w(scaled(460.))
+                    .p(scaled(4.))
+                    .flex()
+                    .flex_col()
+                    .rounded(RADIUS_OVERLAY)
+                    .border_1()
+                    .border_color(t.border)
+                    .bg(t.overlay)
+                    .shadow_lg()
+                    .text_size(scaled(13.))
+                    .children(rows)
+                    .children(chosen),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+
+    /// An entry's picture, its name and the words behind it.
+    fn completion_row(
+        &self,
+        at: MessagesAt,
+        choice: &Choice,
+    ) -> (AnyElement, AnyElement, AnyElement) {
+        let t = &self.tokens;
+        let name = |text: String, colour: Hsla| {
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colour)
+                .child(crate::emoji::text(text))
+        };
+        let note = |text: AnyElement| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .child(text)
+                .into_any_element()
+        };
+        let sign = |sign: &'static str| {
+            div()
+                .text_color(t.text_muted)
+                .child(sign)
+                .into_any_element()
+        };
+        match choice {
+            Choice::Person(person) => {
+                let named = person_name(person);
+                let shown = named.clone().unwrap_or_else(|| person.user_id.clone());
+                let mark = self.person_avatar(
+                    at.account,
+                    at.room,
+                    person.face,
+                    &shown,
+                    20.,
+                    Some(Element::TimelineAvatars),
+                );
+                let id = || id_text(person.user_id.clone(), &[person.user_id.as_str()]);
+                let colour = t.hashed(person.face.seed);
+                let (name, id) = match named {
+                    Some(named) => (
+                        name(named, colour).flex_none().max_w(gpui::relative(0.6)),
+                        note(div().font_family(MONO).child(id()).into_any_element()),
+                    ),
+                    None => (
+                        div().min_w_0().truncate().text_color(colour).child(id()),
+                        div().into_any_element(),
+                    ),
+                };
+                (mark.into_any_element(), name.into_any_element(), id)
+            }
+            Choice::Everyone => (
+                sign("@"),
+                name(mentions::ROOM.to_owned(), t.text)
+                    .flex_none()
+                    .into_any_element(),
+                note("Notifies everybody in the room".into_any_element()),
+            ),
+            Choice::Room {
+                room,
+                name: of,
+                face,
+            } => {
+                let mark = face.map_or_else(
+                    || sign("#"),
+                    |face| {
+                        self.room_avatar(at.account, *room, face, of, 20., Element::RoomListAvatar)
+                            .into_any_element()
+                    },
+                );
+                let address = self
+                    .accounts
+                    .get(at.account)
+                    .and_then(|model| Self::timeline_entry(model, *room))
+                    .map(|entry| entry.address.clone())
+                    .filter(|address| address.starts_with('#'))
+                    .unwrap_or_default();
+                let address = id_text(address.clone(), &[address.as_str()]);
+                (
+                    mark,
+                    name(of.clone(), t.text)
+                        .flex_none()
+                        .max_w(gpui::relative(0.6))
+                        .into_any_element(),
+                    note(div().font_family(MONO).child(address).into_any_element()),
+                )
+            }
+            Choice::Emoji(emoji) => (
+                crate::emoji::text(emoji.as_str()).into_any_element(),
+                name(format!(":{}:", crate::emoji_table::code(emoji)), t.text)
+                    .flex_none()
+                    .into_any_element(),
+                note(
+                    crate::emoji_table::toned(emoji, 0)
+                        .name()
+                        .into_any_element(),
+                ),
+            ),
+            Choice::Command(command) => (
+                sign("/"),
+                name(command.usage.to_owned(), t.text)
+                    .flex_none()
+                    .max_w(gpui::relative(0.6))
+                    .into_any_element(),
+                note(command.summary.into_any_element()),
+            ),
+        }
+    }
+
+    /// The menu open in panel `panel`, for its snapshot.
+    pub(super) fn completion_snap(&self, panel: u64) -> Option<CompletionSnap> {
+        let menu = self.completion.menu.as_ref().filter(|m| m.panel == panel)?;
+        Some(CompletionSnap {
+            kind: match menu.trigger.kind {
+                Completes::People => "people",
+                Completes::Rooms => "rooms",
+                Completes::Emoji => "emoji",
+                Completes::Command => "commands",
+            },
+            entries: menu.entries.iter().map(Choice::label).collect(),
+            selected: menu.selected + 1,
+        })
+    }
+}

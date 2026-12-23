@@ -264,6 +264,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    const COMPLETING: &str = "(Composer && completing) > Input";
     // While the card of who reacted is open and no dialog is.
     const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
@@ -571,6 +572,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
+        all("tab", accounts::composer::Complete, "Composer > Input"),
+        all("secondary-e", accounts::composer::PickEmoji, "Composer"),
+        // The composer's completion menu (D410).
+        all("up", accounts::composer::PrevCompletion, COMPLETING),
+        all("down", accounts::composer::NextCompletion, COMPLETING),
+        all("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
+        all("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
+        all("shift-tab", accounts::composer::PrevCompletion, COMPLETING),
+        all("tab", accounts::composer::Accept::default(), COMPLETING),
+        bare("@", accounts::MentionSender, ROW),
+        bare("@", accounts::MentionSender, THREAD_ROW),
     ]);
     // Editing and deleting the selected message (ui-and-keyboard.md, Default
     // keymap: TimelineEvent; D250), and the question before a deletion,
@@ -1204,6 +1216,27 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-down", poll::FewerSelections, field),
             ]
         }));
+    }
+    // The emoji picker, whose filter holds the keys (D411).
+    {
+        use crate::workspace::emoji_picker_actions as emoji;
+        const EMOJI: &str = "EmojiPicker > Input";
+        let more = emoji::Take {
+            keep_open: true,
+            ..emoji::Take::default()
+        };
+        rows.extend([
+            all("left", emoji::SelectLeft, EMOJI),
+            all("right", emoji::SelectRight, EMOJI),
+            all("up", emoji::SelectUp, EMOJI),
+            all("down", emoji::SelectDown, EMOJI),
+            all("ctrl-pagedown", emoji::NextCategory, EMOJI),
+            all("ctrl-pageup", emoji::PrevCategory, EMOJI),
+            all("alt-t", emoji::NextTone, EMOJI),
+            all("enter", emoji::Take::default(), EMOJI),
+            all("shift-enter", more, EMOJI),
+            all("escape", emoji::Close, EMOJI),
+        ]);
     }
     // Sending to several rooms (`broadcast::Open`, whose own key is the
     // module's): the picker's filter pushes `Input` inside

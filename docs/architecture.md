@@ -6420,7 +6420,7 @@ the old one's keys.
 Reason: at no moment do two profiles hold the account, so neither
 profile's isolation (D37, D46) has a gap during the move.
 
-### D250. A message is edited in the composer and deleted after a question (accepted; the choices listed as proposed are proposed)
+### D250. A message is edited in the composer and deleted after a question (accepted; the choices listed as proposed are proposed; that an edit keeps its message's mentions superseded by D410 on 2026-12-22)
 
 [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) has promised both
 since the first keymap: `e` and `up` edit, `shift-d` deletes. Built on
@@ -7854,6 +7854,165 @@ answers Q62.
 Reason: a person who needs high contrast has told their system already,
 and should not have to find the setting in an interface they cannot read
 well.
+
+### D410. Mentions are atomic pieces of the draft, chosen from a menu that opens as you type (accepted; the choices listed as proposed are proposed)
+
+[ui-and-keyboard.md](ui-and-keyboard.md#the-composer) has promised `@`
+and `#` completion and real mentions since the first design, and the
+core has held the rules of a mention's range since 2026-12-07 (SL-6 to
+SL-9). Built on 2026-12-22 as follows.
+
+- **When the menu opens.** `@` completes people, `#` rooms, `:` emoji
+  and a `/` at the start of a message slash commands, while the caret
+  stands behind the sign in the same word and the sign starts the word:
+  it stands at the draft's start or after a space, an opening bracket, a
+  quotation mark, one of Markdown's marks but the backtick, or a
+  character outside ASCII, so that text without spaces between words
+  completes too. An address such as `name@host` opens nothing, `:` waits
+  for two letters so that `:)`, `:-D` and `10:30` stay text, and an edit
+  has no slash commands (D250).
+- **The keys.** The first entry is selected. `up` and `down`, `ctrl-n`
+  and `ctrl-p` move and wrap; `enter`, `tab` or a click takes the entry,
+  as chat apps and code editors do; `escape` closes the menu until
+  another word is begun. `tab` with no menu open opens it for the word
+  before the caret as a person's name. A short code typed whole
+  (`:tada:`) becomes its emoji at the closing colon while its menu is
+  open. `secondary-enter` always sends.
+- **What a mention is.** A person, a room, or `@room`, as one inline
+  token of the text field, drawn as a pill in the person's or the room's
+  colour, deleted and stepped over as a unit. A space is put behind it,
+  and behind an emoji or a command, unless a space, a closing bracket or
+  mark, or a punctuation mark is there. The core says what an edit of
+  kyubi's own does to the tokens (SL-6 to SL-9), and the field says it
+  for typing; a test holds the two to one answer.
+- **Who is offered.** The room's joined and invited members as the
+  panel's account sees them, those who wrote last first, never the
+  account itself. The list is read from the store first and then, if the
+  store does not hold every member, from the account's own homeserver,
+  as the member list is. `@room` is offered only where the account may
+  notify the room. Rooms are the ones the account has joined.
+- **What is sent.** `body` holds the name with its sign (`@Carol`,
+  `#gardening`; a person without a name by their user ID) as text,
+  `formatted_body` a `matrix.to` link with the name as its text, and
+  `m.mentions` each person once and `room` for `@room`. Every text and
+  every attachment says whom it mentions, nobody included
+  (**proposed**): without the field, other clients fall back to
+  searching the text for their user's name. The account itself is left
+  out, as the specification asks. The link is made in the account's
+  actor by the verified writer; no user ID reaches the interface for it.
+  With `composer.markdown` off a mention still has its link and nothing
+  else is formatted.
+- **An edit has mentions too.** The mentions of the edited message are
+  pieces of its draft again, and the edit's `m.mentions` holds those
+  that are left and those added. Who was mentioned without the draft
+  showing it, as in a reply by some clients, stays mentioned. This
+  replaces D250's line that an edit's mentions stay as they were.
+- **`@` on a message** mentions its sender in the composer.
+- **A forwarded message calls nobody.** Whom it mentioned is a link or a
+  name in the draft that D252 makes of it, never a mention
+  (**proposed**): they were called once, in the room it was written in.
+- **A message to several rooms calls nobody.** Its mentions go out as
+  their names (D132, **proposed**): whom a pill names is a person of one
+  account's room, who may not be in the others, and a link would tell
+  those rooms of the first.
+
+Reason: a mention that is a range the user can edit into would name one
+person and link another. The text field already keeps atomic tokens with
+their undo history, so the draft and what is sent have one source.
+
+### D411. One emoji picker, for the composer and for reactions (accepted; the choices listed as proposed are proposed)
+
+The reaction picker held forty emoji and the composer had none
+([emoji-and-icons](research/2026-12-21-emoji-and-icon-sets.md) covers
+how they are drawn, not how they are chosen).
+
+- **One picker.** A grid of every emoji of the bundled table by
+  category, with a filter over names and short codes, over the panel
+  that asked. `composer::PickEmoji`, `secondary-e` and a button in both
+  composers put the emoji at the caret; `timeline::PickReaction` (`+`)
+  sends it as a reaction, with the questions a reaction asks.
+- **Keys and the mouse alike.** The filter has the focus. The four
+  arrows move in the grid, `enter` takes the emoji and closes,
+  `shift-enter` or a click with `shift` takes it and leaves the picker
+  open in the composer, `escape` closes. The categories are buttons that
+  scroll there, and `ctrl-pagedown` and `ctrl-pageup` step through them.
+- **The most recent first.** What was picked in this window since it
+  opened stands first, and common ones fill the two rows behind it. It
+  is kept in memory only (**proposed**): what a person reacts with is
+  about them, and a file of it would need a reason.
+- **`:` completes the same emoji** by short code in the composer (D410).
+- **The filter** matches a name or a short code that holds what was
+  typed, best first by the core's `rank`. Letters scattered over a name,
+  as the palette matches them, would match hundreds.
+- **By mouse**, moving the pointer names the emoji at the bottom, and a
+  press outside closes.
+- **The table** is the `emojis` crate, already in the lockfile through
+  matrix-sdk-ui.
+- **Skin tones.** One tone is in use at a time, for every emoji that has
+  tones, in the grid, among the recent ones and behind a short code.
+  `emoji_picker::NextTone` (`alt-t`) and the hand beside the filter go
+  through the six. An emoji of two people gets it for both, and the
+  mixed ones are not offered. Those new in Emoji 17 and 18 stay plain,
+  since few system fonts have them yet. Which tone a person uses says
+  something about them, so it is kept in memory only, like the recent
+  emoji (**proposed**). A toned reaction is another key than the plain
+  one on the wire, so it counts apart, as in other clients.
+
+Reason: two lists of emoji would be two things to learn, and a newcomer
+looks for a grid behind a smiling face beside the text field.
+
+### D412. One draft per room or thread, kept sealed across restarts (accepted; the choices listed as proposed are proposed)
+
+- **One draft per context.** The draft of (account, room) or (account,
+  room, thread) is the text, its mentions and the reply target. Every
+  composer of the context shows it: what is typed in one is written to
+  the others at once, except into one that holds an edit, whose draft
+  that waits (ME-5) takes it, or an open IME composition, which takes it
+  when the composition ends. This accepts what ui-and-keyboard.md
+  proposed and [Q108](open-questions.md#settled-by-a-test-or-prototype)
+  tried.
+- **It outlives its panel and the program.** Closing the panel keeps the
+  draft; opening the room again brings it back. It is stored half a
+  second after the last change, and at once when it is emptied or the
+  window closes, so that a message that was sent does not come back as a
+  draft. A draft given to an account is written before the account ends,
+  so disconnecting a profile, moving an account to another one (D242) or
+  quitting with several profiles connected (D240) loses none.
+- **No layout has drafts of its own.** A room shows its draft in
+  whichever layout is open. This replaces D480's line that the previous
+  layout keeps the drafts its panels had; it still keeps a question
+  about sending one, and until that is answered no other panel sends it.
+- **What is stored.** The draft, never the text of an open edit: while
+  one is open, the draft that waits behind it. Not a slash command's
+  reply, an attachment or a caption.
+- **Where.** In the account's own store, as one value sealed under the
+  account's key for this purpose alone, as the thread memory is; the
+  SDK's custom values are not encrypted by it. It holds room, thread,
+  event and user IDs, inside the seal only. It goes with the account's
+  data when the account is removed. Nothing of it is sent, and the logs
+  say only that a write succeeded or not.
+- **What was typed stands.** A stored draft that arrives after typing
+  has begun is dropped. A reply target whose message is not loaded is
+  kept, and set once the message is (**proposed**). Until then the
+  composer says so and does not send, since the message would go out as
+  no reply; `escape` drops the reply target.
+- **A forwarded text goes behind it.** D252's text waits until the
+  account's stored drafts are read, as it does for the room's settings,
+  so that neither takes the other's place.
+- **It is sent once, and as what it is.** The draft and its reply target
+  stay until the message is queued. Meanwhile no panel of the room sends
+  it again, nor while another panel asks about sending it. A reply to a
+  message another account's keys decrypted asks before it is sent (D46),
+  also where a stored draft brought it back, and again once no panel
+  showed the draft.
+- **When it goes.** With its message queued, with its text deleted, with
+  the account, and at the next start where the account has left the
+  room, since no composer would show it there. A write that failed is
+  tried again after five seconds. At quit GPUI gives the last writes 200
+  ms in all, so they are best effort.
+
+Reason: a draft lost to a closed tab or a restart is lost work, and two
+drafts of one room in one window overwrite each other once stored.
 
 ### D420. The status bar says where you are, what just happened and how each account is, and every part of it can be clicked (accepted; the choices listed as proposed are proposed)
 

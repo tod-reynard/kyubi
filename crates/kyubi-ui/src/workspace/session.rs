@@ -1146,6 +1146,15 @@ impl Workspace {
         Some(manager.save_window_layouts(bytes))
     }
 
+    /// The save when the window closes: the layout, and the drafts, which
+    /// the accounts write. The workspace is gone before kyubi quits, so the
+    /// app waits for the drafts itself.
+    pub(crate) fn save_at_close(&mut self, cx: &mut Context<'_, Self>) {
+        drop(self.save_now(cx));
+        let mut drafts = Some(self.save_drafts_now(cx));
+        App::on_app_quit(cx, move |_| super::drafts::all_written(drafts.take())).detach();
+    }
+
     /// The save at quit: the layout as it is, with the names at hand and
     /// the window's geometry read once more, written before the app ends
     /// if GPUI waits long enough.
@@ -1156,10 +1165,12 @@ impl Workspace {
         self.see_window_from_app(cx);
         self.media.abandon();
         let written = self.save_now(cx);
+        let drafts = self.save_drafts_now(cx);
         async move {
             if let Some(written) = written {
                 let _done = written.await;
             }
+            super::drafts::all_written(Some(drafts)).await;
         }
     }
 

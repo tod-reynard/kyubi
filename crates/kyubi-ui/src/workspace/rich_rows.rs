@@ -167,7 +167,7 @@ const PILL: Rems = scaled(5.);
 
 /// How strongly a pill's wash shows its colour, the accent's or the
 /// mentioned person's.
-const PILL_WASH: f32 = 0.16;
+pub(super) const PILL_WASH: f32 = 0.16;
 
 /// The space inside a pill, at each end of its text: a no-break space of
 /// the text itself, so that what is beside the pill keeps its distance.

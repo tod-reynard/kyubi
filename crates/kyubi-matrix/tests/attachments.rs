@@ -393,6 +393,7 @@ async fn a_caption_is_the_body_and_a_kept_name_the_filename() {
     let event = sent.first().expect("the media event was sent");
     assert_eq!(event["body"], "Minutes");
     assert_eq!(event["filename"], "notes 2001-02-03.txt");
+    assert_eq!(event["m.mentions"], serde_json::json!({}), "nobody (D410)");
 }
 
 /// A permit for another item, another room or another account uploads

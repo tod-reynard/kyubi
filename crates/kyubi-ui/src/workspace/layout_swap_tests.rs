@@ -52,7 +52,10 @@ fn waiting(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<u6
         let of = |f: &dyn Fn(&super::row_actions::TimelineUi) -> bool| {
             ui.iter().filter(|(_, u)| f(u)).map(|(p, _)| *p).collect()
         };
-        (of(&|u| u.send_confirm.is_some()), of(&|u| u.sending))
+        (
+            of(&|u| u.send_confirm.is_some()),
+            of(&|u| !u.sends.is_empty()),
+        )
     })
 }
 
@@ -152,10 +155,11 @@ fn a_send_whose_panel_closed_says_it_did_not_go_out(cx: &mut TestAppContext) {
     assert_eq!(waiting(&workspace, cx).0, Vec::<u64>::new());
 }
 
-/// Each workspace keeps the draft written in it, when both have the same room
-/// focused as one replaces the other.
+/// A room has one draft, whichever layout shows it (D412): what is written in
+/// one is there in the next, and what is changed there is in the previous one
+/// when it comes back.
 #[gpui::test]
-fn two_drafts_of_one_room_are_both_kept(cx: &mut TestAppContext) {
+fn a_room_has_one_draft_in_every_layout(cx: &mut TestAppContext) {
     let (workspace, cx) = alone(cx);
     open(&workspace, 0, 5, cx);
     save(cx, "other");
@@ -164,11 +168,41 @@ fn two_drafts_of_one_room_are_both_kept(cx: &mut TestAppContext) {
     write(&workspace, "first", cx);
     open_named(cx, "other");
     open(&workspace, 0, 1, cx);
+    assert_eq!(draft(&workspace, cx).as_deref(), Some("first"));
     write(&workspace, "second", cx);
-    for text in ["first", "second", "first"] {
+    for _ in 0..3 {
         open_named(cx, "previous");
-        assert_eq!(draft(&workspace, cx).as_deref(), Some(text));
+        assert_eq!(draft(&workspace, cx).as_deref(), Some("second"));
     }
+}
+
+/// A draft that waits for the user's answer in the previous layout is not sent
+/// from the one shown too, where it would go out twice; once it was answered
+/// there, it is.
+#[gpui::test]
+fn a_draft_asked_about_in_the_previous_layout_is_not_sent_twice(cx: &mut TestAppContext) {
+    let rooms = Rooms::new(AcctId::new_random());
+    let (workspace, cx) = started(cx, vec![Arc::clone(&rooms)]);
+    alike(&workspace, 0, cx);
+    write(&workspace, "hello", cx);
+    send(&workspace, cx);
+    sent(&rooms, Err(SendError::ConfirmSend), cx);
+    open_named(cx, "other");
+    open(&workspace, 0, 1, cx);
+    assert_eq!(draft(&workspace, cx).as_deref(), Some("hello"));
+    send(&workspace, cx);
+    let again = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        rooms.take(|c| matches!(c, Command::SendText { .. }))
+    };
+    assert!(again(cx).is_none());
+    assert!(says(&workspace, cx).contains("previous layout already asks"));
+
+    open_named(cx, "previous");
+    workspace.update_in(cx, Workspace::send_confirm_cancel);
+    open_named(cx, "previous");
+    send(&workspace, cx);
+    assert!(again(cx).is_some());
 }
 
 fn thread_panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {

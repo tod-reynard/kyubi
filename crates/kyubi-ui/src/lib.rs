@@ -20,6 +20,8 @@ mod broadcast_rules_tests;
 pub mod capture;
 pub mod clipboard;
 #[cfg(test)]
+mod completion_property_tests;
+#[cfg(test)]
 mod composer_tests;
 #[cfg(test)]
 mod conflict_tests;
@@ -32,6 +34,7 @@ mod copied_tests;
 mod device_px;
 mod edit_source;
 mod emoji;
+mod emoji_table;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;

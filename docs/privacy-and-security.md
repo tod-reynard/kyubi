@@ -1561,6 +1561,22 @@ endpoint for URLs posted in encrypted rooms".
   2026-12-16), so that a sender shows under their name and not their
   Matrix ID. The homeserver already knows who they are, and that this
   account reads the room.
+- Opening the composer's menu of people (`@`, or `tab` on a word) asks
+  the homeserver for the room's members where the account's store does
+  not hold them all (`Room::members`, since 2026-12-22,
+  [D410](architecture.md#decision-records)), as the members view does.
+  It tells the homeserver at most that this account is about to look
+  somebody up in the room; what is typed is matched locally and never
+  sent.
+
+**Mentions.** Since 2026-12-22 a message names the people it mentions by
+user ID, in `m.mentions` and in a `matrix.to` link in `formatted_body`
+([D410](architecture.md#decision-records)); in an encrypted room both
+are encrypted with it. Every text and every attachment carries
+`m.mentions`, empty where it mentions nobody, as the specification asks
+([user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
+The account itself is never listed. The link goes to nobody: kyubi
+writes it and opens no address for it.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
@@ -1945,10 +1961,11 @@ as with lazy-loaded members, only when the user opens the view; when
 they refresh it, or have acted on members of a room whose list is open
 (D470), it asks whatever the store holds. A Manage view (row 56) asks in
 the same way when it opens, and again before a server access list is
-saved. While the view is open, a member or power-levels event the
-account's sync brings for the room makes the list be read again from the
-store alone (`Room::members_no_sync`), which sends nothing. Opening a
-member's direct room reads the account's `m.direct` data the client
+saved. The composer's menu of people asks as the member list does when
+it opens (D410). While the view is open, a member or power-levels event
+the account's sync brings for the room makes the list be read again from
+the store alone (`Room::members_no_sync`), which sends nothing. Opening
+a member's direct room reads the account's `m.direct` data the client
 holds and sends nothing; it creates no room. Reporting a member from it
 is row 43's user report.
 
@@ -3301,7 +3318,7 @@ is proposed:*
   24-byte nonce, then the ciphertext with its tag.
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
-  `kyubi session.enc v1`, `kyubi thread memory v1`,
+  `kyubi session.enc v1`, `kyubi thread memory v1`, `kyubi drafts v1`,
   `kyubi rooms.enc v1`), so a sealed file put in another one's place
   does not open.
 - **Writing.** The file is written to a temporary name beside the
@@ -3313,6 +3330,17 @@ is proposed:*
   values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
   value that does not open is read as an empty memory, and the next
   write replaces it.
+- **The drafts** (2026-12-22, [D412](architecture.md#decision-records),
+  `kyubi_matrix::account::drafts`): the unsent text of each room's and
+  thread's composer, with the user and room IDs it mentions and the
+  event ID it answers, is one sealed value of the same kind beside the
+  thread memory. It is written half a second after typing rests, and at
+  once when a draft is emptied or the window closes. Anyone who can open
+  the account's store reads messages in it already; what is new is that
+  text the user never sent is kept, until it is sent or deleted, or
+  until the next start once the account has left the room. A value that
+  does not open is read as no drafts, and the next write replaces it. It
+  goes with the store when the account is removed.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

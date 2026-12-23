@@ -1146,6 +1146,15 @@ impl Keys {
             .insert((room, event.to_owned()), key)
             .filter(|earlier| *earlier != key)
     }
+
+    /// The event whose row in `room`'s live timeline `key` is, or was last
+    /// when that timeline was open.
+    pub(crate) fn event_of(&self, room: RoomKey, key: RowKey) -> Option<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let mut live = inner.live.iter();
+        live.find(|((of, _), row)| *of == room && **row == key)
+            .map(|((_, event), _)| event.clone())
+    }
 }
 
 /// The avatar of the one other person in a direct room, by how many people

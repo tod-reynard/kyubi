@@ -5215,6 +5215,7 @@ version = "0.0.0"
 dependencies = [
  "accesskit",
  "anyhow",
+ "emojis",
  "eyeball-im",
  "gpui",
  "gpui-base",

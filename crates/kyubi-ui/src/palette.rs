@@ -26,7 +26,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::a11y::Pressable as _;
-use crate::accounts::{self, Text};
+use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
@@ -115,9 +115,6 @@ impl Entry {
 pub enum Listing {
     /// The actions.
     Actions,
-    /// The common reactions, each the `timeline::React` that sends it
-    /// (`timeline::PickReaction`).
-    Reactions,
     /// The places to go to (`switcher::Open`).
     Places,
     /// The rooms to forward a message to (`timeline::Forward`, D252).
@@ -134,7 +131,6 @@ impl Listing {
     fn placeholder(self) -> &'static str {
         match self {
             Self::Actions => "What do you want to do?",
-            Self::Reactions => "Pick a reaction",
             Self::Places => "Go to a room, a space or a view",
             Self::Forward => "Forward to which room?",
         }
@@ -144,7 +140,6 @@ impl Listing {
     fn label(self) -> &'static str {
         match self {
             Self::Actions => "Filter actions",
-            Self::Reactions => "Filter reactions",
             Self::Places => "Filter places",
             Self::Forward => "Filter rooms",
         }
@@ -153,7 +148,7 @@ impl Listing {
     /// The dialog's accessible label.
     fn title(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Command palette",
+            Self::Actions => "Command palette",
             Self::Places => "Quick switcher",
             Self::Forward => "Forward a message",
         }
@@ -162,7 +157,7 @@ impl Listing {
     /// Its list's accessible label.
     fn list(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Actions",
+            Self::Actions => "Actions",
             Self::Places => "Places",
             Self::Forward => "Rooms",
         }
@@ -171,75 +166,10 @@ impl Listing {
     /// The key context, by which the switcher has keys of its own.
     fn key_context(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Palette mode=commands",
+            Self::Actions => "Palette mode=commands",
             Self::Places | Self::Forward => "Palette mode=switcher",
         }
     }
-}
-
-/// The reactions the picker lists, the most used first, each with the words
-/// that find it. A reaction sends the characters as they stand here, so one
-/// with a variation selector has it.
-const REACTIONS: &[(&str, &str)] = &[
-    ("\u{1f44d}", "thumbs up, yes, agree"),
-    ("\u{2764}\u{fe0f}", "heart, love"),
-    ("\u{1f602}", "tears of joy, laugh"),
-    ("\u{1f389}", "party popper, congratulations"),
-    ("\u{1f44e}", "thumbs down, no, disagree"),
-    ("\u{1f440}", "eyes, looking"),
-    ("\u{2705}", "check mark, done"),
-    ("\u{1f64f}", "folded hands, thanks, please"),
-    ("\u{1f525}", "fire"),
-    ("\u{1f680}", "rocket, ship"),
-    ("\u{1f60a}", "smile, happy"),
-    ("\u{1f604}", "grin"),
-    ("\u{1f609}", "wink"),
-    ("\u{1f60d}", "heart eyes"),
-    ("\u{1f914}", "thinking, hmm"),
-    ("\u{1f615}", "confused"),
-    ("\u{1f62e}", "surprised, wow"),
-    ("\u{1f622}", "crying, sad"),
-    ("\u{1f62d}", "sobbing"),
-    ("\u{1f621}", "angry"),
-    ("\u{1f605}", "nervous laugh, sweat"),
-    ("\u{1f643}", "upside-down face"),
-    ("\u{1f644}", "rolling eyes"),
-    ("\u{1f937}", "shrug"),
-    ("\u{1f926}", "facepalm"),
-    ("\u{1f44f}", "clapping hands, applause"),
-    ("\u{1f64c}", "raised hands, hooray"),
-    ("\u{1f44b}", "waving hand, hello, goodbye"),
-    ("\u{1f44c}", "ok hand"),
-    ("\u{1f91d}", "handshake, deal"),
-    ("\u{1f4aa}", "flexed arm, strong"),
-    ("\u{1f4af}", "hundred"),
-    ("\u{2b50}", "star"),
-    ("\u{2728}", "sparkles"),
-    ("\u{1f4a1}", "light bulb, idea"),
-    ("\u{2753}", "question mark"),
-    ("\u{2757}", "exclamation mark"),
-    ("\u{274c}", "cross mark, wrong"),
-    ("\u{26a0}\u{fe0f}", "warning"),
-    ("\u{23f3}", "hourglass, waiting"),
-    ("\u{2795}", "plus one"),
-    ("\u{2615}", "coffee"),
-    ("\u{1f37b}", "beer, cheers"),
-    ("\u{1f98a}", "fox"),
-];
-
-/// The picker's entries.
-fn reactions() -> Vec<Entry> {
-    REACTIONS
-        .iter()
-        .enumerate()
-        .map(|(j, (key, words))| {
-            let action = accounts::React {
-                key: (*key).to_owned(),
-            };
-            let title = Text::from(format!("{key}  {words}"));
-            Entry::new(Box::new(action), Some(j), title, "", "")
-        })
-        .collect()
 }
 
 /// What the workspace hands the palette when it opens it: how to draw, what
@@ -438,7 +368,6 @@ impl Palette {
         });
         let entries = match listing {
             Listing::Actions => commands(&offer, window, cx),
-            Listing::Reactions => reactions(),
             Listing::Places | Listing::Forward => Vec::new(),
         };
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
@@ -505,7 +434,7 @@ impl Palette {
             .iter()
             .filter_map(|i| match self.listing {
                 Listing::Places | Listing::Forward => self.places.get(*i).map(place_id),
-                _ => self.entries.get(*i).map(Entry::accessibility_id),
+                Listing::Actions => self.entries.get(*i).map(Entry::accessibility_id),
             })
             .collect()
     }
@@ -517,7 +446,7 @@ impl Palette {
             .iter()
             .filter_map(|i| match self.listing {
                 Listing::Places | Listing::Forward => self.places.title(*i),
-                _ => self.entries.get(*i).map(|e| &e.title),
+                Listing::Actions => self.entries.get(*i).map(|e| &e.title),
             })
             .map(|title| title.label.clone())
             .collect()
@@ -617,7 +546,7 @@ impl Palette {
             return self.close(window, cx);
         };
         if let Some(workspace) = self.workspace.upgrade() {
-            workspace.update(cx, |w, cx| w.close_palette_to_run(window, cx));
+            workspace.update(cx, |w, cx| w.close_palette(window, cx));
         }
         window.dispatch_action(action, cx);
     }

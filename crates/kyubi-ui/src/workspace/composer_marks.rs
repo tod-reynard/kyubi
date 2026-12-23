@@ -14,13 +14,14 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{
-    Context, Entity, EntityId, FontStyle, FontWeight, HighlightStyle, SharedString,
-    StrikethroughStyle, UnderlineStyle, Window, px,
+    Context, Entity, EntityId, FontStyle, FontWeight, HighlightStyle, StrikethroughStyle,
+    UnderlineStyle, Window, px,
 };
 use gpui_base::input::{TextDecoration, TextareaState};
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::markdown::{self, Mark};
+use kyubi_matrix::markdown::{self, Mark, Named};
 
 use super::{PanelKind, Workspace, slash};
 use crate::theme::Tokens;
@@ -61,7 +62,7 @@ const MARKS: [Mark; 11] = [
 #[derive(PartialEq)]
 struct Drawn {
     /// The draft.
-    text: SharedString,
+    text: DraftText,
     /// Whether it is an edit of a message.
     editing: bool,
     /// The theme's styles of [`MARKS`], or `None` when nothing is coloured.
@@ -103,21 +104,30 @@ fn mark_style(mark: Mark, t: &Tokens) -> HighlightStyle {
 /// The marks of `draft` as it stands in the composer: none for a slash
 /// command, and an escaped message's one byte further on, past the `/` that
 /// is not sent. An edit has no slash command.
-fn draft_marks(draft: &str, editing: bool) -> Vec<(Range<usize>, Mark)> {
-    if draft.len() > MAX_COLOURED {
+fn draft_marks(draft: &DraftText, editing: bool) -> Vec<(Range<usize>, Mark)> {
+    if draft.text.len() > MAX_COLOURED {
         return Vec::new();
     }
     // An edit is sent as it stands, a `/` at its start too.
     let split = if editing {
-        Ok(draft.to_owned())
+        Ok(draft.clone())
     } else {
         slash::split(draft)
     };
     let Ok(message) = split else {
         return Vec::new();
     };
-    let skipped = draft.len().saturating_sub(message.len());
-    markdown::marks(&message)
+    let skipped = draft.text.len().saturating_sub(message.text.len());
+    // A mention is read as one word, whatever its name holds.
+    let named: Vec<Named> = message
+        .mentions
+        .iter()
+        .map(|mention| Named {
+            range: mention.range.clone(),
+            href: None,
+        })
+        .collect();
+    markdown::marks_with(&message.text, &named)
         .into_iter()
         .map(|(range, mark)| (range.start + skipped..range.end + skipped, mark))
         .collect()
@@ -154,7 +164,7 @@ impl Workspace {
             .retain(|id, _| composers.iter().any(|(c, ..)| c.entity_id() == *id));
         for (composer, account, room, target, editing) in composers {
             let now = Drawn {
-                text: composer.read(cx).value(),
+                text: self.draft_in(&composer, account, cx),
                 editing,
                 styles: self
                     .features

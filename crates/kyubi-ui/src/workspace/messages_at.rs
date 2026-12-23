@@ -10,6 +10,7 @@ use eyeball_im::Vector;
 use gpui::{Context, Entity};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
@@ -29,6 +30,14 @@ pub(super) struct MessagesAt {
 }
 
 impl MessagesAt {
+    /// The room or thread whose draft its composer shows.
+    pub(super) const fn place(self) -> DraftPlace {
+        DraftPlace {
+            room: self.room,
+            thread: self.thread,
+        }
+    }
+
     /// The panel's view in accessibility IDs.
     pub(super) fn view(self) -> &'static str {
         match self.thread {
@@ -106,15 +115,9 @@ impl Workspace {
         }
     }
 
-    /// Whether a message from the composer of `at` waits for the actor's
-    /// answer, its draft still in the composer.
+    /// Whether the draft of `at`, sent from any panel, waits for the actor's
+    /// answer.
     pub(super) fn sending_at(&self, at: MessagesAt) -> bool {
-        match at.thread {
-            None => self
-                .timeline_ui
-                .get(&at.panel.raw())
-                .is_some_and(|u| u.sending),
-            Some(_) => self.threads.sending(at.panel.raw()),
-        }
+        self.drafts.sending(at.account, at.place())
     }
 }

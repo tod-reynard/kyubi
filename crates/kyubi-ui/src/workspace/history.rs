@@ -114,6 +114,7 @@ impl Workspace {
                 && self.panel_kind(self.layout.focused_panel())
                     == PanelKind::View(ViewKind::Notifications))
             || self.edits.is_asking(panel)
+            || self.emoji_picker.is_some()
     }
 
     /// An element without size that has the mouse's side buttons go back and

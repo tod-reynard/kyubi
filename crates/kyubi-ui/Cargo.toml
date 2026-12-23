@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 accesskit.workspace = true
 anyhow.workspace = true
+emojis.workspace = true
 eyeball-im.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true

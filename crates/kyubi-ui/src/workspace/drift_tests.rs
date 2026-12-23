@@ -235,6 +235,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["create_join::NextPage", "create_join::PrevPage"],
     ),
     (
+        "emoji_picker::ShowCategory",
+        "a click on a category of the emoji picker",
+        &["emoji_picker::NextCategory", "emoji_picker::PrevCategory"],
+    ),
+    (
         "add_account::UseConnection",
         "a click on one of the form's connections",
         &["add_account::NextConnection"],

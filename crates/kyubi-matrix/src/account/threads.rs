@@ -57,6 +57,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
+use super::mentions::DraftText;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
@@ -318,7 +319,7 @@ impl ThreadCommand {
     }
 
     /// The text of a command that sends one.
-    pub fn text(&self) -> Option<&str> {
+    pub fn text(&self) -> Option<&DraftText> {
         match self {
             Self::Send { body, .. } => Some(body),
             _ => None,
@@ -388,8 +389,8 @@ pub enum ThreadCommand {
         room: RoomKey,
         /// The thread.
         thread: ThreadKey,
-        /// The text.
-        body: String,
+        /// The text, and whom it mentions.
+        body: DraftText,
         /// Whether the user confirmed replying to a root the key pool
         /// decrypted (D46).
         confirmed: bool,

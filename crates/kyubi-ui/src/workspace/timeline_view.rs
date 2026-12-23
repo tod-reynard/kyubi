@@ -380,6 +380,7 @@ impl Workspace {
                                     .children(self.render_paste_ask("timeline", panel)),
                             )
                             .child(self.render_typing(p, account, room))
+                            .children(self.render_emoji_picker(p))
                             .children(if self.reads_only(panel) {
                                 Some(self.render_read_only("timeline", p, account))
                             } else {
@@ -780,7 +781,7 @@ impl Workspace {
     pub(super) fn hinted_input(
         &self,
         model: &AccountModel,
-        (room, id): (RoomKey, String),
+        (account, room, id): (usize, RoomKey, String),
         state: &gpui::Entity<TextareaState>,
         cx: &App,
     ) -> Div {
@@ -789,7 +790,7 @@ impl Workspace {
         let hint = format!("{id}-hint");
         div()
             .relative()
-            .child(Textarea::new(state))
+            .child(self.mention_pills(Textarea::new(state), account, room, state, cx))
             .child(a11y::field_target(id, focus))
             .when(empty, |d| {
                 d.child(
@@ -1023,7 +1024,8 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
-            });
+            })
+            .or_else(|| self.render_waiting_reply(p));
         // A composer's button is named by its key in the composer, or else in
         // the panel around it.
         let places: Vec<FocusHandle> = self
@@ -1102,15 +1104,22 @@ impl Workspace {
                             .child(
                                 self.hinted_input(
                                     model,
-                                    (room, format!("kyubi.panel.timeline.{p}.composer")),
+                                    (account, room, format!("kyubi.panel.timeline.{p}.composer")),
                                     state,
                                     cx,
                                 )
+                                .children(self.render_completion(p, "timeline"))
                                 .debug_selector(|| format!("composer-input-{p}"))
                                 .flex_1()
                                 .min_w_0()
                                 .text_size(scaled(13.5)),
                             )
+                            .child(button(
+                                "emoji",
+                                Icon::React,
+                                "Insert an emoji",
+                                vec![Box::new(composer::PickEmoji)],
+                            ))
                             .child(button(
                                 "attach",
                                 Icon::Attach,
@@ -1129,6 +1138,31 @@ impl Workspace {
                     ),
             )
             .into_any_element()
+    }
+
+    /// What the composer of panel `p` says while its draft answers a message
+    /// that is not loaded (D412).
+    fn render_waiting_reply(&self, p: u64) -> Option<Stateful<Div>> {
+        let panel = self.layout.panels().into_iter().find(|id| id.raw() == p)?;
+        if !self.drafts.reply_waits(self.messages_at(panel)?) {
+            return None;
+        }
+        let t = &self.tokens;
+        let text = "Replying to a message that is not loaded yet";
+        Some(
+            div()
+                .id(SharedString::from(format!("reply-{p}")))
+                .role(Role::Status)
+                .aria_label(text)
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
+                .debug_selector(|| format!("composer-{p}-reply-waits"))
+                .pl(scaled(8.))
+                .border_l_2()
+                .border_color(t.link)
+                .text_size(scaled(12.))
+                .text_color(t.text_muted)
+                .child(text),
+        )
     }
 
     /// The place among the rows the panel draws of each row of
