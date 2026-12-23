@@ -245,7 +245,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -34131,10 +34131,10 @@ database that is not encrypted.
 of its key ([D861](architecture.md#decision-records)). Which key an
 element shows, and when badges are on screen at all, are choices over
 plain data, so under D15 the core makes them: `kyubi-core::keys`, in its
-`badges` module, specified on 2026-12-23 by the verus-specifier, not
-proved.
+`badges` module, specified on 2026-12-23 by the verus-specifier, audited
+and proved the same day.
 
-*Sketch (as specified):*
+*Sketch (as frozen, and proved):*
 
 ```rust
 pub struct HeldModifiers { control: bool, alt: bool, shift: bool, platform: bool, function: bool }
@@ -34169,11 +34169,24 @@ a key. `Chord` is the keymap checker's (KT-20). What the shell is to do:
   dropped could end the wait of a later press too early, and nothing
   tells the core which one ran out.
 - **`KeyPressed` is a key of this window.** `cx.intercept_keystrokes`
-  hears those of every window. GPUI also gives it a keystroke named
-  `control`, `alt` or `platform` when a modifier that was pressed alone
-  is let go, just before the modifiers change (`dispatch_key_event`,
-  `window.rs`). That needs no care: the state is `Spent` and then
-  `Idle`.
+  hears those of every window.
+- **The keystroke GPUI makes up is no `KeyPressed`.** When a modifier
+  that was pressed alone is let go, GPUI hands the interceptors a
+  keystroke named after it, such as `control` or `alt`, before the
+  listeners hear that the modifiers changed (`dispatch_key_event`,
+  `window.rs`). If a keymap binds that keystroke, the listeners do not
+  hear of the change at all, and a state of `Spent` would outlast the
+  modifier. So for this keystroke the shell passes `Modifiers` with what
+  the window says is held then, and not `KeyPressed`.
+- **A turn of the mouse wheel** is passed as `MousePressed`: a modifier
+  held to scroll faster or to zoom is used, and brings no badges.
+- **A window that becomes active** passes `Modifiers` with what is held
+  and then `KeyPressed`. A modifier held at that moment was meant for
+  another window, so it counts as used, and `alt-tab` to kyubi shows
+  none. This holds as far as the window knows of the modifier by then.
+  On Wayland GPUI 0.3.0 says that the window is active before it passes
+  on the modifiers held (`wayland/client.rs`, `Enter` and `Modifiers`),
+  so there one that is still held starts the delay.
 - **`on` and `at_once`** are the settings as they are at the event.
   Badges on screen when the setting is turned off go at the next event,
   so the shell takes a step or draws none if they are to go sooner.
@@ -34248,9 +34261,9 @@ timer) fail both contracts.
   became active and that the window has not heard of.
 - **A modifier held while the window becomes active** starts the delay
   if the window hears of it, as it does on Windows (`events.rs` of
-  `gpui_platform_windows` 0.3.0 reports the modifiers on activation). So
-  with a delay of zero, `alt-tab` *to* kyubi shows badges until `alt` is
-  let go.
+  `gpui_platform_windows` 0.3.0 reports the modifiers on activation).
+  The core has no event for a window that becomes active; the
+  `KeyPressed` the caller passes then ends what this started.
 - **A window that went inactive, or a setting turned off, forgets a
   press.** A further modifier afterwards starts anew, though the first
   was never let go.

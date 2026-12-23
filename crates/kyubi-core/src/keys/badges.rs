@@ -238,6 +238,67 @@ pub struct BadgeStep {
     pub start_delay: bool,
 }
 
+/// KB-1. Whether one of the modifiers that bring badges is held.
+fn leads(held: HeldModifiers) -> (leads: bool)
+    ensures
+        leads == spec_leads(held),
+{
+    held.control || held.alt || held.platform
+}
+
+/// KB-5. The digit that shift and a US layout type this key's character from.
+fn shifted_digit(key: ChordKey) -> (digit: Option<char>)
+    ensures
+        digit == spec_shifted_digit(key),
+{
+    match key {
+        ChordKey::Char('!') => Some('1'),
+        ChordKey::Char('@') => Some('2'),
+        ChordKey::Char('#') => Some('3'),
+        ChordKey::Char('$') => Some('4'),
+        ChordKey::Char('%') => Some('5'),
+        ChordKey::Char('^') => Some('6'),
+        ChordKey::Char('&') => Some('7'),
+        ChordKey::Char('*') => Some('8'),
+        ChordKey::Char('(') => Some('9'),
+        _ => None,
+    }
+}
+
+/// KB-2. Whether a chord is typed with exactly these modifiers.
+fn typed_with(chord: Chord, held: HeldModifiers) -> (with: bool)
+    ensures
+        with == spec_with(chord, held),
+{
+    let shift = chord.shift || shifted_digit(chord.key).is_some();
+    held.control == chord.control && held.alt == chord.alt && held.shift == shift && held.platform
+        == chord.platform && held.function == chord.function
+}
+
+/// KB-4. The last of the chords that are typed with exactly these modifiers.
+fn last_with(bindings: &[Chord], held: HeldModifiers) -> (last: Option<usize>)
+    ensures
+        match last {
+            Some(at) => spec_last_with(bindings@, held, at as int),
+            None => spec_none_with(bindings@, held),
+        },
+{
+    let mut at = bindings.len();
+    while at > 0
+        invariant
+            at <= bindings@.len(),
+            forall|later: int|
+                at <= later < bindings@.len() ==> !spec_with(#[trigger] bindings@[later], held),
+        decreases at,
+    {
+        at -= 1;
+        if typed_with(bindings[at], held) {
+            return Some(at);
+        }
+    }
+    None
+}
+
 /// Decides which badge an element shows while the modifiers `held` are held.
 ///
 /// `acts` says whether the element acts where the focus is. `bindings` are
@@ -292,7 +353,23 @@ pub fn key_badge(held: HeldModifiers, acts: bool, bindings: &[Chord]) -> (badge:
                 }
             },
 {
-    None
+    if !acts || !leads(held) {
+        return None;
+    }
+    let (binding, bright) = match last_with(bindings, held) {
+        Some(at) => (at, true),
+        None if held.shift => return None,
+        None => (last_with(bindings, HeldModifiers { shift: true, ..held })?, false),
+    };
+    Some(KeyBadge { binding, bright, digit: shifted_digit(bindings[binding].key) })
+}
+
+/// KB-6. Whether the wait starts with this step.
+fn starts_waiting(before: BadgeState, after: BadgeState) -> (starts: bool)
+    ensures
+        starts <==> after is Waiting && !(before is Waiting),
+{
+    !matches!(before, BadgeState::Waiting) && matches!(after, BadgeState::Waiting)
 }
 
 /// Takes one step of a window's key badges: from the state and what the
@@ -335,7 +412,27 @@ pub fn badge_step(state: BadgeState, event: BadgeEvent, on: bool, at_once: bool)
             BadgeEvent::WindowInactive => false,
         },
 {
-    BadgeStep { state: BadgeState::Idle, start_delay: false }
+    let next = if on {
+        match event {
+            BadgeEvent::Modifiers(held) if leads(held) => match state {
+                BadgeState::Idle if at_once => BadgeState::Shown,
+                BadgeState::Idle => BadgeState::Waiting,
+                same => same,
+            },
+            BadgeEvent::Modifiers(_) | BadgeEvent::WindowInactive => BadgeState::Idle,
+            BadgeEvent::KeyPressed | BadgeEvent::MousePressed => match state {
+                BadgeState::Idle => BadgeState::Idle,
+                _ => BadgeState::Spent,
+            },
+            BadgeEvent::DelayOver => match state {
+                BadgeState::Waiting => BadgeState::Shown,
+                same => same,
+            },
+        }
+    } else {
+        BadgeState::Idle
+    };
+    BadgeStep { state: next, start_delay: starts_waiting(state, next) }
 }
 
 /// These modifiers, in the order control, alt, shift, platform, and not the

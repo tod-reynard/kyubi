@@ -58613,3 +58613,101 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the bodies are written no badge is shown and no timer
   starts.
+
+### 2026-12-23, Key badges, verified
+
+- **Component and properties**:
+  [154. Key badges](verification.md#154-key-badges), KB-1 to KB-9, in
+  `kyubi-core::keys`'s `badges`, against the spec frozen in `19dab283`.
+  Proved: all nine, that is the whole contracts of `key_badge` and
+  `badge_step`, whose bodies were stubs. The eight lemmas verified
+  before and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Key badges, not verified"](#2026-12-23-key-badges-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8; the agent definition
+    names Opus 5.5 at `high`. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `keys/badges.rs` has 514 lines without blank and comment
+  lines (`grep`), 87 more than the frozen spec: 89 lines in place of the
+  stubs' 2, of which 18 are the contracts of five private helpers and
+  the invariant of the one loop.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof went through at the first run, and no run of Verus failed.
+  - The standalone binary on a copy of `keys/chords.rs` and
+    `keys/badges.rs`: 22 verified, 0 errors, 2 s, of which 0.3 s in the
+    solver, with 0.7 million rlimit units.
+  - The module in the crate
+    (`cargo verus focus -p kyubi-core -- --verify-module keys::badges`):
+    22 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,148 verified, 0 errors, twice, the second time in 8 min on the
+    text as committed. The tree held the shell session's uncommitted
+    work too, none of it in `kyubi-core`.
+  - `cargo clippy --locked -p kyubi-core --all-targets` with warnings
+    denied failed once, after the first gate: `if_not_else`, on
+    `if !on { .. } else { .. }` in `badge_step`. The branches were
+    swapped, it passed, and the gate ran again.
+  - `verusfmt` 0.7.4 on the module; `scripts/verus-api-check.py`: 0
+    findings in 733 files.
+
+  There was no hint to trim: beside the helpers' contracts there is only
+  the loop's invariant.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "Key badges, component 154" stays open for it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `?` on an `Option` inside a match
+  arm, a guard after `None`, and `matches!` after `&&` as the whole body
+  of a function verify, and verusfmt leaves that `matches!` alone.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: an independent audit (D89) read the frozen text
+  before the proof and found nothing wrong in it; the prover had its
+  outcome from the session that started both, not the report. Its one
+  finding is about the caller: a modifier's release that the window
+  never hears. When a modifier pressed alone is let go GPUI makes up a
+  keystroke, and where a keymap binds that one the listeners do not hear
+  that the modifiers changed (confirmed by the prover in
+  `dispatch_key_event`, gpui 0.3.0). Passed as `KeyPressed`, it would
+  leave the state at `Spent` with nothing held. It is answered in
+  `kyubi-ui`: for this keystroke the shell passes the window's present
+  modifiers instead of `KeyPressed`. Section 154's bullets on the caller
+  now say so, and say what a turn of the wheel and a window that becomes
+  active pass. The prover changed no specification function, `requires`,
+  `ensures` or public signature, and found no statement false or
+  unprovable. Not on the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws (section 154,
+  *Not proved*). One case the prover read in GPUI's source and did not
+  try: on Wayland a window hears that it is active before it hears which
+  modifiers are held, so the `KeyPressed` the shell passes then finds
+  the state at `Idle`, and a modifier that is still held starts the
+  delay.
+
+- **Notes**: at this commit nothing calls the two functions yet; the
+  shell's change follows.
