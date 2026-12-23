@@ -4328,3 +4328,22 @@ Backfilled on 2026-12-19 (issue 2).
   show the timer, so the cause rests on the code and on a measurement of
   such timers on the same kind of machine.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the endpoint's test of keys left waiting, slip
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, run by another feature's
+  session on a merge of the waiting landings.
+- **Change under test**: the fix of [B346](bug-ledger.md).
+- **What failed**: the last assert, "left [], right [Ok(Made)]", three
+  times of three.
+- **Cause**: the test leaves `f8` waiting and expected GPUI's one second
+  to end the wait. The list of pending keys, which never opened under
+  the test's clock before the fix, opens now and holds the sequence, as
+  it always did in the app. Only `kyubi-ui`'s tests had been run before
+  the landing was asked for.
+- **Bug**: none; the test now ends the wait with a key that is not part
+  of the sequence.
+- **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
+  before the landing is asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
