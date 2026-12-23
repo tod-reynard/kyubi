@@ -865,9 +865,8 @@ impl Preview {
             preview@.summary is Waiting,
             preview@.messages is Waiting,
     {
-        let _ = number;
         Preview {
-            number: 0,
+            number,
             under_way: None,
             summary: SummaryNow::Waiting,
             messages: MessagesNow::Waiting,
@@ -943,8 +942,45 @@ impl Preview {
                 &&& final(self)@.messages == old(self)@.messages
             },
     {
-        let _ = (act, joined, self.under_way);
-        None
+        proof {
+            use_type_invariant(&*self);
+        }
+        if joined || self.under_way.is_some() {
+            return None;
+        }
+        let load = match act {
+            Act::Open => !matches!(self.summary, SummaryNow::Open | SummaryNow::Closed),
+            Act::Reload => true,
+            Act::Older => false,
+        };
+        if load {
+            *self = Preview {
+                number: self.number,
+                under_way: Some(Request::Summary),
+                summary: SummaryNow::Waiting,
+                messages: match self.messages {
+                    MessagesNow::Held { .. } => self.messages,
+                    _ => MessagesNow::Waiting,
+                },
+                rows_before: 0,
+                asked: 0,
+            };
+            return Some(self.permit(Request::Summary));
+        }
+        match self.messages {
+            MessagesNow::Held { rows, .. } if matches!(act, Act::Older) && self.older_left() => {
+                *self = Preview {
+                    number: self.number,
+                    under_way: Some(Request::Older),
+                    summary: self.summary,
+                    messages: self.messages,
+                    rows_before: rows,
+                    asked: 1,
+                };
+                Some(self.permit(Request::Older))
+            },
+            _ => None,
+        }
     }
 
     /// Takes in what became of the request under way, and decides which one
@@ -1081,8 +1117,107 @@ impl Preview {
             old(self)@.under_way == Some(Request::Older) && (answer is Refused || answer is Failed)
                 ==> final(self)@.messages == old(self)@.messages,
     {
-        let _ = (answer, joined, self.under_way);
-        None
+        proof {
+            use_type_invariant(&*self);
+        }
+        let (summary, messages) = self.taken_in(answer, joined)?;
+        let next = match answer {
+            _ if joined => None,
+            Answer::Summary { open: true } => Some(Request::Newest),
+            Answer::Page { rows, .. } if more_to_ask(summary, messages) && rows.saturating_sub(
+                self.rows_before,
+            ) < ENOUGH_FOUND && self.asked < MOST_REQUESTS => Some(Request::Older),
+            _ => None,
+        };
+        *self = Preview {
+            number: self.number,
+            under_way: next,
+            summary,
+            messages,
+            rows_before: self.rows_before,
+            asked: if next.is_some() {
+                self.asked + 1
+            } else {
+                self.asked
+            },
+        };
+        Some(self.permit(next?))
+    }
+
+    /// RV-1, RV-12, RV-13. What the summary and the messages are once an
+    /// answer was taken in, or `None` for one that does not fit the request
+    /// under way.
+    fn taken_in(&self, answer: Answer, joined: bool) -> (now: Option<(SummaryNow, MessagesNow)>)
+        ensures
+            now is Some <==> spec_fits(self@.under_way, answer),
+            now matches Some(both) ==> spec_taken_in(self@, answer, joined) == (PreviewModel {
+                under_way: None,
+                summary: both.0,
+                messages: both.1,
+                ..self@
+            }),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let held = matches!(self.messages, MessagesNow::Held { .. });
+        let summary = self.summary;
+        match (self.under_way?, answer) {
+            (Request::Summary, Answer::Summary { open: true }) => {
+                // The account is in the room by now, so none is asked for.
+                let messages = if joined && !held {
+                    MessagesNow::Failed
+                } else {
+                    self.messages
+                };
+                Some((SummaryNow::Open, messages))
+            },
+            (Request::Summary, Answer::Summary { open: false }) => {
+                Some((SummaryNow::Closed, MessagesNow::Waiting))
+            },
+            (Request::Summary, Answer::Refused) => Some((SummaryNow::Refused, self.messages)),
+            (Request::Summary, Answer::Failed) => Some((SummaryNow::Failed, self.messages)),
+            (Request::Newest, Answer::Page { events, rows, more }) => {
+                Some((summary, held_now(0, events, rows, more)))
+            },
+            (Request::Newest, Answer::Refused) => Some((summary, MessagesNow::NotGiven)),
+            (Request::Newest, Answer::Failed) if !held => Some((summary, MessagesNow::Failed)),
+            (Request::Older, Answer::Page { events, rows, more }) => {
+                let before = match self.messages {
+                    MessagesNow::Held { events, .. } => events,
+                    _ => 0,
+                };
+                Some((summary, held_now(before, events, rows, more)))
+            },
+            (Request::Newest, Answer::Failed) | (
+                Request::Older,
+                Answer::Refused | Answer::Failed,
+            ) => Some((summary, self.messages)),
+            (Request::Summary, Answer::Page { .. }) | (
+                Request::Newest | Request::Older,
+                Answer::Summary { .. },
+            ) => None,
+        }
+    }
+
+    /// RV-1 to RV-5. The permit for the request under way. Only
+    /// [`Preview::act`] and [`Preview::answered`] call it, once each time
+    /// they put a request under way.
+    fn permit(&self, request: Request) -> (issued: PreviewPermit)
+        requires
+            self@.under_way == Some(request),
+        ensures
+            spec_request(self@) == Some(issued@),
+            issued.issued_under() == self@,
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let limit = match request {
+            Request::Summary => 0,
+            Request::Newest | Request::Older => page_limit(self.page_room()),
+        };
+        PreviewPermit { preview: self.number, request, limit, _issued: Ghost(self@) }
     }
 
     /// How many events of the page under way the shell keeps, the newest
@@ -1101,8 +1236,14 @@ impl Preview {
                 && self@.messages->events + room == 2_000,
             self@.under_way is None || self@.under_way == Some(Request::Summary) ==> room == 0,
     {
-        let _ = (self.under_way, self.messages);
-        1
+        proof {
+            use_type_invariant(self);
+        }
+        match (self.under_way, self.messages) {
+            (Some(Request::Newest), _) => MOST_EVENTS,
+            (Some(Request::Older), MessagesNow::Held { events, .. }) => MOST_EVENTS - events,
+            _ => 0,
+        }
     }
 
     /// The request under way, if any: what the panel marks as being loaded.
@@ -1113,8 +1254,10 @@ impl Preview {
             request == self@.under_way,
             request matches Some(asked) ==> !(asked is Summary) ==> self@.summary is Open,
     {
-        let _ = (self.number, self.rows_before, self.asked);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        self.under_way
     }
 
     /// Decides whether older messages could be asked for: whether the panel
@@ -1134,8 +1277,7 @@ impl Preview {
                 &&& self@.messages->events < 2_000
             },
     {
-        let _ = (self.summary, self.messages);
-        false
+        more_to_ask(self.summary, self.messages)
     }
 
     /// Decides what the panel says, or that it shows the messages. `joined`
@@ -1172,8 +1314,78 @@ impl Preview {
             // or before the user's first act.
             says is Loading ==> self@.under_way is Some || self@ == spec_new(self@.number),
     {
-        let _ = (joined, self.summary);
-        Says::Loading
+        proof {
+            use_type_invariant(self);
+        }
+        if joined {
+            return Says::Joined;
+        }
+        match (self.messages, self.summary) {
+            (MessagesNow::Held { rows, more, .. }, _) => if rows > 0 {
+                Says::Shown
+            } else if more {
+                Says::NoneYet
+            } else {
+                Says::Empty
+            },
+            (_, SummaryNow::Waiting) | (MessagesNow::Waiting, SummaryNow::Open) => Says::Loading,
+            (_, SummaryNow::Refused) => Says::NoSuchRoom,
+            (_, SummaryNow::Failed) => Says::SummaryFailed,
+            (_, SummaryNow::Closed) => Says::MembersOnly,
+            (MessagesNow::NotGiven, SummaryNow::Open) => Says::NotGiven,
+            (MessagesNow::Failed, SummaryNow::Open) => Says::MessagesFailed,
+        }
+    }
+}
+
+/// RV-3, RV-6. Whether older messages could be asked for while this is what
+/// became of the summary and of the messages.
+fn more_to_ask(summary: SummaryNow, messages: MessagesNow) -> (left: bool)
+    ensures
+        left <==> {
+            &&& summary is Open
+            &&& messages is Held
+            &&& messages->more
+            &&& messages->events < MOST_EVENTS
+        },
+{
+    match (summary, messages) {
+        (SummaryNow::Open, MessagesNow::Held { events, more, .. }) => more && events < MOST_EVENTS,
+        _ => false,
+    }
+}
+
+/// RV-12, RV-13. The messages once a page came to `before` events.
+fn held_now(before: u64, events: u64, rows: u64, more: bool) -> (messages: MessagesNow)
+    requires
+        before <= MOST_EVENTS,
+    ensures
+        messages == spec_held(before as int, events, rows, more),
+{
+    if before == 0 && events == 0 && !more {
+        MessagesNow::NotGiven
+    } else if events > MOST_EVENTS - before {
+        MessagesNow::Held { events: MOST_EVENTS, rows, more }
+    } else {
+        MessagesNow::Held { events: before + events, rows, more }
+    }
+}
+
+/// RV-4. How much a request for messages asks for where so many more events
+/// find room.
+#[expect(clippy::cast_possible_truncation, reason = "the room is less than a page there")]
+fn page_limit(room: u64) -> (limit: u32)
+    ensures
+        limit == if room < PAGE_EVENTS {
+            room as int
+        } else {
+            PAGE_EVENTS as int
+        },
+{
+    if room < u64::from(PAGE_EVENTS) {
+        room as u32
+    } else {
+        PAGE_EVENTS
     }
 }
 
@@ -1248,8 +1460,295 @@ pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>)
                 0 <= h < seen@.len() && h != j && (#[trigger] seen@[h]).id == seen@[j].id && (h < j
                     || seen@[h].kind is Deleted),
 {
-    let _ = seen;
-    Vec::new()
+    let mut rows: Vec<Drawn> = Vec::new();
+    let mut from = seen.len();
+    while from > 0
+        invariant
+            from <= seen@.len(),
+            spec_are_rows(rows@, spec_rows(seen@, from as int)),
+        decreases from,
+    {
+        from -= 1;
+        if is_drawn(seen, from) {
+            rows.push(Drawn { event: from, text: text_of(seen, from) });
+        }
+    }
+    proof {
+        lemma_rows(seen@, 0);
+        assert forall|k: int| 0 <= k < rows@.len() implies {
+            &&& spec_is_drawn(seen@, (#[trigger] rows@[k]).event as int)
+            &&& rows@[k].event < seen@.len()
+            &&& rows@[k].text == spec_text(seen@, rows@[k].event as int, 0)
+        } by {
+            assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
+        }
+        assert forall|k: int| 0 <= k < rows@.len() implies spec_text_stands(
+            seen@,
+            (#[trigger] rows@[k]).event as int,
+            rows@[k].text as int,
+        ) by {
+            lemma_text(seen@, rows@[k].event as int, 0);
+        }
+        assert forall|j: int|
+            0 <= j < seen@.len() && !((#[trigger] seen@[j]).kind is Deleted) implies spec_counts(
+            seen@,
+            j,
+        ) <==> spec_stands_alone(seen@, j) by {
+            lemma_counts(seen@, j);
+        }
+        assert forall|j: int, k: int| 0 <= j < k < rows@.len() implies (
+        #[trigger] rows@[j]).event > (#[trigger] rows@[k]).event by {
+            assert(rows@[j]@ == spec_rows(seen@, 0)[j]);
+            assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
+        }
+        assert forall|i: int|
+            0 <= i < seen@.len() && (#[trigger] seen@[i]).kind is Message
+                && !seen@[i].ignored implies {
+            ||| exists|k: int| 0 <= k < rows@.len() && (#[trigger] rows@[k]).event == i
+            ||| exists|j: int|
+                0 <= j < seen@.len() && j != i && (#[trigger] seen@[j]).id == seen@[i].id && (j < i
+                    || seen@[j].kind is Deleted)
+        } by {
+            if spec_counts(seen@, i) {
+                assert(spec_is_drawn(seen@, i));
+                let k = choose|k: int|
+                    0 <= k < spec_rows(seen@, 0).len() && (#[trigger] spec_rows(
+                        seen@,
+                        0,
+                    )[k]).event == i;
+                assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
+                assert(rows@[k].event == i);
+            }
+        }
+    }
+    rows
+}
+
+/// RV-7, RV-9. Whether an event with this ID is among the first `to`.
+fn came_before(seen: &[Seen], id: u64, to: usize) -> (came: bool)
+    requires
+        to <= seen@.len(),
+    ensures
+        came == spec_came_before(seen@, id, to as int),
+{
+    let mut at = to;
+    while at > 0
+        invariant
+            at <= to <= seen@.len(),
+            spec_came_before(seen@, id, to as int) == spec_came_before(seen@, id, at as int),
+        decreases at,
+    {
+        at -= 1;
+        if seen[at].id == id {
+            return true;
+        }
+    }
+    false
+}
+
+/// RV-7, RV-9. Whether an event with this ID is there as a deleted one.
+fn deleted(seen: &[Seen], id: u64) -> (gone: bool)
+    ensures
+        gone == spec_deleted(seen@, id, 0),
+{
+    let mut at = 0;
+    while at < seen.len()
+        invariant
+            at <= seen@.len(),
+            spec_deleted(seen@, id, 0) == spec_deleted(seen@, id, at as int),
+        decreases seen@.len() - at,
+    {
+        if seen[at].id == id && matches!(seen[at].kind, Kind::Deleted) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// RV-7, RV-9. Whether the event at a place counts.
+fn counts(seen: &[Seen], at: usize) -> (counted: bool)
+    requires
+        at < seen@.len(),
+    ensures
+        counted == spec_counts(seen@, at as int),
+{
+    let id = seen[at].id;
+    !came_before(seen, id, at) && !deleted(seen, id)
+}
+
+/// RV-7. Whether the event at a place is a message that is drawn.
+fn is_drawn(seen: &[Seen], at: usize) -> (drawn: bool)
+    requires
+        at < seen@.len(),
+    ensures
+        drawn == spec_is_drawn(seen@, at as int),
+{
+    matches!(seen[at].kind, Kind::Message { .. }) && !seen[at].ignored && counts(seen, at)
+}
+
+/// RV-9. Whether two events are of one class.
+fn same_class(one: Class, other: Class) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    matches!(
+        (one, other),
+        (Class::Text, Class::Text) | (Class::Sticker, Class::Sticker) | (Class::Poll, Class::Poll)
+            | (Class::Encrypted, Class::Encrypted) | (Class::Other, Class::Other)
+    )
+}
+
+/// RV-9. Whether the event at `edit` edits the message at `at`.
+fn edits(seen: &[Seen], edit: usize, at: usize) -> (edited: bool)
+    requires
+        edit < seen@.len(),
+        at < seen@.len(),
+    ensures
+        edited == spec_edits(seen@, edit as int, at as int),
+{
+    match (seen[edit].kind, seen[at].kind) {
+        (Kind::Edit { of, class }, Kind::Message { class: edited }) => of == seen[at].id
+            && same_class(class, edited) && seen[edit].sender == seen[at].sender && counts(
+            seen,
+            edit,
+        ),
+        _ => false,
+    }
+}
+
+/// RV-9. The place of the text of the message at `at`.
+fn text_of(seen: &[Seen], at: usize) -> (text: usize)
+    requires
+        at < seen@.len(),
+    ensures
+        text == spec_text(seen@, at as int, 0),
+{
+    let mut from = 0;
+    while from < seen.len()
+        invariant
+            from <= seen@.len(),
+            at < seen@.len(),
+            spec_text(seen@, at as int, 0) == spec_text(seen@, at as int, from as int),
+        decreases seen@.len() - from,
+    {
+        if edits(seen, from, at) {
+            return from;
+        }
+        from += 1;
+    }
+    at
+}
+
+/// RV-7, RV-9. That the event at a place is the first with its ID, which is
+/// deleted nowhere.
+spec fn spec_stands_alone(seen: Seq<Seen>, at: int) -> bool {
+    forall|j: int|
+        0 <= j < seen.len() && ((#[trigger] seen[j]).kind is Deleted || j < at) ==> seen[at].id
+            != seen[j].id
+}
+
+/// RV-7, RV-9. `spec_came_before` finds a place.
+proof fn lemma_came_before(seen: Seq<Seen>, id: u64, to: int)
+    requires
+        to <= seen.len(),
+    ensures
+        spec_came_before(seen, id, to) <==> exists|j: int|
+            0 <= j < to && (#[trigger] seen[j]).id == id,
+    decreases to,
+{
+    if to > 0 {
+        lemma_came_before(seen, id, to - 1);
+    }
+}
+
+/// RV-7, RV-9. `spec_deleted` finds a place.
+proof fn lemma_deleted(seen: Seq<Seen>, id: u64, from: int)
+    requires
+        0 <= from,
+    ensures
+        spec_deleted(seen, id, from) <==> exists|j: int|
+            from <= j < seen.len() && (#[trigger] seen[j]).id == id && seen[j].kind is Deleted,
+    decreases seen.len() - from,
+{
+    if from < seen.len() {
+        lemma_deleted(seen, id, from + 1);
+    }
+}
+
+/// RV-7, RV-9. What it is for an event to count, without the searches.
+proof fn lemma_counts(seen: Seq<Seen>, at: int)
+    requires
+        0 <= at < seen.len(),
+    ensures
+        spec_counts(seen, at) <==> spec_stands_alone(seen, at),
+{
+    lemma_came_before(seen, seen[at].id, at);
+    lemma_deleted(seen, seen[at].id, 0);
+}
+
+/// RV-9. That `text` is the place of the text of the message at `at`: no edit
+/// of it stands before that place, and none at all where it is the message's.
+spec fn spec_text_stands(seen: Seq<Seen>, at: int, text: int) -> bool {
+    &&& 0 <= text < seen.len()
+    &&& text == at || spec_edits(seen, text, at)
+    &&& forall|j: int|
+        0 <= j < seen.len() && (j < text || text == at) ==> !spec_edits(seen, j, at)
+}
+
+/// RV-9. `spec_text` finds the first edit.
+proof fn lemma_text(seen: Seq<Seen>, at: int, from: int)
+    requires
+        0 <= at < seen.len(),
+        0 <= from <= seen.len(),
+        seen[at].kind is Message,
+        forall|j: int| 0 <= j < from ==> !spec_edits(seen, j, at),
+    ensures
+        spec_text_stands(seen, at, spec_text(seen, at, from)),
+    decreases seen.len() - from,
+{
+    if from < seen.len() && !spec_edits(seen, from, at) {
+        lemma_text(seen, at, from + 1);
+    }
+}
+
+/// RV-7, RV-8. The rows from a place on: each is drawn, with its text, none
+/// that is drawn is left out, and the later event comes first.
+proof fn lemma_rows(seen: Seq<Seen>, from: int)
+    requires
+        0 <= from <= seen.len(),
+    ensures
+        ({
+            let rows = spec_rows(seen, from);
+            &&& forall|k: int|
+                0 <= k < rows.len() ==> {
+                    &&& from <= (#[trigger] rows[k]).event < seen.len()
+                    &&& spec_is_drawn(seen, rows[k].event)
+                    &&& rows[k].text == spec_text(seen, rows[k].event, 0)
+                }
+            &&& forall|j: int, k: int|
+                0 <= j < k < rows.len() ==> (#[trigger] rows[j]).event > (#[trigger] rows[k]).event
+            &&& forall|i: int|
+                from <= i < seen.len() && #[trigger] spec_is_drawn(seen, i) ==> exists|k: int|
+                    0 <= k < rows.len() && (#[trigger] rows[k]).event == i
+        }),
+    decreases seen.len() - from,
+{
+    if from < seen.len() {
+        lemma_rows(seen, from + 1);
+        let older = spec_rows(seen, from + 1);
+        let rows = spec_rows(seen, from);
+        assert forall|i: int|
+            from <= i < seen.len() && #[trigger] spec_is_drawn(seen, i) implies exists|k: int|
+            0 <= k < rows.len() && (#[trigger] rows[k]).event == i by {
+            if i == from {
+                assert(rows[older.len() as int].event == i);
+            } else {
+                let k = choose|k: int| 0 <= k < older.len() && (#[trigger] older[k]).event == i;
+                assert(rows[k] == older[k]);
+            }
+        }
+    }
 }
 
 /// RV-1 to RV-5. What a permit stands for, in literal terms: one request that
@@ -1380,6 +1879,94 @@ pub proof fn lemma_rv5_one_act_sends_little(was: PreviewModel, steps: Seq<Step>)
                 })
         }),
 {
+    let (after, sent) = spec_step(was, steps[0]);
+    let rest = steps.drop_first();
+    assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]) is Answers by {
+        assert(rest[i] == steps[i + 1]);
+    }
+    if after.under_way == Some(Request::Summary) {
+        lemma_answers_to_the_summary(after, rest);
+        if spec_sent(after, rest).len() > 0 {
+            let i = choose|i: int|
+                0 <= i < rest.len() && (#[trigger] rest[i])->answer == (Answer::Summary {
+                    open: true,
+                });
+            assert(steps[i + 1] == rest[i]);
+        }
+    } else {
+        lemma_answers_to_a_page(after, rest);
+    }
+}
+
+/// RV-5. How many more requests for messages may follow without an act of the
+/// user's.
+spec fn spec_left(state: PreviewModel) -> int {
+    match state.under_way {
+        None => 0,
+        Some(_) => MOST_REQUESTS - state.asked,
+    }
+}
+
+/// RV-5. With a page under way, or with nothing, answers alone lead to
+/// requests for older messages, and to no more than are left.
+proof fn lemma_answers_to_a_page(was: PreviewModel, steps: Seq<Step>)
+    requires
+        was.under_way != Some(Request::Summary),
+        was.under_way is Some ==> 1 <= was.asked <= MOST_REQUESTS,
+        forall|i: int| 0 <= i < steps.len() ==> (#[trigger] steps[i]) is Answers,
+    ensures
+        spec_sent(was, steps).len() <= spec_left(was),
+        forall|i: int|
+            0 <= i < spec_sent(was, steps).len() ==> (#[trigger] spec_sent(was, steps)[i]) is Older,
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        assert(steps[0] is Answers);
+        lemma_answers_to_a_page(spec_step(was, steps[0]).0, steps.drop_first());
+    }
+}
+
+/// RV-5. With the summary under way, answers alone lead to the newest
+/// messages, once it says that anyone may read them, and then to older ones.
+proof fn lemma_answers_to_the_summary(was: PreviewModel, steps: Seq<Step>)
+    requires
+        was.under_way == Some(Request::Summary),
+        was.asked == 0,
+        forall|i: int| 0 <= i < steps.len() ==> (#[trigger] steps[i]) is Answers,
+    ensures
+        ({
+            let sent = spec_sent(was, steps);
+            &&& sent.len() <= MOST_REQUESTS
+            &&& forall|i: int|
+                0 <= i < sent.len() ==> (#[trigger] sent[i]) == if i == 0 {
+                    Request::Newest
+                } else {
+                    Request::Older
+                }
+            &&& sent.len() > 0 ==> exists|i: int|
+                0 <= i < steps.len() && (#[trigger] steps[i])->answer == (Answer::Summary {
+                    open: true,
+                })
+        }),
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        assert(steps[0] is Answers);
+        let after = spec_step(was, steps[0]).0;
+        let rest = steps.drop_first();
+        if after.under_way == Some(Request::Summary) {
+            lemma_answers_to_the_summary(after, rest);
+            if spec_sent(after, rest).len() > 0 {
+                let i = choose|i: int|
+                    0 <= i < rest.len() && (#[trigger] rest[i])->answer == (Answer::Summary {
+                        open: true,
+                    });
+                assert(steps[i + 1] == rest[i]);
+            }
+        } else {
+            lemma_answers_to_a_page(after, rest);
+        }
+    }
 }
 
 /// RV-5. What a preview sends in all, whatever the user does and the
@@ -1393,6 +1980,57 @@ pub proof fn lemma_rv5_a_preview_sends_little(number: u64, steps: Seq<Step>)
             &&& sent.len() - spec_summaries(sent) <= 5 * spec_acts(steps)
         }),
 {
+    lemma_a_run_sends_little(spec_new(number), steps);
+}
+
+/// RV-5. What a run sends from any state a preview can be in: what is left of
+/// the last act's requests comes on top.
+proof fn lemma_a_run_sends_little(was: PreviewModel, steps: Seq<Step>)
+    requires
+        spec_well_formed(was),
+    ensures
+        ({
+            let sent = spec_sent(was, steps);
+            &&& spec_summaries(sent) <= spec_acts(steps)
+            &&& sent.len() - spec_summaries(sent) <= 5 * spec_acts(steps) + spec_left(was)
+        }),
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        let (after, sent) = spec_step(was, steps[0]);
+        let rest = spec_sent(after, steps.drop_first());
+        lemma_step_well_formed(was, steps[0]);
+        lemma_a_run_sends_little(after, steps.drop_first());
+        if let Some(model) = sent {
+            assert((seq![model.request] + rest).drop_first() =~= rest);
+        }
+    }
+}
+
+/// RV-2, RV-5, RV-12. What is so of every preview stays so, whatever step
+/// comes, and the preview keeps its number.
+proof fn lemma_step_well_formed(was: PreviewModel, step: Step)
+    requires
+        spec_well_formed(was),
+    ensures
+        spec_well_formed(spec_step(was, step).0),
+        spec_step(was, step).0.number == was.number,
+{
+}
+
+/// RV-2, RV-5, RV-12. And so after any run of steps.
+proof fn lemma_run_well_formed(was: PreviewModel, steps: Seq<Step>)
+    requires
+        spec_well_formed(was),
+    ensures
+        spec_well_formed(spec_run(was, steps)),
+        spec_run(was, steps).number == was.number,
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        lemma_step_well_formed(was, steps[0]);
+        lemma_run_well_formed(spec_step(was, steps[0]).0, steps.drop_first());
+    }
 }
 
 /// RV-5, RV-13, by example. An act while the account is not in the room.
@@ -1521,6 +2159,7 @@ pub proof fn lemma_rv12_whatever_comes(number: u64, steps: Seq<Step>)
                 ==> after.summary is Open
         }),
 {
+    lemma_run_well_formed(spec_new(number), steps);
 }
 
 /// RV-10, RV-13, by example. What the panel says after these steps, and
