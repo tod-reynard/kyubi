@@ -954,7 +954,8 @@ impl Preview {
             Act::Older => false,
         };
         if load {
-            *self = Preview {
+            *self =
+            Preview {
                 number: self.number,
                 under_way: Some(Request::Summary),
                 summary: SummaryNow::Waiting,
@@ -969,7 +970,8 @@ impl Preview {
         }
         match self.messages {
             MessagesNow::Held { rows, .. } if matches!(act, Act::Older) && self.older_left() => {
-                *self = Preview {
+                *self =
+                Preview {
                     number: self.number,
                     under_way: Some(Request::Older),
                     summary: self.summary,
@@ -1129,7 +1131,8 @@ impl Preview {
             ) < ENOUGH_FOUND && self.asked < MOST_REQUESTS => Some(Request::Older),
             _ => None,
         };
-        *self = Preview {
+        *self =
+        Preview {
             number: self.number,
             under_way: next,
             summary,
@@ -1189,14 +1192,10 @@ impl Preview {
                 };
                 Some((summary, held_now(before, events, rows, more)))
             },
-            (Request::Newest, Answer::Failed) | (
-                Request::Older,
-                Answer::Refused | Answer::Failed,
-            ) => Some((summary, self.messages)),
-            (Request::Summary, Answer::Page { .. }) | (
-                Request::Newest | Request::Older,
-                Answer::Summary { .. },
-            ) => None,
+            (Request::Newest, Answer::Failed)
+            | (Request::Older, Answer::Refused | Answer::Failed) => Some((summary, self.messages)),
+            (Request::Summary, Answer::Page { .. })
+            | (Request::Newest | Request::Older, Answer::Summary { .. }) => None,
         }
     }
 
@@ -1474,33 +1473,7 @@ pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>)
         }
     }
     proof {
-        lemma_rows(seen@, 0);
-        assert forall|k: int| 0 <= k < rows@.len() implies {
-            &&& spec_is_drawn(seen@, (#[trigger] rows@[k]).event as int)
-            &&& rows@[k].event < seen@.len()
-            &&& rows@[k].text == spec_text(seen@, rows@[k].event as int, 0)
-        } by {
-            assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
-        }
-        assert forall|k: int| 0 <= k < rows@.len() implies spec_text_stands(
-            seen@,
-            (#[trigger] rows@[k]).event as int,
-            rows@[k].text as int,
-        ) by {
-            lemma_text(seen@, rows@[k].event as int, 0);
-        }
-        assert forall|j: int|
-            0 <= j < seen@.len() && !((#[trigger] seen@[j]).kind is Deleted) implies spec_counts(
-            seen@,
-            j,
-        ) <==> spec_stands_alone(seen@, j) by {
-            lemma_counts(seen@, j);
-        }
-        assert forall|j: int, k: int| 0 <= j < k < rows@.len() implies (
-        #[trigger] rows@[j]).event > (#[trigger] rows@[k]).event by {
-            assert(rows@[j]@ == spec_rows(seen@, 0)[j]);
-            assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
-        }
+        lemma_drawn(seen@, rows@);
         assert forall|i: int|
             0 <= i < seen@.len() && (#[trigger] seen@[i]).kind is Message
                 && !seen@[i].ignored implies {
@@ -1509,16 +1482,20 @@ pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>)
                 0 <= j < seen@.len() && j != i && (#[trigger] seen@[j]).id == seen@[i].id && (j < i
                     || seen@[j].kind is Deleted)
         } by {
-            if spec_counts(seen@, i) {
-                assert(spec_is_drawn(seen@, i));
-                let k = choose|k: int|
-                    0 <= k < spec_rows(seen@, 0).len() && (#[trigger] spec_rows(
-                        seen@,
-                        0,
-                    )[k]).event == i;
-                assert(rows@[k]@ == spec_rows(seen@, 0)[k]);
-                assert(rows@[k].event == i);
+            if !spec_is_drawn(seen@, i) {
+                lemma_another(seen@, i);
             }
+        }
+        assert forall|k: int, j: int|
+            0 <= k < rows@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[j]).kind is Edit
+                && seen@[j].kind->of == seen@[(#[trigger] rows@[k]).event as int].id
+                && seen@[j].kind->Edit_class == seen@[rows@[k].event as int].kind->Message_class
+                && seen@[j].sender == seen@[rows@[k].event as int].sender && (j < rows@[k].text
+                || rows@[k].text == rows@[k].event) implies exists|h: int|
+            0 <= h < seen@.len() && h != j && (#[trigger] seen@[h]).id == seen@[j].id && (h < j
+                || seen@[h].kind is Deleted) by {
+            assert(!spec_edits(seen@, j, rows@[k].event as int));
+            lemma_another(seen@, j);
         }
     }
     rows
@@ -1692,8 +1669,7 @@ proof fn lemma_counts(seen: Seq<Seen>, at: int)
 spec fn spec_text_stands(seen: Seq<Seen>, at: int, text: int) -> bool {
     &&& 0 <= text < seen.len()
     &&& text == at || spec_edits(seen, text, at)
-    &&& forall|j: int|
-        0 <= j < seen.len() && (j < text || text == at) ==> !spec_edits(seen, j, at)
+    &&& forall|j: int| 0 <= j < seen.len() && (j < text || text == at) ==> !spec_edits(seen, j, at)
 }
 
 /// RV-9. `spec_text` finds the first edit.
@@ -1709,6 +1685,75 @@ proof fn lemma_text(seen: Seq<Seen>, at: int, from: int)
 {
     if from < seen.len() && !spec_edits(seen, from, at) {
         lemma_text(seen, at, from + 1);
+    }
+}
+
+/// RV-7, RV-9. An event that does not count is there once more, before it or
+/// as a deleted one.
+proof fn lemma_another(seen: Seq<Seen>, at: int)
+    requires
+        0 <= at < seen.len(),
+        !(seen[at].kind is Deleted),
+        !spec_counts(seen, at),
+    ensures
+        exists|h: int|
+            0 <= h < seen.len() && h != at && (#[trigger] seen[h]).id == seen[at].id && (h < at
+                || seen[h].kind is Deleted),
+{
+    lemma_counts(seen, at);
+}
+
+/// RV-7, RV-9. What is so of one row: it is a message that is drawn, and its
+/// text is where the text of that message is.
+spec fn spec_row_stands(seen: Seq<Seen>, event: int, text: int) -> bool {
+    &&& 0 <= event < seen.len()
+    &&& seen[event].kind is Message
+    &&& !seen[event].ignored
+    &&& spec_stands_alone(seen, event)
+    &&& spec_text_stands(seen, event, text)
+    &&& spec_stands_alone(seen, text)
+}
+
+/// RV-7 to RV-9. What is so of the rows `drawn` answers with.
+proof fn lemma_drawn(seen: Seq<Seen>, rows: Seq<Drawn>)
+    requires
+        spec_are_rows(rows, spec_rows(seen, 0)),
+    ensures
+        forall|k: int|
+            0 <= k < rows.len() ==> spec_row_stands(
+                seen,
+                (#[trigger] rows[k]).event as int,
+                rows[k].text as int,
+            ),
+        forall|j: int, k: int|
+            0 <= j < k < rows.len() ==> (#[trigger] rows[j]).event > (#[trigger] rows[k]).event,
+        forall|i: int|
+            0 <= i < seen.len() && #[trigger] spec_is_drawn(seen, i) ==> exists|k: int|
+                0 <= k < rows.len() && (#[trigger] rows[k]).event == i,
+{
+    let model = spec_rows(seen, 0);
+    lemma_rows(seen, 0);
+    assert forall|k: int| 0 <= k < rows.len() implies spec_row_stands(
+        seen,
+        (#[trigger] rows[k]).event as int,
+        rows[k].text as int,
+    ) by {
+        assert(rows[k]@ == model[k]);
+        lemma_text(seen, model[k].event, 0);
+        lemma_counts(seen, model[k].event);
+        lemma_counts(seen, model[k].text);
+    }
+    assert forall|i: int| 0 <= i < seen.len() && #[trigger] spec_is_drawn(seen, i) implies exists|
+        k: int,
+    |
+        0 <= k < rows.len() && (#[trigger] rows[k]).event == i by {
+        let k = choose|k: int| 0 <= k < model.len() && (#[trigger] model[k]).event == i;
+        assert(rows[k]@ == model[k]);
+    }
+    assert forall|j: int, k: int| 0 <= j < k < rows.len() implies (#[trigger] rows[j]).event > (
+    #[trigger] rows[k]).event by {
+        assert(rows[j]@ == model[j]);
+        assert(rows[k]@ == model[k]);
     }
 }
 
