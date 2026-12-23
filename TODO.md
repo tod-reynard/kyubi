@@ -3157,6 +3157,25 @@ What M6 built is under Done. What is left of the rules in
       with the account's name still in a tooltip. Done when a view test
       finds the badge on the room's avatar.
 
+- [ ] The property test of where a closed panel goes, component 148
+      (HM-1 to HM-6;
+      [verification.md §148](docs/verification.md#148-where-a-closed-panel-goes),
+      [D780](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The view tests in
+      `workspace/home_tests.rs` hold D780's cases, not random layouts.
+      Left: random runs of the shell's edits, with each answer of
+      `Layout::close_plan` against D780's sentences, written by neither
+      Verus role (D77), and the mutants the ledger entry "Where a closed
+      panel goes, not verified" plans. Done when both have run with each
+      survivor fixed or explained.
+
+- [ ] One layout edit for a panel that goes back to its dock
+      ([D780](docs/architecture.md#decision-records)). The shell moves
+      it with several of the layout's edits, so the undo stack gets
+      several entries for one close. No action undoes a layout edit yet.
+      Done when an action does and one undo takes such a close back.
+
 - [ ] A dock that is empty and stored as shown takes room from the right
       dock (found 2026-12-23 while D491's specification was read). LT-23
       gives the left dock its place first, and does not ask whether it

@@ -244,6 +244,12 @@ flowchart LR
   tab bar ends in a button that hides the dock. One of its panels is
   closed by name (`panel::Close { panel }`): from its tab's
   [menu](#context-menus) or by a middle click on the tab.
+- **A view that belongs in a dock goes back there**
+  ([D780](architecture.md#decision-records)). The log and the inbox
+  belong in the bottom dock. Closed anywhere else, by any key, button or
+  menu that closes tabs, they go back to it in place of closing. The
+  dock stays shown or hidden as it was, with the same tab in front; when
+  it is hidden, the status line says where the view went.
 - **Zoom** makes one tab group fill the window and hides every other
   group, docks included, until unzoom. Focus stays on the zoomed group:
   an edit that focuses any other group clears the zoom first

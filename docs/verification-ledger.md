@@ -59757,3 +59757,58 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: still planned (D84).
 
 - **Human help**: none.
+
+### 2026-12-23, Where a closed panel goes, not verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  in `kyubi-core::layout`'s `homes` module, a new module and a new
+  component. Attempted: HM-1 to HM-6 (only what would close goes back,
+  the home, outside its home, the exceptions, the edit still runs,
+  totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that writes the shell's side (Claude Code harness, in a cloud
+  container), at a reasoning-effort setting of 8, not by a separate
+  verus-specifier. The auditor and the prover are separate agents.
+- **Size**: one file, `homes.rs`: four types, one public function with a
+  stub body, three specification functions and three lemmas with empty
+  bodies.
+- **Effort**: one session, the wall-clock time not measured. The module
+  type-checked on its first run, in the container: 5 verified and 3
+  errors, the stub of `close_plan`, `lemma_hm3_the_log_in_values` and
+  `lemma_hm2_the_first_entry_counts`, all expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: HM-1 the clauses on the group's tabs and on a
+  single panel; HM-2 `lemma_hm2_the_first_entry_counts` and the clause
+  for no entries; HM-3 the literal clause on each panel that goes back
+  and `lemma_hm3_the_log_in_values`; HM-4 the same clause and
+  `lemma_hm4_a_second_panel_closes`; HM-5 the clause for a single panel;
+  HM-6 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips in the body: (1) nothing ever goes back; (2) `closes` is
+  always true; (3) the last entry for a view counts; (4) the active tab
+  is taken among a group's other tabs. Misreadings, each applied to the
+  specification function and the body together: (5) HM-3, only a panel
+  in the centre goes back: the lemma in values, for the side docks; (6)
+  HM-3, a panel in its home goes back to it, so it can never be closed:
+  the literal clause; (7) HM-4, a second panel goes back too: the
+  literal clause and the lemma; (8) HM-4, only another panel in the home
+  counts: the same; (9) HM-5, the edit never runs once a panel went
+  back, so a group's other tabs stay open: no second statement holds
+  this for a group, only the `closes` clause itself; (10) HM-1, the
+  other groups of every region are taken: the clause on the region.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of where a closed panel goes"), for neither Verus
+  role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit (D89) is due before the
+  proof. Not reviewed by a person. The component is not on the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 148 lists under "Not proved".

@@ -11390,6 +11390,41 @@ moved gets a new connection. A directory request may take 60 s without
 an answer, where it was 10 s. These are arti's own defaults, which kyubi
 does not change, so that it looks like other clients on arti.
 
+### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that a tab moved out of the bottom dock
+returns to it when the tab is closed. Until then it was closed, and the
+dock was without it until it was opened again.
+
+- **Which views.** Each view that opens in the bottom dock belongs
+  there: the log (D108) and the inbox (D430), and any that follow them.
+  A view of another kind closes as before, also when it has been in a
+  dock (**proposed**): a room dragged through a dock is still closed
+  with one press.
+- **When.** Closing such a panel anywhere but in its dock moves it back,
+  by the X, a middle click, the menu, a key, or an action that closes
+  its group, the group's other tabs or the other groups. In its dock,
+  `panel::Close` closes it as D160 has it, so two closes remove it.
+- **By kind, not by history** (**proposed**). Whether the panel was ever
+  in the dock is not kept. So it holds after a restart, in a saved
+  layout, and for a log opened in the centre from a new tab.
+- **Quietly** (**proposed**). The tab comes after the dock's front tab,
+  which stays in front. A dock that is hidden stays hidden, also when
+  the panel had been its only tab, and the status line then says where
+  the panel went. The focus goes where a close would have left it.
+- **No second one.** While another panel shows the same view, the panel
+  closes.
+- **Not in the closed list.** Nothing was closed, so
+  `workspace::ReopenClosed` brings back what was closed before it.
+- **Where the rule lives.** `kyubi-core::layout` answers which panels go
+  back ([component 148](verification.md#148-where-a-closed-panel-goes));
+  the shell asks before it closes anything, and moves them with the
+  layout's own edits.
+
+Reason: the owner's request. The dock is the place these views are
+looked for, and closing a tab in the centre says that it is in the way
+there, not that the view is to be gone.
+
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 
 Nothing kept a second kyubi off the data directory of a running one. It
