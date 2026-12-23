@@ -134,7 +134,7 @@ expression: s
       "title": "Icon line thickness",
       "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
       "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
-      "default": 120,
+      "default": 100,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1916,7 +1916,7 @@ expression: s
           "title": "Icon line thickness",
           "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
           "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
-          "default": 120,
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

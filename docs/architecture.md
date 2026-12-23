@@ -5905,7 +5905,7 @@ back.
 Reason: a newcomer who only clicks should see one conversation, and find
 their way back through it, without a tab they did not ask for.
 
-### D210. The interface's icons are Lucide's (accepted)
+### D210. The interface's icons are Lucide's (accepted; the heavier stroke superseded by D601 on 2026-12-23)
 
 The owner chose it on 2026-12-22, from the comparison of icon sets in
 [the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
@@ -9629,10 +9629,11 @@ kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
 asks for it. `appearance.icon_stroke` now says which. D210 stands, and
 its stroke of 2.4 is the default.
 
-- **A percentage of the set's own thickness**, 120 by default. 100 is
-  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
-  gets the settings editor's number field with its bounds, and keeps its
-  meaning if icons ever come from another set that is drawn in lines.
+- **A percentage of the set's own thickness**, 120 by default
+  (*superseded by D601 on 2026-12-23: 100*). 100 is the stroke of 2 on a
+  grid of 24 that Lucide draws with. A whole number gets the settings
+  editor's number field with its bounds, and keeps its meaning if icons
+  ever come from another set that is drawn in lines.
 - **From 50 to 200.** Thinner lines are fainter than one pixel on most
   icons, and thicker ones fill the gaps of small icons.
 - **At once.** GPUI keeps a drawn icon by its path and size, and asks
@@ -9652,3 +9653,14 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D601. Icons are as thick as Lucide draws them by default (accepted)
+
+The owner chose it on 2026-12-23, once the thickness could be set and
+six values were side by side. `appearance.icon_stroke` is 100 by
+default, Lucide's stroke of 2 on a grid of 24. It supersedes D210's
+heavier stroke of 2.4, which was a default of 120 in D600; the rest of
+both stands. Whoever set a value keeps it.
+
+Reason: the owner's preference. Lucide's icons are designed at that
+weight, and a user who finds them faint can make them thicker.
