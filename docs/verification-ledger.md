@@ -61815,3 +61815,68 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-23, What is said of a request that takes long, verified
+
+- **Component and properties**:
+  [93. Message edits and deletions](verification.md#93-message-edits-and-deletions),
+  ME-13, a new property for D794 in `kyubi-core::message_edit`:
+  `on_its_way` and `still_tried` with `Look`. ME-1 to ME-12 are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D794 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: 195 lines of `message_edit.rs`.
+
+- **Effort**: two attempts, each verified at the first run of Verus. The
+  first, one function over the seconds a request had been first, was
+  audited and given up; the second is the one that stands: 41 verified,
+  0 errors in the module.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of both functions;
+  `lemma_me13_in_values`, seven runs of looks;
+  `lemma_me13_one_request_all_the_time`, over every run.
+
+- **Mutants**: run on 2026-12-23 by the author, on `spec_on_its_way`,
+  and each rejected: an upload that is out is ignored; an upload that
+  joins starts the count again; a failure keeps the count; another
+  request keeps the count. The stubs `None` and `false` fail too.
+
+- **Second check**: `kyubi-matrix`'s `tests/still_tried.rs`, by the
+  author of the spec. One by neither Verus role is owed (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-23, on
+  the first attempt. It found one wrong case and two weak points. A text
+  that had waited behind a file's upload would have been called slow the
+  moment the upload was done, as the count ran on meanwhile; a file sent
+  after a stuck deletion would have hidden the note; and when the count
+  starts again was the shell's choice. So the core keeps the count now,
+  over what the shell finds at each look. The revised specification was
+  not audited again. The owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell looks whenever the SDK says that
+  the queue changed, and that `uploads` is read off the address the SDK
+  gives a file before its upload; both tested in `kyubi-matrix`'s
+  `message_edits` tests, of which `a_slow_upload_is_not_said` fails
+  where `uploads` is always false.
+
+- **Notes**: none.
