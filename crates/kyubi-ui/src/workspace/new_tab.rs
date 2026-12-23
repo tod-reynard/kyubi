@@ -477,7 +477,7 @@ impl Workspace {
         });
         let field = div()
             .relative()
-            .child(a11y::field_border(&ui.input, t.divider, t.accent))
+            .child(a11y::field_border(&ui.input, t.divider))
             .flex_none()
             .h(scaled(34.))
             .px(scaled(9.))

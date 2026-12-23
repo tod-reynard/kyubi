@@ -17,6 +17,7 @@
 //! layout's.
 
 use gpui::Action;
+use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
@@ -239,14 +240,14 @@ pub(crate) const ROWS: &[Row] = &[
         ANYWHERE,
         "app::ZoomIn",
         "Zoom in",
-        "larger bigger text size scale",
+        "larger bigger text font size scale",
     ),
     found_by(
         APP,
         ANYWHERE,
         "app::ZoomOut",
         "Zoom out",
-        "smaller text size scale",
+        "smaller text font size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
     each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
@@ -346,7 +347,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the menu of what is selected",
         "context right click",
     ),
-    one(APP, ANYWHERE, "app::Quit", "Quit Kyubi"),
+    found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
     one(
         ROOM,
@@ -367,6 +368,13 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::PickEmoji",
         "Insert an emoji",
         "smiley symbol",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PickSticker",
+        "Send a sticker",
+        "stickers custom image pack",
     ),
     found_by(
         ROOM,
@@ -1165,6 +1173,18 @@ pub(crate) const ROWS: &[Row] = &[
         "log::SelectRange",
         "Start or end a range of records",
     ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::Mark",
+        "Mark the record, or take its mark off",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::ClearMarks",
+        "Take every mark off the records",
+    ),
     each(LOG, IN_LOG, "log::SortBy", log_columns),
     one(LOG, IN_LOG, "log::ReverseSort", "Reverse the log's order"),
     one(
@@ -1692,9 +1712,8 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
     (1..)
         .zip(&offer.reactions)
         .map(|(nth, key)| {
-            // A custom reaction's key is an `mxc:` address, which says
-            // nothing to a reader and names a homeserver.
-            let title = if key.starts_with("mxc:") {
+            // A picture no pack names has no name to tell it by.
+            let title = if key == NO_NAME {
                 format!("Add or take back reaction {nth}")
             } else {
                 format!("Add or take back the reaction {key}")

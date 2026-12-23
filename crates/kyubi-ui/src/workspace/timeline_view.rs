@@ -57,7 +57,7 @@ use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
-use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
+use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
@@ -2126,13 +2126,12 @@ impl Workspace {
         reaction: &Reaction,
     ) -> Stateful<Div> {
         let t = &self.tokens;
-        let Reaction {
-            key, count, own, ..
-        } = reaction;
+        let Reaction { count, own, .. } = reaction;
+        let shown = self.reaction_of(p, reaction);
         div()
             .id(SharedString::from(format!("reaction-{p}-{}-{i}", r.key.0)))
             .role(Role::Button)
-            .aria_label(who_reacted::label(reaction))
+            .aria_label(who_reacted::label(&shown.name, reaction))
             .tooltip(self.reaction_tip(p, r, i, reaction))
             .aria_toggled((*own).into())
             .aria_position_in_set(i + 1)
@@ -2163,7 +2162,7 @@ impl Workspace {
                     .max_w(scaled(160.))
                     .px(scaled(REACTION_PAD))
                     .truncate()
-                    .child(crate::emoji::reaction_key(key.clone())),
+                    .child(shown.drawn(REACTION_PICTURE)),
             )
             .child(div().font_family(MONO).child(count.to_string()))
     }

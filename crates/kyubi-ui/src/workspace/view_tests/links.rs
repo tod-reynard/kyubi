@@ -121,6 +121,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         pooled_html: None,
         fallback: None,

@@ -255,13 +255,16 @@ flowchart LR
   in it: focusing one of its groups shows it, and hiding the dock that
   holds focus moves focus to the centre. An auto-hide dock is drawn only
   while one of its groups has focus, over the edge of the centre, and
-  hides again when focus leaves it (**proposed**). "Has focus" means the
-  workspace's own `focus` field ([Data model](#data-model)), which
-  overlays never change. Opening the palette, the switcher, hint mode or
-  a confirmation dialog from an auto-hide dock therefore leaves the dock
-  drawn and its entries available as hint targets. A dock that loses its
-  last panel to a move or a close is set to hidden, keeping its size
-  (**proposed**).
+  hides again when focus leaves it (**proposed**). The dock's button and
+  key go by what is drawn, not by what is stored
+  ([D491](architecture.md#decision-records)): they bring in a dock that
+  is not on screen, with the focus where it needs the focus to be drawn,
+  and put away one that is. "Has focus" means the workspace's own
+  `focus` field ([Data model](#data-model)), which overlays never
+  change. Opening the palette, the switcher, hint mode or a confirmation
+  dialog from an auto-hide dock therefore leaves the dock drawn and its
+  entries available as hint targets. A dock that loses its last panel to
+  a move or a close is set to hidden, keeping its size (**proposed**).
 
 **Dock sizes (proposed).** A dock's size is its own and is measured in
 text units, so it keeps a list readable whatever the window does. Window
@@ -2604,7 +2607,20 @@ opposite direction is the exact reverse of the first. The table opens
 sorted by time, oldest first, following the newest record. Only an order
 by time follows it: sorting by another column stops that, and
 `log::ToggleFollow` then goes back to time, oldest first. A selected
-record stays selected when the order changes, and a range ends there.
+record stays selected when the order changes.
+
+Rows are chosen as in a file list
+([D157](architecture.md#decision-records)). A click selects its row
+alone. A click with `secondary` (`ctrl`, or `cmd` on macOS) adds the row
+to the selection or takes it off (`log::MarkRecord`). A click with
+`shift` selects the rows from the one the keys are on to it in place of
+the others, and with `secondary` and `shift` beside them
+(`log::SelectTo`). The keys do the same: `x` marks the row they are on,
+after which they move without changing the selection until `u`. The row
+the keys are on has a bar at its left edge while it may differ from the
+selection. Records keep their selection under another sort; one the
+filter or the ring drops loses it, and where it was the one the keys are
+on, they go on from the first selected one left.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2612,6 +2628,8 @@ record stays selected when the order changes, and a range ends there.
 | `g g`, `home` | select the first row | yes |
 | `shift-g`, `end` | follow the newest record, sorted by time, or stop | yes |
 | `v` | start or end a range (a `shift`-click takes in the rows up to it) | yes |
+| `x` | mark the row, or take its mark off; an open range is kept as marked rows | yes |
+| `u` | take every mark off | yes |
 | `secondary-a` | select every record shown | yes |
 | `s` / `shift-s` | sort by the next column / reverse the sort | yes |
 | `y` (`secondary-c` in `standard`) | copy the selected records as JSON Lines, unredacted | yes |
@@ -2987,7 +3005,7 @@ answered by a test on 2026-12-14;
 | `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
 | `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
 | `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name, or what may stand at the caret of a slash command (`composer::Complete`) |
-| `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)) |
+| `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)); once more, its stickers |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
@@ -3162,16 +3180,9 @@ preset the bare keys above are not bound: `enter` opens the direct room,
 the filter field's `escape` and `enter` are the same, and the palette
 runs the rest.
 
-*Built (2026-12-13):* the selected member's identity. When the selection
-moves to a member (`j`, `k` or a click's `members::Select`), the view
-asks the panel's account how it trusts that member's identity
-(`MemberIdentityStatus`, a read of the account's own store that sends
-nothing) and shows the answer in a `Status` under the list
-(`.identity`): verified by this account, not verified, no identity
-known, or not read. It is asked again on `r` (`members::Refresh`) and
-when one of the account's verifications moves on. The snapshot's
-`members` model carries it as `identity` (`reading`, `verified`,
-`unverified`, `unknown` or `failed`; automation protocol 20).
+How the panel's account trusts a member's identity is told in the
+member's profile, which `u` opens, and not in the list
+([D497](architecture.md#decision-records), 2026-12-23).
 
 *Built (2026-12-22, [D470, D473](architecture.md#decision-records)):*
 acting on members. The lists that have somebody stand over the members
@@ -3817,9 +3828,13 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   that every preset binds it where it acts.
 - **Order.** With nothing typed, the table's: what a newcomer looks for,
   then what the focused panel can do, then the modules' entries, then
-  the layout. With a query, the core's `rank` (KT-9 to KT-11) over the
-  title, the finding words, the group and the action's name, case-folded
-  by the shell; equal ranks keep the table's order.
+  the layout. With a query, the commands each typed word fits (D550):
+  one that starts a word of the title before one that starts a hidden
+  word (the finding words, the group, the action's name), and either
+  also with a plural `s` too many. Of equal commands those whose title
+  begins with what is typed stand first, then the table's order. Only
+  when nothing fits so, those that have the typed letters scattered over
+  them, by the core's `rank` (KT-9 to KT-11).
 - **The list** scrolls, twelve entries in view, and the selection wraps
   from the last to the first. An entry draws its title, its group and
   its key. The action's name is its accessible description. A query
@@ -4272,12 +4287,15 @@ selected in the navigator.
 
 **Focus-visible styling.** GPUI's `.focus_visible(…)` applies a style
 only when focus came from the keyboard
-([research/gpui.md](research/gpui.md) §4). kyubi uses it for a 2 px ring
-in the `focus_ring` token, offset 1 px, on the focused element. The
-focused tab group gets a quiet 1 px solid frame (D141) and an
-active-coloured tab bar *always*, mouse or not, because which panel has
-focus decides which account sends receipts. The ring and the tab bar
-must reach 3:1 contrast against adjacent colours (WCAG 2.2 SC 1.4.11,
+([research/gpui.md](research/gpui.md) §4). kyubi draws a thin outline in
+the `focus_ring` token on a field that a key gave the focus, and a small
+wedge in that colour at the left edge of the row the keys are on in the
+navigator and the inbox, while keys are used
+([D495](architecture.md#decision-records)). By default the focused tab
+group gets a quiet 1 px solid frame (D141) and an active-coloured tab
+bar *always*, mouse or not, because which panel has focus decides which
+account sends receipts. The ring and the tab bar must reach 3:1 contrast
+against adjacent colours (WCAG 2.2 SC 1.4.11,
 <https://www.w3.org/TR/WCAG22/#non-text-contrast>); the theme validator
 checks this ([Themes and appearance](#themes-and-appearance)). The frame
 is quieter on purpose: its colour is mixed 40% into the theme's
@@ -4672,10 +4690,45 @@ the [media viewer](#media-viewer), which fetches the image itself.
   automation protocol 37). None names the file or its URI. The log has
   `account.preview` with the outcome alone.
 
-Not drawn as previews: videos, stickers, images inside a formatted body,
-and the images of messages that only the key pool could decrypt. A
-spoiler mark on an image is not read
+Not drawn as previews: videos, images inside a formatted body that are
+no custom emoji, and the images of messages that only the key pool could
+decrypt. A spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
+
+### Custom emoji and stickers
+
+*Built (2026-12-23, [D510](architecture.md#decision-records)).* A custom
+emoji in a message, a custom reaction and a sticker are drawn as
+pictures. Each is an [image preview](#image-previews): the same rules
+say whether it may load, and it is fetched, kept and dropped the same
+way.
+
+- **A custom emoji** in a message stands in its line, as high as the
+  text and in a square place, so that nothing moves when it comes. The
+  place is one character of a face that draws nothing (Kyubi Blank,
+  [Bundled fonts](dependencies.md#bundled-fonts)), and the picture is
+  painted over it. While its picture may not load, or did not, its name
+  stands there instead, `:like_this:`. `timeline::ShowImage` (`g i`) is
+  for images and stickers, and does not load it.
+- **In a composer** one is a unit, as a [mention](#the-composer) is: the
+  caret passes it in one step and `backspace` takes it whole. The `:`
+  menu offers the packs' emoji with the name of their pack, and a short
+  code that is closed by its second colon becomes the emoji, Unicode's
+  first. An edit of a message brings its custom emoji back as units.
+- **A reaction** shows the picture and the count. Its label, its card
+  and the snapshot call it by the name the account's packs give the
+  picture, or "custom emoji". Pressing it adds the same reaction,
+  whether or not the account has the pack.
+- **A sticker** is at most 160 design pixels a side and has a tile while
+  it is not shown, as an image does: "Show sticker", "Loading sticker".
+  A click opens it in the [media viewer](#media-viewer).
+- **As text** a custom emoji is `:name:`: in what is copied or quoted,
+  in the message list and for a screen reader. A sticker is its
+  description.
+
+No label, snapshot or log line holds the address of a picture. Not
+built: moving pictures, a message of emoji alone drawn larger, and
+making or editing a pack (`TODO.md`).
 
 ### Files in messages
 
@@ -5369,6 +5422,7 @@ is open.
 | typing | filter; a name or short code matches where it holds what was typed |
 | the four arrows | move in the grid (`emoji_picker::SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`; the core's `grid_move`) |
 | `alt-t` | the next of the six skin tones (`emoji_picker::NextTone`) |
+| `secondary-e` | over a composer, turn from the emoji to the stickers and back (`emoji_picker::ToggleStickers`) |
 | `enter` | take the emoji and close (`emoji_picker::Take`) |
 | `shift-enter` | take it and leave the picker open, over a composer (`emoji_picker::Take {keep_open}`) |
 | `ctrl-pagedown` / `ctrl-pageup` | next / previous category (`emoji_picker::NextCategory`, `PrevCategory`; `emoji_picker::ShowCategory {nth}` names one) |
@@ -5384,6 +5438,22 @@ and common emoji fill the two rows behind it. A reaction goes to the
 message the picker was opened for, though another is selected since,
 with the questions a reaction asks; when the focus goes to another panel
 the picker closes.
+
+**Image packs** (built 2026-12-23,
+[D511, D512](architecture.md#decision-records)). Behind the common emoji
+stand those of the account's image packs, each pack under its name, and
+one button among the categories leads to them. Over a composer, two tabs
+at the top, "Emoji" and "Stickers", turn the picker, as `secondary-e`
+does. A sticker is sent as soon as it is taken, by a click or `enter`,
+as an answer to the reply target if there is one, and the draft stays.
+The filter finds a picture by its short code and its description;
+Unicode's emoji come first, but a picture called exactly what was typed
+comes before them. The foot names the pack a picture is from, and in an
+encrypted room says that the picture is not encrypted.
+`composer::PickSticker` ("Send a sticker" in the palette and in the
+composer's menu) opens the picker at the stickers. Which pictures show
+at all follows the media settings, as
+[below](#custom-emoji-and-stickers).
 
 ### Sending to several rooms
 
@@ -5852,7 +5922,8 @@ place (D140), and the room title bar's accent off is the muted text
 colour too. The member list's avatars are no element of D116 and always
 take their colour. The head of the room tree shows the space's avatar.
 Since 2026-12-21 (D127) neither rail rings its chosen account or space;
-the account's presence dot takes its identity colour too, and a space's
+the dot of an account that has a panel open takes its identity colour
+too, and the account's tooltip says what the dot means, and a space's
 unread dot its space's, where a mention's dot keeps the highlight colour
 and is larger (D128); since 2026-12-22 a room's dot in the room list
 follows the same rule (D451). While the centre is split, the focused

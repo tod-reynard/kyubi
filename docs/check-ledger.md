@@ -5685,6 +5685,22 @@ Backfilled on 2026-12-19 (issue 2).
   it makes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, verusfmt on the frozen spec of `image_packs`, slip
+
+- **Check**: `check.yml`'s `fmt-check-changed` (`verusfmt --check`
+  0.7.4) on the feature's branch, run 51301333730.
+- **Change under test**: the frozen spec of component 118 (`0d60ed1`).
+- **What failed**: reported to the prover as a failed format check. The
+  same check in the cloud container then named three items of
+  `image_packs.rs`: two quantifiers that fit on one line, and the
+  comparisons of `lemma_ip5_by_example`.
+- **Cause**: verusfmt was not in the container when the spec was
+  written, so its layout was by hand.
+- **Bug**: none.
+- **Follow-up**: laid out by verusfmt in this entry's commit. Its
+  release unpacks and runs in the container.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `kyubi` does not compile beside another feature, limit
 
 - **Check**: `cargo clippy` in the cloud container, on the merge of the
@@ -5699,6 +5715,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, four slips in custom emoji and stickers, slip
+
+- **Check**: `check.yml`'s clippy, run 51322252189, and the workspace's
+  tests in the cloud container.
+- **Change under test**: the interface of custom emoji and stickers
+  (D510 to D512) and the answers to its review.
+- **What failed**: a new unit test did not compile, since a name it uses
+  was not imported; the same test then read a list that another part of
+  it had replaced; the pinned schema of the automation protocol was of
+  60, not 61; and the egress inventory named a method, where it can find
+  functions of a module only.
+- **Cause**: the test was run from a build made before the edit, so it
+  passed without the new lines; the snapshot and the inventory are read
+  by crates that were not run after the edit.
+- **Bug**: none.
+- **Follow-up**: all four put right in this entry's commit. A test
+  binary is copied only from a build that ended well.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_word_lists_only_the_commands_that_have_it`, wrong check
+
+- **Check**: a new view test of `kyubi-ui`, in the cloud container.
+- **Change under test**: the palette's search by words (D550).
+- **What failed**: for `space` it wanted that word in each title listed,
+  and "Leave the room" was listed.
+- **Cause**: "space" is among that command's hidden words, as it should
+  be.
+- **Bug**: none.
+- **Follow-up**: the test asks that a command without the word is not
+  listed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, rustdoc of the icons' thickness, slip
@@ -5755,3 +5803,42 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test counts half a second after the stop, in this
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the proof of the log table's selection, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
+  module had verified.
+- **Change under test**: the bodies of `log_select.rs` (component 59).
+- **What failed**: `ptr_arg` on a private function that took a `&Vec`,
+  and `manual_map` on a `match` over an option.
+- **Cause**: the prover ran clippy once, at the end.
+- **Bug**: none.
+- **Follow-up**: both written as clippy asks; the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, the accessibility contract on a filtered log, gap in the design
+
+- **Check**: `a_new_listing_keeps_the_selected_records`, a new view test
+  of the log viewer, whose frames the accessibility contract judges.
+- **Change under test**: records of the log selected one by one (D157).
+- **What failed**: "the focus on TabPanel "Log" says nothing of the
+  selected ListItem", once the filter had dropped the record the keys
+  were on and kept another selected one.
+- **Cause**: D157 and the specification said what stays selected under a
+  new listing, and not where the keys go. Before, a selection was one
+  range that always held that record.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: LS-11: the keys go on from the first selected record
+  left.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `docks_and_accounts_have_menus` expects auto-hide to end, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: a dock's button goes by what is drawn (D491).
+- **What failed**: the test hid an auto-hide dock from its menu and
+  expected it to be stored as hidden.
+- **Cause**: the test had the old rule. Auto-hide now lasts.
+- **Bug**: none.
+- **Follow-up**: the test asks for the new rule, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -168,6 +168,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::MarkRecord",
+        "a click with `ctrl` held",
+        &["log::Mark"],
+    ),
+    (
         "log::SelectField",
         "absolute select",
         &["log::NextField", "log::PrevField"],
