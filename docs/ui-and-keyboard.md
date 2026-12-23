@@ -1805,26 +1805,61 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 ### The passphrase window
 
-*Built, 2026-12-23 ([D392](architecture.md#decision-records)).* On a
-system without a keyring a small window of its own comes before the main
-one (`kyubi-ui`'s `unlock.rs`). There is no workspace yet, so it is no
-panel and has no palette. It has three forms, by the core's answer
-(ST-20):
+*Built, 2026-12-23 ([D392, D634](architecture.md#decision-records)).* A
+small window of its own, before the main one, wherever kyubi's keys are
+behind a passphrase or are about to be (`kyubi-ui`'s `unlock.rs`). There
+is no workspace yet, so it is no panel and has no palette. Its forms:
 
 - **Enter your passphrase**, where there is a `keys.enc`: one masked
-  field.
-- **Choose a passphrase**, at the first start: what it is for, that a
-  lost one cannot be recovered, and two masked fields.
+  field, and "I lost my passphrase…" (`unlock::StartOver`), which asks
+  before it puts the locked accounts into a folder of their own.
+- **Choose a passphrase**, at the first start on a system without a
+  keyring (ST-20): what it is for, that a lost one cannot be recovered,
+  and two masked fields.
+- **Protect Kyubi with a passphrase**: the same for an installation
+  whose keys are in the keyring. Once they are in the file it asks for
+  the new passphrase once more, and only when that opened the file are
+  the keys deleted from the keyring.
+- **Change the passphrase**: the old one, and the new one twice.
+- **Keep the keys in the system's keyring**: the passphrase, one last
+  time.
 - **Kyubi cannot open your accounts**, where the accounts are sealed
   under a keyring that did not open: no field, and that nothing was
   changed. Kyubi ends with a failure's exit code once it is closed.
 
-Focus starts in the first field. `enter` in a field (`unlock::Submit`)
-does what the first button does, `tab` goes through fields and buttons,
+Each form that takes a passphrase lists the key files joined to it, by
+their number, with a button to add some and one to forget them. The
+three that move keys can be called off with "Back", which leaves
+everything as it was.
+
+Focus starts in the first field. `enter` in a field, or in a form
+without one (`unlock::Submit`), does what the first button does, `tab`
+goes through fields and buttons, `escape` goes back (`unlock::Back`),
 and `ctrl-q` (`cmd-q`) or the Quit button quits (`unlock::Quit`), as
-closing the window does. A passphrase that will not do, or does not open
-the keys, is said in an `Alert` under the fields, which are then empty
-again. The fields publish no value.
+closing the window does. `secondary-o` adds key files and `alt-o`
+forgets them; with `shift` they do so for the new passphrase; `alt-l` is
+the lost passphrase. A passphrase that will not do, or does not open the
+keys, is said in an `Alert` under the fields, which are then empty
+again. From the fourth wrong one in a row the button waits, up to 30
+seconds, and says so. The fields publish no value.
+
+### Locking
+
+*Built, 2026-12-23 ([D636](architecture.md#decision-records)).*
+`secondary-shift-k`, `space k l`, the palette and the account manager's
+"Lock Kyubi" (`app::Lock`) lock kyubi: its windows close, the accounts
+end, and the [passphrase window](#the-passphrase-window) comes back,
+which says why it is there. Opened again, kyubi has the windows and tabs
+it had. It locks by itself as the settings under `privacy.at_rest` say:
+before the computer sleeps, with the system's screen, or after a time
+without a key, click or pointer movement.
+
+A lock needs a passphrase. Without one the account manager and the
+palette offer "Protect Kyubi with a passphrase" (`passphrase::Set`) in
+its place, and with one "Change the passphrase" (`passphrase::Change`)
+and "Stop asking for the passphrase" (`passphrase::UseKeyring`), which
+moves the keys back to the system's keyring. Each of them starts kyubi
+again, since the keys move while no account runs.
 
 ### The inbox
 
@@ -2114,6 +2149,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
+| `secondary-shift-k`, `space k l` | `app::Lock`: lock Kyubi ([Locking](#locking)) | the sequence: yes |
+| `space k s` / `k c` / `k r` | `passphrase::Set` / `Change` / `UseKeyring`: protect Kyubi with a passphrase, change it, or keep the keys in the system's keyring | yes |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | `app::ZoomIn` / `app::ZoomOut` / `app::ResetZoom`: draw everything larger / smaller / at its usual size, in every preset (built 2026-12-21; [Interface zoom](#interface-zoom)) | |
 | `secondary-q` | `app::Quit` | |
 
@@ -3644,6 +3681,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
+| `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |

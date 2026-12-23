@@ -133,7 +133,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS) |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
@@ -248,7 +248,9 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
   accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed (D146)
   accounts/<acct-id>/rooms.enc.rejected-N ones that failed to load and the user discarded
-  keys.enc                       passphrase-wrapped keys, where no keyring exists
+  keys.enc                       passphrase-wrapped keys, where the user chose one or no keyring exists
+  keys.enc.old                   the same after a move to the keyring, for a week (D634)
+  keyring-id                     random id of this installation's keyring entry (D634)
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -1666,7 +1668,7 @@ process in the attachment path. A second parser, independent of the one
 that reads video, keeps one parser's blind spot from hiding a leak in
 both.
 
-### D52. ffmpeg reads HEIC and AVIF from a private temporary file (accepted)
+### D52. ffmpeg reads HEIC and AVIF from a private temporary file (superseded by D637)
 
 Decided on 2026-12-03 from Q126's test, superseding D51's stdin clause;
 the rest of D51 stands. ffmpeg cannot decode a tiled HEIF image from a
@@ -10380,12 +10382,16 @@ do there. The core decides (`folder_step`, ST-23).
   `keys.enc` holds it on the disk at that moment (ST-25).
 - **To the keyring.** The keys are written there and read back; then
   `keys.enc` is renamed to `keys.enc.old`, and from there on the keyring
-  counts. Some keyrings forget at the end of a session
+  counts. Each session moves to the keyring as its account next saves it
+  (ST-9); until then `session.enc` opens with the account's key as
+  before. Some keyrings forget at the end of a session
   ([Q690](open-questions.md#for-the-user)), which no reading back shows.
-  So the old file stays for a week. If a start finds it, and accounts,
-  but no state key in the keyring, it is put back and the passphrase
-  asked for. It is no more than the disk held all the time. The move is
-  refused where the keyring holds another state key.
+  So the old file stays for a week, and longer while the keyring does
+  not hold every key the file has and one that opens the list of
+  accounts (ST-30). If a start finds it, and accounts, but no state key
+  in the keyring, it is put back and the passphrase asked for. It is no
+  more than the disk held all the time. The move is refused where the
+  keyring holds another state key.
 - **Each installation has a state key of its own in the keyring.** Until
   now one under `--data-root` shared the entry `app/state-key` with the
   one in the system's place, so that deleting it for one shut the other
@@ -10405,6 +10411,12 @@ do there. The core decides (`folder_step`, ST-23).
   window moves the locked accounts into a folder of their own beside the
   data and begins anew. Nothing is deleted, so a passphrase remembered
   later still opens them by hand; the window names the folder.
+- **Every move happens at a start.** The keys move while no account runs
+  and no database is open. So each of the actions ends kyubi in order
+  and starts it again with `--start-again <why>`, and the window that
+  comes before the main one asks what it needs. The new process waits
+  for the old one to be gone: its standard input is a pipe that only the
+  old one holds. The option is kyubi's own and is not listed.
 
 ### D635. Log files are one encrypted stream a run (accepted; details of D74)
 
@@ -10423,6 +10435,8 @@ do there. The core decides (`folder_step`, ST-23).
   version, one kyubi does not know, or plain text.
 - **Records from before the keys are open** wait in memory and are
   written once they are. Without the key nothing is written.
+- **A development build on a made-up root** writes plain lines, as D74
+  has it for the harness, unless its keys come from a real store.
 - **Writing.** A thread of its own writes what came in, about every
   second. A file ends at 8 MiB and another begins; the newest ten are
   kept.
@@ -10457,6 +10471,48 @@ do there. The core decides (`folder_step`, ST-23).
 - **Sleep does not wait for long.** Windows gives a program about two
   seconds. Where the accounts take longer to end, the rest happens after
   the machine wakes, and a hibernation file may hold what was in memory.
+- **What each system reports.** Windows: the session's lock
+  (`WM_WTSSESSION_CHANGE`) and the suspend (`PBT_APMSUSPEND`). macOS:
+  the screen's lock (`com.apple.screenIsLocked`, which Apple does not
+  document) and `NSWorkspaceWillSleepNotification`. Linux and FreeBSD:
+  logind's `Lock` for the session and `PrepareForSleep`, the second held
+  back with a delay lock until kyubi is gone. A desktop that locks its
+  screen without telling logind goes unnoticed. The event
+  `session.watch` says what kyubi hears of.
+- **The window can be gone for some seconds.** With several profiles the
+  accounts take their ordinary time to end (D134), up to ten seconds,
+  before the passphrase window comes.
+
+### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52)
+
+The owner asked on 2026-12-23 that nothing of a picture or a preview be
+on disk unencrypted
+([kyubi's own caches](privacy-and-security.md#kyubis-own-caches)).
+
+- **ffmpeg reads a HEIC or AVIF picture from its standard input**, as
+  D51 had it, with `-protocol_whitelist pipe`. It cannot read a tiled
+  HEIC that way
+  ([Q126](open-questions.md#settled-by-a-test-or-prototype)), so the
+  pictures of an iPhone fail there and are offered as plain files, as
+  they are without ffmpeg. No build gave the step an ffmpeg so far, so
+  nobody loses anything. A decoder kyubi brings itself can take them
+  from memory; it comes with playing videos.
+- **What arrives is kept in one place**, matrix-sdk's media store, whose
+  values and pages are both encrypted (D630). Kyubi keeps no other cache
+  of pictures, gives none to the system, and does not call matrix-sdk's
+  `get_media_file`, which writes the decrypted file to a temporary
+  directory: `clippy.toml` refuses it.
+- **Every place that writes a file is known by name.** `kyubi-e2e`'s
+  `inventory` lists the source files that write files, with what each
+  writes, and fails on one that is not listed. `kyubi-matrix`'s
+  `media_on_disk` has an account receive a picture in every format kyubi
+  shows, in a row, in the viewer, as an avatar and to be saved, and then
+  searches its folders and the temporary directory for the file and its
+  pixels.
+- **What the user saves is in the clear**, where they chose (D300).
+
+Reason: a temporary file is only deleted, not wiped, and is found again
+on a disk that is taken out.
 
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 

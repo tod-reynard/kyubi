@@ -225,7 +225,7 @@ const WRITES: &[&str] = &[
 
 /// Every file outside the tests that holds one of [`WRITES`], with what it
 /// writes. Nothing of received media is among it but what the user saves
-/// (D637, D841). A new writer goes on this list and into rust.md's Files
+/// (D637). A new writer goes on this list and into rust.md's Files
 /// kyubi writes, where a reviewer sees it.
 const WRITERS: &[(&str, &str)] = &[
     (
@@ -451,7 +451,7 @@ fn constructors_appear_only_at_sanctioned_sites() {
 }
 
 /// A place that writes a file is known by name, so that no picture, preview
-/// or avatar comes to be on disk in the clear by a new one (D637, D841).
+/// or avatar comes to be on disk in the clear by a new one (D637).
 #[test]
 fn every_place_that_writes_a_file_is_listed() {
     let found: BTreeSet<String> = sources()

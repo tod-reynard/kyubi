@@ -6223,7 +6223,9 @@ document in brackets at the end of an entry is the one that raised it.
   patches welcome", because the mov demuxer reads a grid only from
   seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
   otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
-  D51's stdin clause with a private temporary file.
+  D51's stdin clause with a private temporary file. *Since 2026-12-23*
+  no picture is written to a file for this
+  ([D637](architecture.md#decision-records)): a tiled HEIC is refused.
 
 - **Q127. VoiceOver and the virtualized timeline.** How does VoiceOver
   on macOS read kyubi's timeline, a feed whose off-screen rows are not

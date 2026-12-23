@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! No byte of a picture that arrives is on disk in the clear, neither of the
-//! file as it was sent nor of its pixels (D637, D841;
-//! [privacy-and-security.md](../../../docs/privacy-and-security.md#received-media)).
+//! file as it was sent nor of its pixels (D637;
+//! [privacy-and-security.md](../../../docs/privacy-and-security.md#kyubis-own-caches)).
 //!
 //! An account with the stores kyubi gives it gets a picture in each format
 //! kyubi shows, by each way a picture takes to the screen, encrypted and not.

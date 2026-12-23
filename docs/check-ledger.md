@@ -5884,3 +5884,63 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the lock's chord takes a character of some keyboards, bug
+
+- **Check**:
+  `keymap::tests::no_kyubi_chord_needs_altgr_or_takes_its_characters`,
+  in a cloud container.
+- **Change under test**: the lock (D636), first on `secondary-alt-l`.
+- **What failed**: Windows sends AltGr as ctrl and alt, so the chord
+  takes a character of a Polish keyboard.
+- **Cause**: as said; the chord was chosen without a look at the rule.
+- **Bug**: none in the ledger: it never left the working tree.
+- **Follow-up**: the lock is `secondary-shift-k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_refused_start_leaves_the_root_as_it_was`, bug
+
+- **Check**: `kyubi`'s `start_rules_tests`, in a cloud container.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a start that the harness gate refuses had made the
+  folders already.
+- **Cause**: the folders were made before the gate was asked.
+- **Bug**: none in the ledger: it never left the working tree.
+- **Follow-up**: they are made after it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the list of log events and two snapshots, expected change
+
+- **Check**: `log_events::declared_events_match_the_pinned_list`,
+  `every_event_call_site_is_as_declared` and `kyubi-settings`' schema
+  snapshots, in a cloud container.
+- **Change under test**: the events and settings of D632 to D636.
+- **What failed**: the new events and settings were not on the lists,
+  and one event was written with another field name than declared.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the lists were updated and the field was renamed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, four booleans in one function, wrong
+
+- **Check**: clippy's `fn_params_excessive_bools` on `kyubi-core`, in a
+  cloud container.
+- **Change under test**: ST-27 and ST-30.
+- **What failed**: the functions take four and more facts of the disk.
+- **Cause**: the lint asks for a type where the arguments are
+  independent facts that the specification names one by one.
+- **Bug**: none.
+- **Follow-up**: `#[expect]` with that reason.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, a sleeping test that is no sanctioned site, expected change
+
+- **Check**: `every_lint_exception_is_a_sanctioned_site` of
+  `kyubi-e2e`'s `inventory`, in a cloud container.
+- **Change under test**: the test of the sleep notice on Windows (D636).
+- **What failed**: its `thread::sleep` was not on the list.
+- **Cause**: the list was not updated with it.
+- **Bug**: none.
+- **Follow-up**: it is on the list and in rust.md.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -9881,64 +9881,35 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       <file>` tests pin exact `file:line:col: severity[code]: message`
       quickfix output and exit codes.
 
-- [ ] On-device data security: hardened keyrings, first-class passphrase
-      mode, optional auto-lock, memory protection, full SQLite DB
-      encryption, and encrypted opt-in logs + hardened in-memory logs
+- [ ] On-device data security, what is left
       ([plan](docs/plans/on-device-data-security.md),
-      [privacy-and-security.md](docs/privacy-and-security.md#at-rest),
-      [D14, D22, D25, D32, D35, D74](docs/architecture.md#decision-records)).
-      *Built 2026-12-23:* the encryption of the SQLite databases (D630,
-      D631, component 130). Of it, two things are left: less memory
-      while matrix-sdk compacts a large media database, which SQLite now
-      does in memory; and `on_connect` in matrix-sdk-sqlite and a
-      SQLite3MultipleCiphers feature in `libsqlite3-sys`, offered
-      upstream, which would replace the vendored crate. The rest is
-      open. *Problem:* Windows Credential Manager and unsandboxed Linux
-      Secret Service do not isolate keys per app; macOS uses the legacy
-      Login Keychain instead of Data Protection Keychain; the passphrase
-      is asked for only where no keyring opens (D392, 2026-12-23), so it
-      cannot be chosen, changed or moved to or from a keyring, has no
-      key files, no pause after wrong tries and no way to start afresh
-      once it is forgotten but deleting the data by hand; there is no
-      lock or auto-lock; process dump/attach hardening
-      (`PR_SET_DUMPABLE`, WER no-heap, process DACL) and locked secret
-      buffers are unwired; `privacy.logs.to_file` is unbuilt and must
-      write encrypted logs rather than plain JSON Lines (D74), while
-      `Redactor.key` and pre-redaction scratch buffers in
-      `crates/kyubi/src/logs.rs` are not locked or zeroized; and locked
-      `matrix-sdk-sqlite` 0.20.0 value-level encryption leaves plaintext
-      millisecond event timestamps (`events.timestamp`), media access
-      times (`media.last_access`), thread subscription statuses, row
-      counts, value sizes and unencrypted `set_custom_value` rows on
-      disk without `PRAGMA secure_delete = ON`. *Intended outcome:*
-      upgrade macOS signed bundles to Data Protection Keychain
-      (`protected`), move Linux to `oo7` 0.7.3 (Secret Portal isolation
-      in Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
-      first-class passphrase mode (`KYK1` `<data>/keys.enc`, RFC 9106
-      Argon2id, optional keyfiles, zero-re-encrypt rotation and
-      `keyring <-> passphrase` migration); write opt-in `<cache>/logs/`
-      as framed `KYL1` XChaCha20-Poly1305 streams keyed from `StateKey`,
-      authenticate `kyubi logs <file>` through the active key storage
-      while keeping dev-only `kyubi-ctl` unencrypted unless testing log
-      encryption, and lock/zeroize `Redactor.key`, pre-redaction scratch
-      buffers and `LogRing` (D74); add optional auto-lock proved in
-      `kyubi-core::lock` (`LK-1`..`LK-8`) with OS sleep/screen-lock
-      hooks and clean `Client::pause().await` + actor/key/`LogRing`
-      teardown; wire per-platform process hardening
-      (`kyubi-platform::harden_process`, including Windows
-      `OWNER RIGHTS` `S-1-3-4` process DACL after a UI Automation spike)
-      and `SecretBuf` (`mlock`/`VirtualLock`, `MADV_DONTDUMP`,
-      `MADV_WIPEONFORK`, opt-in `memfd_secret`); and adopt
-      SQLite3MultipleCiphers (`sqlite3mc-src`, ChaCha20-Poly1305,
-      `SQLITE_TEMP_STORE=3`, `SQLITE_DEFAULT_SECURE_DELETE=1`, zero
-      OpenSSL) via upstream `on_connect`/`bundled-sqlite3mc` or an
-      audited fail-closed `sqlite3_auto_extension` bridge. *Done when:*
-      Phase 0–4 spikes pass (Windows `S-1-3-4` DACL vs GPUI/NVDA, `oo7`
-      parity, `sqlite3mc` WAL/migration benchmark), `kyubi-core::lock`
-      and extended `kyubi-core::storage` (`ST-18`..`ST-23`) proofs pass
-      in Verus, and T1a/e2e tests verify passphrase unlock/migration,
-      encrypted `KYL1` logs + authenticated `kyubi logs`, cryptographic
-      lock teardown, and opaque SQLite files on disk.
+      [D630 to D637](docs/architecture.md#decision-records)).
+      *Built 2026-12-23:* encrypted databases, hardened processes, a
+      passphrase that can be chosen, changed and given up, the lock,
+      encrypted log files with `kyubi logs`, the check of the data
+      folders, and received media kept off the disk. Left:
+
+      - **Keyrings.** Windows Credential Manager and Secret Service
+        outside a sandbox let every program of the user read the keys;
+        macOS uses the login keychain. The plan's upgrades: the Data
+        Protection Keychain, which needs a signed and provisioned
+        `.app`; `oo7` for Flatpak and Snap, which kyubi is not packaged
+        as; on Windows a key in the TPM with a question to the user.
+      - **Keys in locked memory** (`mlock`, `VirtualLock`,
+        `MADV_DONTDUMP`), so that they are not swapped out.
+      - **A saved file under a permit** of the core (D637): given for
+        what the user chose to save, and only for bytes whose hash was
+        checked.
+      - Less memory while matrix-sdk compacts a large media database,
+        which SQLite now does in memory; and `on_connect` in
+        matrix-sdk-sqlite and a SQLite3MultipleCiphers feature in
+        `libsqlite3-sys`, offered upstream, which would replace the
+        vendored crate.
+      - The lock and sleep reports of Windows and macOS looked at on
+        such a machine; and whether a screen reader reaches a kyubi
+        whose access list keeps other programs out, on Windows.
+
+      Done when each is built or ruled out.
 
 - [ ] Images in the timeline, at least as previews (the owner,
       2026-12-18). *Previews built 2026-12-22*

@@ -8108,6 +8108,39 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: both directories are made before
   anything is moved, and a move makes none.
 
+### B634. 2026-12-23, the data folder is made for everybody to read
+
+- **Found by**: a look at the running app's folders after a first start.
+- **Where**: `kyubi`'s `main.rs`, unverified shell.
+- **What goes wrong**: the first thing a new installation writes under
+  `--data-root` is `keyring-id`, and writing it made `<data>` with the
+  system's default mode, 0755 on Linux. The check of the folders that
+  comes later closed it, so it stood open for a moment.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: a model of the disk under every start
+  ([P](#checks-the-entries-call-for)) that looks at the mode of what is
+  there after each step.
+- **Regression test**: none; `folders::make_one` makes the folder, and
+  its tests check the mode.
+- **Fixed by**: this entry's commit.
+
+### B635. 2026-12-23, `enter` does nothing in a window whose button is marked
+
+- **Found by**: use of the running app: "Start over" after a lost
+  passphrase.
+- **Where**: `kyubi-ui`'s `unlock.rs` and `keymap.rs`, unverified shell.
+- **What goes wrong**: `enter` was bound in the fields of the passphrase
+  window alone. A form without a field draws its first button as the one
+  `enter` presses, and the key did nothing. The test of that form sent
+  the action and not the key.
+- **Since**: this entry's commit for the form with a button; it never
+  landed.
+- **Would have caught it first**: a walk through every form by keys
+  alone, in the view tests.
+- **Regression test**: `a_lost_passphrase_puts_the_accounts_aside`,
+  which presses the key now.
+- **Fixed by**: this entry's commit.
+
 ### B640. 2026-12-23, small emoji have coloured edges
 
 - **Found by**: the owner using the app.
