@@ -47642,3 +47642,124 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stand-in for the settings portal: the running app started in the
   high-contrast theme, followed each change of the portal's, kept
   `normal` once chosen and went back with `system`.
+
+### 2026-12-22, What a re-encoded picture is written with, not verified
+
+- **Component and properties**:
+  [96. What a re-encoded picture is written with](verification.md#96-what-a-re-encoded-picture-is-written-with),
+  a new component, WR-1 to WR-8, in a new submodule,
+  `kyubi-core::attachment::written` (`clear_hidden` and `kept_name`).
+  Specified and frozen in the commit that adds this entry; not proved.
+  AT-1 to AT-32 are not changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D290 (Claude
+  Code harness, in a cloud container). The agent definition names Opus
+  5.5 at `high`; the session ran as Opus 5.6 and is not shown its effort
+  setting. No switch of model; no subagent was started. The proof: none
+  yet.
+
+- **Size**: `written.rs` 448 lines, 303 without blank and comment lines:
+  fourteen specification functions, nine lemmas with empty bodies, two
+  exec functions, their stubs one and five lines.
+
+- **Effort**: one session. The crate's gate, run locally on the frozen
+  file
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+  well formed, 5,514 verified and 10 errors, every one in `written.rs`:
+  the two stubs and every lemma but `lemma_wr1_cases`, which verified
+  with its empty body. Clippy with warnings denied and rustdoc passed on
+  the crate. Then a probe on a copy outside the repository, with bodies
+  for the lemmas and both functions, run with the release's `verus`
+  binary: five runs, and one for each mutant below, the last of the five
+  with 35 verified and 0 errors, under these contracts to the letter.
+  The probe is thrown away; the proof is the prover's. It says that
+  every statement is true and that the contracts can be met.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  WR-1: the clause over `pixel` on alpha 0, and `lemma_wr1_cases`. WR-2:
+  the clauses on every other pixel, on the length and on the samples
+  after the last pixel, `lemma_wr1_cases` and `lemma_wr2_part_by_part`.
+  WR-3: the `<==>` clause over `pixel`, `lemma_wr1_cases` and
+  `lemma_wr3_clearing_changes_no_alpha`. WR-4: the clauses with
+  `says_jpeg` and `says_webp`, that the answer is empty exactly when the
+  original is, and `lemma_wr4_the_name_sent_says_the_format`. WR-5: the
+  two `<==>` clauses, `lemma_wr5_twice_is_once` and
+  `lemma_wr6_every_extension`. WR-6: the clause with `image_tail`, and
+  `lemma_wr6_every_extension`. WR-7: the same clause,
+  `lemma_wr7_a_name_without_a_full_stop`, `lemma_wr7_cases` and
+  `lemma_wr7_cases_of_other_types`. WR-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  first thirteen, misreadings, were each applied once to the probe by
+  the specifier, to the specification function and, for the first two,
+  to the body; every one was rejected. Misreadings: (1) WR-1, a pixel of
+  alpha 1 cleared too (`<= 1`): the clause on other pixels, and
+  `lemma_wr1_cases`; (2) WR-3, only a pixel of alpha 0 transparent: the
+  `<==>` clause, and the values with 254; (3) WR-3, the last sample read
+  as an alpha although its pixel is not whole: the clause, and the
+  values; (4) WR-2, the samples after the last whole pixel cleared: the
+  clause on them, and the values; (5) WR-5 and WR-6, capitals not read
+  as small letters: `lemma_wr7_cases`; (6) WR-5, `jfif` not on the list:
+  `lemma_wr6_every_extension`; (7) WR-5, `.jpeg` respelt `.jpg`: the
+  `<==>` clause and `lemma_wr6_every_extension`; (8) WR-6, the extension
+  always added and never replaced: the clause with `image_tail`, and the
+  same lemma; (9) WR-6, a name that is only an extension read as a name
+  without one: the same two, and `lemma_wr7_cases`; (10) WR-7, any
+  extension replaced, so `Notes v1.2` becomes `Notes v1.jpg`:
+  `lemma_wr7_cases`; (11) WR-4, an empty name given an extension: the
+  clause on empty names, and the values; (12) `heif` read as AVIF:
+  `lemma_wr7_cases_of_other_types`; (13) `apng` on no list:
+  `lemma_wr6_every_extension`. Not run: (14) WR-1, the first sample of
+  four read as the alpha, in function and body; (15) WR-6, the new
+  extension in capitals where the old one was. Slips, the body alone:
+  (16) the loop of `clear_hidden` ending one pixel early; (17) only two
+  of the three colours cleared; (18) the answer set by the last pixel
+  alone; (19) the answer `false` once a pixel was cleared, as if it were
+  gone; (20) in `kept_name`, the first full stop taken for the last;
+  (21) the full stop doubled when an extension is replaced; (22) a byte
+  offset used as a number of characters, which a name outside ASCII
+  shows.
+
+- **Second check**: missing. Its row is "What a re-encoded picture is
+  written with" in verification.md's *Property tests in the shell*, for
+  neither Verus role (D77), and its item is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Writing to an element of a
+  `&mut [u8]` (`samples[at] = 0`) verifies at this release.
+
+- **Trusted assumptions added**: none, and the probe needed none.
+
+- **Spec review**: checked by the specifier against D290, AT-4, AT-32
+  and the brief of the session that wrote D290, whose list of image
+  extensions it is. The brief had `clear_hidden` take a `&mut Vec<u8>`;
+  clippy's `ptr_arg` refuses that, and a slice also says that the length
+  stays, so it takes `&mut [u8]`, which the caller's `&mut` of a `Vec`
+  or an `RgbaImage` gives. The caller, `kyubi-media`'s re-encode, is
+  written in parallel against these signatures; `image` 0.25.10 was read
+  for the layout of the samples. The audit (D89) is owed before the
+  proof: a specifier does not start the auditor. On the high-stakes
+  list, since it decides what leaves the machine: the owner has not read
+  its top-level statements yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and eight of the nine lemmas, the
+  verus-prover's; what verification.md's section lists as *Not proved*.
+
+- **Notes**: for the prover, from the probe. The step that carries the
+  names is one lemma that ties `ends_in` of a word in its two cases to
+  the last full stop and the small letters after it; the contract's
+  literal clauses then follow in a lemma over `spec_kept_name` with
+  `ends_in` and `spec_last_stop` hidden, which spent its rlimit without
+  that. Two words of one length need the place where they differ named
+  (`"jpe"@[2] != "jpg"@[2]`).

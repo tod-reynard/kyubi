@@ -6184,6 +6184,58 @@ asked about, or never end (B220).
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
 
+### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the unbuilt parts of the design to be
+built, with reversible choices made without asking and changed later
+where they are not liked. Until then a JPEG, PNG, WebP or GIF picture
+could not be sent under the default settings, because the re-encode of
+D85 waited on Q305 and Q306. This record answers both, and what the
+re-encode raised besides.
+
+- **What counts as transparent** (Q305 (1) and (2), **proposed**). As
+  AT-32 is specified: a pixel whose alpha, in the eight bits it is
+  written with, is below 255, looked at after the resize.
+- **Colours nobody can see are not sent** (Q305 (3), **proposed**). A
+  pixel of alpha 0 is written as transparent black. A lossless WebP
+  would otherwise carry what an image editor left under an erased area,
+  such as a face or a name that was rubbed out, and nothing on the
+  user's screen would show it. A partly transparent pixel keeps its
+  colour, since that colour is seen. Original quality keeps the encoded
+  picture, so it keeps such colours too.
+- **An attachment setting that cannot be read stops the attachment**
+  (Q306, **proposed**). `privacy.attachments.jpeg_quality` and
+  `.max_dimension` are read for the room with the other attachment
+  settings, in one lookup, and any one of them that cannot be read stops
+  the preparation, as it did for the other five. No default takes its
+  place.
+- **A kept name says the format that is sent** (**proposed**). D85 makes
+  a JPEG of an opaque PNG, so a kept `screenshot.png` would name JPEG
+  bytes. When a picture was re-encoded and the user keeps its name, an
+  extension of an image format is replaced by the one of the format
+  written, unless it already names that format (`.jpeg` stays), and a
+  name without one gets it added. Neutral names are not affected.
+- **Kyubi's own output passes the check a stranger's file does.** The
+  encoder's bytes go through the keep list of their format, which drops
+  the JFIF header `image` writes (D80), and are parsed again by the
+  independent parser. The send permit reads that parse, so an encoder
+  that began to write metadata would be caught and not sent.
+- **A picture shrinks in premultiplied alpha**, as avatars do since
+  D143, so a transparent edge keeps its colour.
+- **The size and dimensions are declared.** `info` of a sent picture has
+  `size`, `w` and `h`, measured from the bytes that are uploaded, never
+  from the original. They are ordinary fields of the specification and
+  tell a receiver nothing the file does not.
+
+The core decides which samples are cleared, whether a pixel is
+transparent and what a kept name becomes
+(`kyubi-core::attachment::written`, verification.md section 96); the
+shell decodes, resizes, encodes and measures.
+
+Reason: the refusal protected against sending what the user cannot see.
+Each choice above keeps that: nothing goes out that the picture on the
+screen does not show, and what cannot be checked is not sent.
+
 ### D300. A received file is saved through the system's dialog, under a name whose extension its content allows (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the unbuilt parts of the design to be

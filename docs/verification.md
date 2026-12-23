@@ -105,6 +105,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
+  - [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with)
   - [101. Quiet and its reasons](#101-quiet-and-its-reasons)
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
@@ -192,6 +193,7 @@ attempt, successful or not, is recorded in
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
+| 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
@@ -516,6 +518,7 @@ existing one:
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
+| Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -25550,6 +25553,144 @@ still true when the user answers.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 96. What a re-encoded picture is written with
+
+**Purpose.** Between the resize of a picture kyubi re-encodes and the
+bytes it sends, [D290](architecture.md#decision-records) has two rules
+over plain data, which under D15 are the core's. "A pixel of alpha 0 is
+written as transparent black", since a lossless WebP would otherwise
+carry what an image editor left under an erased area, and nothing on the
+user's screen would show it. And "when a picture was re-encoded and the
+user keeps its name, an extension of an image format is replaced by the
+one of the format written, unless it already names that format, and a
+name without one gets it added". They are `clear_hidden` and `kept_name`
+of `kyubi-core::attachment::written`, specified on 2026-12-22 by the
+verus-specifier (ledger entry "What a re-encoded picture is written
+with"). AT-1 to AT-32 of [component 17](#17-attachment-decisions) are
+not changed.
+
+*Sketch (as specified):*
+
+```rust
+pub fn clear_hidden(samples: &mut [u8]) -> (transparent: bool)
+    ensures final(samples)@ == spec_cleared(old(samples)@),
+            transparent == spec_transparent(old(samples)@), /* and the clauses below */;
+pub fn kept_name(original: &str, sent_as: MimeKey) -> (name: String)
+    ensures name@ == spec_kept_name(original@, sent_as), /* and the clauses below */;
+```
+
+**When the shell asks.** `kyubi-media` calls `clear_hidden` once for a
+picture with an alpha channel, on the samples it is about to write,
+after `scaled_size`, the resize and the way back from premultiplied to
+straight alpha. It passes the answer to `image_encoding` (AT-32), and
+changes no sample between the call and the write. A picture without an
+alpha channel is not given to it, and has no transparent pixel. It calls
+`kept_name` with the original file name and the type `encoded_as`
+answered, and gives the result to the upload in the original name's
+place, so `outbound_name`, `body_and_filename` and the permit keep their
+contracts and AT-4 decides whether a name is kept at all.
+
+What is assumed of `image`, read at 0.25.10 on 2026-12-22: an
+`RgbaImage` (`DynamicImage::to_rgba8`) is one run of `u8`, red, green,
+blue and alpha of each pixel in that order, row after row, of
+`width * height * 4` samples, and gives it as a `&mut [u8]`; and
+`WebPEncoder::encode` takes such a run and stops on any other length. So
+a picture has no samples after its last whole pixel; the contract says
+what happens to them because the function is total.
+
+**Properties.**
+
+- WR-1. Nobody's hidden colour. A whole pixel whose alpha sample is 0
+  has four samples of 0 afterwards. Second statement: the clause over
+  `pixel`, four samples at a time, where `spec_written_sample` goes
+  sample by sample; and `lemma_wr1_cases`.
+- WR-2. Nothing else. A pixel of any other alpha keeps its four samples,
+  one of alpha 1 too; there are as many samples as before; samples after
+  the last whole pixel stay. Second statements: the clauses for each of
+  the three; `lemma_wr1_cases`; and `lemma_wr2_part_by_part`, that a
+  pixel is judged by itself wherever it stands.
+- WR-3. The answer. It is whether any whole pixel's alpha is below 255,
+  which is what AT-32 is asked with. Second statements: the `<==>`
+  clause over `pixel`; `lemma_wr1_cases`; and
+  `lemma_wr3_clearing_changes_no_alpha`: the picture is as transparent
+  after the clearing as before it, clearing twice is clearing once, and
+  a picture of which anything was cleared is transparent, so it is never
+  written as a JPEG.
+- WR-4. The name says what is sent. For a name that is not empty, the
+  answer ends in an extension of the type sent; an empty name, and no
+  other, gives an empty one, which AT-4 counts as not kept. Second
+  statements: the clauses with `says_jpeg` and `says_webp`, which are
+  written with the extensions themselves; and
+  `lemma_wr4_the_name_sent_says_the_format`, that `outbound_name` gives
+  a name of the format sent whether or not the user keeps the original
+  one, and whatever that is.
+- WR-5. No change without a reason. A name that is not empty is
+  unchanged exactly when it already names the type sent, in any ASCII
+  case: `.jpg`, `.jpeg`, `.jpe` or `.jfif` for JPEG, `.webp` for WebP.
+  Second statements: the two `<==>` clauses; `lemma_wr5_twice_is_once`;
+  `lemma_wr6_every_extension`.
+- WR-6. An image extension is replaced. A name that ends in one of
+  another format (`jpg`, `jpeg`, `jpe`, `jfif`, `png`, `apng`, `gif`,
+  `webp`, `heic`, `heif` or `avif`) gets AT-1's extension of the type
+  sent in its place, and nothing before it changes. Second statements:
+  the clause with `image_tail`, which counts the extension's characters
+  from the end, where `spec_kept_name` looks for the last full stop; and
+  `lemma_wr6_every_extension`, all eleven after every stem, for both
+  formats.
+- WR-7. Any other name gets a full stop and the extension at its end:
+  `Notes v1.2` becomes `Notes v1.2.jpg`. Second statements: the same
+  clause, with a tail of 0; `lemma_wr7_a_name_without_a_full_stop`;
+  `lemma_wr7_cases` and `lemma_wr7_cases_of_other_types`.
+- WR-8. Totality. The two functions have no precondition and never
+  panic, for any number of samples, any name and every type of the
+  allow-list.
+
+The literal clauses leave one answer without the two specification
+functions the contracts name: of `clear_hidden` for every input, and of
+`kept_name` for JPEG and WebP. The stubs fail them. `clear_hidden`'s
+changes nothing and calls every picture with a sample transparent;
+`kept_name`'s gives the neutral name, which says the right format.
+
+**Readings chosen**, where D290 is silent:
+
+- Which extensions are an image format's, and which of them name which
+  format (WR-5, WR-6): D290 names `.jpeg` alone, and the list is the
+  session's that wrote it.
+- A name's extension is what follows its last full stop, and only at its
+  very end: `a.png.` and `a.png` with a space after it have none, so the
+  extension is added after them. Only the last one is looked at:
+  `a.png.png` becomes `a.png.jpg` and `a.jpg.png` becomes `a.jpg.jpg`.
+- A name that is only an extension has one: `.png` becomes `.jpg`, and
+  `.jpg` sent as a JPEG stays. It could as well be read as a hidden file
+  called `png`, which would give `.png.jpg`; D290 speaks of how a name
+  ends, and so does this.
+- Letters are compared ASCII case-insensitively, and the extension that
+  is written is AT-1's, in small letters: `Photo.PNG` becomes
+  `Photo.jpg`.
+- An image format that is not on the list is part of the name:
+  `scan.bmp` becomes `scan.bmp.jpg`. `kyubi-media` re-encodes none of
+  those.
+- A name that names the format sent stays, also when it was wrong about
+  the original: `photo.jpg` on a PNG that is sent as a JPEG.
+- For the types a picture is never re-encoded to: `.apng` names PNG and
+  `.heif` HEIC, a type that is no image's is named by AT-1's extension
+  alone, and the rules are otherwise the same.
+- Nothing else of a kept name is looked at: a path separator, a control
+  character, a character that changes the writing direction or a long
+  name goes through as AT-4 lets it. A name grows by at most five
+  characters.
+- `transparent` is read off the samples as they are given. As no alpha
+  changes, it is the same of the samples as they are left.
+
+**Cost.** `clear_hidden` runs over up to about 17 million pixels. Its
+contract allows one pass in place that reads each alpha once and writes
+only to a pixel of alpha 0.
+
+**Not proved.** That the samples are the picture's, straight alpha, in
+the order above, taken after the resize and written as they are left;
+that the name given is the file's; what the encoders do with the
+samples.
+
 ### 101. Quiet and its reasons
 
 **Purpose.** A room or an account can be muted for a while, quiet hours
@@ -26713,6 +26854,7 @@ island lands.
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
+| What a re-encoded picture is written with | `kyubi-media` | Not built: `kyubi-core::attachment::written` is specified (2026-12-22) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels with alphas of 0, 1, 254 and 255 and up to three samples after the last, against a walk over `chunks_exact(4)`; `kept_name` over random stems, each extension of WR-6's list and others in random ASCII case, for JPEG and WebP, against `std::path::Path`'s extension where the stem is not empty; and a WebP and a JPEG written by the re-encode, decoded again, with no colour under a pixel of alpha 0 ([TODO.md](../TODO.md)) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

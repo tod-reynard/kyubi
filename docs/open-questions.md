@@ -2339,6 +2339,10 @@ document in brackets at the end of an entry is the one that raised it.
   pipeline, between steps 5 and 6. Nothing is cleared until this is
   answered. [verification.md, privacy-and-security.md]
 
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* (1) and (2) as specified. (3) Yes: a pixel of
+  alpha 0 is written as transparent black.
+
 - **Q306. The JPEG quality when its setting cannot be read: refuse the
   image, or write at 85?** `privacy.attachments.jpeg_quality` (D85) is
   passed to the encoder by the shell and no core function decides it
@@ -2353,6 +2357,11 @@ document in brackets at the end of an entry is the one that raised it.
   refusal of `image_encoding`, a change to the frozen contract. Until
   this is answered the shell writes no JPEG without a quality that was
   read. [verification.md, configuration.md]
+
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* the attachment is not prepared, as for any other
+  attachment setting that cannot be read. The shell stops before the
+  core is asked, so `image_encoding` keeps its contract.
 
 - **Q307. What does a save do with a preview, and with what it leaves
   empty?** [Persistence](ui-and-keyboard.md#persistence) says that

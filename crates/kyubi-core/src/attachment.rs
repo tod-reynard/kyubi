@@ -47,6 +47,9 @@
 //! [`image_encoding`], [`encoded_as`]; AT-20, AT-21, AT-23 and AT-32). `found` says which
 //! parts of an image are findings: those a strip leaves out, but for a
 //! JPEG's JFIF header ([`jpeg_benign`], [`found_places`]; AT-24 and AT-25).
+//! `written` is component 96, for D290: what a re-encoded image's samples
+//! are cleared of before they are written ([`clear_hidden`]), and what a
+//! kept name becomes ([`kept_name`]; WR-1 to WR-8).
 use crate::key_pool::AcctId;
 use vstd::prelude::*;
 
@@ -56,6 +59,7 @@ mod found;
 mod keep;
 mod orient;
 mod saved;
+mod written;
 
 pub use action::{Action, ActionFacts, Class, attachment_action};
 pub use encode::{Encoding, Pixels, ScaleRefusal, encoded_as, image_encoding, scaled_size};
@@ -68,6 +72,7 @@ pub use orient::{
     Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
 };
 pub use saved::saved_name;
+pub use written::{clear_hidden, kept_name};
 
 verus! {
 
