@@ -28,8 +28,8 @@ use crate::membership::JoinRule;
 use crate::moderation::{Needs, Own, Person, Power};
 #[cfg(verus_only)]
 use crate::moderation::{
-    Act, Asked, lemma_mo5_the_authorization_rules, lemma_mo8_what_asks_first, spec_act_refusal,
-    spec_act_step,
+    Act, Asked, lemma_mo5_the_authorization_rules, lemma_mo8_what_asks_first,
+    lemma_mo9_a_refused_act_stays_refused, spec_act_refusal, spec_act_step,
 };
 use crate::room_list::Membership;
 use vstd::prelude::*;
@@ -1646,6 +1646,10 @@ pub proof fn lemma_kn6_a_listed_request_can_be_answered(
             &&& spec_listing(own, needs, person, true) is Hidden
         }),
 {
+    let asked = Asked { agreed: None, many: false, pattern: false, yes: false };
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Remove, own, needs, person, asked);
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Ban, own, needs, person, asked);
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Invite, own, needs, person, asked);
     if spec_act_refusal(Act::Remove, own, needs, person) is None {
         lemma_mo8_what_asks_first(room, user, Act::Remove, own, needs, person);
     }

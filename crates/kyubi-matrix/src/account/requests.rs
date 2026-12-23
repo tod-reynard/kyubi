@@ -26,7 +26,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
-use kyubi_core::knocking::{Listing, Outcome, listing, newest, outcome, read_wait, shown_reason};
+use kyubi_core::knocking::{
+    Listing, MOST_SEEN, Outcome, listing, newest, outcome, read_wait, shown_reason,
+};
 use kyubi_core::moderation::{Act, Person as Asking, Power};
 use kyubi_core::notify::NotifySettings;
 use kyubi_core::quiet::QuietHours;
@@ -40,7 +42,7 @@ use matrix_sdk::ruma::events::room::member::{
 };
 use matrix_sdk::ruma::events::room::power_levels::SyncRoomPowerLevelsEvent;
 use matrix_sdk::ruma::room::JoinRule;
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, OwnedUserId};
 use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{Client, Room, RoomState};
 use tokio::sync::{broadcast, mpsc};
@@ -113,6 +115,11 @@ pub struct RoomRequests {
     pub shared: u64,
     /// Those listed, the newest first.
     pub people: Vec<Request>,
+    /// The profile's numbers for those the account is notified of, the
+    /// newest first: also those that are not listed, so that nobody the
+    /// start found is taken for new when they come onto the list. At most
+    /// as many as the core's `Watch` remembers.
+    pub told: Vec<u64>,
     /// How many ask, those that are not listed included.
     pub total: usize,
     /// Whether this is the list the account's start found.
@@ -311,6 +318,14 @@ enum Read {
     Failed,
 }
 
+/// What somebody's request to join says, other people's text all of it.
+#[derive(Default)]
+struct Said {
+    name: Option<String>,
+    avatar: Option<OwnedMxcUri>,
+    reason: Option<String>,
+}
+
 /// How long the homeserver has for one list.
 const READ_WAITS: Duration = Duration::from_secs(60);
 
@@ -445,7 +460,9 @@ async fn read_room(parts: &Parts, room: &OwnedRoomId, kept: &mut Kept, now: &imp
             None
         }
         Read::List(list) => {
-            kept.followed = true;
+            // Nobody is left who asked before the room stopped taking
+            // requests: its members' changes matter no more.
+            kept.followed = list.total > 0 || takes_requests(&parts.client, room);
             kept.read = Some(now());
             Some(*list)
         }
@@ -463,6 +480,7 @@ async fn read_room(parts: &Parts, room: &OwnedRoomId, kept: &mut Kept, now: &imp
             room: parts.keys.room(room),
             shared: parts.shared_room(room),
             people: Vec::new(),
+            told: Vec::new(),
             total: 0,
             start: false,
             notices: None,
@@ -495,6 +513,14 @@ const LEAST: Asking = Asking {
     listed: false,
 };
 
+/// Whether the join rule of `room` takes requests.
+fn takes_requests(client: &Client, room: &OwnedRoomId) -> bool {
+    matches!(
+        client.get_room(room).and_then(|room| room.join_rule()),
+        Some(JoinRule::Knock | JoinRule::KnockRestricted(_))
+    )
+}
+
 /// Whether the account may do `act` to `person`.
 fn may(rights: &Rights, act: Act, person: Asking) -> bool {
     rights.judge(0, 0, act, person).is_none()
@@ -505,10 +531,7 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
     let Some(room) = parts.client.get_room(id) else {
         return Read::Nothing;
     };
-    let takes = matches!(
-        room.join_rule(),
-        Some(JoinRule::Knock | JoinRule::KnockRestricted(_))
-    );
+    let takes = takes_requests(&parts.client, id);
     // Requests made before the rule changed still wait for an answer.
     if room.state() != RoomState::Joined || !(takes || followed) {
         return Read::Nothing;
@@ -537,37 +560,46 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
     // differ, but nothing makes a homeserver keep to that.
     let mut asking = BTreeMap::new();
     for raw in answer.chunk {
-        let Ok(RoomMemberEvent::Original(event)) = raw.deserialize() else {
+        let Ok(event) = raw.deserialize() else {
             continue;
         };
-        if event.content.membership != MembershipState::Knock {
+        if *event.membership() != MembershipState::Knock {
             continue;
         }
-        let person = standing.person(&event.state_key, Some(Membership::Knocked));
+        let person = standing.person(event.state_key(), Some(Membership::Knocked));
         let listing = judged(person);
         if !matches!(listing, Listing::Hidden) {
-            let at = not_after_now(event.origin_server_ts.0.into());
-            asking.insert(
-                event.state_key.clone(),
-                (at, person, listing, event.content),
-            );
+            let at = not_after_now(event.origin_server_ts().0.into());
+            // A request whose text a moderator deleted still waits.
+            let said = match &event {
+                RoomMemberEvent::Original(event) => Said {
+                    name: event.content.displayname.clone(),
+                    avatar: event.content.avatar_url.clone(),
+                    reason: event.content.reason.clone(),
+                },
+                RoomMemberEvent::Redacted(_) => Said::default(),
+            };
+            asking.insert(event.state_key().clone(), (at, person, listing, said));
         }
     }
     let mut asking: Vec<_> = asking.into_iter().map(Some).collect();
     let times: Vec<u64> = asking.iter().flatten().map(|(_, (at, ..))| *at).collect();
+    let mut told: Vec<(u64, u64)> = asking
+        .iter()
+        .flatten()
+        .filter(|(_, (_, _, listing, _))| matches!(listing, Listing::Told))
+        .map(|(user, (at, ..))| (*at, parts.shared_user(user)))
+        .collect();
+    told.sort_unstable_by(|a, b| b.cmp(a));
+    told.truncate(MOST_SEEN);
     let people: Vec<Request> = newest(&times)
         .into_iter()
         .filter_map(|n| asking.get_mut(n)?.take())
-        .map(|(user, (at, person, listing, content))| {
-            let reason = content.reason.as_deref().and_then(shown_reason);
+        .map(|(user, (at, person, listing, said))| {
+            let reason = said.reason.as_deref().and_then(shown_reason);
             Request {
                 shared: parts.shared_user(&user),
-                person: Person::new(
-                    &parts.keys,
-                    &user,
-                    content.displayname,
-                    content.avatar_url.as_deref(),
-                ),
+                person: Person::new(&parts.keys, &user, said.name, said.avatar.as_deref()),
                 cut: reason.as_ref().is_some_and(|reason| reason.cut),
                 reason: reason.map(|reason| reason.text),
                 at,
@@ -595,6 +627,7 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         room: parts.keys.room(id),
         shared: parts.shared_room(id),
         people,
+        told: told.into_iter().map(|(_, user)| user).collect(),
         total: times.len(),
         start,
         notices,

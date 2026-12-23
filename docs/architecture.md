@@ -10458,8 +10458,8 @@ The owner asked on 2026-12-23 for requests to be answered in the inbox.
   request, for want of power or because the user keeps the room
   read-only (D350), sees no count, no entry and no notification. The
   desktop notification goes only to those who could also turn the
-  request down (**proposed**): many rooms let every member invite, and
-  none of them asked to be the doorkeeper.
+  request down or ban who makes it (**proposed**): many rooms let every
+  member invite, and none of them asked to be the doorkeeper.
 - **A flood stays small.** At most 500 requests a room are listed, the
   newest first, with the count of all of them (**proposed**). The
   desktop notification names nobody and quotes nothing ("Someone asks to

@@ -5629,17 +5629,6 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] The last lemma of asking to join (component 144,
-      [verification.md §144](docs/verification.md#144-asking-to-join),
-      KN-6). The bodies of `kyubi-core::knocking` and every other lemma
-      are proved since 2026-12-23 (ledger entry "Asking to join, partly
-      verified"); `lemma_kn6_a_listed_request_can_be_answered` fails,
-      since nothing `moderation` states outside itself says that
-      `act_step` refuses what `spec_act_refusal` refuses. What is
-      missing is a public lemma there, which holds with an empty body,
-      and three calls of it here; the entry gives both. Done when the
-      module verifies with 0 errors against the frozen spec.
-
 - [ ] The tests of asking to join (KN-1 to KN-14, component 144;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
