@@ -73,8 +73,8 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `image_packs`, `command_search`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
+`message_text`, `command`, `image_packs`, `command_search`, `levels`,
+plus `trusted`. The names for components 8 to 18 are **proposed**. A new
 decision gets its own module, or a fold into an existing one as
 verification.md proposes, never a helper in the shell crate that needed
 it. Kept sends (component 99) are `send_queue`'s. Message edits and
@@ -234,7 +234,7 @@ From
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
   `CL-` (the command language), `IP-` (image packs), `PA-` (the
-  palette's order). The ranges are in the
+  palette's order), `NL-` (notification levels). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID

@@ -128,6 +128,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [117. Notification levels](#117-notification-levels)
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
 - [Order of work](#order-of-work)
@@ -236,6 +237,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-7 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms ([D500 to D502](architecture.md#decision-records)); specified 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 
@@ -582,6 +584,7 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -33055,6 +33058,132 @@ lists themselves, beside the specification function.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 117. Notification levels
+
+**Purpose.** How much a room notifies is one setting with the scopes
+every setting has, beside a rule another client may have set for the
+room and a default for direct messages
+([D500](architecture.md#decision-records)). Which of them applies, which
+messages a level lets through and which marks a room and a space show
+([D501](architecture.md#decision-records)) are choices over plain data,
+so under D15 the core makes them: `kyubi-core::levels`, specified on
+2026-12-23.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Level { All, Mentions, Quiet, Mute }
+pub struct LevelFacts { pub own: Option<Level>, pub rule: Option<RoomMode>, pub direct: bool,
+    pub direct_level: Option<Level>, pub outer: Level, pub pinned: bool }
+pub enum LevelFrom { Room, Homeserver, Direct, Outer }
+pub struct RoomLevel { pub level: Level, pub from: LevelFrom }
+pub enum Matched { Nothing, Ordinary, Loud }
+pub fn room_level(facts: LevelFacts) -> (r: RoomLevel);
+pub fn matched(rule: Option<RuleFacts>, predefined: bool) -> (m: Matched);
+pub fn lets_through(level: Level, matched: Matched, in_thread: bool) -> (passes: bool);
+pub fn why_rule(level: Level, rule: Option<RuleFacts>, predefined: bool, in_thread: bool)
+    -> (why: PushRule);
+pub fn room_push(level: Level, all_off: Option<bool>) -> (push: RoomPush);
+pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge);
+pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge);
+pub fn notifying(level: Level, messages: u64, mentions: u64) -> (count: u64);
+```
+
+**The callers.** `kyubi-matrix`'s `account/levels.rs` reads the facts,
+asks `room_level` for every joined room and for each message, and gives
+`lets_through`'s answer to the notification decision (component 10) as
+`push_notify`. `kyubi-ui`'s navigator, switcher and window title draw
+`level_marks` and `total_marks`; "Does this notify?" says `why_rule` of
+a message and hands `room_push` to component 101 for a room; the inbox
+asks `notifying`.
+
+**What the specification assumes**, and does not check:
+
+- `own` and `outer` are the values the settings resolver (component 2)
+  gives, `own` only where the room itself has one; `pinned` says that a
+  policy is what `outer` comes from.
+- `rule` is the room's own rule while it is turned on. matrix-sdk 0.20.1
+  reads a rule of the room kind as the room's mode also when it is off,
+  so the caller asks for that too. It reads an override that names the
+  room among other conditions as a mute of the whole room, and kyubi
+  follows it there. The homeserver's defaults are not in `rule`.
+- The rule given to `matched` and `why_rule` was found in the account's
+  rules without those for the message's room alone, and with the default
+  rules for ordinary messages on and notifying. `predefined` is the flag
+  the homeserver sets on its own rules.
+- The badge given to `level_marks` is component 27's `room_badge`, and
+  the room is one the account is in. An invitation shows its dot without
+  asking (D501), and is given to `total_marks` as a room with a dot.
+- `total_marks` gets every room of the space, through all its subspaces:
+  the rows of component 41's `tree_rows` with nothing folded.
+
+**Properties.**
+
+- NL-1. Which level applies: what a policy says, where one does; else
+  the first there is of the room's own, that of its push rule on the
+  homeserver, `notifications.direct_level` in a direct room, and what is
+  set outside the room. With it goes where it came from. Second
+  statements: the literal clauses of `room_level`, and
+  `lemma_nl1_a_room_defers_outward`.
+- NL-2. What a rule makes of a message: nothing where none matches or it
+  says nothing; an ordinary message for a default rule asked last
+  (underride) or one about following a thread; and a loud one for any
+  other default rule and every rule the user made. Second statements:
+  the literal clauses of `matched`, and
+  `lemma_nl3_what_mentions_lets_through`.
+- NL-3. What passes: at `all` whatever the rules do not leave out, at
+  `mentions` and `quiet` what is loud, at `mute` nothing. A reply that
+  the thread rules decide about (NT-13) passes at every level but `mute`
+  unless the rules leave it out. Second statements: the clauses of
+  `lets_through` for each level, the same lemma, and
+  `lemma_nl3_lower_levels_let_less_through`, a relation.
+- NL-4. A room's marks. The number is that of the mentions and keywords,
+  at every level. Without any, the dot is there while the room is
+  unread, but not at `quiet`. At `mute` there is nothing. Second
+  statements: the literal clauses of `level_marks`, and
+  `lemma_nl4_the_marks_in_values`.
+- NL-5. The marks of several rooms: the sum of their numbers, each room
+  counted once however many rows it has, held at the largest a `u64`
+  has; and unread while one of them is. Second statements: the clauses
+  of `total_marks`, and `lemma_nl5_a_space_in_values`.
+- NL-6. How many of a room's unread messages notify at its level, thread
+  replies left out: all, the mentions, or none. Second statements: the
+  clauses of `notifying`, of which the last says when it is 0.
+- NL-7. What "Does this notify?" names. For a message: the rule that
+  turns everything off, then a mute of the room, then that only mentions
+  notify there for an ordinary message the level leaves out, and else
+  the message's own rule; so it says that a message notifies exactly
+  where the level lets it through. For a room: the master rule, then the
+  level. Second statements: the literal clauses of `why_rule` and
+  `room_push`.
+
+All eight functions are total: none has a precondition or panics.
+
+**Readings chosen**, where D500 to D502 are silent:
+
+1. **A direct room in a space** takes the default for direct messages,
+   not the space's level.
+2. **A rule of the user's own** counts as loud, whatever its kind. One
+   that does not highlight is not in matrix-sdk's count of mentions, so
+   it brings a notification and a dot, not a number, and `notifying`
+   does not count it.
+3. **A room whose badge has mentions and is not unread** cannot come
+   from `room_badge`; `level_marks` shows it as unread.
+4. **`notifying` holds the larger** of the two counts at `all`, since
+   they are counted apart and nothing says that one holds the other.
+5. **A level set here in a room another client muted** brings the same
+   gap: the homeserver's rules, by which matrix-sdk counts, count no
+   mention there. So `notifying` may be 0 while a message notified; who
+   asks it for what the user has read must not take 0 for "read".
+6. **A muted room's message** that a rule leaves out anyway is said to
+   be silent for the mute, which is what the user can change here.
+
+**Not proved.** What is assumed, above. That the actor removes the right
+rules, and that every place that draws the marks of a room the account
+is in asks `level_marks`: tests of the shell check both.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 118. Image packs
 
 **Purpose.** Which image packs an account has and in what order, what an
@@ -33543,6 +33672,7 @@ island lands.
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

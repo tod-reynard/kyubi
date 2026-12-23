@@ -1161,7 +1161,8 @@ security-ordered, with the safe end first.
 | `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.sound` | sound name or `none` | room | replace | |
-| `notifications.level` | `all`, `mentions`, `mute` | room | (homeserver) | stored as `m.push_rules` |
+| `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space |
+| `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
 | `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
@@ -2003,7 +2004,7 @@ diagnostic.
 
 | Event | Shown as | Read and write through |
 |---|---|---|
-| `m.push_rules` | `notifications.level` per room and as the account default; `notifications.keywords` | `matrix_sdk::notification_settings::NotificationSettings`: `get_user_defined_room_notification_mode`, `set_room_notification_mode`, `set_default_room_notification_mode`, `add_keyword`, `remove_keyword` |
+| `m.push_rules` | `notifications.keywords`. A room's level is kyubi's own setting and not kept here since [D500](architecture.md#decision-records); a rule another client set for a room is read | `matrix_sdk::notification_settings::NotificationSettings`: `add_keyword`, `remove_keyword` |
 | `m.ignored_user_list` | a list of ignored users under privacy | `Account::ignore_user`, `Account::unignore_user` |
 | `m.media_preview_config` | `privacy.media.homeserver_previews`, `privacy.media.homeserver_invite_avatars`; both also limit `privacy.media.autoload` | `Account::observe_media_preview_config`, `Account::set_media_previews_display_policy`; room-level events through `Room::account_data` |
 | `m.invite_permission_config` (spec v1.18) | invite blocking (MSC4380). Not designed yet: no kyubi setting, UI or design document covers it | `Account::set_invite_permission_config`, `Account::fetch_invite_permission_config`, `Account::get_invite_permission_config`, `Account::observe_invite_permission_config`, all on the stable type only |

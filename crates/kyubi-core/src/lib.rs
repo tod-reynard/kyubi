@@ -88,6 +88,9 @@
 //! switcher and the new-tab panel: which places a query lists, and in which
 //! order ([`switcher`]). For a profile's saved layouts: whether one may be
 //! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! For a room's notifications: which level applies in it, which messages that
+//! lets through, and which unread marks the room and its space show under it
+//! ([`levels`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -197,6 +200,8 @@ pub mod key_pool;
 pub mod key_verification;
 
 pub mod keys;
+
+pub mod levels;
 
 pub mod log_filter;
 

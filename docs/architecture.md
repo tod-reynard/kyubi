@@ -9858,6 +9858,108 @@ would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
 
+### D500. One setting says how much a room notifies, and what is not set defers outward (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for granular control of notifications,
+with another client's menu of a room as the example, and settled the
+model the same day: one setting, which a room without a value takes from
+the next scope outside it, and "Mentions and keywords" outermost.
+
+- **The setting** is `notifications.level`, with the max scope `room`
+  (D145). Its values are `all` (all messages), `mentions` (mentions and
+  keywords), `quiet` (mentions and keywords, no unread dot) and `mute`.
+  The default is `mentions`.
+- **Unset defers outward** through the scopes every setting has: the
+  room, its space and the spaces above that, the account, the profile,
+  all profiles, the default. A room in several spaces takes the level of
+  the one [the space chain](configuration.md#the-space-chain) finds, as
+  it does for every setting. A room's and a space's level are sealed
+  (D146). A policy that sets it decides for every room.
+- **It is kyubi's own.** Nothing is sent when a level changes, and the
+  push rules on the homeserver stay as they are, as with D340 and D66.
+  So a level holds on this computer. The planned form, a room's level
+  kept as a push rule, had one place for a room and none for a space, a
+  profile or all profiles; it is dropped
+  ([Q791](open-questions.md#for-the-user) asks whether other clients
+  should follow a room's level all the same).
+- **A rule another client set for one room counts** where kyubi has no
+  level for that room (**proposed**): a room muted in another client
+  stays muted here, until it is given a level here. The homeserver's
+  defaults for all rooms do not count, since every account has them and
+  they say "all messages".
+- **Direct messages** have a default of their own (**proposed**,
+  [Q790](open-questions.md#for-the-user)): `notifications.direct_level`,
+  with the max scope `account`, is `all` by default and may be `same`,
+  which makes them follow `notifications.level`. It applies to a direct
+  room that has no level and no rule of its own.
+- **What a level lets through.** The account's push rules are still
+  asked about each message, without the rules that are for its room
+  alone and with the default rules for ordinary messages turned on. What
+  they leave out (notices, edits, a muted sender, everything while the
+  master rule is off) stays out. Of the rest, `all` lets every message
+  through; `mentions` and `quiet` those that a rule names for another
+  reason than being a message: mentions, `@room`, keywords and rules the
+  user made; `mute` none.
+- **Threads.** A reply in a thread is left to `threads.notify`, which
+  says which threads are followed, under every level but `mute`
+  (**proposed**). Otherwise the default level would silence the threads
+  the user follows.
+- **The other switches stay.** `notifications.enabled`,
+  `notifications.muted`, a timed mute (D340) and quiet hours (D341)
+  silence what a level lets through. A mute, timed or not, stays silent
+  for mentions too (the owner's answer to Q640): who wants mentions
+  chooses `mentions` or `quiet`.
+- **Where it is set** (D25, D200). `notifications::Levels` (`space q n`,
+  the palette, "Notifications" in the menu of a room or a space) opens a
+  dialog with the levels, the one in force marked and where it comes
+  from said. `notifications::SetLevel` sets one directly. The settings
+  editor has both settings, for each scope.
+
+Which level applies and what it lets through are `kyubi-core`'s
+(`kyubi_core::levels`, component 117 of
+[verification.md](verification.md)).
+
+Reason: one rule that the user knows from every other setting, instead
+of a second system of defaults; and the levels are read for each
+message, so a room that joins a space tomorrow has the space's level
+without anything being written for it.
+
+### D501. A dot says that something is unread, a number counts mentions and keywords (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the marks of another client, on the
+space rail and in the room list.
+
+- **A room** shows a number while messages in it mention the user or
+  hold a keyword, and the number counts those alone, at every level. It
+  shows a dot while anything else is unread, but not at `quiet`. A room
+  at `mute` shows neither. D451's column, colours and sizes stay.
+- **A space** on the rail and a folded subspace in the list show the sum
+  over the rooms in them, through all their subspaces, each room counted
+  once however many ways lead to it; and a dot where there is no number
+  and one of the rooms shows a dot. The pinned tabs do the same over the
+  rooms they list. Before, a space looked at the rooms directly in it
+  and showed no number.
+- **An invitation** keeps its dot: it waits for an answer whatever the
+  level.
+- **A timed mute** leaves the marks of the room as they are, as D340 has
+  it.
+- **The window title's** total counts the same mentions, those of rooms
+  at `mute` left out.
+- **Before the account has reported its levels** a room is marked as at
+  `mentions` (**proposed**).
+- **What the count rests on.** The mentions are matrix-sdk's
+  `num_unread_mentions`, by the push rules on the homeserver. In a room
+  that another client muted there, it counts none, so a level set here
+  brings back the notification and the dot but not the number.
+
+### D502. "Does this notify?" answers by the level (accepted)
+
+`notifications::Why` (D342) named the rule on the homeserver as the
+reason. It names the level instead where that decides, and says where it
+comes from: the room, a rule another client set, the default for direct
+messages, or the setting outside the room. The answer offers the dialog
+of D500.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions

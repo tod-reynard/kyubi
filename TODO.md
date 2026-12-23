@@ -5662,6 +5662,15 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
+- [ ] **The property test of the notification levels** (NL-1 to NL-7,
+      [verification.md §117](docs/verification.md#117-notification-levels)),
+      by neither Verus role (D77), from D500 to D502 without reading
+      `levels`'s specification functions. Done when every combination of
+      the inputs of `room_level`, `lets_through` and `level_marks` is
+      checked against tables written from the records, and `total_marks`
+      against a sum over random rooms, the row in the property-test
+      table says so, and the tests fail on the frozen stubs.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is
