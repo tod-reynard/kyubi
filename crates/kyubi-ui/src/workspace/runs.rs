@@ -143,7 +143,7 @@ impl LastRuns {
 mod tests {
     use std::sync::Arc;
 
-    use kyubi_matrix::account::avatars::{AvatarKey, Face};
+    use kyubi_matrix::account::avatars::AvatarKey;
     use kyubi_matrix::account::rows::{
         Divider, ReplyPreview, RootSummary, RowKey, SentAs, UserKey,
     };
@@ -179,12 +179,7 @@ mod tests {
     }
 
     fn preview() -> Arc<ReplyPreview> {
-        Arc::new(ReplyPreview {
-            sender: None,
-            sender_name: String::new(),
-            face: Face::default(),
-            body: None,
-        })
+        Arc::new(ReplyPreview::default())
     }
 
     /// Whether each of `rows` has a head, where all of them are drawn.

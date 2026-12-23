@@ -537,7 +537,7 @@ pub(super) async fn locate(
                     .and_then(|e| e.event_id())
                     .is_some_and(|e| *e == *event)
             })
-            .map(|i| keys.row(room, generation, &i.unique_id().0));
+            .map(|i| keys.row(room, generation, i));
         if let Some(row) = row {
             return LinkedEvent::Row(row);
         }
@@ -556,7 +556,7 @@ async fn replied_to(
     let items = timeline.items().await;
     let item = items
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)?;
+        .find(|i| keys.row(room, generation, i) == row)?;
     let reply = item.as_event()?.content().in_reply_to()?;
     Some(reply.event_id)
 }
@@ -687,7 +687,7 @@ pub async fn permalink(
         .items()
         .await
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .find(|i| keys.row(room, generation, i) == row)
         .and_then(|i| i.as_event().cloned())
         .ok_or(PermalinkError::NoSuchRow)?;
     let event_id = event.event_id().ok_or(PermalinkError::NotSent)?.to_owned();

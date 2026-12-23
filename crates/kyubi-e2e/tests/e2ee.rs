@@ -307,10 +307,12 @@ impl Account {
             | AccountEvent::Profile(_)
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
+            | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
@@ -2848,6 +2850,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::React {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,

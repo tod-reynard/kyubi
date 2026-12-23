@@ -1113,7 +1113,8 @@ fn thread_rows_and_entries_are_selected_by_key(cx: &mut TestAppContext) {
     assert!(!refused(cx));
     cx.dispatch_action(SelectRow { row: 99 });
     cx.run_until_parked();
-    assert_eq!(selected(cx), Some(2), "no row 99");
+    // What a press or a script does next is for the row it named (B615).
+    assert_eq!(selected(cx), None, "no row 99");
     assert!(refused(cx));
 
     workspace

@@ -1927,6 +1927,8 @@ mod previews;
 
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+/// Text files on their cards and in the media viewer (D570, D571).
+pub(super) mod text_files;
 
 /// What the files of messages give away (D580 to D582).
 mod file_facts;
@@ -1956,6 +1958,9 @@ mod threads;
 
 /// The members or the threads at a timeline's side (`room_sidebar.rs`).
 mod room_sidebar;
+
+/// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
@@ -2053,6 +2058,9 @@ mod paging;
 /// The turns several accounts' requests for older rows take
 /// (`view_tests/page_turns.rs`).
 mod page_turns;
+
+// The messages that replies answer (`quotes.rs`), in their own file.
+mod quotes;
 
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).

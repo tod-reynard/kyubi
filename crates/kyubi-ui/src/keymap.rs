@@ -239,8 +239,12 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !
 const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
                           && !paste_asking";
 
-/// The media viewer, but for the emoji picker's field in it.
-const VIEWER: &str = "MediaViewer && !Input";
+/// The media viewer, but for the emoji picker's field in it, and while a link
+/// of a file asks nothing.
+const VIEWER: &str = "MediaViewer && !Input && !link_asking";
+
+/// The same while it shows a text file, whose rows are bound after the others.
+const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
 
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
@@ -274,7 +278,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const COMPLETING: &str = "(Composer && completing) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "Timeline && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
@@ -675,8 +679,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
         bare("g +", accounts::ShowReactions, TL),
+        bare("g +", accounts::ShowReactions, THREAD_ROW),
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
+        bare("g e", accounts::ShowEmoji, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -693,6 +699,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("end", source::ScrollToBottom, SOURCE),
         bare("g r", accounts::SelectThreadRoot::default(), TL),
         bare("+", accounts::PickReaction, ROW),
+        bare("+", accounts::PickReaction, THREAD_ROW),
         all("enter", accounts::pooled_row::Continue, CONFIRM),
         bare("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         all("escape", accounts::pooled_row::Cancel, CONFIRM),
@@ -772,6 +779,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::preview_actions::ShowImage::default(),
         TL,
     ));
+    // The message the selected one answers, where it could not be loaded
+    // (ui-and-keyboard.md, Replies, D691).
+    rows.push(bare(
+        "g l",
+        crate::workspace::quote_actions::LoadReplied::default(),
+        MESSAGES,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));
@@ -785,12 +799,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
-    rows.extend(
-        DIGITS
-            .into_iter()
-            .zip(1..)
-            .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, ROW)),
-    );
+    for row in [ROW, THREAD_ROW] {
+        rows.extend(
+            DIGITS
+                .into_iter()
+                .zip(1..)
+                .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, row)),
+        );
+    }
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).
     rows.push(bare(
@@ -802,7 +818,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // which the panel's context names `link_asking` while it waits.
     {
         use crate::workspace::link_actions as link;
-        const LINK: &str = "(Timeline || ThreadPanel || EventPanel) && link_asking && !Input";
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
+                            && link_asking && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
@@ -1691,6 +1708,24 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
+        // A text file has no size, and is read down (D570).
+        all("up", viewer::PanUp, VIEWED_TEXT),
+        all("down", viewer::PanDown, VIEWED_TEXT),
+        bare("k", viewer::PanUp, VIEWED_TEXT),
+        bare("j", viewer::PanDown, VIEWED_TEXT),
+        all("pageup", viewer::PageUp, VIEWED_TEXT),
+        all("pagedown", viewer::PageDown, VIEWED_TEXT),
+        all("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
+        all("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
+        all("home", viewer::Top, VIEWED_TEXT),
+        all("end", viewer::Bottom, VIEWED_TEXT),
+        bare("g g", viewer::Top, VIEWED_TEXT),
+        bare("shift-g", viewer::Bottom, VIEWED_TEXT),
+        bare("y", viewer::CopyText, VIEWED_TEXT),
+        bare("m", viewer::ToggleSource, VIEWED_TEXT),
+        standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
+        // As VS Code has it.
+        standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
     ];
     // What the file gives away (D580, D581).
     for context in [timeline, THREAD_ROW, event] {
@@ -1769,7 +1804,7 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
         kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for row in [ROW, VIEWER] {
+    for row in [ROW, THREAD_ROW, VIEWER] {
         rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
             let action = accounts::React {
                 key: quick.reaction.to_owned(),

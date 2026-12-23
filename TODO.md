@@ -511,6 +511,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
 
+- [ ] A slow read receipt holds an account's other commands back.
+      *Problem:* the actor (`kyubi-matrix`'s `account/actor.rs`) waits
+      for the homeserver's answer to a read receipt or typing notice
+      before it takes the next command, so with a homeserver that hangs,
+      opening a room holds up the next click for as long as the request
+      may take (seen in the running app on 2026-12-23; B706 fixed it for
+      replied-to messages alone). *Intended outcome:* no command waits
+      for the answer to one it does not depend on, and receipts keep
+      their order. *Done when* a test leaves each such request
+      unanswered and the next command still acts, and a stop still ends
+      the request (D322).
+
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
       preparing an attachment waits for the homeserver, so a mute set
@@ -2989,6 +3001,28 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
+- [ ] The property test of the message a reply answers
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12, D690 to D692), by neither Verus role and by an
+      agent that has not read `replied`'s specification functions (D77).
+      What it covers is in verification.md,
+      *Property tests in the shell*, "The message a reply answers". Done
+      when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
+      and passes on the proved bodies, and the shell's part stands
+      beside the callers.
+
+- [ ] Mutate the spec of the message a reply answers, component 139
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12). It was audited
+      ([D89](docs/architecture.md#decision-records)) and proved on
+      2026-12-23, ledger entry "The message a reply answers, verified";
+      the entry before it, "not verified", holds the plan of mutants.
+      What remains is the independent mutation pass (D84), and the
+      property test, the item above. Done when the pass has run with
+      each survivor fixed or explained, and the owner has read the
+      component's top-level statements, since it is on the high-stakes
+      list of [the companion](docs/implementation/verus.md).
+
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Editing an account](docs/ui-and-keyboard.md#views)).
@@ -3090,6 +3124,22 @@ What M6 built is under Done. What is left of the rules in
       outcome: the reason stands before the covered text, as text, with
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
+
+- [ ] Text files, component 124 (TF-1 to TF-21;
+      [verification.md §124](docs/verification.md#124-text-files)), and
+      RF-7 as amended for them. `kyubi-core::text_file` was specified on
+      2026-12-23 for
+      [D570 and D571](docs/architecture.md#decision-records); its spec
+      was audited ([D89](docs/architecture.md#decision-records)) and
+      frozen again that day. The verus-prover wrote the bodies and
+      proved every property the same day, `Limits::document()` and RF-7
+      with them (ledger entry "Text files, and opening one, verified").
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained. The limits wait for
+      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      variation selectors for
+      [Q861](docs/open-questions.md#for-the-user).
 
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
@@ -5558,6 +5608,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and each difference is ruled out in the core or named in
       [verification.md §17](docs/verification.md#17-attachment-decisions).
 
+- [ ] A fuzzer over Markdown files
+      ([D571](docs/architecture.md#decision-records), B570, B573).
+      *Problem:* the bounds on a hostile file are tested with files
+      written by hand, and two ways round them were found by reading.
+      *Intended outcome:* a target beside `formatted_body` that gives
+      `markdown_file::file_tokens` files of up to 256 KiB and judges by
+      the time and the memory of each input. *Done when* it runs
+      nightly.
+
+- [ ] What the view of text files leaves out
+      ([D570](docs/architecture.md#decision-records), 2026-12-23).
+      *Problem:* a file in the viewer cannot be searched, its text
+      cannot be selected without the mouse, a file in another encoding
+      than UTF-8 or UTF-16 is refused, and the columns of a table in a
+      document are not aligned as its Markdown says, since the
+      sanitizer's model has no alignment, and the rows of a table past
+      the 500th are lines of text, as in a message, though a document
+      draws a table in parts. *Intended outcome:* each built, or ruled
+      out with a reason. *Done when* each of the five is one or the
+      other.
+
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
       [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
@@ -6966,6 +7037,19 @@ to a verified rule begins with the verus-specifier.
       and 300 walks of another seed in the cloud container. What the
       dump does not carry, the `accessibility_id`s, stays with the
       live-window test.
+
+- [x] Text files on their cards and in the media viewer
+      ([D570, D571](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#text-files-in-the-viewer)),
+      and the property test of component 124 (TF-1 to TF-21). Done
+      2026-12-23: a text file's card has its first lines, and the viewer
+      shows the whole of it with numbers and highlighting, or a Markdown
+      file rendered through the messages' sanitizer, with nothing
+      fetched. Proved: TF-1 to TF-21. Tested: `kyubi-ui`'s
+      `view_tests/text_files.rs` and `tests/core/text_file.rs`, which
+      fails in all 15 tests on the frozen spec's stub bodies and passes
+      on the proved ones; `kyubi-matrix`'s `it::texts` and
+      `markdown_file`. Seen in the running app on Linux, light and dark.
 
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),

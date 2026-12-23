@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! When the workspace's requests for older rows go (D332; verification.md
+//! When the workspace's requests for older rows, and those for the messages
+//! that replies answer (`quotes.rs`, D690), go (D332; verification.md
 //! §11, *What the shell is to do*, and §36, reading 42).
 //!
 //! One gesture, such as a drag of the window's edge, can bring several
@@ -107,7 +108,7 @@ impl Workspace {
         }
     }
 
-    /// Sends one request for older rows, if its watch is still there. Only
+    /// Sends one request, if what asked for it is still there. Only
     /// this module calls it, so that no request passes the queue by.
     fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         match ask {
@@ -121,6 +122,8 @@ impl Workspace {
                 focus,
                 watch,
             } => self.paginate_focused(focus, account, watch, cx),
+            Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
+            Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
         }
     }
 
@@ -138,7 +141,7 @@ impl Workspace {
             let Ok(seed) = (self.page_turns.seed)() else {
                 self.ask_failed(&ask, cx);
                 self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' requests for older rows",
+                    "No randomness to space the accounts' requests for older messages",
                 ));
                 cx.notify();
                 continue;

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::{EventId, OwnedEventId};
-use matrix_sdk_ui::timeline::Timeline;
+use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::links::{LinkedEvent, Links, locate};
@@ -249,11 +249,11 @@ pub(super) async fn would_send(timeline: &Timeline) -> Option<SentReceipt> {
     Some(SentReceipt { before, event })
 }
 
-/// The SDK's ID of the timeline's newest item that is an event.
-async fn newest_row(timeline: &Timeline) -> Option<String> {
+/// The timeline's newest item that is an event.
+async fn newest_row(timeline: &Timeline) -> Option<Arc<TimelineItem>> {
     let items = timeline.items().await;
     let newest = items.iter().rfind(|item| item.as_event().is_some());
-    newest.map(|item| item.unique_id().0.clone())
+    newest.cloned()
 }
 
 #[cfg(test)]

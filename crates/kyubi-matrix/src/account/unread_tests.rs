@@ -69,7 +69,7 @@ async fn row(timeline: &Timeline, keys: &Keys, room: RoomKey, id: &str) -> RowKe
                 .is_some_and(|e| e.as_str() == id)
         })
         .expect("the timeline holds the event");
-    keys.row(room, GENERATION, &item.unique_id().0)
+    keys.row(room, GENERATION, item)
 }
 
 #[tokio::test(flavor = "multi_thread")]

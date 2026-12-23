@@ -21,8 +21,8 @@
 //! is not fetched again (RF-5).
 //!
 //! [`message_opens`] says what `enter` or `o` does on a message: an image is
-//! shown, another file is saved, and a message without a file has its first
-//! link opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
+//! shown, and so is a file that claims to be text (D570), another file is
+//! saved, and a message without a file has its first link opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
 //! [`ViewZoom`], in whole thousandths of a device pixel for each image pixel.
 //! The shell measures the scale the image has and the one that fits it, and
 //! keeps the geometry in floating point: the fit itself, the zoom round the
@@ -42,6 +42,9 @@ pub enum MessageFile {
     None,
     /// An image, which the viewer can show.
     Image,
+    /// A file that claims to be text ([`crate::text_file::text_claim`]), which
+    /// the viewer can show (D570).
+    Text,
     /// Any other file: a video, sound or a plain file.
     Other,
 }
@@ -49,7 +52,7 @@ pub enum MessageFile {
 /// What `enter` or `o` on a message does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Opens {
-    /// It opens the media viewer on the message's image.
+    /// It opens the media viewer on the message's image or text file.
     Viewer,
     /// It saves the message's file (D300).
     Save,
@@ -74,7 +77,7 @@ pub enum ViewZoom {
 /// its links only when it has none.
 pub closed spec fn spec_message_opens(file: MessageFile, links: bool) -> Opens {
     match file {
-        MessageFile::Image => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text => Opens::Viewer,
         MessageFile::Other => Opens::Save,
         MessageFile::None => if links {
             Opens::Link
@@ -397,21 +400,22 @@ pub proof fn lemma_rf4_the_limit_in_values()
 /// Decides what `enter` or `o` does on a message, from the file it carries
 /// and whether it holds a link.
 ///
-/// - RF-7: an image opens the viewer; any other file is saved; without a file
-///   the first link opens when there is one, and nothing happens otherwise. A
-///   file decides alone: a link in its caption does not matter.
+/// - RF-7: an image and a file that claims to be text (D570) open the viewer;
+///   any other file is saved; without a file the first link opens when there
+///   is one, and nothing happens otherwise. A file decides alone: a link in
+///   its caption does not matter.
 /// - RF-6: the function has no precondition and never panics.
 pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
     ensures
         opens == spec_message_opens(file, links),
         // RF-7. Each answer, exactly when.
-        opens == Opens::Viewer <==> file == MessageFile::Image,
+        opens == Opens::Viewer <==> file == MessageFile::Image || file == MessageFile::Text,
         opens == Opens::Save <==> file == MessageFile::Other,
         opens == Opens::Link <==> file == MessageFile::None && links,
         opens == Opens::Nothing <==> file == MessageFile::None && !links,
 {
     match file {
-        MessageFile::Image => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text => Opens::Viewer,
         MessageFile::Other => Opens::Save,
         MessageFile::None if links => Opens::Link,
         MessageFile::None => Opens::Nothing,
@@ -548,7 +552,8 @@ pub fn zoom_clicked(zoom: ViewZoom, fit: u32) -> (clicked: ViewZoom)
 
 /// RF-7. The links of a message with a file change nothing, and those of a
 /// message without one are all that matters: no message without a file opens
-/// the viewer or saves.
+/// the viewer or saves. A text file is opened as an image is, and never as
+/// another file; and in values, each kind.
 pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
     ensures
         !(file is None) ==> spec_message_opens(file, links) == spec_message_opens(file, !links),
@@ -557,6 +562,20 @@ pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
             file,
             links,
         ) is Nothing,
+        spec_message_opens(MessageFile::Text, links) == spec_message_opens(
+            MessageFile::Image,
+            links,
+        ),
+        spec_message_opens(MessageFile::Text, links) != spec_message_opens(
+            MessageFile::Other,
+            links,
+        ),
+        spec_message_opens(MessageFile::Text, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Text, false) == Opens::Viewer,
+        spec_message_opens(MessageFile::Image, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Other, true) == Opens::Save,
+        spec_message_opens(MessageFile::None, true) == Opens::Link,
+        spec_message_opens(MessageFile::None, false) == Opens::Nothing,
 {
 }
 

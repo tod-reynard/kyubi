@@ -1426,7 +1426,12 @@ impl fmt::Debug for crate::egress::PreviewFetch {
 
 // What opening a message does and the viewer's zoom (RF-7 to RF-11): a kind
 // and a scale, which name nothing.
-debug_variants!(crate::received::MessageFile { None, Image, Other });
+debug_variants!(crate::received::MessageFile {
+    None,
+    Image,
+    Text,
+    Other
+});
 debug_variants!(crate::received::Opens {
     Viewer,
     Save,
@@ -8032,6 +8037,61 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+// Text files (TF-1 to TF-21): kinds, sizes and places, never the text.
+debug_variants!(crate::text_file::TextClaim {
+    Nothing,
+    Text,
+    Markdown
+});
+debug_variants!(crate::text_file::TextFetch {
+    Stored,
+    Fetch,
+    NotLoaded,
+    TooLarge,
+    NotText
+});
+debug_variants!(crate::text_file::TextCode {
+    Utf8,
+    Utf16Le,
+    Utf16Be
+});
+debug_variants!(crate::text_file::CharShown { Itself, Tab, Named });
+debug_variants!(crate::text_file::MarkdownView {
+    Rendered,
+    TooLarge,
+    TooDeep,
+    TooMuchHtml
+});
+
+impl fmt::Debug for crate::text_file::SentText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentText")
+            .field("claimed", &self.claimed)
+            .field("refused", &self.refused)
+            .field("pending", &self.pending)
+            .field("size", &self.size)
+            .field("opened", &self.opened)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::TextRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextRow")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("line", &self.line)
+            .field("first", &self.first)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::RowModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowModel").finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::levels::Level {
     All,
     Mentions,
@@ -8072,6 +8132,85 @@ impl fmt::Debug for crate::levels::RoomLevel {
             .finish()
     }
 }
+
+// The message a reply answers (RP-1 to RP-12): what became of it and the
+// shell's own number for it, never an event, a name or a text.
+debug_variants!(crate::replied::Found {
+    Readable,
+    Undecryptable,
+    Deleted
+});
+
+impl fmt::Debug for crate::replied::Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Found(found) => f.debug_tuple("Found").field(found).finish(),
+            Self::Refused => f.write_str("Refused"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Looking => f.write_str("Looking"),
+            Self::NotAsked => f.write_str("NotAsked"),
+            Self::Asked { again } => f.debug_struct("Asked").field("again", again).finish(),
+            Self::Readable => f.write_str("Readable"),
+            Self::Undecryptable => f.write_str("Undecryptable"),
+            Self::Deleted => f.write_str("Deleted"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Device(found) => f.debug_tuple("Device").field(found).finish(),
+            Self::Turn { busy } => f.debug_struct("Turn").field("busy", busy).finish(),
+            Self::Press { busy } => f.debug_struct("Press").field("busy", busy).finish(),
+            Self::Answer(answer) => f.debug_tuple("Answer").field(answer).finish(),
+            Self::Online => f.write_str("Online"),
+            Self::Deleted => f.write_str("Deleted"),
+            Self::Key => f.write_str("Key"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Replied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Replied").field(&self.stage()).finish()
+    }
+}
+
+impl fmt::Debug for crate::replied::Quoted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Quoted")
+            .field("number", &self.number)
+            .field("stage", &self.stage)
+            .finish()
+    }
+}
+
+debug_variants!(crate::replied::QuoteShown {
+    Loading,
+    Own,
+    Pooled,
+    Undecryptable,
+    Deleted,
+    Ignored,
+    Refused,
+    Failed
+});
+debug_variants!(crate::replied::DraftStep {
+    Send,
+    AskFirst,
+    Wait,
+    Refuse
+});
 
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {

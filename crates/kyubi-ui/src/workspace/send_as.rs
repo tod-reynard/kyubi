@@ -46,7 +46,7 @@ use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::drafts::ReplyTo;
 use super::messages_at::MessagesAt;
-use super::row_actions::{Act, TimelineUi};
+use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
@@ -181,7 +181,7 @@ pub(super) fn hold_in(
 }
 
 /// The composer of a room's own draft.
-const fn whole(room: RoomKey) -> DraftPlace {
+pub(super) const fn whole(room: RoomKey) -> DraftPlace {
     DraftPlace { room, thread: None }
 }
 
@@ -281,6 +281,7 @@ impl Workspace {
             } => Command::React {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 key,
@@ -458,14 +459,34 @@ impl Workspace {
         let shows = |at: PanelId| {
             at.raw() == panel && self.panel_kind(at) == PanelKind::Timeline(account, room)
         };
-        if !self.layout.panels().into_iter().any(shows) {
+        let Some(shown) = self.layout.panels().into_iter().find(|at| shows(*at)) else {
             return false;
-        }
+        };
         let rows = self.accounts.get(account).map(|m| &m.timelines);
-        let row = rows
+        let loaded = rows
             .and_then(|timelines| timelines.get(&room))
             .and_then(|rows| rows.iter().find(|r| r.key == row).cloned());
-        row.is_some_and(|row| self.asks_first(panel, &Act::Reply, &row))
+        if let Some(loaded) = loaded {
+            return self.asks_first(panel, &Act::Reply, &loaded);
+        }
+        // One that the timeline has not loaded (D692). The actor has asked
+        // the core whether it takes the user's word.
+        let quote = self
+            .messages_at(shown)
+            .and_then(|at| self.drafts.waiting_quote(at));
+        let Some((by, by_room)) = quote
+            .filter(|quote| quote.row == row)
+            .and_then(|quote| quote.preview.by)
+        else {
+            return false;
+        };
+        self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
+            act: Act::Reply,
+            row,
+            by,
+            by_room,
+        });
+        true
     }
 
     /// Why the draft of `at` cannot be sent now, if it already waits for the

@@ -197,6 +197,7 @@ mod preset_tests;
 mod previews;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 mod questions;
+mod quotes;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod reason_field;
@@ -263,7 +264,11 @@ pub(crate) mod status_bar;
 mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
+mod text_line;
+mod text_page;
 mod text_select;
+mod texts;
+mod thread_reactions;
 mod thread_rows;
 mod threads;
 mod threads_view;
@@ -324,6 +329,7 @@ pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
 pub use quiet::actions as quiet_actions;
+pub use quotes::actions as quote_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -527,6 +533,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The first lines of text files in messages (`texts.rs`).
+    texts: texts::TextsUi,
     /// What the files of messages give away (`file_facts.rs`).
     file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
@@ -567,6 +575,8 @@ pub struct Workspace {
     lists: timeline_list::TimelineLists,
     /// When the accounts' requests for older rows go (D332).
     page_turns: page_turns::PageTurns,
+    /// The messages that replies answer, and the turns they wait for.
+    quotes: quotes::QuotesUi,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
     /// The members or threads at the side of the timeline panels.
@@ -823,6 +833,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            texts: texts::TextsUi::new(cx),
             file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
@@ -840,6 +851,7 @@ impl Workspace {
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
             page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
+            quotes: quotes::QuotesUi::default(),
             threads: threads::ThreadsUi::default(),
             sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
@@ -1603,6 +1615,7 @@ impl Workspace {
         // (`privacy.media`).
         self.avatars.ask_again(None);
         self.previews.ask_again(None);
+        self.texts.ask_again(None);
         // And whether a file is looked at, or marked, is one.
         self.file_facts.ask_again(None, None);
         self.data_revision += 1;
@@ -1874,14 +1887,14 @@ impl Workspace {
             self.refuse(why, cx);
             return;
         }
-        // Sent now, it would not answer the message it was written to.
-        if self.drafts.reply_waits(at) {
-            self.refuse(
-                "Refused: the message this draft answers is not loaded yet; escape drops it",
-                cx,
-            );
-            return;
-        }
+        // Sent now, it might not answer the message it was written to.
+        let reply = match self.answered_by_draft(at) {
+            Ok(reply) => reply,
+            Err(why) => {
+                self.refuse(why, cx);
+                return;
+            }
+        };
         // A slash command is run here and never sent; a dispatched one
         // clears the draft, a refused one keeps it (`slash.rs`).
         let body = match self.compose(account, room, &body, window, cx) {
@@ -1897,7 +1910,6 @@ impl Workspace {
         // reply, carrying the confirmation the user gave for a pooled row
         // and the row's context. The draft and its target stay until the
         // message is queued (`send_as.rs`).
-        let reply = self.timeline_ui.get(&panel.raw()).and_then(|u| u.reply_to);
         let pending = send_as::PendingSend::Text { body, reply };
         self.dispatch_send(panel.raw(), account, room, pending, false, window, cx);
     }
@@ -3155,6 +3167,9 @@ impl Workspace {
                     "ThreadPanel send_confirming"
                 }
                 PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
+                PanelKind::Thread(..) if self.card_open(panel.raw()) => {
+                    "ThreadPanel reactions_open"
+                }
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
@@ -4772,6 +4787,11 @@ impl Render for Workspace {
                     this.show_exposed(a, w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &quotes::actions::LoadReplied, _, cx| {
+                    this.load_replied(a, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -5589,10 +5609,11 @@ impl Render for Workspace {
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
             .children(self.render_status_bar(cx))
-            .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.viewer.clone())
+            // Over the viewer, whose elements it labels too.
+            .children(self.render_hints(cx))
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
@@ -5700,12 +5721,20 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::TextPreview { file, room, answer } => {
+                this.text_answered((index, room, file), answer, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
                 this.file_looked_at(index, room, file, answer);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {
+                this.drafts.quotes_changed(index, room);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
@@ -5875,6 +5904,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.texts.ask_again(Some(index));
                 this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);
                 // A restored panel that waits for this account is

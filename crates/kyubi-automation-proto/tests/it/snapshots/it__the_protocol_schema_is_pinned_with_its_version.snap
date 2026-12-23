@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 65,
+  "protocol_version": 69,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3304,6 +3304,14 @@ expression: schema
             },
             "default": []
           },
+          "quote": {
+            "description": "What the quote over a reply shows of the message it answers (D691):\n`loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,\n`refused`, or `failed` until `timeline::LoadReplied` asks again; none\nfor a row that is no reply.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
           "image": {
             "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
             "type": [
@@ -3314,6 +3322,14 @@ expression: schema
           },
           "file": {
             "description": "Where the save of the message's file is (D300, protocol 40): `here`\nwhile there is none, `fetching`, `asking` while the save dialog is\nopen, or `writing`; none for a row without a file.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "text": {
+            "description": "What the card of a file that claims to be text shows of it (D570,\nprotocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,\n`not_text` or `failed`; none for any other row.",
             "type": [
               "string",
               "null"
@@ -5501,21 +5517,39 @@ expression: schema
         "type": "object",
         "properties": {
           "panel": {
-            "description": "The panel whose image it shows.",
+            "description": "The panel whose image or text file it shows.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0
           },
           "row": {
-            "description": "The row the image is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
+            "description": "The row the file is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
             "type": [
               "string",
               "null"
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`.",
             "type": "string"
+          },
+          "text": {
+            "description": "What a text file is shown as (D570, protocol 61): `text`, or for a\nMarkdown file `document` or `source`\n(`media_viewer::ToggleSource`); none for an image, and until it is\nthere.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "line": {
+            "description": "The number of the line at the top of a text file (protocol 61); none\nwhile a document is shown.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null
           },
           "scale": {
             "description": "The scale in thousandths of a device pixel for each image pixel; none\nwhile the image is fitted to the window.",
@@ -5527,7 +5561,7 @@ expression: schema
             "minimum": 0
           },
           "nth": {
-            "description": "The image's place among the panel's, from 1; none once its row has\nleft the loaded ones.",
+            "description": "Its place among the panel's images and text files, from 1; none once its row has\nleft the loaded ones.",
             "type": [
               "integer",
               "null"
@@ -5536,7 +5570,7 @@ expression: schema
             "minimum": 0
           },
           "count": {
-            "description": "How many images the panel has loaded.",
+            "description": "How many images and text files the panel has loaded.",
             "type": "integer",
             "format": "uint",
             "minimum": 0

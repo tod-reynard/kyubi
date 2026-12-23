@@ -77,7 +77,7 @@ impl AccountHandle for Holding {
 }
 
 /// A message with a file of `kind`, whose key is its row's.
-fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
+pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
     let mut row = html_row(key, name, "");
     if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
         source.html = None;
@@ -87,6 +87,7 @@ fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             name: Arc::from(name),
             bytes: Some(2_000_000),
             captioned: false,
+            text: kyubi_core::text_file::TextClaim::Nothing,
         });
         source.image = (kind == FileKind::Image).then_some(RowImage {
             preview: PreviewKey(key),
@@ -444,6 +445,8 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
         row: Some(3),
         image: "loading",
         scale: None,
+        text: None,
+        line: None,
         nth: Some(1),
         count: 2,
     };
@@ -612,7 +615,8 @@ fn the_viewer_closes_with_its_image(cx: &mut TestAppContext) {
     assert!(!matches!(kind, PanelKind::Timeline(..)), "a new tab");
 }
 
-/// A menu's key and hint mode do nothing under the viewer, and once
+/// A menu's key does nothing under the viewer, hint mode labels its elements
+/// and no other, and once
 /// something the viewer covers has the focus it closes: no key goes to what
 /// is not seen.
 #[gpui::test]
@@ -623,20 +627,27 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
         row: Some(3),
     };
     shown.run(open.clone());
-    for keys in ["shift-f10", "secondary-j"] {
-        shown.keys(keys);
-        assert_eq!(
-            shown.status().as_deref(),
-            Some("Refused: the media viewer is open"),
-            "{keys}"
-        );
-        assert!(shown.viewer().is_some());
-        assert!(
-            shown
-                .workspace
-                .read_with(shown.cx, |ws, _| ws.menu.is_none())
-        );
+    shown.keys("shift-f10");
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("Refused: the media viewer is open")
+    );
+    assert!(shown.viewer().is_some());
+    let no_menu = |ws: &Workspace, _: &gpui::App| ws.menu.is_none();
+    assert!(shown.workspace.read_with(shown.cx, no_menu));
+
+    shown.keys("secondary-j");
+    let workspace = shown.workspace.clone();
+    let hints = shown
+        .cx
+        .update(|_, cx| workspace.read(cx).snapshot(cx).hints);
+    assert!(!hints.is_empty());
+    for hint in &hints {
+        let of = &hint.target;
+        assert!(of.starts_with("kyubi.media_viewer."), "{of}");
     }
+    shown.keys("escape");
+    assert!(shown.viewer().is_some(), "the keys are the viewer's again");
     // Its own keys still work.
     shown.keys("l");
     assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));

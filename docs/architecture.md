@@ -7171,7 +7171,8 @@ The owner asked for quick ways to reply and react from the viewer
   fetches a failed image again.
 - **Not there:** a profile picture has no message, an event panel has no
   composer, and a thread panel's messages take no reactions anywhere
-  yet, so each lacks what it cannot do.
+  yet, so each lacks what it cannot do. (Since D614 a thread panel's
+  messages take reactions.)
 
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
@@ -10775,6 +10776,115 @@ runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
 
+### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for previews of text files in the
+timeline, which open in kyubi as images do, over the whole window, with
+syntax highlighting and a safe rendering of Markdown
+([D571](#d571-a-markdown-file-is-drawn-through-the-messages-sanitizer-accepted-the-choices-listed-as-proposed-are-proposed)).
+
+- **What counts as a text file.** The sender chooses a file's name and
+  its declared type, so the two only say whether kyubi looks: a `m.file`
+  message whose name has an extension of a fixed list, or whose declared
+  type is `text/*` or one of a few others, *claims* to be text
+  (`kyubi_core::text_file::text_claim`,
+  [verification.md §124](verification.md#124-text-files)). Whether it is
+  text is read from its bytes: UTF-8, or UTF-16 with a byte order mark,
+  without a NUL. A file that claims to be text and is not keeps the card
+  it had, and the viewer says so.
+- **When one is fetched.** By the rules of image previews: `media_loads`
+  is asked for the server that has the file, for the room it is shown
+  in, and an unasked request waits its random delay (D11, D190). A
+  preview loads by itself up to 256 KiB (**proposed**), and never where
+  the event names no size, since a download cannot be stopped at a
+  limit. Opening a file is the user's own wish and fetches up to 4 MiB
+  (**proposed**). For a larger one the viewer opens too, says so and
+  offers to save it.
+- **In the timeline.** The file's card shows its first ten lines, in the
+  monospace face, highlighted, each cut at the card's edge, and how many
+  lines follow (**proposed**). Such a card is 560 design pixels wide,
+  and any other 360. A card whose preview is held back, too large or not
+  text looks as it did before this record. A click on it, `o`, and
+  *Open file* in its menu open the viewer.
+- **In the viewer.** The same overlay as an image's (D301), with its
+  head, its buttons and its keys, and the arrows step through images and
+  text files in the order the panel has them. Lines are numbered and
+  wrap at the window's width, after a space where there is one
+  (**proposed**: always). `j`, `k`, the paging keys, `g g` and `shift-g`
+  scroll, text is selected with the mouse, and `y` copies all of it.
+  Hint mode labels what the viewer shows and nothing under it, so a
+  document's links have a way without the mouse.
+- **What cannot be seen is named.** A control character, a character
+  that turns the direction of the text round and one that has no width
+  are drawn as their code point, `[U+202E]`, in another colour, so that
+  a file cannot read otherwise than it is. The joiners and the variation
+  selectors, which Persian and emoji need, are left to the font where
+  they stand one at a time after a character they can belong to, and are
+  named anywhere else: between Latin letters, and in a run, which is how
+  code has been hidden in them (**proposed**, Q861). A copy has the
+  characters themselves.
+- **Highlighting.** By the file's name, as a code block's language is
+  found (D136), on the background executor, up to 1 MiB and for two
+  seconds at most (**proposed**). A line over 2,000 bytes is left plain,
+  and so is everything after the time is up: syntect is driven by
+  regular expressions, and the text is the sender's.
+- **What the window gets.** The account's actor fetches, decrypts and
+  decodes. The window gets a string that has passed the core's check,
+  and never a server's bytes. It draws the string as text: nothing in a
+  file is run, opened or fetched, and an HTML or SVG file shows its
+  source.
+- **Read in the main process, like message text.** A text file goes
+  through the readers a message's text goes through (`comrak`,
+  `html5ever`, `syntect`), so it stays where message text stays, within
+  the bounds above (**proposed**). A picture is drawn from none of it.
+  Its bytes are kept in the account's media store alone, which is
+  encrypted, until the user saves the file.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  text files.
+
+Reason: the owner's request. One viewer keeps one set of keys, and a
+name that only decides whether to look cannot make a program look like a
+note.
+
+### D571. A Markdown file is drawn through the messages' sanitizer (accepted; the choices listed as proposed are proposed)
+
+- **One way in.** `comrak` turns the file into HTML, with the HTML
+  written in it left as it is, and that goes the way a received message
+  goes: the same parser and the verified sanitizer
+  (`kyubi_core::rich_text::sanitize`), with its allowlist and its link
+  schemes, under limits for a document in place of a message's
+  (**proposed**: 65,536 spans and 1 MiB of text, at the same depth). So
+  a file can show nothing that a message could not.
+- **Nothing is fetched.** An image is its description, `[image: ..]`,
+  put in its place before the sanitizer reads the file, which keeps a
+  homeserver's images alone. A style, a script, a form or a frame is not
+  drawn. Spoilers are shown and `details` are open: the file was opened
+  to be read. What cannot be seen is named as in the source (D570).
+- **Links behave as a message's do.** The core's `link_action_for`
+  decides with the account's network policy; the question it asks before
+  a browser opens is drawn in the viewer, with the whole address. A
+  relative link is text, since there is nothing it could open.
+- **Rendered first, source at a key.** A Markdown file opens rendered,
+  and `m` or a button goes between that and its highlighted source
+  (**proposed**). The card in the timeline shows the source.
+- **Bounds.** A file over 256 KiB, one nested deeper than 64 levels, and
+  one with more than 2,000 pieces of raw HTML are shown as source alone,
+  with a word that says why (**proposed**): html5ever's time grows with
+  the square of the depth, and the sender chooses the file. A paragraph
+  over 8 KiB and a block of code over 32 KiB are drawn in parts, since
+  the text system lays one out whole: one of 255 kB held a development
+  build up for 3.5 s, and for 0.3 s in parts (measured 2026-12-23 in a
+  cloud container). A table is drawn in parts of about 2,000 cells for
+  the same reason. The counts are of the markup as people write it, and
+  markup made to mislead them can, so html5ever is given the HTML in
+  pieces of 256 bytes and stopped at 524,288 nodes or after 5 s
+  (**proposed**), which shows the source too.
+
+Reason: the owner asked for a safe rendering. The sanitizer is the part
+of kyubi that already decides what foreign markup may show, and it is
+proved; a second renderer would be a second thing to get wrong.
+
 ### D580. Kyubi says that a file gives something away, and what only where that does no harm (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for a way to see the metadata in received
@@ -11099,6 +11209,37 @@ room's threads one by one is what the list is for.
   user gave it, and every split can be dragged as before.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
+
+### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a thread view that is polished and can
+be used with the mouse. Its messages showed no reactions and took none.
+This supersedes the part of D303's last point that says so.
+
+- **What is the same.** The reactions stand under a message, a press on
+  one joins it or takes it back, pointing at one says who sent it, and
+  `g +` shows the same in a card, as `g e` shows the message's emoji
+  (D514). `+` opens the emoji picker, `1` to `9` toggle a reaction by
+  its place, and the `kyubi` preset's `l`, `h` and `d` are the quick
+  ones. The media viewer reacts to a thread's image as to a room's.
+- **The buttons beside a message** come when it is pointed at or
+  selected, as in the room. A thread's are the thumb and, on an image,
+  *Save* (proposed): what is written in the panel answers the thread,
+  and the menu has the rest.
+- **`r` stays "write in the thread"** there, where the room's timeline
+  has the emoji picker on it in the `kyubi` preset (proposed): the
+  thread's key came first, and `+` picks in both.
+- **The reaction goes through the thread's own timeline**, so it is
+  looked up among the thread's messages and never among the room's, and
+  where the account is only read there, it is refused as a thread's
+  message is.
+- **The panel's one question** covers it: before a reaction to a message
+  that another account's keys decrypted (D46), and where
+  `composer.confirm_send` asks. A reaction that comes while another send
+  waits is refused, and that send stays (D70).
+
+Reason: someone who reads a thread expects its messages to behave as
+those of the room it hangs in.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
@@ -11483,6 +11624,118 @@ the selected setting's section only.
 
 Where a heading lies against the line is pixel geometry and stays in the
 shell (EX-1).
+
+### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
+that is not loaded" over a reply. Until this record the quote over a
+reply was filled from the messages its own panel had loaded and from
+nowhere else: matrix-sdk-ui leaves the rest to
+`Timeline::fetch_details_for_event`, which nothing called. The same
+words also stood over a deleted message, one that could not be
+decrypted, and a poll, all of which were loaded.
+
+- **Where it is looked for.** Among the panel's loaded messages; then in
+  the messages the account keeps on this device, which asks nobody; then
+  at the account's own homeserver
+  (`GET /rooms/{roomId}/event/{eventId}`).
+- **The homeserver is asked only for what is on screen** (**proposed**):
+  for a reply that a list has drawn in its view, or the message that the
+  draft of a composer on screen answers. Opening a room therefore asks
+  for the few replies one sees, and scrolling past asks for no more. The
+  request takes its account's turn in the queue of D332, and an account
+  has one such request on its way at a time.
+- **A profile that the window does not show asks for nothing**, nor does
+  what waited for its turn there, so that no two profiles ask at the
+  same moment for a message of a room that both are in (D134).
+- **Once.** What came of it holds for every panel of the account, and is
+  kept in memory until the account stops. A request that failed is made
+  again when the user presses *Try again*, and once after each return of
+  the account online, when the reply is on screen (**proposed**). One
+  that the homeserver refused, since the message does not exist or the
+  account may not see it, is not made again, unless the account's list
+  of ignored people changes, since a homeserver may refuse the message
+  of an ignored person.
+- **What is found is treated as any other message.** It is decrypted
+  with the account's own keys, and again when a missing key arrives: a
+  third sanctioned use of `Room::decrypt_event`, in `key_pool.rs` and
+  with no permit, since only the account's own client is asked (compare
+  D114). One that the account cannot decrypt is offered to the key pool
+  (D46) as a row of a timeline is, and the pool's text is marked as the
+  pool's. The text of a spoiler is not shown (B441). The newest valid
+  edit stands (MS-9). Requests go through the account's own client, on
+  its route, and end with it under "require Tor" (D322).
+- **What happens to it later.** When the homeserver reports that it was
+  deleted, the text goes at once, and an answer that was already on its
+  way does not bring it back. A valid edit replaces the text.
+- **Not matrix-sdk-ui's own way.** `fetch_details_for_event` (0.20.1)
+  works for one timeline at a time, leaves a sticker that is a reply
+  "pending" for ever, shows the message of an ignored person, does not
+  say why a request failed in a form it keeps, and learns of no later
+  deletion or key.
+- **The core decides** (`kyubi_core::replied`,
+  [verification.md §139](verification.md#139-the-message-a-reply-answers)):
+  when a homeserver is asked, for which rows, what an answer changes,
+  and what the quote shows.
+
+What it tells the homeserver: that a reply to this message was on screen
+at about that time, which loading pages of messages does not say. No
+other host is asked and no other member learns of it. Whether that wants
+a setting is [Q980](open-questions.md#for-the-user).
+
+Reason: a reply without what it answers often cannot be understood, and
+the message is nearly always one request away.
+
+### D691. A quote says why it shows no text (accepted as a feature; the words are proposed)
+
+| What came of it | The quote over the reply |
+|---|---|
+| Still looking, or not asked for yet | "Loading the message…" |
+| Found | The sender and the text on one line; for a poll its question; for a message without text what it is, such as "A shared location" |
+| Deleted | "This message was deleted" |
+| Found, and no account may show its text | The sender, and "This message can't be decrypted" |
+| From somebody the account ignores | "A message from someone you ignore", without the name |
+| Refused by the homeserver | "This message does not exist, or this account may not see it" |
+| Failed | "The message could not be loaded", and a *Try again* button |
+
+*Try again* is `timeline::LoadReplied`, with a key, a palette entry and
+a menu entry. It is there only after a failure. The quotes in timeline,
+thread and event panels are the same. Search results and the pinned list
+show no quotes.
+
+Being deleted wins over everything else, and being ignored over all but
+that, so that neither a kept text nor another account's keys show what
+should not be shown.
+
+Reason: "not loaded" sounds like a fault that waiting will mend, and was
+said of messages that no waiting brings back.
+
+### D692. A stored draft answers its message as soon as that is found (accepted as a feature; the choices listed as proposed are proposed)
+
+[D412](#decision-records) kept a stored draft's reply target until the
+room's timeline had loaded the message, and refused to send until then,
+which for an old message meant until somebody scrolled there. The rest
+of D412 stands.
+
+- **The message is looked for as in D690**, and the composer shows its
+  sender as soon as it is found. The draft can then be sent as the reply
+  it is, though the timeline has not loaded the message.
+- **The reply is made from what is held of the message.** matrix-sdk's
+  own `Timeline::send_reply` (0.20.1) asks the homeserver again for one
+  that its event cache lacks, and again for each failure.
+- **While it is looked for, nothing is sent**, since the message would
+  go out as no reply. The composer says that the message is being
+  loaded.
+- **Where it is not found, or was deleted, or its sender is ignored**,
+  the draft is not sent either, and the composer says why
+  (**proposed**). `escape` drops the reply target and keeps the text;
+  after a failure *Try again* is there too.
+- **One that cannot be decrypted can be answered**, as a row of the
+  timeline that cannot be decrypted can. One that another account's keys
+  decrypted asks first (D46).
+
+Reason: the draft was written as an answer, and its author should not
+have to go and find the message again to send it.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 

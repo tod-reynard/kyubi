@@ -316,26 +316,45 @@ pub(super) enum Ask {
         focus: u64,
         watch: Weak<RefCell<PageWatch>>,
     },
+    /// The next replied-to message of an account's line, for the messages
+    /// that wait in it (`quotes.rs`, D690).
+    Quotes {
+        account: usize,
+        waiting: Weak<RefCell<Vec<u64>>>,
+    },
+    /// One replied-to message that the user pressed *Try again* for.
+    Pressed { account: usize, quote: u64 },
 }
 
 impl Ask {
     pub(super) fn account(&self) -> usize {
         match self {
-            Self::Timeline { account, .. } | Self::Event { account, .. } => *account,
+            Self::Timeline { account, .. }
+            | Self::Event { account, .. }
+            | Self::Quotes { account, .. }
+            | Self::Pressed { account, .. } => *account,
         }
     }
 
     /// Whether the watch that asked is still there: its timeline was neither
-    /// closed nor built again.
+    /// closed nor built again. For replied-to messages, whether any waits.
     pub(super) fn is_wanted(&self) -> bool {
-        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
-        watch.strong_count() > 0
+        match self {
+            Self::Timeline { watch, .. } | Self::Event { watch, .. } => watch.strong_count() > 0,
+            Self::Quotes { waiting, .. } => waiting
+                .upgrade()
+                .is_some_and(|waiting| !waiting.borrow().is_empty()),
+            Self::Pressed { .. } => true,
+        }
     }
 
-    /// Ends the request unsent, as a failure (TL-12): no step follows.
+    /// Ends the request unsent, as a failure (TL-12): no step follows. The
+    /// replied-to messages that wait go on waiting, and since they do, no
+    /// frame takes another turn for them.
     pub(super) fn fail(&self) {
-        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
-        if let Some(watch) = watch.upgrade() {
+        if let Self::Timeline { watch, .. } | Self::Event { watch, .. } = self
+            && let Some(watch) = watch.upgrade()
+        {
             let _again = watch.borrow_mut().answered(PageOutcome::Failed);
         }
     }
@@ -599,6 +618,7 @@ impl Workspace {
     /// the watches of timelines no panel shows. Schedules the check that
     /// follows the frame being drawn (`laid_out`).
     pub(super) fn reconcile_lists(&mut self, cx: &mut Context<'_, Self>) {
+        self.quotes.begin_frame();
         let shown = self.timeline_panels();
         self.lists
             .panels
@@ -684,6 +704,7 @@ impl Workspace {
             asks.extend(self.step_paging(panel, account, room, &rows, selected));
         }
         asks.extend(self.focused_laid_out(cx));
+        asks.extend(self.quotes_laid_out());
         self.ask_in_turn(asks, cx);
     }
 
