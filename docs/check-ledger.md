@@ -5842,3 +5842,29 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `every_entry_does_something_from_…` on the shortcuts file's commands, bug in the change
+
+- **Check**: `kyubi-ui`'s palette tests, which run each entry of the
+  palette and expect that something is done or said.
+- **Change under test**: the user's keymap file (D531).
+- **What failed**: `keymap::OpenFile` and `keymap::Reload` did nothing,
+  and said nothing, in a window without a settings folder.
+- **Cause**: both returned early there. The new commands' own tests all
+  have a folder.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: both say so in the status line.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `sections_are_reached_by_key_and_by_press` on the settings view's header, bug in the change
+
+- **Check**: `kyubi-ui`'s view tests, after a merge that changed the
+  heights of rows.
+- **Change under test**: the button that opens a settings file as text
+  (D532).
+- **What failed**: a row stood 60 px under the scope tabs, not less.
+- **Cause**: the button beside the tabs is taller than they are, and
+  centring them lifted the tabs off the line they lie on.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the tabs stand at the bottom of their row.
+- **Model**: `claude-opus-5-6`, in Claude Code.
