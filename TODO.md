@@ -2971,6 +2971,26 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
+- [ ] The property test of the message a reply answers
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12, D690 to D692), by neither Verus role and by an
+      agent that has not read `replied`'s specification functions (D77).
+      What it covers is in verification.md,
+      *Property tests in the shell*, "The message a reply answers". Done
+      when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
+      and passes on the proved bodies, and the shell's part stands
+      beside the callers.
+
+- [ ] The message a reply answers, component 139: audit the frozen spec
+      ([D89](docs/architecture.md#decision-records)), prove it, and run
+      its mutants (D84). Until the bodies are written
+      `kyubi-core::replied` never asks a homeserver, and its quotes stay
+      at "Loading the message…". Done when the ledger holds the verified
+      entry, the mutation pass has run with each survivor fixed or
+      explained, and [the companion](docs/implementation/verus.md) names
+      the module, the prefix `RP-` and, on the high-stakes list, the
+      component, whose top-level statements the owner has then read.
+
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Editing an account](docs/ui-and-keyboard.md#views)).
