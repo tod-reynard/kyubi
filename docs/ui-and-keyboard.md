@@ -4715,11 +4715,15 @@ the pointer, the sides of the window step, and a click beside the image
 closes the viewer.
 
 - **What it draws.** The preview stands in, stretched to the image's
-  place, until the whole image is there. The actor fetches that up to 64
-  MiB, decodes it as it does a preview and hands over at most 4096
-  pixels a side. The scale in the head counts those pixels, so a larger
-  photo at 100 % is not drawn at its camera's pixels; saving it gives
-  the file as it was sent. An animation shows its first frame.
+  place, until the whole image is there and resized to the window, so no
+  frame is without either. The place is that of the size the sender
+  declares. Where they declare none, or one of another shape, a preview
+  that was shrunk is taken to be of an image that fills the window. The
+  actor fetches that up to 64 MiB, decodes it as it does a preview and
+  hands over at most 4096 pixels a side. The scale in the head counts
+  those pixels, so a larger photo at 100 % is not drawn at its camera's
+  pixels; saving it gives the file as it was sent. An animation shows
+  its first frame.
 - **What it fetches** is the image it shows and never its neighbours.
 - **Who sent it,** when, the file's name, and which of how many images
   it is stand at the top, a caption at the bottom.
