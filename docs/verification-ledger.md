@@ -60565,3 +60565,170 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Timeline::mark_as_read` of matrix-sdk-ui 0.20.1 compares the row with
   the receipt it knows before it sends, read in its source, so this
   should cost no request.
+
+### 2026-12-23, Verification actions (an invite between own accounts), not verified
+
+- **Component and properties**: an addition to
+  [25. Verification actions](verification.md#25-verification-actions),
+  the new KV-23 to KV-25 (`reach`, `ReachQuestion`, `ReachPermit` and
+  its `spend`, in the submodule `key_verification::own`), for
+  [D821](architecture.md#decision-records). Specified and frozen; the
+  two bodies are stubs, one asking a fixed question and one refusing.
+  The section's text on whose accounts the list holds follows D821 too;
+  no clause of KV-1 to KV-22 changes. Not proved: all three.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: about 315 lines added to `own.rs`, comments included: four
+  types and a ghost one, two exec functions with stub bodies, four
+  specification functions, two views of values and four lemmas with
+  empty bodies. The proof's entry gives the final size.
+
+- **Effort**: one session. Verus ran on the module alone: 24 verified, 3
+  errors, which are the two stubs and
+  `lemma_kv23_as_a_verification_is_refused`, whose empty body is the
+  prover's to fill. In a copy, not kept, short bodies for the two
+  functions and three calls of the module's own lemmas made it 27
+  verified, 0 errors, so no statement is false.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: KV-23: `reach`'s third clause (no agreement),
+  `lemma_kv23_cases` and `lemma_kv23_as_a_verification_is_refused`.
+  KV-24: `reach`'s fourth and fifth clauses and
+  `lemma_kv24_a_yes_serves_one_question`. KV-25: `reach`'s last clause,
+  `spend`'s second and third and `lemma_kv25_one_account_and_one_step`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) KV-23, `spec_reach_question` answers `None` for
+  `Unread`, so an invite goes while the list could not be read; (2)
+  KV-23, a question for the account's own user while the list could not
+  be read; (3) KV-23, a question for everybody, or for nobody; (4)
+  KV-23, `unread` true for `OwnAccount` as well, or never: each of (1)
+  to (4) by the third or fifth clause and the values; (5) KV-24, any yes
+  serves (`agreed is Some`); (6) KV-24, a yes compared without the
+  account, without the user, without the step, or without `unread`, each
+  alone: (5) and (6) by the fourth clause and
+  `lemma_kv24_a_yes_serves_one_question`; (7) KV-24, a yes needed also
+  where no question is: the same two; (8) KV-25, `spec_reach_spends`
+  comparing the account alone, or the step alone: `spend`'s second
+  clause and `lemma_kv25_one_account_and_one_step`. Slips, the body
+  alone: (9) the permit made for the step `Invite` whatever was asked;
+  (10) the question's `unread` fixed at false; (11) the two user IDs
+  compared by their length; (12) `spend` ignoring the actor or the step.
+
+- **Second check**: none yet: the `TODO.md` item "The test of an invite
+  between two of the user's accounts", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D821, Q312, Q239 and
+  Q258, rows 47 and 52 of the egress inventory, and the shell that will
+  call it (`moderation.rs`, `links.rs`, `members.rs`, `own_users.rs` and
+  `actor.rs` of `kyubi-matrix`). `moderation.rs` judges a pair again
+  after a pause, with the same agreement, so the agreement is plain data
+  that is compared, as `ActQuestion` is there, and not a token that is
+  spent. A stub that always asks fails the third clause, one that always
+  goes too. The specifier proved the lemmas itself in the copy, so that
+  is no independent look. Not yet audited by the verus-auditor (D89).
+  Not read by the owner: the properties are on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and one lemma, the verus-prover's; the
+  asking, the question's words and the list of every profile's accounts,
+  which are the shell's; what section 25 lists under *Not proved* for
+  KV-23 to KV-25.
+
+- **Notes**: nothing public changed, so the workspace builds as before.
+  No Q-number was added: parts 2 to 4 of
+  [Q258](open-questions.md#for-the-user) stay open.
+
+### 2026-12-23, Verification actions (an invite between own accounts), verified
+
+- **Component and properties**: KV-23 to KV-25 of
+  [25. Verification actions](verification.md#25-verification-actions),
+  in `kyubi_core::key_verification::own`, against the spec frozen in
+  `a64e0c82` (the entry of this day with the same name). Proved: all
+  three, that is the contracts of `reach` and `ReachPermit::spend` and
+  the four lemmas. Not proved: none. KV-1 to KV-22 are not touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: 35 lines of code in the bodies of `reach`, `spend` and a
+  private `ReachStep::same` with its contract, and one line of proof, a
+  call of the module's `lemma_holds_grows`. Counted by hand from the
+  diff.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI, two to two and a half
+  minutes a run on the module. The proof went through at the first run.
+  Of three hints written for `lemma_kv23_as_a_verification_is_refused`,
+  each was left out in turn: the one failure, with `lemma_holds_grows`
+  left out, was expected, and the two calls of `lemma_holds_is_contains`
+  are gone. Clippy refused two things. A nested `if` in `reach` is now a
+  `match`. And `ReachModel`, the public ghost type of `ReachQuestion`'s
+  view, could not be named outside its private module
+  (`unnameable_types`), which the frozen commit has too:
+  `key_verification.rs` now exports it with the module's other types.
+  The module alone: 28 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,135 verified, 0 errors, 6 min 56 s. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core were not compiled.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The audit (D89) ran beside the proof; its answer
+  was not known when this was written. Not read by the owner: the
+  properties are on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry of the frozen spec, without the
+  bodies and the lemma.
+
+- **Notes**: `reach` asks `party` once and compares the yes with the
+  question it would ask, field by field. `spend` is
+  `RequestPermit::spend` over the other step type.
