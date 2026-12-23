@@ -1678,8 +1678,8 @@ What M6 built is under Done. What is left of the rules in
       mutation pass has run with each survivor fixed or explained.
 
 - [ ] What the profile view leaves out
-      ([D440, D441](docs/architecture.md#decision-records), built
-      2026-12-22). Proposed, each on its own:
+      ([D440 to D443](docs/architecture.md#decision-records), built
+      2026-12-22 and 2026-12-23). Proposed, each on its own:
   - blocking one device ([Q740](docs/open-questions.md#for-the-user));
   - the person's permalink, and moderation (kick, ban, change of role)
     where the account may;

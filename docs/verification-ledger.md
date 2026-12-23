@@ -58060,8 +58060,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   Changed with the audit's answers, at the owner's wish of the same day:
   shared spaces are listed, in a group of their own, so PV-5 has no word
-  on spaces. Which room is a space stays with the shell. The amended
-  text was not audited again.
+  on spaces. Which room is a space stays with the shell.
+
+  The amended text was audited again the same day, by Claude Fable 5.2,
+  with no finding on a contract and three on what the shell is to do,
+  all accepted and written into section 111 by the session that wrote
+  the shell:
+  - (1) For `KeysAsked` "a turn is made at the action" could not be
+    kept: which account gives the names is known only once the panel's
+    account was answered. It is the one exception now, once for each
+    press, and a view test has an answer that comes later than the
+    longest gap.
+  - (2) "More than one account" was not said to leave out the slots of
+    accounts that have left. It does.
+  - (3) That a slot never moves rested on nothing. A joining account
+    stands last, and the rail cannot be put in another order.
 
 - **Upgrade breakage**: none yet.
 

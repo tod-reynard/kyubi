@@ -31486,7 +31486,11 @@ For PV-18 to PV-29 the shell, being written at the same time, supplies:
   slot, and slots never move: an account that has left keeps its place,
   as `gone`, and no other account is given it while the panel is there.
   The shell calls it again when a request's turn in the queue of D332
-  comes, and whenever an account joins, leaves, or goes on or off line;
+  comes, and whenever an account joins, leaves, or goes on or off line.
+  A joining account stands last, and the rail has no way to be put in
+  another order while the window is open, which is why slots can stay;
+- *more than one account*, where D442 has badges and names the panel's
+  account, is more than one slot that is not gone;
 - `unnamed`: a device the panel's account lists has no name in that
   account's own answer. A name that came through another account does
   not count, or the choice would go away with its own success. For a
@@ -31507,7 +31511,14 @@ For PV-18 to PV-29 the shell, being written at the same time, supplies:
   for the names, and carries that action's cause. It ends with its
   request or, where `look_asks` then refuses, without one, and is not
   kept for later. So an account that joins the profile or comes online
-  afterwards gets none until the user's next action;
+  afterwards gets none until the user's next action. One turn is made
+  later than its action, and it is the only one: for `KeysAsked` the
+  account that gives the names is known only once the panel's account
+  was answered, so the turn is made then, once for each press, and not
+  at all where that request failed or the panel is closed. The panel of
+  an action that finds the person not read yet makes its turns when the
+  first reading comes, for the same reason: until then nobody knows whom
+  to ask about;
 - `seen`: for each account of `Through::rooms` and for the panel's own,
   one entry for each room and space that account is joined to. `person`
   is true exactly where that account's own `mutual_rooms` answers the
