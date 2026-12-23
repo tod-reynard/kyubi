@@ -15,6 +15,8 @@
 
 use std::sync::Arc;
 
+use matrix_sdk::Room;
+use matrix_sdk::ruma::events::receipt::{Receipt, ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::{EventId, OwnedEventId};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
@@ -48,6 +50,17 @@ pub enum ReceiptAt {
     Event(ReadUpTo),
 }
 
+/// The answer to [`UnreadCommand::Receipt`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReceiptAnswer {
+    /// Where the receipt stands.
+    pub at: ReceiptAt,
+    /// The newest event row of the timeline it was answered from. What
+    /// stands after it came later, and without it the asker lacks rows that
+    /// may be new.
+    pub newest: Option<RowKey>,
+}
+
 /// A receipt this account sent for a room's main timeline, kept until the
 /// homeserver returns it: matrix-sdk 0.20.1 keeps none of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,7 +90,7 @@ pub enum UnreadCommand {
         /// The room.
         room: RoomKey,
         /// Answered with where it stands.
-        done: oneshot::Sender<ReceiptAt>,
+        done: oneshot::Sender<ReceiptAnswer>,
     },
     /// Where the event a [`ReadUpTo`] of `room` names is now.
     Place {
@@ -93,7 +106,10 @@ pub enum UnreadCommand {
 
 /// A channel for the answer to [`UnreadCommand::Receipt`].
 #[must_use]
-pub fn receipt_reply() -> (oneshot::Sender<ReceiptAt>, oneshot::Receiver<ReceiptAt>) {
+pub fn receipt_reply() -> (
+    oneshot::Sender<ReceiptAnswer>,
+    oneshot::Receiver<ReceiptAnswer>,
+) {
     oneshot::channel()
 }
 
@@ -118,13 +134,22 @@ pub(super) async fn command(
 ) {
     match command {
         UnreadCommand::Receipt { room, done } => {
-            let read = match live(room) {
-                Some((timeline, _)) => {
-                    read_up_to(keys, links, &live, room, &timeline, sent(room)).await
+            let answer = match live(room) {
+                Some((timeline, generation)) => {
+                    let sent = sent(room);
+                    ReceiptAnswer {
+                        at: read_up_to(keys, links, &live, room, &timeline, sent).await,
+                        newest: newest_row(&timeline)
+                            .await
+                            .map(|row| keys.row(room, generation, &row)),
+                    }
                 }
-                None => ReceiptAt::NotOpen,
+                None => ReceiptAnswer {
+                    at: ReceiptAt::NotOpen,
+                    newest: None,
+                },
             };
-            let _answered = done.send(read);
+            let _answered = done.send(answer);
         }
         UnreadCommand::Place { room, event, done } => {
             let place = match links.event(event, room) {
@@ -147,19 +172,22 @@ async fn read_up_to(
     sent: Option<SentReceipt>,
 ) -> ReceiptAt {
     let own = timeline.room().own_user_id();
-    let known = timeline
-        .latest_user_read_receipt(own)
-        .await
-        .map(|(event, _)| event);
-    let (event, drawn_at) = match (sent.filter(|s| s.ahead_of(known.as_deref())), known) {
-        (Some(sent), _) => (sent.event, sent.row),
-        (None, Some(event)) => {
-            let at = timeline
-                .latest_user_read_receipt_timeline_event_id(own)
-                .await;
-            (event, at)
+    let known = timeline.latest_user_read_receipt(own).await;
+    let sent = sent.filter(|s| s.ahead_of(known.as_ref().map(|(event, _)| &**event)));
+    let (event, drawn_at) = if let Some(sent) = sent {
+        (sent.event, sent.row)
+    } else {
+        let drawn_at = timeline
+            .latest_user_read_receipt_timeline_event_id(own)
+            .await;
+        let held = match (&drawn_at, known) {
+            (Some(_), Some((event, _))) => Some(event),
+            (_, known) => latest_held(timeline.room(), known).await,
+        };
+        match held {
+            Some(event) => (event, drawn_at),
+            None => return ReceiptAt::Never,
         }
-        (None, None) => return ReceiptAt::Never,
     };
     let mut row = None;
     for event in std::iter::once(event.clone()).chain(drawn_at) {
@@ -172,6 +200,35 @@ async fn read_up_to(
         event: links.number(room, event),
         row,
     })
+}
+
+/// The event of the newest receipt the SDK's store holds for the account's
+/// main timeline of `room`, or of `known`, by their times.
+///
+/// For a receipt on an event that a timeline without thread replies has not
+/// loaded, matrix-sdk-ui 0.20.1 looks for one given for the main timeline
+/// alone (`controller/read_receipts.rs`, `user_receipt`) and misses the
+/// unthreaded ones many clients send, which count for it as well. Such
+/// events have no order here, so their receipts' times stand for it, as in
+/// the SDK.
+async fn latest_held(room: &Room, known: Option<(OwnedEventId, Receipt)>) -> Option<OwnedEventId> {
+    let own = room.own_user_id();
+    let mut held = Vec::from_iter(known);
+    for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+        for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+            let receipt = room.load_user_receipt(kind.clone(), &thread, own).await;
+            held.extend(receipt.ok().flatten());
+        }
+    }
+    let latest = held.into_iter().max_by_key(|(_, receipt)| receipt.ts);
+    latest.map(|(event, _)| event)
+}
+
+/// The SDK's ID of the timeline's newest item that is an event.
+async fn newest_row(timeline: &Timeline) -> Option<String> {
+    let items = timeline.items().await;
+    let newest = items.iter().rfind(|item| item.as_event().is_some());
+    newest.map(|item| item.unique_id().0.clone())
 }
 
 #[cfg(test)]

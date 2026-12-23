@@ -17,7 +17,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow};
-use kyubi_matrix::account::unread::{ReadUpTo, ReceiptAt, UnreadCommand};
+use kyubi_matrix::account::unread::{ReadUpTo, ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
@@ -36,7 +36,9 @@ struct Account {
     oldest: u64,
     /// Whether it keeps the questions where its receipt stands.
     slow: bool,
-    waiting: Vec<oneshot::Sender<ReceiptAt>>,
+    waiting: Vec<oneshot::Sender<ReceiptAnswer>>,
+    /// The newest row of its timeline, where a test says it.
+    newest: Option<u64>,
     /// The requests for older rows it has not answered.
     pages: Vec<oneshot::Sender<PageAnswer>>,
     /// What every reply answers.
@@ -53,13 +55,17 @@ impl Account {
         }
     }
 
-    fn receipt(&self) -> ReceiptAt {
-        self.at.map_or(ReceiptAt::Never, |event| {
+    fn receipt(&self) -> ReceiptAnswer {
+        let at = self.at.map_or(ReceiptAt::Never, |event| {
             ReceiptAt::Event(ReadUpTo {
                 event,
                 row: (event >= self.oldest).then_some(RowKey(event)),
             })
-        })
+        });
+        ReceiptAnswer {
+            at,
+            newest: self.newest.map(RowKey),
+        }
     }
 }
 
@@ -308,6 +314,32 @@ fn a_room_opens_at_its_first_unread_message(cx: &mut TestAppContext) {
     assert_eq!(look(&workspace, cx).screen.1, 80);
     assert_eq!(fake.receipts(), 1);
     assert_eq!(look(&workspace, cx).line, Some(13), "the line stays");
+}
+
+/// An answer from a timeline that holds rows the panel does not have yet
+/// says nothing: they may be new. A window that comes back after a night
+/// has the messages of the night that way.
+#[gpui::test]
+fn an_answer_ahead_of_the_rows_waits_for_them(cx: &mut TestAppContext) {
+    let account = Account {
+        at: Some(40),
+        oldest: 1,
+        newest: Some(90),
+        ..Account::default()
+    };
+    let (workspace, cx, fake) = empty(cx, account);
+    open(&workspace, cx, 1);
+    let values = (1..=40).map(|k| message_row(k, false)).collect();
+    feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
+    assert_eq!(look(&workspace, cx).screen.1, 40);
+    let heard = std::mem::take(&mut fake.now().heard);
+    assert_eq!(heard, ["where"], "asked once, and no receipt");
+
+    let night = (41..=90).map(|k| message_row(k, false)).collect();
+    arrive(&workspace, cx, night);
+    let shown = look(&workspace, cx);
+    assert_eq!((shown.screen.0, shown.line), (41, Some(41)));
+    assert_eq!(fake.receipts(), 0);
 }
 
 /// Where all that is new fits the view, it ends at the newest message, which

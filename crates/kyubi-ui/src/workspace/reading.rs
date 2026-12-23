@@ -37,7 +37,9 @@ use kyubi_core::timeline_list::{PageOutcome, Screen};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
-use kyubi_matrix::account::unread::{ReceiptAt, UnreadCommand, place_reply, receipt_reply};
+use kyubi_matrix::account::unread::{
+    ReceiptAnswer, ReceiptAt, UnreadCommand, place_reply, receipt_reply,
+};
 use tokio::sync::oneshot;
 
 use super::staged::InPlace as _;
@@ -72,10 +74,10 @@ pub(super) struct ReadersUi {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
     No,
-    /// The answer is under way.
-    Waits,
-    /// Nobody could say, with the rows at this revision. It is asked again
-    /// when they change.
+    /// The answer is under way, asked for with the rows at this revision.
+    Waits(u64),
+    /// Nobody could say, or the answer was about newer rows than those at
+    /// this revision. It is asked again when they change.
     Unanswered(u64),
 }
 
@@ -146,29 +148,36 @@ enum Why {
 
 /// The account's answer, waited for.
 enum Answer {
-    Receipt(oneshot::Receiver<ReceiptAt>),
+    Receipt(oneshot::Receiver<ReceiptAnswer>),
     /// Where the event with this number is.
     Place(u64, oneshot::Receiver<Option<LinkedEvent>>),
 }
 
 impl Answer {
-    /// Where the receipt stands, or stood; none where nobody can say.
-    async fn read(self) -> Option<ReadUpTo> {
+    /// Where the receipt stands, or stood, and the newest row there was
+    /// then, if it is known; none where nobody can say.
+    async fn read(self) -> Option<(ReadUpTo, Option<RowKey>)> {
+        let mut newest = None;
         let (event, row) = match self {
-            Self::Receipt(answer) => match answer.await.ok()? {
-                ReceiptAt::NotOpen => return None,
-                ReceiptAt::Never => return Some(ReadUpTo::Never),
-                ReceiptAt::Event(read) => (read.event, read.row),
-            },
+            Self::Receipt(answer) => {
+                let answer = answer.await.ok()?;
+                newest = answer.newest;
+                match answer.at {
+                    ReceiptAt::NotOpen => return None,
+                    ReceiptAt::Never => return Some((ReadUpTo::Never, newest)),
+                    ReceiptAt::Event(read) => (read.event, read.row),
+                }
+            }
             Self::Place(event, answer) => match answer.await.ok()?? {
                 LinkedEvent::Row(row) => (event, Some(row)),
                 LinkedEvent::NotLoaded(_) => (event, None),
             },
         };
-        Some(match row {
+        let read = match row {
             Some(key) => ReadUpTo::Row { key: key.0, event },
             None => ReadUpTo::Earlier { event },
-        })
+        };
+        Some((read, newest))
     }
 }
 
@@ -319,7 +328,7 @@ impl Workspace {
             reader.focused = now_focused;
             let asked = match reader.asked {
                 Asked::No => false,
-                Asked::Waits => true,
+                Asked::Waits(_) => true,
                 Asked::Unanswered(then) => then == revision,
             };
             if reader.arriving.is_some() && has_rows && !asked {
@@ -334,6 +343,7 @@ impl Workspace {
     /// Asks the account of `panel` where its receipt stands or, once the
     /// room does not look for it any more, where the event it stood on is.
     fn ask_reader(&mut self, panel: u64, why: Why, cx: &mut Context<'_, Self>) {
+        let revision = self.lists.revision(panel);
         let Some(reader) = self.readers.panels.get_mut(&panel) else {
             return;
         };
@@ -347,7 +357,7 @@ impl Workspace {
             _ => None,
         };
         if matches!(why, Why::Arrives) {
-            reader.asked = Asked::Waits;
+            reader.asked = Asked::Waits(revision);
         }
         let (asked, answer) = match held {
             None => {
@@ -384,7 +394,7 @@ impl Workspace {
         panel: u64,
         number: u64,
         why: Why,
-        read: Option<ReadUpTo>,
+        read: Option<(ReadUpTo, Option<RowKey>)>,
         cx: &mut Context<'_, Self>,
     ) {
         let Some((account, room)) = self
@@ -401,8 +411,13 @@ impl Workspace {
         let Some(reader) = self.readers.panels.get_mut(&panel) else {
             return;
         };
+        // What the account knew of and the panel does not hold may be new,
+        // so an answer that is ahead of the rows says nothing yet.
+        let has = |key: RowKey| rows.iter().rev().any(|row| row.key == key.0);
+        let here = read.is_some_and(|(_, newest)| newest.is_none_or(has));
+        let read = read.map(|(read, _)| read);
         let next = match (why, read) {
-            (Why::Arrives, Some(read)) if !rows.is_empty() => {
+            (Why::Arrives, Some(read)) if !rows.is_empty() && here => {
                 reader.asked = Asked::No;
                 let Some(from_behind) = reader.arriving.take() else {
                     return;
@@ -424,7 +439,15 @@ impl Workspace {
                 }
             }
             (Why::Arrives, _) => {
-                reader.asked = Asked::Unanswered(revision);
+                // Rows that came while it was asked are asked about at once.
+                let asked_at = match reader.asked {
+                    Asked::Waits(then) => then,
+                    Asked::No | Asked::Unanswered(_) => revision,
+                };
+                reader.asked = Asked::Unanswered(asked_at);
+                if asked_at != revision {
+                    cx.notify();
+                }
                 return;
             }
             (Why::Looks(page), read) => match (&mut reader.reading, read, page) {

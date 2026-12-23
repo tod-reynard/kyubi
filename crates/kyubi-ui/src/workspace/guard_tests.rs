@@ -19,7 +19,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendOutcom
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, RowPool, TimelineRow};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
-use kyubi_matrix::account::unread::{ReceiptAt, UnreadCommand};
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 
@@ -78,7 +78,10 @@ impl AccountHandle for Hearing {
                 }
             }
             Command::Unread(UnreadCommand::Receipt { done, .. }) => {
-                let _answered = done.send(ReceiptAt::Never);
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
             }
             Command::Receipts(ReceiptCommand::Permitted(permit)) => {
                 let acct = kyubi_core::key_pool::AcctId::new(self.acct().as_u128());

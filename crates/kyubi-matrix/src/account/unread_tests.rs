@@ -11,11 +11,11 @@
 
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType as Sent;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
-use matrix_sdk::ruma::{event_id, room_id, user_id};
+use matrix_sdk::ruma::{MilliSecondsSinceUnixEpoch, event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
-use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineReadReceiptTracking};
+use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking};
 
 use super::*;
 
@@ -86,7 +86,7 @@ async fn the_place_stays_when_the_receipt_moves_on() {
         UnreadCommand::Receipt { room, done },
     )
     .await;
-    let ReceiptAt::Event(read) = answer.await.expect("answered") else {
+    let ReceiptAt::Event(read) = answer.await.expect("answered").at else {
         panic!("a receipt");
     };
     let first = row(&timeline, &keys, room, "$1:hs.test").await;
@@ -143,7 +143,7 @@ async fn read(
     let (done, answer) = receipt_reply();
     let asked = UnreadCommand::Receipt { room, done };
     command(keys, links, live, |_| sent.clone(), asked).await;
-    match answer.await.expect("answered") {
+    match answer.await.expect("answered").at {
         ReceiptAt::Event(read) => read,
         other => panic!("a receipt, not {other:?}"),
     }
@@ -207,12 +207,59 @@ async fn a_receipt_on_a_notice_has_its_own_row() {
         let (done, answer) = receipt_reply();
         let asked = UnreadCommand::Receipt { room, done };
         command(&keys, &mut links, live, |_| None, asked).await;
-        if let ReceiptAt::Event(read) = answer.await.expect("answered") {
+        if let ReceiptAt::Event(read) = answer.await.expect("answered").at {
             read_at = Some(read.row);
         }
     }
     let notice = row(&timeline, &keys, room, "$4:hs.test").await;
     assert_eq!(read_at, Some(Some(notice)));
+    tokio::task::yield_now().await;
+}
+
+/// A receipt for all threads at once, as many clients send, counts in a
+/// timeline without thread replies too, though the SDK does not find it
+/// where its event is not loaded. The latest one held is the one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receipt_for_all_threads_counts_for_the_room() {
+    let (server, timeline, keys, key) = timeline(false).await;
+    let room = timeline.room().clone();
+    let own = room.own_user_id().to_owned();
+    let bare = TimelineBuilder::new(&room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
+        .build()
+        .await
+        .expect("a timeline");
+    let bare = Arc::new(bare);
+    let f = EventFactory::new().room(room.room_id());
+    let mut links = Links::default();
+    for (id, at, thread) in [
+        (
+            event_id!("$old:hs.test"),
+            1_000_u32,
+            ReceiptThread::Unthreaded,
+        ),
+        (event_id!("$less:hs.test"), 500_u32, ReceiptThread::Main),
+    ] {
+        let receipt = f
+            .read_receipts()
+            .add_with_timestamp(
+                id,
+                &own,
+                ReceiptType::ReadPrivate,
+                thread,
+                Some(MilliSecondsSinceUnixEpoch(at.into())),
+            )
+            .into_event();
+        let word = JoinedRoomBuilder::new(room.room_id()).add_receipt(receipt);
+        server.sync_room(&room.client(), word).await;
+        let read = read(&bare, &keys, &mut links, key, None).await;
+        assert_eq!(read.row, None);
+        let event = links.event(read.event, key);
+        assert_eq!(event.as_deref(), Some(event_id!("$old:hs.test")));
+    }
     tokio::task::yield_now().await;
 }
 
@@ -283,6 +330,6 @@ async fn no_receipt_or_no_timeline_is_said() {
         } else {
             ReceiptAt::NotOpen
         };
-        assert_eq!(answer.await.expect("answered"), want, "open: {open}");
+        assert_eq!(answer.await.expect("answered").at, want, "open: {open}");
     }
 }

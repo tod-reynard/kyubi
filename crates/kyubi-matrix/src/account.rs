@@ -29,6 +29,7 @@ pub mod edits;
 pub mod facts;
 pub mod filter;
 pub mod focused;
+mod heard;
 pub mod held;
 pub mod identity_reset;
 mod late;
