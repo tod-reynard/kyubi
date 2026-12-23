@@ -71,6 +71,8 @@ mod mock_server;
 mod moderation;
 #[path = "../notify.rs"]
 mod notify;
+#[path = "../notify_apart.rs"]
+mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
 #[path = "../permalink.rs"]

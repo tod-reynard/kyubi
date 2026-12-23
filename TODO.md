@@ -2146,16 +2146,16 @@ What M6 built is under Done. What is left of the rules in
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
-- [ ] Second checks for the five repaired specifications of 2026-12-22
-      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
-      are examples by the author of the specifications, and D77 asks for
-      a check by neither Verus role. Done when each of the bug ledger's
-      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
-      failed reads for the four media events; random events with IDs
-      repeated across rooms; random spellings of one homeserver, judged
-      by "NP-1's admission and the gate agree"; random data roots and
-      start flags; and a session with planted text driven outside a
-      fixture session.
+- [ ] The second check of AG-8
+      ([D77](docs/architecture.md#decision-records)), the last of the
+      five repaired specifications of 2026-12-22. The media rules
+      (SR-19, `media_rules_apart`), the notifications (NT-4, NT-25,
+      `tests/notify_apart.rs`), the gate and the data roots (AG-1,
+      ST-18, `start_rules_tests`) have theirs since 2026-12-23, by an
+      agent of neither Verus role, and nothing departed from the design.
+      Done when the check of bug B58 runs: a session with planted text
+      driven outside a fixture session, judged by "no reply carries a
+      planted byte unless a reveal permit for its kind was given".
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge

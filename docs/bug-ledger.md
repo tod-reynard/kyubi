@@ -1659,7 +1659,8 @@ found is answered under I or V, which would have come before it.
   ([I](#checks-the-entries-call-for)) through serde_json and ruma's
   event types: random contents of every JSON type for the stable and
   unstable events at room and global level, and failed reads, judged by
-  the specification's two sentences. It does not exist.
+  the specification's two sentences. It exists since 2026-12-23:
+  `media_rules_apart` in `kyubi-matrix`.
 - **Regression test**:
   `media_rules::tests::a_media_setting_that_is_not_text_is_off_and_not_unset`
   and, through the SDK's store,
@@ -1719,7 +1720,9 @@ found is answered under I or V, which would have come before it.
   notification path ([I](#checks-the-entries-call-for)) through
   matrix-sdk: random events for several accounts and rooms, with IDs
   repeated across rooms as a hostile or old-version server can, judged
-  by accounts-and-crypto.md's deduplication sentence. It does not exist.
+  by accounts-and-crypto.md's deduplication sentence. It exists since
+  2026-12-23 from the interned rooms and events on:
+  `tests/notify_apart.rs` in `kyubi-matrix`.
 - **Regression test**:
   `notifier::tests::one_event_id_in_two_rooms_shows_two_notifications`
   (`kyubi-ui`), and `nt4_an_event_id_in_another_room_is_another_event`
@@ -1750,7 +1753,8 @@ found is answered under I or V, which would have come before it.
   ([I](#checks-the-entries-call-for)): random spellings of one
   homeserver (a trailing slash, letter case, the default port written
   out) made through `Url` as the callers make them, judged by "NP-1's
-  admission and the gate agree". It does not exist.
+  admission and the gate agree". It exists since 2026-12-23:
+  `start_rules_tests` in `kyubi`.
 - **Regression test**:
   `the_gate_admits_a_homeserver_however_it_was_typed` (`kyubi`).
 - **Fixed by**: the commit of 2026-12-22 that adds this line: the gate
@@ -1786,7 +1790,9 @@ found is answered under I or V, which would have come before it.
   absent, damaged or naming other homeservers) started with each flag
   and build kind, judged by the design's start rules: the endpoint
   starts only when every stored account is on the allowlist, and a start
-  it refuses changes nothing in the root. It does not exist.
+  it refuses changes nothing in the root. It exists since 2026-12-23:
+  `start_rules_tests` in `kyubi`, over all the roots as plain data and,
+  for a development build, on disk.
 - **Regression test**:
   `a_harness_file_beside_another_registry_changes_nothing`,
   `a_damaged_harness_file_is_an_error` and
