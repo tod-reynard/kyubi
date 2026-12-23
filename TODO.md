@@ -606,8 +606,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       proofs, which the lists wait for, and the live session.
       *Left for later:*
 
-      - the sender's name before another person's latest message, which
-        also ends that a message beginning with "You:" reads as one's own;
+      - two people with one name in a room told apart on the line under
+        the room's name, which names the sender since 2026-12-23
+        ([D452](docs/architecture.md#decision-records)), if the owner
+        misses it there;
       - a room created while a space is browsed put in that space, under
         the core's `space_add_permit`;
       - the homeserver's public directory in the create or join dialog;

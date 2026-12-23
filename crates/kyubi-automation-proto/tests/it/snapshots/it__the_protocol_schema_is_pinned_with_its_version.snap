@@ -3037,7 +3037,7 @@ expression: schema
             ]
           },
           "latest": {
-            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message, and `You: ` before the account's\nown (protocol 36).",
+            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message (protocol 36), and before it its\nsender, where the line names them (D452).",
             "type": [
               "string",
               "null"

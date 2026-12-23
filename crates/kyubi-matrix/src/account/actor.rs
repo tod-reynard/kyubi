@@ -1874,15 +1874,11 @@ pub async fn start_prepared(
             let mut stream = std::pin::pin!(stream);
             while let Some(diffs) = stream.next().await {
                 let mut activity = Vec::new();
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| {
-                        diff.map(|item| {
-                            activity.push(rows::activity(&list_keys, &item));
-                            rows::entry(&list_keys, &item)
-                        })
-                    })
-                    .collect();
+                for diff in &diffs {
+                    diff.clone()
+                        .map(|item| activity.push(rows::activity(&list_keys, &item)));
+                }
+                let diffs = rows::entries(&list_keys, diffs).await;
                 let _sent = list_events.send(AccountEvent::Activity(activity));
                 if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
                     break;
@@ -2487,10 +2483,7 @@ async fn browse_tabs(
         tokio::select! {
             diffs = stream.next() => {
                 let Some(diffs) = diffs else { break };
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| diff.map(|item| rows::entry(&keys, &item)))
-                    .collect();
+                let diffs = rows::entries(&keys, diffs).await;
                 if events.send(AccountEvent::TabRooms { tab, diffs }).is_err() {
                     break;
                 }
