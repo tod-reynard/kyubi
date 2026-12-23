@@ -8121,8 +8121,13 @@ rooms.
   is shown: whoever joins afterwards is not added, and a pair that
   changed meanwhile is judged again and refused, never widened. The
   requests go out one after another, wait as long as the homeserver says
-  when it wants a pause, and can be stopped. The end is a count of what
-  was done, what was refused and why, and what is not known.
+  when it wants a pause, and can be stopped. After a pause, and for each
+  person just before the act, the membership is read from the homeserver
+  and judged again; a change of role also reads the levels again.
+  Several people are drawn as a list from the start, also with `--yes`,
+  so that the run can be seen and stopped. A dry run nobody waits for
+  any more is stopped. The end is a count of what was done, what was
+  refused and why, and what is not known.
 - **What asks first.** Removing and banning always ask (**proposed**),
   and there the reason is typed. So does any act on more than one pair,
   any list that came from a pattern or from "everywhere" rather than
@@ -8132,10 +8137,27 @@ rooms.
   what cannot be taken back, which are always asked.
 - **What cannot be taken back** is said in the question, in its own
   line: giving someone the account's own power level or more, since only
-  someone above both can lower it again; and lowering one's own. If this
-  becomes true only after the user agreed, because the room changed
-  meanwhile, it is asked again.
+  someone above both can lower it again; lowering one's own, by name or
+  by lowering what everyone has; and banning someone without the power
+  to lift the ban. If this becomes true only after the user agreed,
+  because the room changed meanwhile, it is asked again. What else might
+  count is Q770.
+- **An agreement covers what was shown**: this person in this room, this
+  act and the membership they had, or these permissions, or these
+  servers. Anything more is asked again, so an agreement to turn a
+  request down does not remove someone who has joined since.
 - **A dry run** gives the same answers and sends nothing.
+- **A room the user keeps read-only** ([D350](#decision-records)) holds
+  back every act and every edit there, and a dry run says so. The other
+  rooms of the same ask go on. To the core of that guard a removal, a
+  ban, a power level and a setting are one act, a change of the room's
+  state (its `SpaceEdit`).
+- **An invitation can go without the history.** Into an encrypted room
+  whose members may read what was said before they came, the SDK shares
+  the keys of the earlier messages first (MSC4268), and sends no
+  invitation when that fails (Q70). The question then says so and offers
+  to invite without the earlier messages (`moderate::WithoutHistory`,
+  `w`). It is never done unasked.
 
 Reason: these acts are done by one person to others, in the open, and
 several cannot be undone. A rule kept in each screen and each command
@@ -8146,9 +8168,9 @@ would be kept differently in one of them.
 - **A view of its own**, `kyubi.panel.manage`, of (account, room), for
   rooms and spaces alike. `manage::Open` (`space o e`) opens it for the
   room in focus; a room's, a space's and a panel's menu have "Manage
-  room" or "Manage space". Someone without the power to change anything
-  can open it and read it: each control they cannot use says which role
-  can.
+  room" or "Manage space", and room info (D362) a button. Someone
+  without the power to change anything can open it and read it: each
+  control they cannot use says which role can.
 - **Not kyubi's settings.** Kyubi's own settings of a room (D145, D146)
   are private to the user. What this view edits is the room's state,
   which everyone in it sees and is told of. The head of the view says so
@@ -8161,15 +8183,20 @@ would be kept differently in one of them.
   and the head of this view has a button to it.
 - **Edits wait for Save** (**proposed**). A change is marked where it
   was made, and a bar at the foot says how many there are, with "Save"
-  and "Discard" (`secondary-s`, `escape` `escape`). Several permissions
-  then make one event, not one each. Leaving the panel with unsaved
-  changes keeps them until the panel closes.
+  and "Discard" (`secondary-s`, `shift-u`). Several permissions then
+  make one event, not one each. Leaving the panel with unsaved changes
+  keeps them until the panel closes.
 - **An edit is a change, not a copy.** The actor reads the room's state
   from the homeserver just before it writes, and applies only what the
   user changed, so an edit another administrator made meanwhile is kept.
+  A change is never dropped because a read failed.
 - **Permissions in words.** Each is a sentence ("Remove people") with
   the role it takes: Everyone, Moderators, Admins, or a number. The
   numbers are there for whoever wants them and are not needed.
+- **A join rule names whom it lets in.** The choice "members of a space"
+  gives the names of the spaces, counts those the account does not know,
+  and is saved with exactly those rooms; a rule that names rooms already
+  keeps them.
 - **What is warned of**: a permission that everyone in the room would
   get by the edit; opening the room to anyone; letting anyone read it
   without joining; and turning on encryption, which cannot be turned off
@@ -8198,16 +8225,18 @@ the correction included.
 - **What it does is shown before it is sent.** The view lists the
   servers of the room's members with how many are on each, and marks the
   ones the list as edited would shut out. An edit that newly shuts out a
-  server with members in the room asks first, and names those servers.
+  server with members in the room asks first, and names those servers,
+  every one, and those with members in the other rooms of a space it
+  goes to as well.
 - **The matching is the core's**: `*` for any run of characters, `?` for
   exactly one, without regard to ASCII case, over the server's name
   without its port, and deny before allow, as the servers do it. A list
   that is absent lets everyone in; one that is present with nothing
   allowed lets nobody in.
-- **An entry is checked as it is typed.** An entry with a port never
+- **An entry is checked before it is taken.** An entry with a port never
   matches anything, so it is refused with that reason. `evil.example`
-  does not cover `matrix.evil.example`; the field offers to add
-  `*.evil.example` too.
+  does not cover `matrix.evil.example`; the section says that
+  `*.evil.example` is what does.
 - **Shutting a server out does not remove its members.** They stay
   listed, and see and send nothing new. The question says so and offers
   nothing more; removing them is an act of its own.
@@ -8216,12 +8245,16 @@ the correction included.
 
 - The members view and its sidebar get the acts on what is selected:
   `members::Remove` (`shift-x`), `Ban` (`shift-b`), `Unban` (`shift-u`),
-  `SetRole` (`shift-r`) and `Invite` (`i`), each in the member's menu
-  and in the palette, where the core lets the account do it.
+  `SetRole` (`shift-r`) and `LetIn` (`a`, which also invites whoever
+  left), each in the member's menu and in the palette, where the core
+  lets the account do it. Somebody the room has never seen is invited
+  with the dialog that was there before.
 - `x` (`members::Mark`), or `secondary` and a click, marks people, and
   `secondary-a` marks everyone the list shows under its filter. An act
   then takes all of them, in one question that lists them. A bar over
-  the list says how many are marked and has the acts as buttons.
+  the list says how many are marked and has the acts as buttons. If
+  everyone marked has left the list meanwhile, the next act is refused
+  with that reason and does not fall back to the selected member.
 - People who asked to join are a fifth list, *Asking to join*, where `a`
   lets the selected or marked ones in and `shift-x` turns them down.
 - A message's menu has "Remove from room" and "Ban from room" for its

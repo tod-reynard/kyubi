@@ -30,6 +30,7 @@ use super::edits::{Change, ChangeMessage};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
+use super::moderation::ModerationCommand;
 use super::new_room::CreateError;
 use super::pins::{PinCommand, PinError};
 use super::polls::PollCommand;
@@ -248,6 +249,18 @@ fn asks(command: &Command) -> Asks<'_> {
             | SearchCommand::Close { .. },
         )
         | Command::Unread(UnreadCommand::Receipt { .. } | UnreadCommand::Place { .. })
+        // A batch may be about many rooms: `super::moderation` and
+        // `super::room_admin` ask for each before they act in it, so that
+        // one read-only room does not hold back the others. The rest reads.
+        | Command::Moderation(
+            ModerationCommand::Act { .. }
+            | ModerationCommand::Plan { .. }
+            | ModerationCommand::Edit { .. }
+            | ModerationCommand::Person { .. }
+            | ModerationCommand::Rights { .. }
+            | ModerationCommand::Follow { .. }
+            | ModerationCommand::Unfollow { .. },
+        )
         // A mute is kept on this machine; the other two only read.
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
@@ -347,6 +360,22 @@ impl ReadOnly {
     /// Why the core refuses it.
     pub(super) async fn check_account(&self, act: Act) -> Result<(), HeldBack> {
         logged(act, permitted(self.in_account(act).await))
+    }
+
+    /// Refuses `act` in `room`, as the core answers. A room the client does
+    /// not know is not asked about, as in [`Self::admit`].
+    ///
+    /// # Errors
+    ///
+    /// Why the core refuses it.
+    pub(super) async fn check_room(&self, act: Act, room: RoomKey) -> Result<(), HeldBack> {
+        match self.known(room) {
+            Some(room) => {
+                let answer = self.in_room(act, &room, LookupFor::Room).await;
+                logged(act, permitted(answer))
+            }
+            None => Ok(()),
+        }
     }
 
     /// Puts `command` to the core before the actor carries it out, and

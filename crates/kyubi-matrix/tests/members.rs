@@ -178,12 +178,20 @@ async fn the_members_arrive_by_key_with_membership_power_and_role() {
             Power::Level(50),
             Role::Moderator,
         ),
+        (
+            "@frank:hs.test".to_owned(),
+            None,
+            false,
+            Membership::Asking,
+            Power::Level(0),
+            Role::User,
+        ),
     ];
     wanted.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(
         seen(&keys, &listed),
         wanted,
-        "every listed membership with its power and role, the knock left out"
+        "every membership with its power and role"
     );
 }
 
@@ -268,7 +276,9 @@ async fn next_list(
             .await
             .expect("a member list within ten seconds")
             .expect("the events channel stays open");
-        if let AccountEvent::Members(MembersEvent::List { room: r, outcome }) = event
+        if let AccountEvent::Members(MembersEvent::List {
+            room: r, outcome, ..
+        }) = event
             && r == room
         {
             return outcome.expect("the list is read");
@@ -349,6 +359,65 @@ async fn an_open_list_follows_a_member_who_joins() {
         !matches!(quiet, Ok(Some(AccountEvent::Members(_)))),
         "a closed list is not sent again"
     );
+}
+
+/// A refresh asks the server although the store has every member: a sync
+/// that left a change out does not say so, and the store goes on without it
+/// (B410).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refreshed_list_has_what_the_sync_left_out() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let own = client.user_id().expect("logged in").to_owned();
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    let me = factory
+        .member(own)
+        .event_id(event_id!("$m1:hs.test"))
+        .into_raw();
+    let grace = |membership, id| {
+        factory
+            .member(user_id!("@grace:hs.test"))
+            .membership(membership)
+            .event_id(id)
+            .into_raw()
+    };
+    let before = server
+        .mock_get_members()
+        .ok(vec![
+            me.clone(),
+            grace(MembershipState::Join, event_id!("$m2:hs.test")),
+        ])
+        .expect(1)
+        .mount_as_scoped()
+        .await;
+    let _room = server
+        .sync_room(&client, JoinedRoomBuilder::new(room_id))
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
+    let joined = |list: &[Member]| {
+        list.iter()
+            .filter(|m| m.membership == Membership::Joined)
+            .count()
+    };
+    members.command(MembersCommand::Open { room });
+    assert_eq!(joined(&next_list(&mut received, room).await), 2);
+    drop(before);
+
+    server
+        .mock_get_members()
+        .ok(vec![
+            me,
+            grace(MembershipState::Leave, event_id!("$m3:hs.test")),
+        ])
+        .mock_once()
+        .mount()
+        .await;
+    members.command(MembersCommand::Refresh { room });
+    assert_eq!(joined(&next_list(&mut received, room).await), 1);
 }
 
 /// `OpenChat` answers the joined direct room the account shares with a

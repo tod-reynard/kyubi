@@ -5825,3 +5825,172 @@ found is answered under I or V, which would have come before it.
   `a_space_s_own_order_is_not_the_one_it_takes`.
 - **Fixed by**: this entry's commit: such a removal is refused, with
   where the value is.
+
+### B410. 2026-12-23, a member list keeps people who were just removed
+
+- **Found by**: looking at the app against the local homeserver: four
+  people were removed from a space at once, the server had done all
+  four, and the open list still showed two of them.
+- **Where**: `kyubi_matrix::account::members`, unverified shell.
+- **What goes wrong**: an open list is read again from the SDK's store
+  when the sync brings a change of a member. Sliding sync sends a room
+  that no panel has open one event at a time, and members only as their
+  events come, so of several changes between two answers some never
+  arrive. The SDK (matrix-sdk 0.20.1) does not count the members as
+  missing then, so not even `members::Refresh` asked the server.
+- **Since**: the members view that follows its room. One change at a
+  time, as another client makes them, hardly ever shows it.
+- **Would have caught it first**: a comparison of what a view shows with
+  what the server holds after a burst of changes
+  ([W](#checks-the-entries-call-for), what is running agrees with what
+  the UI shows), over the end-to-end harness. It does not exist.
+- **Regression test**: `a_refreshed_list_has_what_the_sync_left_out` in
+  `kyubi-matrix/tests/members.rs`, and
+  `view_tests::moderation::a_question_closes_when_all_that_can_be_done_is`.
+- **Fixed by**: this entry's commit, for `Refresh` and for what the
+  account does itself: it asks the server for the members. A burst that
+  others make is still missed until then ([TODO.md](../TODO.md)).
+
+### B411. 2026-12-23, five slips in the Manage view, before it landed
+
+- **Found by**: the same look at the app.
+- **Where**: `kyubi-ui::workspace::manage_view`, unverified shell.
+- **What goes wrong**: a click into a text field selected its line and
+  gave the keys back to the panel, so what was typed next ran the view's
+  keys; the bar with "Save" came up over the line just changed; and the
+  first mark in a member list moved the whole list down under the
+  pointer. The question before a save drew the choices above it as one
+  word each, so the page jumped; and typing a server's name took the
+  entries without it off the list, so the button beside the field was
+  gone from under the pointer.
+- **Since**: this branch.
+- **Would have caught it first**: a view test that clicks into every
+  text field drawn and types, judged by where the text lands and by
+  whether what was drawn beside the field is still there. It does not
+  exist.
+- **Regression test**:
+  `view_tests::moderation::a_change_keeps_the_manage_view_open` for the
+  first and `nothing_moves_as_a_name_is_typed_or_a_save_asks` for the
+  last two; the others were looked at again.
+- **Fixed by**: this entry's commit.
+
+### B412. 2026-12-23, an act or an edit judged by what was so before a pause
+
+- **Found by**: the shell review of the branch, before it landed.
+- **Where**: `kyubi_matrix::account::moderation` and `room_admin`,
+  unverified shell.
+- **What goes wrong**: a homeserver that wanted a pause was waited for
+  and the same request sent again, so a power level somebody else set
+  meanwhile was written over, and a request to join that was granted
+  meanwhile was turned down, which removed the person. A setting such as
+  the name was compared with the client's store, which a sync may not
+  have brought up to date.
+- **Since**: this branch.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)), with peers that change the same
+  room while kyubi waits, judged by "no change of a peer is undone that
+  the user was not shown". It does not exist.
+- **Regression test**: `a_level_changed_during_a_pause_stays`,
+  `somebody_let_in_meanwhile_is_not_turned_down` and
+  `a_setting_is_compared_with_the_homeservers` in
+  `kyubi-matrix/tests/moderation.rs`.
+- **Fixed by**: this entry's commit: after each pause it is read and
+  judged again.
+
+### B413. 2026-12-23, a save did more than its question said
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui::workspace::manage` and `manage_view`, and
+  `kyubi_matrix::account::room_admin`, unverified shell.
+- **What goes wrong**: letting the members of a space in named no space,
+  and the account chose which when it wrote the rule, so a space joined
+  since was let in too. Of the servers a list shut out in the other
+  rooms of a space, only the number of rooms was said.
+- **Since**: this branch.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a judge that compares each
+  command that changes a room with the text drawn when the user agreed:
+  every room, person and server in it is named or counted there. That
+  judge does not exist.
+- **Regression test**: `a_join_rule_names_the_rooms_it_lets_in`,
+  `the_servers_of_other_rooms_are_named_too`, and
+  `a_join_rule_lets_in_the_rooms_shown` in `kyubi-matrix`.
+- **Fixed by**: this entry's commit.
+
+### B414. 2026-12-23, an act on marked members takes somebody else
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui::workspace::members`, unverified shell.
+- **What goes wrong**: when everyone marked left the list before the
+  act, no mark was left, and an act without marks takes the selected
+  member. The question named the wrong person; a lifted ban or an
+  invitation of one person has no question.
+- **Since**: this branch.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), whose background events change
+  the members, with a judge that an act's people are those shown as
+  chosen when the user last chose. That judge does not exist.
+- **Regression test**: `marks_that_went_act_on_nobody`.
+- **Fixed by**: this entry's commit.
+
+### B415. 2026-12-23, runs of moderation nobody could see or stop
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui::workspace::acting` and `manage`, unverified
+  shell.
+- **What goes wrong**: an act on many people with `--yes` was drawn only
+  once it was over, so that it could not be stopped, and another act was
+  refused meanwhile without a sign of the first. A dry run went on
+  asking the homeserver about each person after its question was closed.
+- **Since**: this branch.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over a fake account that holds
+  answers back, judged by "whatever is under way has a control that
+  stops it, and what nobody waits for is stopped". It does not exist.
+- **Regression test**: `a_run_can_be_seen_and_stopped` and
+  `a_look_nobody_waits_for_is_stopped`.
+- **Fixed by**: this entry's commit.
+
+### B416. 2026-12-23, an invitation sent again and again, or not at all
+
+- **Found by**: the same review.
+- **Where**: `kyubi_matrix::account::moderation`, unverified shell, over
+  matrix-sdk 0.20.1.
+- **What goes wrong**: the SDK repeats a request by itself after a fault
+  of the homeserver's, and kyubi repeated the whole, so one invitation
+  or lifted ban could be many requests, and a stop came only between
+  them. Where the keys of the earlier messages could not be shared the
+  invitation never went out, and the user was told only that it failed
+  (Q70).
+- **Since**: this branch.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) that counts the requests of each
+  user action and judges by "one act is one request, and a stop ends
+  it". It exists for the sync only.
+- **Regression test**:
+  `an_invitation_and_a_lifted_ban_are_one_request_each` and
+  `an_invitation_can_go_without_the_history` in `kyubi-matrix`, and
+  `an_invitation_goes_without_the_history`.
+- **Fixed by**: this entry's commit.
+
+### B417. 2026-12-23, fields that say one thing and hold another
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui::workspace::manage` and `acting`, unverified
+  shell.
+- **What goes wrong**: a room name with a line break counted as changed
+  as soon as the view opened, since a field of one line drops the break,
+  and saving anything else renamed the room. A text that is no power
+  level left the one before it in force, so agreeing gave a level the
+  field did not show. A server list that could not be read dropped the
+  user's changes to it.
+- **Since**: this branch.
+- **Would have caught it first**: hostile text
+  ([U](#checks-the-entries-call-for)) put in every value a field is
+  filled with, judged by "a view just opened has no changes"; and, for
+  the other two, the workspace walk with failed reads among its events.
+  Neither covers these fields.
+- **Regression test**: `a_name_with_a_line_break_is_no_change`,
+  `a_text_that_is_no_level_gives_none` and
+  `a_failed_read_keeps_the_changes_to_the_servers`.
+- **Fixed by**: this entry's commit.

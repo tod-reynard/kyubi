@@ -118,6 +118,36 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "members::MarkMember",
+        "a click with `ctrl` held",
+        &["members::Mark"],
+    ),
+    (
+        "members::MarkTo",
+        "a click with `shift` held",
+        &["members::Mark"],
+    ),
+    (
+        "members::Show",
+        "absolute select",
+        &["members::NextMembership", "members::PrevMembership"],
+    ),
+    (
+        "moderate::SetLevel",
+        "absolute select",
+        &["moderate::NextRole", "moderate::PrevRole"],
+    ),
+    (
+        "manage::Select",
+        "absolute select",
+        &["manage::SelectNext", "manage::SelectPrev"],
+    ),
+    (
+        "manage::Choose",
+        "what a click on a value or a box does",
+        &["manage::NextValue", "manage::PrevValue", "manage::Edit"],
+    ),
+    (
         "notifications::Select",
         "absolute select",
         &["notifications::SelectNext", "notifications::SelectPrev"],

@@ -769,6 +769,7 @@ impl Workspace {
             PanelKind::ThreadList(..) => "Threads",
             PanelKind::Event(..) => "Message",
             PanelKind::Members(..) => "Members",
+            PanelKind::Manage(..) => "Manage",
             PanelKind::Search(..) => "Search",
             PanelKind::RoomInfo(..) => "Room info",
             PanelKind::Verification(_) => "Verification",

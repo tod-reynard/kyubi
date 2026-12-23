@@ -12,15 +12,16 @@
 //! [`MembersCommand::StartChat`]) are resolved here.
 //!
 //! This file is SDK glue and conversion (D18). The list is the room's
-//! joined, invited, left and banned members, each with the power level and
+//! joined, invited, asking, left and banned members, each with the power level and
 //! the role the SDK reads from the room's power levels (ruma's
 //! `UserPowerLevel`, `Infinite` for a creator of a room whose version
 //! privileges creators, MSC4289; matrix-sdk's
-//! `RoomMemberRole::suggested_role_for_power_level`). Opening a list, and
-//! `Refresh`, is `Room::members`, which asks the account's own homeserver
+//! `RoomMemberRole::suggested_role_for_power_level`). Opening a list is
+//! `Room::members`, which asks the account's own homeserver
 //! for the room's members (`GET /rooms/{roomId}/members`, egress row 1)
 //! when the store does not hold them all, as with lazy-loaded members
-//! under sliding sync, and reads the store otherwise. An open list follows
+//! under sliding sync, and reads the store otherwise. `Refresh`, by the user
+//! or after this account acted on members, asks the server always. An open list follows
 //! the room: a member or power-levels event the account's sync delivers
 //! for the room, which the SDK has written to the store before it calls
 //! the room's event handlers, makes the list be read again from the store
@@ -46,6 +47,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::links;
+use super::moderation::{self, Rights};
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
 
@@ -56,6 +58,8 @@ pub enum Membership {
     Joined,
     /// Invited and not yet joined.
     Invited,
+    /// Asking to join (a knock).
+    Asking,
     /// Left the room, or was removed from it.
     Left,
     /// Banned from the room.
@@ -64,13 +68,20 @@ pub enum Membership {
 
 impl Membership {
     /// Every membership the view lists, in the order of its tabs.
-    pub const ALL: [Self; 4] = [Self::Joined, Self::Invited, Self::Left, Self::Banned];
+    pub const ALL: [Self; 5] = [
+        Self::Joined,
+        Self::Invited,
+        Self::Asking,
+        Self::Left,
+        Self::Banned,
+    ];
 
     /// The written-out name, for snapshots and accessibility IDs.
     pub fn name(self) -> &'static str {
         match self {
             Self::Joined => "joined",
             Self::Invited => "invited",
+            Self::Asking => "asking",
             Self::Left => "left",
             Self::Banned => "banned",
         }
@@ -132,8 +143,14 @@ pub struct Member {
     pub membership: Membership,
     /// The member's power level.
     pub power: Power,
+    /// Whether the room's power levels name the member, rather than give
+    /// them what everyone has.
+    pub listed: bool,
     /// The member's role.
     pub role: Role,
+    /// The reason that came with the membership: of a ban, a removal or a
+    /// request to join. Text another person wrote.
+    pub reason: Option<String>,
     /// The member's avatar and colour seed.
     pub face: Face,
 }
@@ -229,8 +246,10 @@ pub enum MembersCommand {
         /// The room.
         room: RoomKey,
     },
-    /// Read the room's member list again, as [`MembersCommand::Open`]
-    /// does.
+    /// Read the room's member list again, from the homeserver whatever the
+    /// store holds: a sync that skipped events of the room may have left out
+    /// changes of members, and the SDK does not count them as missing then
+    /// (B410).
     Refresh {
         /// The room.
         room: RoomKey,
@@ -275,6 +294,9 @@ pub enum MembersEvent {
         room: RoomKey,
         /// The members, or why they could not be read.
         outcome: MembersOutcome,
+        /// What this account may do to them, read with the list; `None`
+        /// where the room's power levels could not be read.
+        rights: Option<Rights>,
     },
 }
 
@@ -332,7 +354,14 @@ impl Members {
     /// Carries out a command.
     pub fn command(&mut self, command: MembersCommand) {
         match command {
-            MembersCommand::Open { room } | MembersCommand::Refresh { room } => self.follow(room),
+            MembersCommand::Open { room } => self.follow(room),
+            MembersCommand::Refresh { room } => {
+                let held = self.keys.room_id(room);
+                if let Some(held) = held.and_then(|id| self.client.get_room(&id)) {
+                    held.mark_members_missing();
+                }
+                self.follow(room);
+            }
             MembersCommand::Close { room } => {
                 if let Some(followed) = self.open.remove(&room) {
                     self.unfollow(followed);
@@ -411,9 +440,11 @@ impl Members {
         else {
             let outcome = Err(MembersError::UnknownRoom);
             log_read(&outcome);
-            let _gone = self
-                .events
-                .send(AccountEvent::Members(MembersEvent::List { room, outcome }));
+            let _gone = self.events.send(AccountEvent::Members(MembersEvent::List {
+                room,
+                outcome,
+                rights: None,
+            }));
             return;
         };
         let (reads, mut wanted) = mpsc::unbounded_channel::<Wanted>();
@@ -455,8 +486,13 @@ impl Members {
                     let _busy = busy.raise();
                     let outcome = read_members(&client, &keys, &sdk_room, how).await;
                     log_read(&outcome);
+                    let rights = moderation::rights(&sdk_room).await;
                     if events
-                        .send(AccountEvent::Members(MembersEvent::List { room, outcome }))
+                        .send(AccountEvent::Members(MembersEvent::List {
+                            room,
+                            outcome,
+                            rights,
+                        }))
                         .is_err()
                     {
                         break;
@@ -506,10 +542,14 @@ fn log_read(outcome: &MembersOutcome) {
 
 /// The memberships the view lists.
 fn listed() -> RoomMemberships {
-    RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::LEAVE | RoomMemberships::BAN
+    RoomMemberships::JOIN
+        | RoomMemberships::INVITE
+        | RoomMemberships::KNOCK
+        | RoomMemberships::LEAVE
+        | RoomMemberships::BAN
 }
 
-/// The room's joined, invited, left and banned members of `room`, in the
+/// The room's joined, invited, asking, left and banned members of `room`, in the
 /// SDK's order, read through `Room::members`: the store, or the account's
 /// own homeserver when the store does not hold them all.
 pub async fn list(client: &Client, keys: &Keys, room: RoomKey) -> MembersOutcome {
@@ -533,6 +573,7 @@ async fn read_members(
         Read::Store => sdk_room.members_no_sync(listed()).await,
     }
     .map_err(|e| MembersError::Request(Box::new(e)))?;
+    let levels = sdk_room.power_levels_or_default().await;
     Ok(members
         .iter()
         .filter_map(|m| {
@@ -543,7 +584,14 @@ async fn read_members(
                 own: own.as_deref() == Some(m.user_id()),
                 membership: membership(m.membership())?,
                 power: power(m),
+                listed: levels.users.contains_key(m.user_id()),
                 role: role(&m.suggested_role_for_power_level()),
+                reason: m
+                    .event()
+                    .reason()
+                    .map(str::trim)
+                    .filter(|reason| !reason.is_empty())
+                    .map(ToOwned::to_owned),
                 face: keys.user_face(m.user_id(), m.avatar_url()),
             })
         })
@@ -551,11 +599,12 @@ async fn read_members(
 }
 
 /// The view's membership of an SDK membership; `None` for one it does not
-/// list (a knock, or one ruma does not know).
+/// list (one ruma does not know).
 fn membership(state: &MembershipState) -> Option<Membership> {
     match state {
         MembershipState::Join => Some(Membership::Joined),
         MembershipState::Invite => Some(Membership::Invited),
+        MembershipState::Knock => Some(Membership::Asking),
         MembershipState::Leave => Some(Membership::Left),
         MembershipState::Ban => Some(Membership::Banned),
         _ => None,

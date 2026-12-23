@@ -407,6 +407,7 @@ impl Workspace {
         match kind {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
+            PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
             PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),

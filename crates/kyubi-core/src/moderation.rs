@@ -506,6 +506,186 @@ impl View for ActStep {
     }
 }
 
+/// Whether a power reaches the level a room asks for, as `spec_reaches`.
+fn reaches(own: Power, needed: i64) -> (reached: bool)
+    ensures
+        reached == spec_reaches(own, needed),
+{
+    match own {
+        Power::Creator => true,
+        Power::Level(level) => level >= needed,
+    }
+}
+
+/// Whether one power is above another, as `spec_above`.
+fn above(one: Power, other: Power) -> (is_above: bool)
+    ensures
+        is_above == spec_above(one, other),
+{
+    match (one, other) {
+        (Power::Creator, Power::Level(_)) => true,
+        (Power::Level(a), Power::Level(b)) => a > b,
+        (_, Power::Creator) => false,
+    }
+}
+
+/// The level a room asks for before an act, as `spec_needed`.
+fn needed_for(act: Act, needs: Needs) -> (needed: i64)
+    ensures
+        needed == spec_needed(act, needs),
+{
+    match act {
+        Act::Invite => needs.invite,
+        Act::Remove => needs.kick,
+        Act::Ban => needs.ban,
+        Act::Unban => if needs.ban > needs.kick {
+            needs.ban
+        } else {
+            needs.kick
+        },
+        Act::SetLevel(_) => needs.power_levels,
+    }
+}
+
+/// What about the person leaves an act nothing to do, as `spec_pointless`.
+fn pointless(act: Act, person: Person) -> (why: Option<Refusal>)
+    ensures
+        why == spec_pointless(act, person),
+{
+    match (act, person.membership) {
+        (Act::Invite, Some(Membership::Joined | Membership::Invited)) => Some(Refusal::AlreadyIn),
+        (Act::Invite | Act::Remove, Some(Membership::Banned)) => Some(Refusal::IsBanned),
+        (Act::Remove, None | Some(Membership::Left)) => Some(Refusal::NotThere),
+        (Act::Ban, Some(Membership::Banned)) => Some(Refusal::AlreadyBanned),
+        (Act::Unban, Some(Membership::Banned)) => None,
+        (Act::Unban, _) => Some(Refusal::NotBanned),
+        (Act::SetLevel(level), _) => match person.power {
+            Power::Level(held) if held == level => Some(Refusal::Unchanged),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Why an act is refused, as `spec_act_refusal`.
+fn act_refusal(act: Act, own: Own, needs: Needs, person: Person) -> (why: Option<Refusal>)
+    ensures
+        why == spec_act_refusal(act, own, needs, person),
+{
+    if !own.joined {
+        return Some(Refusal::NotInRoom);
+    }
+    if person.own && !matches!(act, Act::SetLevel(_)) {
+        return Some(Refusal::Yourself);
+    }
+    if matches!(person.power, Power::Creator) && !matches!(act, Act::Invite) {
+        return Some(Refusal::Creator);
+    }
+    if let Some(why) = pointless(act, person) {
+        return Some(why);
+    }
+    let needed = needed_for(act, needs);
+    if !reaches(own.power, needed) {
+        return Some(Refusal::Level(needed));
+    }
+    let asks_rank = match act {
+        Act::Invite => false,
+        Act::Remove | Act::Ban | Act::Unban => true,
+        Act::SetLevel(_) => !person.own && person.listed,
+    };
+    if asks_rank && !above(own.power, person.power) {
+        return Some(Refusal::Rank);
+    }
+    match act {
+        Act::SetLevel(level) if above(Power::Level(level), own.power) => Some(Refusal::AboveOwn),
+        _ => None,
+    }
+}
+
+/// What the account could not take back of an act, as `spec_lasting`.
+fn lasting_of(act: Act, own: Own, needs: Needs, person: Person) -> (lasting: Option<Lasting>)
+    ensures
+        lasting == spec_lasting(act, own, needs, person),
+{
+    match act {
+        Act::SetLevel(level) => if person.own {
+            Some(Lasting::OwnLevel)
+        } else if above(own.power, Power::Level(level)) {
+            None
+        } else {
+            Some(Lasting::Equal)
+        },
+        Act::Ban => if reaches(own.power, needed_for(Act::Unban, needs)) {
+            None
+        } else {
+            Some(Lasting::NoUnban)
+        },
+        Act::Invite | Act::Remove | Act::Unban => None,
+    }
+}
+
+/// Whether two acts are the same. The solver does not see through `==` on an
+/// enum, here and in the comparisons below.
+fn same_act(one: Act, other: Act) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    match (one, other) {
+        (Act::Invite, Act::Invite)
+        | (Act::Remove, Act::Remove)
+        | (Act::Ban, Act::Ban)
+        | (Act::Unban, Act::Unban) => true,
+        (Act::SetLevel(a), Act::SetLevel(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether two memberships are the same.
+fn same_membership(one: Option<Membership>, other: Option<Membership>) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    matches!(
+        (one, other),
+        (None, None)
+        | (Some(Membership::Joined), Some(Membership::Joined))
+        | (Some(Membership::Left), Some(Membership::Left))
+        | (Some(Membership::Invited), Some(Membership::Invited))
+        | (Some(Membership::Knocked), Some(Membership::Knocked))
+        | (Some(Membership::Banned), Some(Membership::Banned))
+    )
+}
+
+/// Whether two questions warn of the same.
+fn same_lasting(one: Option<Lasting>, other: Option<Lasting>) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    matches!(
+        (one, other),
+        (None, None)
+        | (Some(Lasting::Equal), Some(Lasting::Equal))
+        | (Some(Lasting::OwnLevel), Some(Lasting::OwnLevel))
+        | (Some(Lasting::NoUnban), Some(Lasting::NoUnban))
+    )
+}
+
+/// Whether the question as it is now has its answer, as `spec_answered`.
+fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
+    ensures
+        is_answered == spec_answered(now, asked),
+{
+    let agreed = match asked.agreed {
+        Some(agreed) => agreed.room == now.room && agreed.user == now.user && same_act(
+            agreed.act,
+            now.act,
+        ) && same_membership(agreed.membership, now.membership) && (now.lasting.is_none()
+            || same_lasting(agreed.lasting, now.lasting)),
+        None => false,
+    };
+    agreed || asked.yes && !asked.pattern && now.lasting.is_none()
+}
+
 /// Decides what an act on a person in a room leads to. `room` and `user` are
 /// the shell's interned keys. `own`, `needs` and `person` are read from the
 /// room's state just before the act; `person.own` holds exactly when `user`
@@ -623,9 +803,24 @@ pub fn act_step(
         answer matches ActStep::Do(permit) ==> permit@ == (ActModel { room, user, act })
             && permit.issued_under() == (ActFacts { own, needs, person, asked }),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (room, user, act, own, needs, person, asked);
-    ActStep::Refuse(Refusal::NotInRoom)
+    if let Some(refusal) = act_refusal(act, own, needs, person) {
+        return ActStep::Refuse(refusal);
+    }
+    let question = ActQuestion {
+        room,
+        user,
+        act,
+        membership: person.membership,
+        lasting: lasting_of(act, own, needs, person),
+    };
+    let asks_first = matches!(act, Act::Remove | Act::Ban) || asked.many || asked.pattern
+        || question.lasting.is_some();
+    if asks_first && !answered(question, asked) {
+        return ActStep::Ask(question);
+    }
+    ActStep::Do(
+        ActPermit { room, user, act, _issued: Ghost(ActFacts { own, needs, person, asked }) },
+    )
 }
 
 /// Who can read a room's earlier messages.
@@ -885,6 +1080,64 @@ impl View for EditStep {
     }
 }
 
+/// Whether two join rules are the same.
+fn same_join(one: JoinRule, other: JoinRule) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    matches!(
+        (one, other),
+        (JoinRule::Public, JoinRule::Public)
+        | (JoinRule::Knock, JoinRule::Knock)
+        | (JoinRule::Restricted, JoinRule::Restricted)
+        | (JoinRule::KnockRestricted, JoinRule::KnockRestricted)
+        | (JoinRule::Invite, JoinRule::Invite)
+        | (JoinRule::Private, JoinRule::Private)
+        | (JoinRule::Other, JoinRule::Other)
+    )
+}
+
+/// Whether two history settings are the same.
+fn same_history(one: History, other: History) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    matches!(
+        (one, other),
+        (History::World, History::World)
+        | (History::Shared, History::Shared)
+        | (History::Invited, History::Invited)
+        | (History::Joined, History::Joined)
+        | (History::Other, History::Other)
+    )
+}
+
+/// Whether the user agreed to this very warning.
+fn agreed_to(warning: Warning, agreed: Option<Warning>) -> (is_agreed: bool)
+    ensures
+        is_agreed == (agreed == Some(warning)),
+{
+    matches!(
+        (warning, agreed),
+        (Warning::CannotUndo, Some(Warning::CannotUndo))
+        | (Warning::AnyoneJoins, Some(Warning::AnyoneJoins))
+        | (Warning::AnyoneReads, Some(Warning::AnyoneReads))
+    )
+}
+
+/// What the user is warned of before an edit, as `spec_warning`.
+fn warning_of(edit: Edit) -> (warning: Option<Warning>)
+    ensures
+        warning == spec_warning(edit),
+{
+    match edit {
+        Edit::Encrypt => Some(Warning::CannotUndo),
+        Edit::Join(JoinRule::Public) => Some(Warning::AnyoneJoins),
+        Edit::History(History::World) => Some(Warning::AnyoneReads),
+        _ => None,
+    }
+}
+
 /// Decides what an edit of one of a room's settings leads to. `needed` is the
 /// level the room asks for to send this edit's event, and `now` the room's
 /// state, both read just before the edit. `agreed` is the warning the user
@@ -933,9 +1186,28 @@ pub fn edit_step(
         answer matches EditStep::Do(permit) ==> permit@ == (EditModel { room, edit })
             && permit.issued_under() == (EditFacts { own, needed, now, agreed }),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (room, edit, own, needed, now, agreed);
-    EditStep::Refuse(EditRefusal::NotInRoom)
+    if !own.joined {
+        return EditStep::Refuse(EditRefusal::NotInRoom);
+    }
+    let same = match edit {
+        Edit::Encrypt => now.encrypted,
+        Edit::Join(rule) => same_join(rule, now.join),
+        Edit::History(history) => same_history(history, now.history),
+        Edit::Listed(listed) => listed == now.listed,
+        Edit::Name | Edit::Topic => false,
+    };
+    if same {
+        return EditStep::Refuse(EditRefusal::Unchanged);
+    }
+    if !reaches(own.power, needed) {
+        return EditStep::Refuse(EditRefusal::Level(needed));
+    }
+    match warning_of(edit) {
+        Some(warning) if !agreed_to(warning, agreed) => EditStep::Ask(warning),
+        _ => EditStep::Do(
+            EditPermit { room, edit, _issued: Ghost(EditFacts { own, needed, now, agreed }) },
+        ),
+    }
 }
 
 /// One entry of a room's power levels, other than those of `users`, before and
@@ -1342,6 +1614,257 @@ impl View for LevelsStep {
     }
 }
 
+/// Whether two entries of the power levels are the same.
+fn same_level(one: Option<i64>, other: Option<i64>) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    match (one, other) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether an entry is above a power; one that is not there never is.
+fn entry_above(entry: Option<i64>, own: Power) -> (is_above: bool)
+    ensures
+        is_above == (entry is Some && spec_above(Power::Level(entry->0), own)),
+{
+    match entry {
+        Some(level) => above(Power::Level(level), own),
+        None => false,
+    }
+}
+
+/// Why an account may not change an entry, as `spec_level_refusal`.
+fn level_refusal(own: Power, edit: LevelEdit) -> (why: Option<LevelRefusal>)
+    ensures
+        why == spec_level_refusal(own, edit),
+{
+    if same_level(edit.old, edit.new) {
+        None
+    } else if entry_above(edit.old, own) {
+        Some(LevelRefusal::HeldAbove)
+    } else if entry_above(edit.new, own) {
+        Some(LevelRefusal::AboveOwn)
+    } else {
+        None
+    }
+}
+
+/// The first entry the account may not change, as `spec_first_refused`.
+fn first_refused(own: Power, edits: &[LevelEdit]) -> (refused: Option<(usize, LevelRefusal)>)
+    ensures
+        refused matches Some((at, why)) ==> spec_first_refused(own, edits@) == Some(
+            (at as int, why),
+        ),
+        refused is None ==> spec_first_refused(own, edits@) is None,
+{
+    proof {
+        lemma_first_refused(own, edits@);
+    }
+    let mut at: usize = 0;
+    while at < edits.len()
+        invariant
+            at <= edits@.len(),
+            forall|i: int| 0 <= i < at ==> spec_level_refusal(own, #[trigger] edits@[i]) is None,
+        decreases edits@.len() - at,
+    {
+        if let Some(why) = level_refusal(own, edits[at]) {
+            proof {
+                lemma_first_refused(own, edits@);
+            }
+            return Some((at, why));
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether an edit changes no entry, as `spec_changes_nothing`.
+fn changes_nothing(default: LevelEdit, edits: &[LevelEdit]) -> (nothing: bool)
+    ensures
+        nothing == spec_changes_nothing(default, edits@),
+{
+    if !same_level(default.old, default.new) {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < edits.len()
+        invariant
+            at <= edits@.len(),
+            default.old == default.new,
+            forall|i: int| 0 <= i < at ==> (#[trigger] edits@[i]).old == edits@[i].new,
+        decreases edits@.len() - at,
+    {
+        let edit = edits[at];
+        if !same_level(edit.old, edit.new) {
+            assert(edits@[at as int].old != edits@[at as int].new);
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// The places in a list, as the specification counts them.
+spec fn spec_places(places: Seq<usize>) -> Seq<int> {
+    places.map_values(|at: usize| at as int)
+}
+
+/// The places of the permissions an edit opens to everyone, as `spec_opened`.
+fn newly_open(default_before: i64, default_after: i64, needs: &[Need]) -> (opened: Vec<usize>)
+    ensures
+        spec_places(opened@) == spec_opened(default_before, default_after, spec_needs(needs@)),
+{
+    let ghost all = spec_needs(needs@);
+    let mut opened: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < needs.len()
+        invariant
+            at <= needs@.len(),
+            all == spec_needs(needs@),
+            spec_places(opened@) =~= spec_opened(
+                default_before,
+                default_after,
+                all.take(at as int),
+            ),
+        decreases needs@.len() - at,
+    {
+        let need = &needs[at];
+        proof {
+            assert(all.take(at + 1).drop_last() =~= all.take(at as int));
+            assert(all[at as int] == need@);
+        }
+        if default_before < need.before && default_after >= need.after {
+            opened.push(at);
+        }
+        at += 1;
+    }
+    assert(all.take(at as int) =~= all);
+    opened
+}
+
+/// Whether two names are the same bytes.
+fn same_bytes(one: &[u8], other: &[u8]) -> (same: bool)
+    ensures
+        same == (one@ == other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < one.len()
+        invariant
+            one@.len() == other@.len(),
+            at <= one@.len(),
+            forall|i: int| 0 <= i < at ==> one@[i] == other@[i],
+        decreases one@.len() - at,
+    {
+        if one[at] != other[at] {
+            return false;
+        }
+        at += 1;
+    }
+    assert(one@ =~= other@);
+    true
+}
+
+/// Whether a list of names holds this one, byte for byte.
+fn names_hold(names: &[Vec<u8>], name: &[u8]) -> (held: bool)
+    ensures
+        held == server_acl::spec_entries(names@).contains(name@),
+{
+    let ghost all = server_acl::spec_entries(names@);
+    let mut at: usize = 0;
+    while at < names.len()
+        invariant
+            at <= names@.len(),
+            all == server_acl::spec_entries(names@),
+            forall|i: int| 0 <= i < at ==> #[trigger] all[i] != name@,
+        decreases names@.len() - at,
+    {
+        assert(all[at as int] == names@[at as int]@);
+        if same_bytes(&names[at], name) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether nothing has to be asked about an edit of the power levels, or the
+/// user agreed to all of it, as `spec_levels_answered`.
+fn levels_answered(
+    room: u64,
+    needs: &[Need],
+    opened: &[usize],
+    own_falls: bool,
+    agreed: Option<&LevelsAgreed>,
+) -> (answered: bool)
+    requires
+        forall|k: int| 0 <= k < opened@.len() ==> #[trigger] opened@[k] < needs@.len(),
+    ensures
+        answered == spec_levels_answered(
+            room,
+            spec_needs(needs@),
+            spec_places(opened@),
+            own_falls,
+            spec_levels_agreed(agreed),
+        ),
+{
+    if opened.is_empty() && !own_falls {
+        return true;
+    }
+    let Some(given) = agreed else {
+        return false;
+    };
+    if given.room != room || own_falls && !given.own_falls {
+        return false;
+    }
+    let ghost all = spec_needs(needs@);
+    let ghost places = spec_places(opened@);
+    let mut k: usize = 0;
+    while k < opened.len()
+        invariant
+            k <= opened@.len(),
+            all == spec_needs(needs@),
+            places == spec_places(opened@),
+            agreed == Some(given),
+            forall|i: int| 0 <= i < opened@.len() ==> #[trigger] opened@[i] < needs@.len(),
+            forall|i: int| 0 <= i < k ==> given@.opens.contains(all[#[trigger] places[i]].name),
+        decreases opened@.len() - k,
+    {
+        assert(all[places[k as int]].name == needs@[opened@[k as int] as int].name@);
+        if !names_hold(&given.opens, &needs[opened[k]].name) {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// A copy of the edits, for the permit.
+fn copy_of(edits: &[LevelEdit]) -> (copy: Vec<LevelEdit>)
+    ensures
+        copy@ == edits@,
+{
+    let mut copy: Vec<LevelEdit> = Vec::new();
+    let mut at: usize = 0;
+    while at < edits.len()
+        invariant
+            at <= edits@.len(),
+            copy@ =~= edits@.take(at as int),
+        decreases edits@.len() - at,
+    {
+        copy.push(edits[at]);
+        at += 1;
+    }
+    assert(copy@ =~= edits@);
+    copy
+}
+
 /// Decides what an edit of a room's power levels, other than those of its
 /// `users`, leads to. `needed` is the level the room asks for to send
 /// `m.room.power_levels`, `listed` whether the account has an entry of its own
@@ -1462,9 +1985,91 @@ pub fn levels_step(
             agreed: spec_levels_agreed(agreed),
         }),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (room, own, needed, listed, default, edits, needs, agreed);
-    LevelsStep::Refuse(EditRefusal::NotInRoom)
+    let ghost facts = LevelsFacts {
+        own,
+        needed,
+        listed,
+        needs: spec_needs(needs@),
+        agreed: spec_levels_agreed(agreed),
+    };
+    if !own.joined {
+        return LevelsStep::Refuse(EditRefusal::NotInRoom);
+    }
+    if !reaches(own.power, needed) {
+        return LevelsStep::Refuse(EditRefusal::Level(needed));
+    }
+    if let Some(why) = level_refusal(own.power, default) {
+        return LevelsStep::Entry(None, why);
+    }
+    proof {
+        lemma_first_refused(own.power, edits@);
+    }
+    if let Some((at, why)) = first_refused(own.power, edits) {
+        return LevelsStep::Entry(Some(at), why);
+    }
+    if changes_nothing(default, edits) {
+        return LevelsStep::Refuse(EditRefusal::Unchanged);
+    }
+    let default_before = default.old.unwrap_or(0);
+    let default_after = default.new.unwrap_or(0);
+    let own_falls = matches!(own.power, Power::Level(_)) && !listed && default_after
+        < default_before;
+    let opened = newly_open(default_before, default_after, needs);
+    let ghost all = spec_needs(needs@);
+    let ghost places = spec_opened(default_before, default_after, all);
+    proof {
+        lemma_opened(default_before, default_after, all);
+        assert forall|k: int| 0 <= k < opened@.len() implies #[trigger] opened@[k]
+            < needs@.len() by {
+            assert(places[k] == opened@[k]);
+        }
+        assert(opened@.map_values(|at: usize| at as int) =~= places);
+        assert forall|i: usize| #[trigger] opened@.contains(i) <==> places.contains(i as int) by {
+            if opened@.contains(i) {
+                let k = opened@.index_of(i);
+                assert(places[k] == i);
+            }
+            if places.contains(i as int) {
+                let k = places.index_of(i as int);
+                assert(opened@[k] == i);
+            }
+        }
+        assert forall|a: int, b: int| 0 <= a < b < opened@.len() implies #[trigger] opened@[a]
+            < #[trigger] opened@[b] by {
+            assert(places[a] < places[b]);
+        }
+        assert forall|i: int| 0 <= i < needs@.len() implies (#[trigger] all[i]) == needs@[i]@ by {}
+        assert forall|i: int|
+            0 <= i < edits@.len() && own.power is Level && (#[trigger] edits@[i]).old
+                != edits@[i].new implies {
+            &&& edits@[i].old matches Some(old) ==> old <= own.power->Level_0
+            &&& edits@[i].new matches Some(new) ==> new <= own.power->Level_0
+        } by {
+            assert(spec_level_refusal(own.power, edits@[i]) is None);
+        }
+    }
+    if !levels_answered(room, needs, &opened, own_falls, agreed) {
+        return LevelsStep::Ask(opened, own_falls);
+    }
+    proof {
+        assert forall|i: int|
+            0 <= i < needs@.len() && default_before < (#[trigger] needs@[i]).before && default_after
+                >= needs@[i].after implies agreed is Some && agreed->0.room == room && exists|
+            j: int,
+        |
+            0 <= j < agreed->0.opens@.len() && (#[trigger] agreed->0.opens@[j])@
+                == needs@[i].name@ by {
+            assert(all[i] == needs@[i]@);
+            assert(places.contains(i));
+            let k = places.index_of(i);
+            assert(places[k] == i);
+            let names = agreed->0@.opens;
+            assert(names.contains(all[places[k]].name));
+            let j = names.index_of(all[i].name);
+            assert(agreed->0.opens@[j]@ == needs@[i].name@);
+        }
+    }
+    LevelsStep::Do(LevelsPermit { room, default, edits: copy_of(edits), _issued: Ghost(facts) })
 }
 
 /// MO-4 and MO-5. The two comparisons in numbers: a creator is above every
@@ -2113,6 +2718,17 @@ pub proof fn lemma_mo15_agreeing_answers_what_was_asked(
             &&& !(step(None) is Ask) ==> step(Some(agreed)) == step(None)
         }),
 {
+    let before = spec_default_level(change.default.old);
+    let after = spec_default_level(change.default.new);
+    let o = spec_opened(before, after, facts.needs);
+    lemma_opened(before, after, facts.needs);
+    lemma_first_refused(facts.own.power, change.edits);
+    let names = o.map_values(|at: int| facts.needs[at].name);
+    assert forall|k: int| 0 <= k < o.len() implies names.contains(
+        facts.needs[#[trigger] o[k]].name,
+    ) by {
+        assert(names[k] == facts.needs[o[k]].name);
+    }
 }
 
 /// MO-14, MO-15 and MO-22. `users_default` in values, for an account with
@@ -2161,6 +2777,21 @@ pub proof fn lemma_mo22_the_default_in_values(room: u64, name: Seq<u8>)
             )
         }),
 {
+    let above = seq![LevelEdit { old: Some(0), new: Some(51) }];
+    let needs = seq![NeedModel { name, before: 50, after: 50 }];
+    lemma_first_refused(Power::Level(50), seq![]);
+    lemma_first_refused(Power::Level(50), above);
+    assert(spec_level_refusal(Power::Level(50), above[0]) == Some(LevelRefusal::AboveOwn));
+    assert(needs.drop_last() =~= seq![]);
+    assert(needs.last() == needs[0]);
+    assert forall|b: i64, a: i64| #[trigger]
+        spec_opened(b, a, needs) =~= if spec_newly_open(b, a, 50, 50) {
+            seq![0int]
+        } else {
+            seq![]
+        } by {
+        reveal_with_fuel(spec_opened, 3);
+    }
 }
 
 /// MO-22. What a permit for an edit of the power levels stands for, in literal
@@ -2196,6 +2827,125 @@ pub proof fn lemma_mo22_what_a_levels_permit_stands_for(facts: LevelsFacts, chan
             < spec_default_level(change.default.old) ==> facts.agreed is Some
             && facts.agreed->0.room == change.room && facts.agreed->0.own_falls,
 {
+    let before = spec_default_level(change.default.old);
+    let after = spec_default_level(change.default.new);
+    let o = spec_opened(before, after, facts.needs);
+    lemma_opened(before, after, facts.needs);
+    lemma_first_refused(facts.own.power, change.edits);
+    assert forall|i: int|
+        0 <= i < change.edits.len() && (#[trigger] change.edits[i]).old != change.edits[i].new
+            && facts.own.power is Level implies {
+        &&& change.edits[i].old matches Some(old) ==> old <= facts.own.power->Level_0
+        &&& change.edits[i].new matches Some(new) ==> new <= facts.own.power->Level_0
+    } by {
+        assert(spec_level_refusal(facts.own.power, change.edits[i]) is None);
+    }
+    assert forall|i: int|
+        0 <= i < facts.needs.len() && before < (#[trigger] facts.needs[i]).before
+            && facts.needs[i].after <= after implies facts.agreed is Some && facts.agreed->0.room
+        == change.room && facts.agreed->0.opens.contains(facts.needs[i].name) by {
+        assert(o.contains(i));
+        let k = choose|k: int| 0 <= k < o.len() && o[k] == i;
+        assert(facts.needs[o[k]].name == facts.needs[i].name);
+    }
+}
+
+/// The places of the permissions newly open are those permissions' and no
+/// others, rising.
+proof fn lemma_opened(db: i64, da: i64, needs: Seq<NeedModel>)
+    ensures
+        forall|i: int| #[trigger]
+            spec_opened(db, da, needs).contains(i) <==> 0 <= i < needs.len() && spec_newly_open(
+                db,
+                da,
+                needs[i].before,
+                needs[i].after,
+            ),
+        forall|a: int, b: int|
+            0 <= a < b < spec_opened(db, da, needs).len() ==> #[trigger] spec_opened(
+                db,
+                da,
+                needs,
+            )[a] < #[trigger] spec_opened(db, da, needs)[b],
+        forall|a: int|
+            0 <= a < spec_opened(db, da, needs).len() ==> 0 <= #[trigger] spec_opened(
+                db,
+                da,
+                needs,
+            )[a] < needs.len(),
+    decreases needs.len(),
+{
+    let s = spec_opened(db, da, needs);
+    if needs.len() > 0 {
+        let q = needs.drop_last();
+        lemma_opened(db, da, q);
+        let b = spec_opened(db, da, q);
+        assert forall|i: int| #[trigger]
+            s.contains(i) <==> 0 <= i < needs.len() && spec_newly_open(
+                db,
+                da,
+                needs[i].before,
+                needs[i].after,
+            ) by {
+            if s.contains(i) {
+                let k = choose|k: int| 0 <= k < s.len() && s[k] == i;
+                if k < b.len() {
+                    assert(b[k] == i);
+                    assert(b.contains(i));
+                    assert(q[i] == needs[i]);
+                }
+            }
+            if 0 <= i < needs.len() && spec_newly_open(db, da, needs[i].before, needs[i].after) {
+                if i < q.len() {
+                    assert(q[i] == needs[i]);
+                    assert(b.contains(i));
+                    let k = choose|k: int| 0 <= k < b.len() && b[k] == i;
+                    assert(s[k] == i);
+                } else {
+                    assert(s[s.len() - 1] == i);
+                }
+            }
+        }
+    }
+}
+
+/// The first refusal is one, and no entry before it is refused.
+proof fn lemma_first_refused(own: Power, edits: Seq<LevelEdit>)
+    ensures
+        spec_first_refused(own, edits) is None <==> forall|i: int|
+            0 <= i < edits.len() ==> spec_level_refusal(own, #[trigger] edits[i]) is None,
+        spec_first_refused(own, edits) matches Some(r) ==> 0 <= r.0 < edits.len()
+            && spec_level_refusal(own, edits[r.0]) == Some(r.1) && forall|i: int|
+            0 <= i < r.0 ==> spec_level_refusal(own, #[trigger] edits[i]) is None,
+    decreases edits.len(),
+{
+    if edits.len() > 0 {
+        let q = edits.drop_last();
+        lemma_first_refused(own, q);
+        assert forall|i: int| 0 <= i < q.len() implies q[i] == edits[i] by {}
+        if spec_first_refused(own, edits) is None {
+            assert forall|i: int| 0 <= i < edits.len() implies spec_level_refusal(
+                own,
+                #[trigger] edits[i],
+            ) is None by {
+                if i < q.len() {
+                    assert(q[i] == edits[i]);
+                }
+            }
+        } else {
+            let r = spec_first_refused(own, edits)->0;
+            assert(edits.last() == edits[edits.len() - 1]);
+            assert forall|i: int| 0 <= i < r.0 implies spec_level_refusal(
+                own,
+                #[trigger] edits[i],
+            ) is None by {
+                assert(q[i] == edits[i]);
+            }
+            if spec_first_refused(own, q) is Some {
+                assert(q[r.0] == edits[r.0]);
+            }
+        }
+    }
 }
 
 } // verus!

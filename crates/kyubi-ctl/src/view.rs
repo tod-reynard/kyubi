@@ -125,6 +125,23 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr_opt("place", place),
         );
     }
+    if let Some(question) = &snapshot.acting {
+        let mut node = Node::new("alertdialog", question.act.clone())
+            .attr("panel", question.panel.to_string())
+            .attr("state", question.stage.clone())
+            .attr("going", question.going.to_string())
+            .attr("reason", format!("{} chars", question.reason_chars))
+            .attr_opt("level", question.level.map(|level| level.to_string()))
+            .attr_opt("space-rooms", question.space_rooms.map(|on| on.to_string()));
+        for person in &question.people {
+            node = node.child(
+                Node::new("listitem", person.user.clone())
+                    .attr("room", person.room.clone())
+                    .attr_opt("answer", person.answer.clone()),
+            );
+        }
+        window = window.child(node);
+    }
     window.child(accounts)
 }
 
@@ -706,6 +723,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("role", member.role.clone())
                     .attr_opt("power", member.power.map(|p| p.to_string()))
                     .flag("own", member.own)
+                    .flag("marked", member.marked)
                     .flag("selected", selected.as_ref() == Some(&member.reference));
                 item.text.clone_from(&member.name);
                 panel = panel.child(item);
@@ -717,6 +735,43 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(report) = report {
                 panel = panel.child(report_node(report));
+            }
+            panel
+        }
+        PanelModel::Manage {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            state,
+            space,
+            lines,
+            selected,
+            changes,
+            saving,
+            questions,
+            problems,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("state", state.clone())
+                .flag("space", *space)
+                .attr("changes", changes.to_string())
+                .attr("problems", problems.to_string())
+                .attr_opt("saving", saving.clone());
+            for (at, line) in lines.iter().enumerate() {
+                panel = panel.child(
+                    Node::new("listitem", line.line.clone())
+                        .attr("value", line.value.clone())
+                        .flag("changed", line.changed)
+                        .flag("locked", line.locked)
+                        .flag("selected", at == *selected),
+                );
+            }
+            if !questions.is_empty() {
+                panel = panel
+                    .child(Node::new("alertdialog", "save").attr("warnings", questions.join(",")));
             }
             panel
         }

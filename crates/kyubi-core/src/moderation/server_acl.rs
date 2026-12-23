@@ -27,7 +27,9 @@
 //!
 //! Entries and names are the bytes of a server's name: nothing here is
 //! written to a log.
-use super::{EditRefusal, Own};
+#[cfg(verus_only)]
+use super::spec_places;
+use super::{EditRefusal, Own, names_hold, reaches, same_bytes};
 use vstd::prelude::*;
 
 verus! {
@@ -705,6 +707,63 @@ impl View for AclStep {
     }
 }
 
+/// `*`, any run of bytes.
+const STAR: u8 = 0x2a;
+
+/// `?`, any one byte.
+const ANY: u8 = 0x3f;
+
+/// A byte in lower case, as `spec_folded`.
+fn folded(byte: u8) -> (lower: u8)
+    ensures
+        lower == spec_folded(byte),
+{
+    match byte {
+        0x41..=0x5a => byte + 0x20,
+        _ => byte,
+    }
+}
+
+/// Where `glob_matches` stands: `at` in the entry and `taken` in the name,
+/// and the last `*` it met, as the place after it and how much of the name was
+/// taken when what follows it was tried last. Since then each byte of the
+/// entry took one of the name.
+spec fn spec_on_its_way(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: int,
+    taken: int,
+    star: Option<(usize, usize)>,
+) -> bool {
+    &&& 0 <= at <= pattern.len()
+    &&& 0 <= taken <= name.len()
+    &&& star matches Some((after, from)) ==> {
+        &&& 1 <= after <= at
+        &&& pattern[after - 1] == 0x2a
+        &&& taken - from == at - after
+        &&& forall|i: int| after <= i < at ==> #[trigger] pattern[i] != 0x2a
+    }
+}
+
+/// Whether a match is still possible from where `glob_matches` stands: what
+/// is left of the entry matches what is left of the name, or the last `*`
+/// takes more than it was tried with.
+#[verifier::opaque]
+spec fn spec_still_matches(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: int,
+    taken: int,
+    star: Option<(usize, usize)>,
+) -> bool {
+    ||| spec_glob(pattern.skip(at), name.skip(taken))
+    ||| {
+        &&& star matches Some((after, from))
+        &&& from < name.len()
+        &&& spec_glob(pattern.skip(after - 1), name.skip(from + 1))
+    }
+}
+
 /// Says whether an entry matches a server's name, both without a port.
 ///
 /// - MO-16: `*` stands for any run of bytes, none included, `?` for exactly
@@ -719,8 +778,110 @@ fn glob_matches(pattern: &[u8], name: &[u8]) -> (matches: bool)
         // Again, without the recursion.
         matches <==> exists|ends: Seq<int>| #[trigger] spec_shares(pattern@, name@, ends),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (pattern, name);
+    hide(spec_glob);
+    let mut at: usize = 0;
+    let mut taken: usize = 0;
+    // The last `*` met: the place after it in the entry, and how much of the
+    // name was taken when what follows it was tried last. When that fails,
+    // the `*` takes one byte more. An earlier `*` never has to take more:
+    // whatever it could take, the later one can take instead.
+    let mut star: Option<(usize, usize)> = None;
+    proof {
+        lemma_matching_begins(pattern@, name@);
+        lemma_mo16_a_match_shares_the_name_out(pattern@, name@);
+    }
+    while taken < name.len()
+        invariant
+            spec_on_its_way(pattern@, name@, at as int, taken as int, star),
+            spec_glob(pattern@, name@) == spec_still_matches(
+                pattern@,
+                name@,
+                at as int,
+                taken as int,
+                star,
+            ),
+            spec_glob(pattern@, name@) <==> exists|ends: Seq<int>| #[trigger]
+                spec_shares(pattern@, name@, ends),
+        decreases
+                name@.len() + 1 - (match star {
+                    Some((_, from)) => from + 1,
+                    None => 0,
+                }),
+                pattern@.len() - at,
+    {
+        if at < pattern.len() && pattern[at] == STAR {
+            proof {
+                lemma_matching_meets_a_star(pattern@, name@, at, taken, star);
+            }
+            star = Some((at + 1, taken));
+            at += 1;
+        } else if at < pattern.len() && (pattern[at] == ANY || folded(pattern[at]) == folded(
+            name[taken],
+        )) {
+            proof {
+                lemma_matching_takes_a_byte(pattern@, name@, at, taken, star);
+            }
+            at += 1;
+            taken += 1;
+        } else {
+            proof {
+                lemma_matching_goes_back(pattern@, name@, at, taken, star);
+            }
+            let Some((after, from)) = star else {
+                return false;
+            };
+            star = Some((after, from + 1));
+            at = after;
+            taken = from + 1;
+        }
+    }
+    proof {
+        lemma_matching_took_the_name(pattern@, name@, at, taken, star);
+    }
+    while at < pattern.len() && pattern[at] == STAR
+        invariant
+            at <= pattern@.len(),
+            spec_glob(pattern@, name@) == spec_glob(pattern@.skip(at as int), seq![]),
+            spec_glob(pattern@, name@) <==> exists|ends: Seq<int>| #[trigger]
+                spec_shares(pattern@, name@, ends),
+        decreases pattern@.len() - at,
+    {
+        proof {
+            lemma_matching_nothing_more(pattern@, at as int);
+        }
+        at += 1;
+    }
+    proof {
+        lemma_matching_nothing_more(pattern@, at as int);
+    }
+    at == pattern.len()
+}
+
+/// Whether an entry of a list matches a name, as `spec_any_matches`.
+fn any_matches(entries: &[Vec<u8>], name: &[u8]) -> (matched: bool)
+    ensures
+        matched == spec_any_matches(spec_entries(entries@), name@),
+        matched <==> exists|i: int|
+            0 <= i < entries@.len() && spec_glob(#[trigger] entries@[i]@, name@),
+{
+    let ghost all = spec_entries(entries@);
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            all == spec_entries(entries@),
+            forall|i: int| 0 <= i < at ==> !spec_glob(#[trigger] entries@[i]@, name@),
+        decreases entries@.len() - at,
+    {
+        if glob_matches(&entries[at], name) {
+            assert(all[at as int] == entries@[at as int]@);
+            return true;
+        }
+        at += 1;
+    }
+    assert forall|i: int| 0 <= i < all.len() implies !spec_glob(#[trigger] all[i], name@) by {
+        assert(all[i] == entries@[i]@);
+    }
     false
 }
 
@@ -742,8 +903,180 @@ pub fn admits(acl: Option<&ServerAcl>, host: &Host) -> (admitted: bool)
                 0 <= i < list.allow@.len() && spec_glob(#[trigger] list.allow@[i]@, host.name@)
         }),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (acl, glob_matches(&host.name, &host.name));
+    match acl {
+        None => true,
+        Some(list) => (list.ip_literals || !host.ip) && !any_matches(&list.deny, &host.name)
+            && any_matches(&list.allow, &host.name),
+    }
+}
+
+/// Whether a byte is a wildcard, as `spec_is_wild`.
+fn is_wild(byte: u8) -> (wild: bool)
+    ensures
+        wild == spec_is_wild(byte),
+{
+    byte == STAR || byte == ANY
+}
+
+/// Whether a byte can stand in a DNS name or an IPv4 address, as
+/// `spec_is_dns_byte`.
+fn is_dns_byte(byte: u8) -> (dns: bool)
+    ensures
+        dns == spec_is_dns_byte(byte),
+{
+    matches!(byte, 0x30..=0x39 | 0x41..=0x5a | 0x61..=0x7a | 0x2d | 0x2e)
+}
+
+/// Whether a byte can stand in an IPv6 address, as `spec_is_ipv6_byte`.
+fn is_ipv6_byte(byte: u8) -> (ipv6: bool)
+    ensures
+        ipv6 == spec_is_ipv6_byte(byte),
+{
+    matches!(byte, 0x30..=0x39 | 0x41..=0x46 | 0x61..=0x66 | 0x3a | 0x2e)
+}
+
+/// Whether an entry has the form of a DNS name, as `spec_name_form`.
+fn is_name_form(entry: &[u8]) -> (form: bool)
+    ensures
+        form == spec_name_form(entry@),
+{
+    let mut at: usize = 0;
+    while at < entry.len()
+        invariant
+            at <= entry@.len(),
+            forall|i: int|
+                0 <= i < at ==> spec_is_dns_byte(#[trigger] entry@[i]) || spec_is_wild(entry@[i]),
+        decreases entry@.len() - at,
+    {
+        if !is_dns_byte(entry[at]) && !is_wild(entry[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    !entry.is_empty()
+}
+
+/// Whether an entry has the form of an IPv6 address in its brackets, as
+/// `spec_bracket_form`.
+fn is_bracket_form(entry: &[u8]) -> (form: bool)
+    ensures
+        form == spec_bracket_form(entry@),
+{
+    if entry.is_empty() {
+        return false;
+    }
+    let first = entry[0];
+    let last = entry[entry.len() - 1];
+    if first != 0x5b && !is_wild(first) || last != 0x5d && !is_wild(last) {
+        return false;
+    }
+    let mut only_stars = true;
+    let mut closed = false;
+    let ghost mut close: int = 0;
+    let mut at: usize = 0;
+    while at < entry.len()
+        invariant
+            at <= entry@.len(),
+            entry@.len() > 0,
+            entry@[0] == 0x5b || spec_is_wild(entry@[0]),
+            entry@.last() == 0x5d || spec_is_wild(entry@.last()),
+            only_stars <==> forall|i: int| 0 <= i < at ==> #[trigger] entry@[i] == 0x2a,
+            closed ==> 0 <= close < at && entry@[close] == 0x5d,
+            !closed ==> forall|i: int| 0 <= i < at ==> #[trigger] entry@[i] != 0x5d,
+            forall|i: int|
+                0 <= i < at ==> {
+                    ||| #[trigger] entry@[i] == 0x5b && forall|j: int|
+                        0 <= j < i ==> entry@[j] == 0x2a
+                    ||| entry@[i] == 0x5d && forall|j: int| i < j < at ==> entry@[j] == 0x2a
+                    ||| spec_is_ipv6_byte(entry@[i])
+                    ||| spec_is_wild(entry@[i])
+                },
+        decreases entry@.len() - at,
+    {
+        let byte = entry[at];
+        if closed && byte != STAR {
+            assert(entry@[close] == 0x5d && entry@[at as int] != 0x2a);
+            return false;
+        }
+        if byte == 0x5b {
+            if !only_stars {
+                return false;
+            }
+        } else if byte == 0x5d {
+            proof {
+                close = at as int;
+            }
+            closed = true;
+        } else if !is_ipv6_byte(byte) && !is_wild(byte) {
+            return false;
+        }
+        only_stars = only_stars && byte == STAR;
+        at += 1;
+    }
+    true
+}
+
+/// Whether an entry holds a byte that no name and no port has, as
+/// `spec_holds_foreign`.
+fn holds_foreign(entry: &[u8]) -> (foreign: bool)
+    ensures
+        foreign == spec_holds_foreign(entry@),
+{
+    let mut at: usize = 0;
+    while at < entry.len()
+        invariant
+            at <= entry@.len(),
+            forall|i: int|
+                0 <= i < at ==> spec_is_dns_byte(#[trigger] entry@[i]) || spec_is_wild(entry@[i])
+                    || entry@[i] == 0x3a || entry@[i] == 0x5b || entry@[i] == 0x5d,
+        decreases entry@.len() - at,
+    {
+        let byte = entry[at];
+        if !is_dns_byte(byte) && !is_wild(byte) && !matches!(byte, 0x3a | 0x5b | 0x5d) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether an entry holds what a port would be, as `spec_holds_port`.
+fn holds_port(entry: &[u8]) -> (port: bool)
+    ensures
+        port == spec_holds_port(entry@),
+{
+    let mut opened = false;
+    let mut closed = false;
+    let mut at: usize = 0;
+    while at < entry.len()
+        invariant
+            at <= entry@.len(),
+            opened <==> exists|i: int| 0 <= i < at && #[trigger] entry@[i] == 0x5b,
+            closed <==> spec_brackets_closed(entry@, at as int),
+            forall|k: int|
+                0 <= k < at ==> !{
+                    ||| #[trigger] entry@[k] == 0x3a && forall|i: int|
+                        0 <= i < k ==> entry@[i] != 0x5b
+                    ||| entry@[k] != 0x2a && spec_brackets_closed(entry@, k)
+                },
+        decreases entry@.len() - at,
+    {
+        let byte = entry[at];
+        if byte == 0x3a && !opened || byte != STAR && closed {
+            return true;
+        }
+        proof {
+            let next = at + 1;
+            if opened && byte == 0x5d {
+                let i = choose|i: int| 0 <= i < at && #[trigger] entry@[i] == 0x5b;
+                assert(entry@[i] == 0x5b && entry@[at as int] == 0x5d);
+                assert(spec_brackets_closed(entry@, next));
+            }
+        }
+        closed = closed || opened && byte == 0x5d;
+        opened = opened || byte == 0x5b;
+        at += 1;
+    }
     false
 }
 
@@ -765,9 +1098,180 @@ pub fn entry_fault(entry: &[u8]) -> (fault: Option<EntryFault>)
             0 <= i < entry@.len() ==> spec_is_dns_byte(#[trigger] entry@[i]) || entry@[i] == 0x2a)
             ==> fault is None,
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = entry;
-    None
+    if entry.is_empty() {
+        Some(EntryFault::Empty)
+    } else if is_name_form(entry) || is_bracket_form(entry) {
+        None
+    } else if !holds_foreign(entry) && holds_port(entry) {
+        Some(EntryFault::Port)
+    } else {
+        Some(EntryFault::Character)
+    }
+}
+
+/// Whether two entries are the same but for the case of ASCII letters, as
+/// `spec_same_entry`.
+fn same_entry(one: &[u8], other: &[u8]) -> (same: bool)
+    ensures
+        same == spec_same_entry(one@, other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < one.len()
+        invariant
+            one@.len() == other@.len(),
+            at <= one@.len(),
+            forall|i: int|
+                0 <= i < at ==> spec_folded(#[trigger] one@[i]) == spec_folded(other@[i]),
+        decreases one@.len() - at,
+    {
+        if folded(one[at]) != folded(other[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether a list holds an entry in any case, as `spec_holds`.
+fn holds(entries: &[Vec<u8>], entry: &[u8]) -> (held: bool)
+    ensures
+        held == spec_holds(spec_entries(entries@), entry@),
+{
+    let ghost all = spec_entries(entries@);
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            all == spec_entries(entries@),
+            forall|i: int| 0 <= i < at ==> !spec_same_entry(#[trigger] all[i], entry@),
+        decreases entries@.len() - at,
+    {
+        assert(all[at as int] == entries@[at as int]@);
+        if same_entry(&entries[at], entry) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// A copy of an entry.
+fn copy_of(entry: &[u8]) -> (copy: Vec<u8>)
+    ensures
+        copy@ == entry@,
+{
+    let mut copy: Vec<u8> = Vec::with_capacity(entry.len());
+    let mut at: usize = 0;
+    while at < entry.len()
+        invariant
+            at <= entry@.len(),
+            copy@ =~= entry@.take(at as int),
+        decreases entry@.len() - at,
+    {
+        copy.push(entry[at]);
+        at += 1;
+    }
+    assert(copy@ =~= entry@);
+    copy
+}
+
+/// A list without the entries that `remove` holds, as `spec_without`.
+fn without(entries: &[Vec<u8>], remove: &[Vec<u8>]) -> (kept: Vec<Vec<u8>>)
+    ensures
+        spec_entries(kept@) == spec_without(spec_entries(entries@), spec_entries(remove@)),
+{
+    let ghost all = spec_entries(entries@);
+    let ghost gone = spec_entries(remove@);
+    let mut kept: Vec<Vec<u8>> = Vec::new();
+    let mut at: usize = 0;
+    proof {
+        lemma_without_nothing(gone);
+        assert(all.take(0) =~= seq![]);
+    }
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            all == spec_entries(entries@),
+            gone == spec_entries(remove@),
+            spec_entries(kept@) =~= spec_without(all.take(at as int), gone),
+        decreases entries@.len() - at,
+    {
+        proof {
+            assert(all.take(at + 1) =~= all.take(at as int).push(entries@[at as int]@));
+            lemma_without_push(all.take(at as int), entries@[at as int]@, gone);
+        }
+        if !holds(remove, &entries[at]) {
+            kept.push(copy_of(&entries[at]));
+        }
+        at += 1;
+    }
+    assert(all.take(at as int) =~= all);
+    kept
+}
+
+/// A list with each addition it does not hold by then after it, as
+/// `spec_with`.
+fn with(entries: Vec<Vec<u8>>, add: &[Vec<u8>]) -> (list: Vec<Vec<u8>>)
+    ensures
+        spec_entries(list@) == spec_with(spec_entries(entries@), spec_entries(add@)),
+{
+    let ghost before = spec_entries(entries@);
+    let ghost all = spec_entries(add@);
+    let mut list = entries;
+    let mut at: usize = 0;
+    assert(all.take(0) =~= seq![]);
+    while at < add.len()
+        invariant
+            at <= add@.len(),
+            all == spec_entries(add@),
+            spec_entries(list@) =~= spec_with(before, all.take(at as int)),
+        decreases add@.len() - at,
+    {
+        proof {
+            assert(all.take(at + 1).drop_last() =~= all.take(at as int));
+            assert(all.take(at + 1).last() == add@[at as int]@);
+        }
+        if !holds(&list, &add[at]) {
+            list.push(copy_of(&add[at]));
+        }
+        at += 1;
+    }
+    assert(all.take(at as int) =~= all);
+    list
+}
+
+/// The list a room without one counts as holding, as `spec_held`.
+fn open_list() -> (list: ServerAcl)
+    ensures
+        list@ == spec_held(None),
+        list.ip_literals,
+{
+    let list = ServerAcl { allow: vec![vec![STAR]], deny: Vec::new(), ip_literals: true };
+    proof {
+        assert(list.allow@[0]@ =~= seq![0x2a]);
+        assert(list@.allow =~= seq![seq![0x2a]]);
+        assert(list@.deny =~= seq![]);
+    }
+    list
+}
+
+/// Applies an edit to a list.
+fn edited_list(held: &ServerAcl, edit: &AclEdit) -> (new: ServerAcl)
+    ensures
+        new@ == spec_edited(Some(held@), edit@),
+        new.ip_literals == match edit.ip_literals {
+            Some(ip_literals) => ip_literals,
+            None => held.ip_literals,
+        },
+{
+    ServerAcl {
+        allow: with(without(&held.allow, &edit.allow_remove), &edit.allow_add),
+        deny: with(without(&held.deny, &edit.deny_remove), &edit.deny_add),
+        ip_literals: edit.ip_literals.unwrap_or(held.ip_literals),
+    }
 }
 
 /// Applies an edit to the list the room holds now; `None` is a room without
@@ -789,9 +1293,161 @@ pub fn edited(acl: Option<&ServerAcl>, edit: &AclEdit) -> (new: ServerAcl)
             (None, None) => true,
         },
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (acl, edit);
-    ServerAcl { allow: Vec::new(), deny: Vec::new(), ip_literals: false }
+    match acl {
+        Some(held) => edited_list(held, edit),
+        None => edited_list(&open_list(), edit),
+    }
+}
+
+/// The first addition with a fault, as `spec_first_fault`.
+fn first_fault(entries: &[Vec<u8>]) -> (faulty: Option<(usize, EntryFault)>)
+    ensures
+        faulty matches Some((at, fault)) ==> spec_first_fault(spec_entries(entries@)) == Some(
+            (at as int, fault),
+        ),
+        faulty is None ==> spec_first_fault(spec_entries(entries@)) is None,
+{
+    let ghost all = spec_entries(entries@);
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            all == spec_entries(entries@),
+            forall|i: int| 0 <= i < at ==> spec_entry_fault(#[trigger] all[i]) is None,
+        decreases entries@.len() - at,
+    {
+        assert(all[at as int] == entries@[at as int]@);
+        if let Some(fault) = entry_fault(&entries[at]) {
+            proof {
+                lemma_first_fault(all);
+            }
+            return Some((at, fault));
+        }
+        at += 1;
+    }
+    proof {
+        lemma_first_fault(all);
+    }
+    None
+}
+
+/// Whether two lists hold the same entries, spelled the same, in the same
+/// order.
+fn same_entries(one: &[Vec<u8>], other: &[Vec<u8>]) -> (same: bool)
+    ensures
+        same == (spec_entries(one@) == spec_entries(other@)),
+{
+    let ghost ours = spec_entries(one@);
+    let ghost theirs = spec_entries(other@);
+    if one.len() != other.len() {
+        assert(ours.len() != theirs.len());
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < one.len()
+        invariant
+            one@.len() == other@.len(),
+            at <= one@.len(),
+            ours == spec_entries(one@),
+            theirs == spec_entries(other@),
+            forall|i: int| 0 <= i < at ==> #[trigger] ours[i] == theirs[i],
+        decreases one@.len() - at,
+    {
+        assert(ours[at as int] == one@[at as int]@ && theirs[at as int] == other@[at as int]@);
+        if !same_bytes(&one[at], &other[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    assert(ours =~= theirs);
+    true
+}
+
+/// Whether two lists are the same as written.
+fn same_list(one: &ServerAcl, other: &ServerAcl) -> (same: bool)
+    ensures
+        same == (one@ =~~= other@),
+{
+    same_entries(&one.allow, &other.allow) && same_entries(&one.deny, &other.deny)
+        && one.ip_literals == other.ip_literals
+}
+
+/// The places of the servers a list newly shuts out, as
+/// `spec_all_newly_out`.
+fn all_newly_out(acl: Option<&ServerAcl>, new: &ServerAcl, servers: &[Host]) -> (out: Vec<usize>)
+    ensures
+        spec_places(out@) == spec_all_newly_out(spec_acl(acl), new@, spec_hosts(servers@)),
+{
+    let ghost all = spec_hosts(servers@);
+    let mut out: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < servers.len()
+        invariant
+            at <= servers@.len(),
+            all == spec_hosts(servers@),
+            spec_places(out@) =~= spec_all_newly_out(spec_acl(acl), new@, all.take(at as int)),
+        decreases servers@.len() - at,
+    {
+        proof {
+            assert(all.take(at + 1).drop_last() =~= all.take(at as int));
+            assert(all.take(at + 1).last() == servers@[at as int]@);
+        }
+        if admits(acl, &servers[at]) && !admits(Some(new), &servers[at]) {
+            out.push(at);
+        }
+        at += 1;
+    }
+    assert(all.take(at as int) =~= all);
+    out
+}
+
+/// Whether nobody is newly shut out, or the user agreed to every server that
+/// is, as `spec_acl_answered`.
+fn acl_answered(
+    room: u64,
+    servers: &[Host],
+    out: &[usize],
+    agreed: Option<&ServersAgreed>,
+) -> (answered: bool)
+    requires
+        forall|k: int| 0 <= k < out@.len() ==> #[trigger] out@[k] < servers@.len(),
+    ensures
+        answered == spec_acl_answered(
+            room,
+            spec_hosts(servers@),
+            spec_places(out@),
+            spec_agreed(agreed),
+        ),
+{
+    if out.is_empty() {
+        return true;
+    }
+    let Some(given) = agreed else {
+        return false;
+    };
+    if given.room != room {
+        return false;
+    }
+    let ghost all = spec_hosts(servers@);
+    let ghost places = spec_places(out@);
+    let mut k: usize = 0;
+    while k < out.len()
+        invariant
+            k <= out@.len(),
+            all == spec_hosts(servers@),
+            places == spec_places(out@),
+            agreed == Some(given),
+            forall|i: int| 0 <= i < out@.len() ==> #[trigger] out@[i] < servers@.len(),
+            forall|i: int| 0 <= i < k ==> given@.names.contains(all[#[trigger] places[i]].name),
+        decreases out@.len() - k,
+    {
+        assert(all[places[k as int]].name == servers@[out@[k as int] as int].name@);
+        if !names_hold(&given.names, &servers[out[k]].name) {
+            return false;
+        }
+        k += 1;
+    }
+    true
 }
 
 /// Decides what an edit of a room's server access list leads to. `needed` is
@@ -915,9 +1571,97 @@ pub fn acl_step(
             agreed: spec_agreed(agreed),
         }),
 {
-    // The verus-specifier's stub (the ledger's entry "Moderation").
-    let _ = (room, own, needed, acl, edit, host, servers, agreed);
-    AclStep::Refuse(EditRefusal::NotInRoom)
+    let ghost held = spec_acl(acl);
+    let ghost facts = AclFacts {
+        own,
+        needed,
+        acl: held,
+        edit: edit@,
+        host: host@,
+        servers: spec_hosts(servers@),
+        agreed: spec_agreed(agreed),
+    };
+    if !own.joined {
+        return AclStep::Refuse(EditRefusal::NotInRoom);
+    }
+    if !reaches(own.power, needed) {
+        return AclStep::Refuse(EditRefusal::Level(needed));
+    }
+    proof {
+        lemma_first_fault(edit@.allow_add);
+        lemma_first_fault(edit@.deny_add);
+        assert forall|i: int| 0 <= i < edit.allow_add@.len() implies edit@.allow_add[i]
+            == #[trigger] edit.allow_add@[i]@ by {}
+        assert forall|i: int| 0 <= i < edit.deny_add@.len() implies edit@.deny_add[i]
+            == #[trigger] edit.deny_add@[i]@ by {}
+    }
+    if let Some((at, fault)) = first_fault(&edit.allow_add) {
+        return AclStep::Entry(AclHalf::Allow, at, fault);
+    }
+    if let Some((at, fault)) = first_fault(&edit.deny_add) {
+        return AclStep::Entry(AclHalf::Deny, at, fault);
+    }
+    let new = edited(acl, edit);
+    let unchanged = match acl {
+        Some(list) => same_list(&new, list),
+        None => same_list(&new, &open_list()),
+    };
+    if unchanged {
+        return AclStep::Refuse(EditRefusal::Unchanged);
+    }
+    if !admits(Some(&new), host) {
+        return AclStep::ShutsOutOwn;
+    }
+    let out = all_newly_out(acl, &new, servers);
+    let ghost all = spec_hosts(servers@);
+    let ghost places = spec_all_newly_out(held, new@, all);
+    proof {
+        lemma_all_newly_out(held, new@, all);
+        assert forall|i: int| 0 <= i < servers@.len() implies all[i]
+            == #[trigger] servers@[i]@ by {}
+        assert(out@.map_values(|at: usize| at as int) =~= places);
+        assert forall|k: int| 0 <= k < out@.len() implies #[trigger] out@[k] < servers@.len()
+            && servers@[out@[k] as int]@ != host@ by {
+            assert(places[k] == out@[k]);
+            assert(places.contains(places[k]));
+        }
+        assert forall|i: usize| #[trigger] out@.contains(i) <==> places.contains(i as int) by {
+            if out@.contains(i) {
+                let k = out@.index_of(i);
+                assert(places[k] == i);
+            }
+            if places.contains(i as int) {
+                let k = places.index_of(i as int);
+                assert(out@[k] == i);
+            }
+        }
+        assert forall|a: int, b: int| 0 <= a < b < out@.len() implies #[trigger] out@[a]
+            < #[trigger] out@[b] by {
+            assert(places[a] < places[b]);
+        }
+    }
+    if !acl_answered(room, servers, &out, agreed) {
+        return AclStep::Ask(out);
+    }
+    proof {
+        assert forall|i: int|
+            0 <= i < servers@.len() && spec_admits(held, (#[trigger] servers@[i])@) && !spec_admits(
+                Some(new@),
+                servers@[i]@,
+            ) implies agreed is Some && agreed->0.room == room && exists|j: int|
+            0 <= j < agreed->0.names@.len() && (#[trigger] agreed->0.names@[j])@
+                == servers@[i].name@ by {
+            assert(all[i] == servers@[i]@);
+            assert(places.contains(i));
+            let k = places.index_of(i);
+            assert(places[k] == i);
+            let names = agreed->0@.names;
+            assert(names.contains(all[places[k]].name));
+            let j = names.index_of(all[i].name);
+            assert(agreed->0.names@[j]@ == servers@[i].name@);
+        }
+    }
+    AclStep::Do(AclPermit { room, list: new, _issued: Ghost(facts) })
 }
 
 /// MO-16. The case of a letter, in values: `A`, `Z`, and the bytes beside
@@ -943,6 +1687,14 @@ pub proof fn lemma_mo16_a_match_shares_the_name_out(pattern: Seq<u8>, name: Seq<
         spec_glob(pattern, name) <==> exists|ends: Seq<int>| #[trigger]
             spec_shares(pattern, name, ends),
 {
+    if spec_glob(pattern, name) {
+        let ends = lemma_shares_of_a_match(pattern, name);
+        assert(spec_shares(pattern, name, ends));
+    }
+    if exists|ends: Seq<int>| #[trigger] spec_shares(pattern, name, ends) {
+        let ends = choose|ends: Seq<int>| #[trigger] spec_shares(pattern, name, ends);
+        lemma_shares_make_a_match(pattern, name, ends);
+    }
 }
 
 /// MO-16. An entry without a wildcard matches its own name, in any case, and
@@ -960,6 +1712,7 @@ pub proof fn lemma_mo16_without_wildcards_only_the_name_itself(pattern: Seq<u8>,
                 )
         },
 {
+    lemma_plain_entry(pattern, name);
 }
 
 /// MO-16. `*` and a rest, such as `*.evil.example`, matches exactly the names
@@ -970,6 +1723,19 @@ pub proof fn lemma_mo16_a_star_takes_any_run(rest: Seq<u8>, name: Seq<u8>)
         spec_glob(seq![0x2a] + rest, name) <==> exists|at: int|
             0 <= at <= name.len() && spec_glob(rest, #[trigger] name.skip(at)),
 {
+    lemma_star_matches_all(name);
+    let entry = seq![0x2au8] + rest;
+    assert(entry.skip(1) =~= rest);
+    assert(entry.drop_first() =~= rest);
+    if spec_glob(entry, name) {
+        let at = lemma_after_a_star(entry, name, 0);
+        assert(spec_glob(rest, name.skip(at)));
+    }
+    if exists|at: int| 0 <= at <= name.len() && spec_glob(rest, #[trigger] name.skip(at)) {
+        let at = choose|at: int| 0 <= at <= name.len() && spec_glob(rest, #[trigger] name.skip(at));
+        assert(spec_glob(entry, name.skip(at)));
+        lemma_star_takes_more(entry, name, at);
+    }
 }
 
 /// MO-16. Matching in values, with `a.b` for `evil.example`: D472's worked
@@ -1026,6 +1792,55 @@ pub proof fn lemma_mo16_matching_in_values()
             &&& !spec_glob(seq![b'a', b'.', b'b', b':', b'1'], domain)
         }),
 {
+    assert(({
+        let domain = seq![b'a', b'.', b'b'];
+        let below = seq![b'm', b'.', b'a', b'.', b'b'];
+        let beside = seq![b'x', b'a', b'.', b'b'];
+        &&& spec_glob(domain, domain)
+        &&& spec_glob(seq![b'A', b'.', b'b'], domain)
+        &&& spec_glob(
+            domain,
+            seq![b'a', b'.', b'B'],
+        )
+        // `evil.example` does not cover `matrix.evil.example`.
+        &&& !spec_glob(
+            domain,
+            below,
+        )
+        // `*.evil.example` covers it, and not `evil.example` itself.
+        &&& spec_glob(seq![b'*', b'.', b'a', b'.', b'b'], below)
+        &&& !spec_glob(seq![b'*', b'.', b'a', b'.', b'b'], domain)
+        &&& !spec_glob(seq![b'*', b'.', b'a', b'.', b'b'], beside)
+        &&& spec_glob(
+            seq![b'*', b'a', b'.', b'b'],
+            beside,
+        )
+        // The full stop is a full stop.
+        &&& !spec_glob(
+            domain,
+            seq![b'a', b'x', b'b'],
+        )
+        // `?` is one byte, never none.
+        &&& spec_glob(seq![b'a', b'?', b'b'], domain)
+        &&& !spec_glob(seq![b'a', b'?', b'.', b'b'], domain)
+        &&& !spec_glob(
+            seq![b'?'],
+            seq![],
+        )
+        // `*` is any number of bytes, none included, anywhere.
+        &&& spec_glob(seq![b'a', b'*', b'.', b'b'], domain)
+        &&& spec_glob(seq![b'*', b'b', b'*'], domain)
+        &&& spec_glob(seq![b'*'], seq![])
+        &&& !spec_glob(
+            seq![b'*', b'c'],
+            domain,
+        )
+        // Nothing matches a name but no name.
+        &&& spec_glob(seq![], seq![])
+        &&& !spec_glob(seq![], domain)
+        // An entry with a port.
+        &&& !spec_glob(seq![b'a', b'.', b'b', b':', b'1'], domain)
+    })) by (compute);
 }
 
 /// MO-17. Which servers a list lets in, in the design's terms: an absent list
@@ -1048,6 +1863,19 @@ pub proof fn lemma_mo17_who_is_let_in(acl: AclModel, host: HostModel)
             host,
         ),
 {
+    let star = seq![0x2au8];
+    let l = acl.allow.push(star);
+    let d = acl.deny.push(star);
+    let e = acl.deny.push(host.name);
+    lemma_matches_itself(host.name);
+    lemma_star_matches_all(host.name);
+    assert(l[acl.allow.len() as int] == star);
+    assert(spec_glob(l[acl.allow.len() as int], host.name));
+    assert(d[acl.deny.len() as int] == star);
+    assert(spec_glob(d[acl.deny.len() as int], host.name));
+    assert(e[acl.deny.len() as int] == host.name);
+    assert(spec_glob(e[acl.deny.len() as int], host.name));
+
 }
 
 /// MO-17. One more entry of `allow` shuts nobody out, one more of `deny` lets
@@ -1067,6 +1895,23 @@ pub proof fn lemma_mo17_more_allowed_and_more_denied(acl: AclModel, entry: Seq<u
             host,
         ) == spec_admits(Some(acl), host),
 {
+    let l = acl.allow.push(entry);
+    let d = acl.deny.push(entry);
+    assert forall|i: int| 0 <= i < acl.allow.len() implies l[i] == acl.allow[i] by {}
+    if spec_any_matches(acl.allow, host.name) {
+        let i = choose|i: int|
+            0 <= i < acl.allow.len() && spec_glob(#[trigger] acl.allow[i], host.name);
+        assert(spec_glob(l[i], host.name));
+    }
+    if spec_any_matches(acl.deny, host.name) {
+        let i = choose|i: int|
+            0 <= i < acl.deny.len() && spec_glob(#[trigger] acl.deny[i], host.name);
+        assert(spec_glob(d[i], host.name));
+    }
+    assert(d[acl.deny.len() as int] == entry);
+    lemma_reversed_matches_the_same(acl.allow, host.name);
+    lemma_reversed_matches_the_same(acl.deny, host.name);
+
 }
 
 /// MO-18. An entry has a fault exactly when no server's name can match it.
@@ -1075,6 +1920,23 @@ pub proof fn lemma_mo18_a_fault_is_an_entry_no_host_matches(entry: Seq<u8>)
         spec_entry_fault(entry) is Some <==> forall|name: Seq<u8>| #[trigger]
             spec_could_be_host(name) ==> !spec_glob(entry, name),
 {
+    if spec_entry_fault(entry) is Some {
+        assert forall|name: Seq<u8>| #[trigger] spec_could_be_host(name) implies !spec_glob(
+            entry,
+            name,
+        ) by {
+            if spec_glob(entry, name) {
+                lemma_a_match_of_a_host_has_a_form(entry, name);
+            }
+        }
+    } else {
+        let name = if spec_name_form(entry) {
+            lemma_a_name_form_matches(entry)
+        } else {
+            lemma_a_bracket_form_matches(entry)
+        };
+        assert(spec_could_be_host(name) && spec_glob(entry, name));
+    }
 }
 
 /// MO-18. Faults in values.
@@ -1146,6 +2008,11 @@ pub proof fn lemma_mo19_what_an_edited_list_holds(acl: AclModel, edit: AclEditMo
         }),
         spec_edited(Some(acl), spec_no_edit()) == acl,
 {
+    lemma_edited_half_holds(acl.allow, edit.allow_remove, edit.allow_add, entry);
+    lemma_edited_half_holds(acl.deny, edit.deny_remove, edit.deny_add, entry);
+    lemma_nothing_edited(acl.allow);
+    lemma_nothing_edited(acl.deny);
+
 }
 
 /// MO-19. Where the entries stand after an edit. The ones that stay come
@@ -1173,6 +2040,11 @@ pub proof fn lemma_mo19_what_stays_stays_as_it_is(
         }),
         spec_with(spec_without(entries, seq![]), seq![]) == entries,
 {
+    let kept = spec_without(entries, remove);
+    lemma_what_is_added(kept, add);
+    let places = lemma_places_of_what_stays(entries, remove);
+    assert(spec_stays(entries, remove, kept, places));
+    lemma_nothing_edited(entries);
 }
 
 /// MO-19. Edits in values, of the list `a`, `B`, `a`, `c`.
@@ -1201,6 +2073,23 @@ pub proof fn lemma_mo19_edits_in_values()
             &&& after(seq![], seq![d, seq![b'D'], b]) =~= seq![a, big_b, a, c, d]
         }),
 {
+    let a = seq![b'a'];
+    let b = seq![b'b'];
+    let big_b = seq![b'B'];
+    let c = seq![b'c'];
+    let d = seq![b'd'];
+    let big_d = seq![b'D'];
+    let entries = seq![a, big_b, a, c];
+    lemma_removals_in_values();
+    lemma_holds_one_byte();
+    lemma_with_one_more(entries, seq![], d);
+    lemma_with_one_more(entries, seq![], b);
+    lemma_with_one_more(seq![a, a, c], seq![], b);
+    assert(seq![d, big_d] =~= seq![d].push(big_d));
+    assert(seq![d, big_d, b] =~= seq![d, big_d].push(b));
+    assert(seq![a, big_b, a, c, d] =~= entries.push(d));
+    lemma_with_one_more(entries, seq![d], big_d);
+    lemma_with_one_more(entries, seq![d, big_d], b);
 }
 
 /// MO-19. The list a room without one counts as holding lets in whom no list
@@ -1214,6 +2103,22 @@ pub proof fn lemma_mo19_a_room_without_a_list(entry: Seq<u8>, host: HostModel)
             spec_admits(Some(spec_edited(None, edit)), host) <==> !spec_glob(entry, host.name)
         }),
 {
+    lemma_star_matches_all(host.name);
+    let h = spec_held(None);
+    assert(h.allow[0] == seq![0x2au8]);
+    assert(spec_glob(h.allow[0], host.name));
+    let edit = AclEditModel { deny_add: seq![entry], ..spec_no_edit() };
+    lemma_mo19_what_an_edited_list_holds(h, spec_no_edit(), entry);
+    reveal_with_fuel(spec_with, 3);
+    reveal_with_fuel(Seq::filter, 3);
+    let n = spec_edited(None, edit);
+    assert(n.allow =~= h.allow);
+    assert(n.deny =~= seq![entry]);
+    assert(n.deny[0] == entry);
+    assert(spec_any_matches(n.allow, host.name));
+    if spec_glob(entry, host.name) {
+        assert(spec_any_matches(n.deny, host.name));
+    }
 }
 
 /// MO-20. Which edits shut a server out: never one that only adds to `allow`,
@@ -1232,6 +2137,36 @@ pub proof fn lemma_mo20_what_shuts_a_server_out(
             ||| host.ip && edit.ip_literals == Some(false)
         },
 {
+    let h = spec_held(acl);
+    let n = spec_edited(acl, edit);
+    lemma_star_matches_all(host.name);
+    if acl is None {
+        assert(h.allow[0] == seq![0x2au8]);
+        assert(spec_glob(h.allow[0], host.name));
+    }
+    if edit.allow_remove.len() == 0 {
+        assert(edit.allow_remove =~= seq![]);
+        lemma_nothing_edited(h.allow);
+        lemma_what_is_added(h.allow, edit.allow_add);
+        if spec_any_matches(h.allow, host.name) {
+            let i = choose|i: int|
+                0 <= i < h.allow.len() && spec_glob(#[trigger] h.allow[i], host.name);
+            assert(n.allow[i] == n.allow.take(h.allow.len() as int)[i]);
+            assert(spec_glob(n.allow[i], host.name));
+        }
+    }
+    if spec_any_matches(n.deny, host.name) {
+        let i = choose|i: int| 0 <= i < n.deny.len() && spec_glob(#[trigger] n.deny[i], host.name);
+        lemma_where_entries_come_from(h.deny, edit.deny_remove, edit.deny_add);
+        assert(h.deny.contains(n.deny[i]) || edit.deny_add.contains(n.deny[i]));
+        if edit.deny_add.contains(n.deny[i]) {
+            let j = edit.deny_add.index_of(n.deny[i]);
+            assert(spec_glob(edit.deny_add[j], host.name));
+        } else {
+            let j = h.deny.index_of(n.deny[i]);
+            assert(spec_glob(h.deny[j], host.name));
+        }
+    }
 }
 
 /// MO-20. Who is newly shut out, in values, by a room's list that allows `a`
@@ -1260,6 +2195,22 @@ pub proof fn lemma_mo20_newly_out_in_values()
             &&& !out(None, acl, a, false)
         }),
 {
+    let a = seq![b'a'];
+    let b = seq![b'b'];
+    let c = seq![b'c'];
+    let star = seq![b'*'];
+    lemma_matches_one_more();
+    lemma_star_matches_all(a);
+    lemma_star_matches_all(b);
+    assert({
+        &&& spec_glob(seq![b'a'], seq![b'a'])
+        &&& spec_glob(seq![b'b'], seq![b'b'])
+        &&& !spec_glob(seq![b'a'], seq![b'b'])
+        &&& !spec_glob(seq![b'a'], seq![b'c'])
+        &&& !spec_glob(seq![b'b'], seq![b'a'])
+        &&& !spec_glob(seq![b'b'], seq![b'c'])
+        &&& !spec_glob(seq![b'c'], seq![b'a'])
+    }) by (compute);
 }
 
 /// MO-23. The first reason. Below the level asked for, that is what is said
@@ -1289,6 +2240,16 @@ pub proof fn lemma_mo23_the_first_reason(room: u64, facts: AclFacts, i: int, j: 
                 == AclStepModel::Refuse(EditRefusal::Unchanged)
         }),
 {
+    let new = spec_edited(facts.acl, facts.edit);
+    let o = spec_all_newly_out(facts.acl, new, facts.servers);
+    lemma_all_newly_out(facts.acl, new, facts.servers);
+    lemma_first_fault(facts.edit.allow_add);
+    lemma_first_fault(facts.edit.deny_add);
+    let e = AclFacts { edit: spec_no_edit(), ..facts };
+    lemma_first_fault(seq![]);
+    let h = spec_held(facts.acl);
+    lemma_nothing_edited(h.allow);
+    lemma_nothing_edited(h.deny);
 }
 
 /// MO-23. D472's "there is no answer that does it anyway": an edit whose
@@ -1343,6 +2304,17 @@ pub proof fn lemma_mo23_agreeing_answers_what_was_asked(
             &&& !(step(None) is Ask) ==> step(Some(agreed)) == step(None)
         }),
 {
+    let new = spec_edited(facts.acl, facts.edit);
+    let o = spec_all_newly_out(facts.acl, new, facts.servers);
+    lemma_all_newly_out(facts.acl, new, facts.servers);
+    lemma_first_fault(facts.edit.allow_add);
+    lemma_first_fault(facts.edit.deny_add);
+    let names = o.map_values(|at: int| facts.servers[at].name);
+    assert forall|k: int| 0 <= k < o.len() implies names.contains(
+        facts.servers[#[trigger] o[k]].name,
+    ) by {
+        assert(names[k] == facts.servers[o[k]].name);
+    }
 }
 
 /// MO-23. What a permit for a list stands for, in literal terms: the account
@@ -1375,6 +2347,1273 @@ pub proof fn lemma_mo23_what_a_list_permit_stands_for(facts: AclFacts, change: A
                 facts.servers[i].name,
             ),
 {
+    let new = spec_edited(facts.acl, facts.edit);
+    let o = spec_all_newly_out(facts.acl, new, facts.servers);
+    lemma_all_newly_out(facts.acl, new, facts.servers);
+    lemma_first_fault(facts.edit.allow_add);
+    lemma_first_fault(facts.edit.deny_add);
+    assert forall|i: int|
+        0 <= i < facts.servers.len() && spec_admits(facts.acl, #[trigger] facts.servers[i])
+            && !spec_admits(Some(change.list), facts.servers[i]) implies facts.agreed is Some
+        && facts.agreed->0.room == change.room && facts.agreed->0.names.contains(
+        facts.servers[i].name,
+    ) by {
+        assert(o.contains(i));
+        let k = choose|k: int| 0 <= k < o.len() && o[k] == i;
+        assert(facts.servers[o[k]].name == facts.servers[i].name);
+    }
+}
+
+/// `glob_matches` begins at the first bytes, with no `*` met.
+proof fn lemma_matching_begins(pattern: Seq<u8>, name: Seq<u8>)
+    ensures
+        spec_still_matches(pattern, name, 0, 0, None) == spec_glob(pattern, name),
+{
+    reveal(spec_still_matches);
+    assert(pattern.skip(0) =~= pattern);
+    assert(name.skip(0) =~= name);
+}
+
+/// Going on from a `*` of the entry loses no match and finds none that is
+/// not one, though the `*` before it is forgotten.
+proof fn lemma_matching_meets_a_star(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: usize,
+    taken: usize,
+    star: Option<(usize, usize)>,
+)
+    requires
+        spec_on_its_way(pattern, name, at as int, taken as int, star),
+        at < pattern.len() <= usize::MAX,
+        taken < name.len(),
+        pattern[at as int] == 0x2a,
+    ensures
+        spec_still_matches(pattern, name, at + 1, taken as int, Some(((at + 1) as usize, taken)))
+            == spec_still_matches(pattern, name, at as int, taken as int, star),
+{
+    reveal(spec_still_matches);
+    assert(pattern.skip(at as int).drop_first() =~= pattern.skip(at + 1));
+    assert(name.skip(taken as int).drop_first() =~= name.skip(taken + 1));
+    if let Some((after, from)) = star {
+        if spec_glob(pattern.skip(after - 1), name.skip(from + 1)) {
+            lemma_later_star_makes_up(
+                pattern,
+                name,
+                after as int,
+                from as int,
+                at as int,
+                taken as int,
+            );
+        }
+    }
+}
+
+/// Nor does a byte of the entry that takes one of the name.
+proof fn lemma_matching_takes_a_byte(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: usize,
+    taken: usize,
+    star: Option<(usize, usize)>,
+)
+    requires
+        spec_on_its_way(pattern, name, at as int, taken as int, star),
+        at < pattern.len(),
+        taken < name.len(),
+        pattern[at as int] != 0x2a,
+        pattern[at as int] == 0x3f || spec_folded(pattern[at as int]) == spec_folded(
+            name[taken as int],
+        ),
+    ensures
+        spec_still_matches(pattern, name, at + 1, taken + 1, star) == spec_still_matches(
+            pattern,
+            name,
+            at as int,
+            taken as int,
+            star,
+        ),
+{
+    reveal(spec_still_matches);
+    assert(pattern.skip(at as int).drop_first() =~= pattern.skip(at + 1));
+    assert(name.skip(taken as int).drop_first() =~= name.skip(taken + 1));
+}
+
+/// Where the entry's byte does not take the name's, or the entry is at its
+/// end, only the last `*` can help, by taking one byte more.
+proof fn lemma_matching_goes_back(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: usize,
+    taken: usize,
+    star: Option<(usize, usize)>,
+)
+    requires
+        spec_on_its_way(pattern, name, at as int, taken as int, star),
+        taken < name.len() <= usize::MAX,
+        at < pattern.len() ==> pattern[at as int] != 0x2a && pattern[at as int] != 0x3f
+            && spec_folded(pattern[at as int]) != spec_folded(name[taken as int]),
+    ensures
+        star is None ==> !spec_still_matches(pattern, name, at as int, taken as int, star),
+        star matches Some((after, from)) ==> spec_still_matches(
+            pattern,
+            name,
+            after as int,
+            from + 1,
+            Some((after, (from + 1) as usize)),
+        ) == spec_still_matches(pattern, name, at as int, taken as int, star),
+{
+    reveal(spec_still_matches);
+    if at < pattern.len() {
+        assert(pattern.skip(at as int)[0] == pattern[at as int]);
+        assert(name.skip(taken as int)[0] == name[taken as int]);
+    }
+    assert(!spec_glob(pattern.skip(at as int), name.skip(taken as int)));
+    if let Some((after, from)) = star {
+        let entry = pattern.skip(after - 1);
+        let left = name.skip(from + 1);
+        assert(entry[0] == 0x2a);
+        assert(entry.drop_first() =~= pattern.skip(after as int));
+        if from + 1 < name.len() {
+            assert(left.drop_first() =~= name.skip(from + 2));
+        }
+    }
+}
+
+/// Once the whole name is taken, no `*` can take more, and what is left of
+/// the entry has to match nothing.
+proof fn lemma_matching_took_the_name(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    at: usize,
+    taken: usize,
+    star: Option<(usize, usize)>,
+)
+    requires
+        spec_on_its_way(pattern, name, at as int, taken as int, star),
+        taken == name.len(),
+    ensures
+        spec_still_matches(pattern, name, at as int, taken as int, star) == spec_glob(
+            pattern.skip(at as int),
+            seq![],
+        ),
+{
+    reveal(spec_still_matches);
+    assert(name.skip(taken as int) =~= seq![]);
+    if let Some((after, from)) = star {
+        let entry = pattern.skip(after - 1);
+        if from < name.len() && spec_glob(entry, name.skip(from + 1)) {
+            assert forall|i: int| 1 <= i <= at - after implies #[trigger] entry[i] != 0x2a by {
+                assert(entry[i] == pattern[after - 1 + i]);
+            }
+            let _ = lemma_after_a_star(entry, name.skip(from + 1), at - after);
+        }
+    }
+}
+
+/// What is left of an entry matches nothing exactly when it is `*` to its
+/// end.
+proof fn lemma_matching_nothing_more(pattern: Seq<u8>, at: int)
+    requires
+        0 <= at <= pattern.len(),
+    ensures
+        at == pattern.len() ==> spec_glob(pattern.skip(at), seq![]),
+        at < pattern.len() && pattern[at] != 0x2a ==> !spec_glob(pattern.skip(at), seq![]),
+        at < pattern.len() && pattern[at] == 0x2a ==> spec_glob(pattern.skip(at), seq![])
+            == spec_glob(pattern.skip(at + 1), seq![]),
+{
+    if at < pattern.len() {
+        assert(pattern.skip(at)[0] == pattern[at]);
+        assert(pattern.skip(at).drop_first() =~= pattern.skip(at + 1));
+    }
+}
+
+/// Of an entry that begins with a `*` and matches, the `fixed` bytes after
+/// the `*`, of which none is one, take a byte each, and what comes after them
+/// matches what is left from the place `at` on.
+proof fn lemma_after_a_star(pattern: Seq<u8>, name: Seq<u8>, fixed: int) -> (at: int)
+    requires
+        0 <= fixed < pattern.len(),
+        pattern[0] == 0x2a,
+        forall|i: int| 1 <= i <= fixed ==> #[trigger] pattern[i] != 0x2a,
+        spec_glob(pattern, name),
+    ensures
+        fixed <= at <= name.len(),
+        spec_glob(pattern.skip(1 + fixed), name.skip(at)),
+    decreases name.len(),
+{
+    let rest = pattern.drop_first();
+    if spec_glob(rest, name) {
+        assert forall|i: int| 0 <= i < fixed implies #[trigger] rest[i] != 0x2a by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        lemma_after_fixed_bytes(rest, name, fixed);
+        assert(rest.skip(fixed) =~= pattern.skip(1 + fixed));
+        fixed
+    } else {
+        let at = lemma_after_a_star(pattern, name.drop_first(), fixed);
+        assert(name.drop_first().skip(at) =~= name.skip(at + 1));
+        at + 1
+    }
+}
+
+/// Of an entry that matches, the first `fixed` bytes, of which none is a `*`,
+/// take a byte each, and the rest matches what is left.
+proof fn lemma_after_fixed_bytes(pattern: Seq<u8>, name: Seq<u8>, fixed: int)
+    requires
+        0 <= fixed <= pattern.len(),
+        forall|i: int| 0 <= i < fixed ==> #[trigger] pattern[i] != 0x2a,
+        spec_glob(pattern, name),
+    ensures
+        fixed <= name.len(),
+        spec_glob(pattern.skip(fixed), name.skip(fixed)),
+    decreases fixed,
+{
+    if fixed == 0 {
+        assert(pattern.skip(0) =~= pattern);
+        assert(name.skip(0) =~= name);
+    } else {
+        let rest = pattern.drop_first();
+        let left = name.drop_first();
+        assert(pattern[0] != 0x2a);
+        assert forall|i: int| 0 <= i < fixed - 1 implies #[trigger] rest[i] != 0x2a by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        lemma_after_fixed_bytes(rest, left, fixed - 1);
+        assert(rest.skip(fixed - 1) =~= pattern.skip(fixed));
+        assert(left.skip(fixed - 1) =~= name.skip(fixed));
+    }
+}
+
+/// An entry that begins with a `*` and matches a name from the place `at` on
+/// matches the whole name.
+proof fn lemma_star_takes_more(pattern: Seq<u8>, name: Seq<u8>, at: int)
+    requires
+        pattern.len() > 0,
+        pattern[0] == 0x2a,
+        0 <= at <= name.len(),
+        spec_glob(pattern, name.skip(at)),
+    ensures
+        spec_glob(pattern, name),
+    decreases at,
+{
+    if at == 0 {
+        assert(name.skip(0) =~= name);
+    } else {
+        assert(name.drop_first().skip(at - 1) =~= name.skip(at));
+        lemma_star_takes_more(pattern, name.drop_first(), at - 1);
+    }
+}
+
+/// Why `glob_matches` goes back only to the last `*`. At a `*` at the place
+/// `at`, with `taken` bytes of the name taken, a match in which the `*` before
+/// `after` takes more than the `from` bytes it was tried with leaves one in
+/// which the `*` at `at` takes them.
+proof fn lemma_later_star_makes_up(
+    pattern: Seq<u8>,
+    name: Seq<u8>,
+    after: int,
+    from: int,
+    at: int,
+    taken: int,
+)
+    requires
+        1 <= after <= at < pattern.len(),
+        0 <= from < name.len(),
+        taken <= name.len(),
+        taken - from == at - after,
+        pattern[after - 1] == 0x2a,
+        pattern[at] == 0x2a,
+        forall|i: int| after <= i < at ==> #[trigger] pattern[i] != 0x2a,
+        spec_glob(pattern.skip(after - 1), name.skip(from + 1)),
+    ensures
+        spec_glob(pattern.skip(at), name.skip(taken)),
+{
+    let entry = pattern.skip(after - 1);
+    let left = name.skip(from + 1);
+    let fixed = at - after;
+    assert forall|i: int| 1 <= i <= fixed implies #[trigger] entry[i] != 0x2a by {
+        assert(entry[i] == pattern[after - 1 + i]);
+    }
+    let more = lemma_after_a_star(entry, left, fixed);
+    assert(entry.skip(1 + fixed) =~= pattern.skip(at));
+    assert(left.skip(more) =~= name.skip(taken).skip(more + 1 - fixed));
+    lemma_star_takes_more(pattern.skip(at), name.skip(taken), more + 1 - fixed);
+}
+
+/// The shares of a match: what each byte of the entry stands for.
+proof fn lemma_shares_of_a_match(pattern: Seq<u8>, name: Seq<u8>) -> (ends: Seq<int>)
+    requires
+        spec_glob(pattern, name),
+    ensures
+        spec_shares(pattern, name, ends),
+    decreases pattern.len() + name.len(),
+{
+    if pattern.len() == 0 {
+        seq![0int]
+    } else if pattern[0] == 0x2a && !spec_glob(pattern.drop_first(), name) {
+        let rest = lemma_shares_of_a_match(pattern, name.drop_first());
+        let ends = Seq::new(
+            rest.len(),
+            |i: int|
+                if i == 0 {
+                    0int
+                } else {
+                    rest[i] + 1
+                },
+        );
+        assert forall|i: int| 0 <= i < pattern.len() implies {
+            &&& 0 <= #[trigger] ends[i] <= ends[i + 1] <= name.len()
+            &&& pattern[i] != 0x2a ==> ends[i + 1] == ends[i] + 1
+            &&& pattern[i] != 0x2a && pattern[i] != 0x3f ==> spec_folded(pattern[i]) == spec_folded(
+                name[ends[i]],
+            )
+        } by {
+            let _ = rest[i];
+            let _ = rest[i + 1];
+        }
+        ends
+    } else {
+        let taken = if pattern[0] == 0x2a {
+            0int
+        } else {
+            1int
+        };
+        let rest = {
+            assert(name.skip(0) =~= name);
+            assert(name.len() > 0 ==> name.skip(1) =~= name.drop_first());
+            lemma_shares_of_a_match(pattern.drop_first(), name.skip(taken))
+        };
+        let ends = Seq::new(
+            rest.len() + 1,
+            |i: int|
+                if i == 0 {
+                    0int
+                } else {
+                    rest[i - 1] + taken
+                },
+        );
+        assert forall|i: int| 0 <= i < pattern.len() implies {
+            &&& 0 <= #[trigger] ends[i] <= ends[i + 1] <= name.len()
+            &&& pattern[i] != 0x2a ==> ends[i + 1] == ends[i] + 1
+            &&& pattern[i] != 0x2a && pattern[i] != 0x3f ==> spec_folded(pattern[i]) == spec_folded(
+                name[ends[i]],
+            )
+        } by {
+            if i > 0 {
+                let _ = rest[i - 1];
+                assert(pattern.drop_first()[i - 1] == pattern[i]);
+            }
+        }
+        ends
+    }
+}
+
+/// Shares rise from byte to byte.
+proof fn lemma_shares_rise(pattern: Seq<u8>, name: Seq<u8>, ends: Seq<int>, i: int, j: int)
+    requires
+        spec_shares(pattern, name, ends),
+        0 <= i <= j <= pattern.len(),
+    ensures
+        0 <= ends[i] <= ends[j] <= name.len(),
+    decreases j - i,
+{
+    if i < j {
+        lemma_shares_rise(pattern, name, ends, i, j - 1);
+        assert(ends[j - 1] <= ends[j - 1 + 1]);
+    } else if i < pattern.len() {
+        assert(ends[i] <= ends[i + 1]);
+    }
+}
+
+/// A name shared out among the bytes of an entry is matched by it.
+proof fn lemma_shares_make_a_match(pattern: Seq<u8>, name: Seq<u8>, ends: Seq<int>)
+    requires
+        spec_shares(pattern, name, ends),
+    ensures
+        spec_glob(pattern, name),
+    decreases pattern.len() + name.len(),
+{
+    if pattern.len() > 0 {
+        assert(ends[0] == 0 && ends[0int + 1] >= 0);
+        if pattern[0] == 0x2a && ends[1] > 0 {
+            let fewer = lemma_shares_without_a_byte(pattern, name, ends);
+            lemma_shares_make_a_match(pattern, name.drop_first(), fewer);
+        } else {
+            let later = lemma_shares_of_the_rest(pattern, name, ends);
+            lemma_shares_make_a_match(pattern.drop_first(), name.skip(ends[1]), later);
+            assert(name.skip(0) =~= name);
+            assert(name.len() > 0 ==> name.skip(1) =~= name.drop_first());
+        }
+    }
+}
+
+/// The shares of a name without its first byte, which a `*` in front took.
+proof fn lemma_shares_without_a_byte(pattern: Seq<u8>, name: Seq<u8>, ends: Seq<int>) -> (fewer:
+    Seq<int>)
+    requires
+        spec_shares(pattern, name, ends),
+        pattern.len() > 0,
+        pattern[0] == 0x2a,
+        ends[1] > 0,
+    ensures
+        name.len() > 0,
+        spec_shares(pattern, name.drop_first(), fewer),
+{
+    let left = name.drop_first();
+    let fewer = Seq::new(
+        ends.len(),
+        |i: int|
+            if i == 0 {
+                0int
+            } else {
+                ends[i] - 1
+            },
+    );
+    lemma_shares_rise(pattern, name, ends, 1, pattern.len() as int);
+    assert forall|i: int| 0 <= i < pattern.len() implies {
+        &&& 0 <= #[trigger] fewer[i] <= fewer[i + 1] <= left.len()
+        &&& pattern[i] != 0x2a ==> fewer[i + 1] == fewer[i] + 1
+        &&& pattern[i] != 0x2a && pattern[i] != 0x3f ==> spec_folded(pattern[i]) == spec_folded(
+            left[fewer[i]],
+        )
+    } by {
+        assert(ends[i] <= ends[i + 1]);
+        lemma_shares_rise(pattern, name, ends, 1, i + 1);
+        if i > 0 {
+            lemma_shares_rise(pattern, name, ends, 1, i);
+        }
+    }
+    fewer
+}
+
+/// The shares of what the first byte of an entry leaves.
+proof fn lemma_shares_of_the_rest(pattern: Seq<u8>, name: Seq<u8>, ends: Seq<int>) -> (later: Seq<
+    int,
+>)
+    requires
+        spec_shares(pattern, name, ends),
+        pattern.len() > 0,
+    ensures
+        0 <= ends[1] <= name.len(),
+        spec_shares(pattern.drop_first(), name.skip(ends[1]), later),
+{
+    let taken = ends[1];
+    let rest = pattern.drop_first();
+    let left = name.skip(taken);
+    let later = Seq::new((ends.len() - 1) as nat, |i: int| ends[i + 1] - taken);
+    lemma_shares_rise(pattern, name, ends, 1, pattern.len() as int);
+    assert forall|i: int| 0 <= i < rest.len() implies {
+        &&& 0 <= #[trigger] later[i] <= later[i + 1] <= left.len()
+        &&& rest[i] != 0x2a ==> later[i + 1] == later[i] + 1
+        &&& rest[i] != 0x2a && rest[i] != 0x3f ==> spec_folded(rest[i]) == spec_folded(
+            left[later[i]],
+        )
+    } by {
+        assert(ends[i + 1] <= ends[i + 1 + 1]);
+        lemma_shares_rise(pattern, name, ends, 1, i + 1);
+    }
+    later
+}
+
+/// Every name matches itself taken as an entry.
+proof fn lemma_matches_itself(name: Seq<u8>)
+    ensures
+        spec_glob(name, name),
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        lemma_matches_itself(name.drop_first());
+        assert(spec_glob(name.drop_first(), name.drop_first()));
+        if name[0] == 0x2a {
+            assert(spec_glob(name, name.drop_first()));
+        }
+    }
+}
+
+/// `*` matches every name.
+proof fn lemma_star_matches_all(name: Seq<u8>)
+    ensures
+        spec_glob(seq![0x2au8], name),
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        lemma_star_matches_all(name.drop_first());
+    } else {
+        assert(spec_glob(seq![0x2au8].drop_first(), name));
+    }
+}
+
+/// The order of a list's entries does not matter to whether one matches.
+proof fn lemma_reversed_matches_the_same(entries: Seq<Seq<u8>>, name: Seq<u8>)
+    ensures
+        spec_any_matches(entries.reverse(), name) == spec_any_matches(entries, name),
+{
+    let turned = entries.reverse();
+    if spec_any_matches(entries, name) {
+        let i = choose|i: int| 0 <= i < entries.len() && spec_glob(#[trigger] entries[i], name);
+        assert(turned[entries.len() - 1 - i] == entries[i]);
+    }
+    if spec_any_matches(turned, name) {
+        let i = choose|i: int| 0 <= i < turned.len() && spec_glob(#[trigger] turned[i], name);
+        assert(entries[entries.len() - 1 - i] == turned[i]);
+    }
+}
+
+/// Whether an entry matches a name in a list with one entry more, and in an
+/// empty one.
+proof fn lemma_matches_one_more()
+    ensures
+        forall|name: Seq<u8>| !#[trigger] spec_any_matches(seq![], name),
+        forall|entries: Seq<Seq<u8>>, entry: Seq<u8>, name: Seq<u8>| #[trigger]
+            spec_any_matches(entries.push(entry), name) <==> spec_any_matches(entries, name)
+                || spec_glob(entry, name),
+{
+    assert forall|entries: Seq<Seq<u8>>, entry: Seq<u8>, name: Seq<u8>| #[trigger]
+        spec_any_matches(entries.push(entry), name) <==> spec_any_matches(entries, name)
+            || spec_glob(entry, name) by {
+        let more = entries.push(entry);
+        assert(more[entries.len() as int] == entry);
+        if spec_any_matches(entries, name) {
+            let i = choose|i: int| 0 <= i < entries.len() && spec_glob(#[trigger] entries[i], name);
+            assert(more[i] == entries[i]);
+        }
+        if spec_any_matches(more, name) {
+            let i = choose|i: int| 0 <= i < more.len() && spec_glob(#[trigger] more[i], name);
+            if i < entries.len() {
+                assert(more[i] == entries[i]);
+            }
+        }
+    }
+}
+
+/// An entry of which each byte is a wildcard or stands for the byte at its
+/// place in a name, but for `*` after the name's end, matches the name.
+proof fn lemma_matches_place_by_place(pattern: Seq<u8>, name: Seq<u8>)
+    requires
+        name.len() <= pattern.len(),
+        forall|i: int|
+            0 <= i < name.len() ==> spec_is_wild(#[trigger] pattern[i]) || pattern[i] == name[i],
+        forall|i: int| name.len() <= i < pattern.len() ==> #[trigger] pattern[i] == 0x2a,
+    ensures
+        spec_glob(pattern, name),
+    decreases pattern.len(),
+{
+    if pattern.len() > 0 {
+        let rest = pattern.drop_first();
+        let left = if name.len() > 0 {
+            name.drop_first()
+        } else {
+            name
+        };
+        assert forall|i: int| 0 <= i < left.len() implies spec_is_wild(#[trigger] rest[i])
+            || rest[i] == left[i] by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        assert forall|i: int| left.len() <= i < rest.len() implies #[trigger] rest[i] == 0x2a by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        lemma_matches_place_by_place(rest, left);
+        if name.len() > 0 && pattern[0] == 0x2a {
+            // The `*` takes the byte, and then nothing.
+            assert(spec_glob(pattern, left));
+        }
+    }
+}
+
+/// `*` before an entry that matches change nothing.
+proof fn lemma_stars_before_a_match(pattern: Seq<u8>, name: Seq<u8>, stars: int)
+    requires
+        0 <= stars <= pattern.len(),
+        forall|i: int| 0 <= i < stars ==> #[trigger] pattern[i] == 0x2a,
+        spec_glob(pattern.skip(stars), name),
+    ensures
+        spec_glob(pattern, name),
+    decreases stars,
+{
+    if stars == 0 {
+        assert(pattern.skip(0) =~= pattern);
+    } else {
+        let rest = pattern.drop_first();
+        assert forall|i: int| 0 <= i < stars - 1 implies #[trigger] rest[i] == 0x2a by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        assert(rest.skip(stars - 1) =~= pattern.skip(stars));
+        lemma_stars_before_a_match(rest, name, stars - 1);
+    }
+}
+
+/// MO-18. The name of a server that an entry in the form of a DNS name
+/// matches: the entry with an `a` for each wildcard.
+proof fn lemma_a_name_form_matches(entry: Seq<u8>) -> (name: Seq<u8>)
+    requires
+        spec_name_form(entry),
+    ensures
+        spec_could_be_host(name),
+        spec_glob(entry, name),
+{
+    let name = Seq::new(
+        entry.len(),
+        |i: int|
+            if spec_is_wild(entry[i]) {
+                0x61u8
+            } else {
+                entry[i]
+            },
+    );
+    assert forall|i: int| 0 <= i < name.len() implies spec_is_dns_byte(#[trigger] name[i]) by {
+        let _ = entry[i];
+    }
+    lemma_matches_place_by_place(entry, name);
+    name
+}
+
+/// MO-18. The name of a server that an entry in the form of an address in
+/// brackets matches: from its `[`, or the first byte where it has none, to
+/// its `]`, or the last byte, with a `1` for each wildcard between.
+proof fn lemma_a_bracket_form_matches(entry: Seq<u8>) -> (name: Seq<u8>)
+    requires
+        spec_bracket_form(entry),
+        !spec_name_form(entry),
+    ensures
+        spec_could_be_host(name),
+        spec_glob(entry, name),
+{
+    let open = if entry.contains(0x5b) {
+        entry.index_of(0x5b)
+    } else {
+        0
+    };
+    let close = if entry.contains(0x5d) {
+        entry.index_of(0x5d)
+    } else {
+        entry.len() - 1
+    };
+    if entry.contains(0x5b) {
+        assert(entry[open] == 0x5b);
+    }
+    if entry.contains(0x5d) {
+        assert(entry[close] == 0x5d);
+    }
+    if entry.contains(0x5d) && !entry.contains(0x5b) {
+        assert(close != 0);
+    }
+    if entry.contains(0x5b) && !entry.contains(0x5d) {
+        assert(open != entry.len() - 1);
+    }
+    if entry.contains(0x5b) && entry.contains(0x5d) {
+        if close < open {
+            assert(entry[close] == 0x2a);
+        }
+    }
+    if entry.len() == 1 {
+        assert(spec_is_wild(entry[0]));
+        assert(spec_name_form(entry));
+    }
+    assert(open < close);
+    let name = Seq::new(
+        (close - open + 1) as nat,
+        |i: int|
+            if i == 0 {
+                0x5bu8
+            } else if i == close - open {
+                0x5du8
+            } else if spec_is_wild(entry[open + i]) {
+                0x31u8
+            } else {
+                entry[open + i]
+            },
+    );
+    assert forall|i: int| 0 < i < name.len() - 1 implies spec_is_ipv6_byte(#[trigger] name[i]) by {
+        let at = open + i;
+        let byte = entry[at];
+        assert(0 <= at < entry.len());
+        if byte == 0x5b {
+            assert(entry.contains(byte));
+            assert(entry[open] == 0x2a);
+        }
+        if byte == 0x5d {
+            assert(entry.contains(byte));
+            assert(entry[close] == 0x2a);
+        }
+    }
+    assert(spec_could_be_host(name));
+    let rest = entry.skip(open);
+    assert forall|i: int| 0 <= i < name.len() implies spec_is_wild(#[trigger] rest[i]) || rest[i]
+        == name[i] by {
+        assert(rest[i] == entry[open + i]);
+    }
+    assert forall|i: int| name.len() <= i < rest.len() implies #[trigger] rest[i] == 0x2a by {
+        assert(rest[i] == entry[open + i]);
+        assert(entry[close] == 0x5d);
+    }
+    lemma_matches_place_by_place(rest, name);
+    assert forall|i: int| 0 <= i < open implies #[trigger] entry[i] == 0x2a by {
+        assert(entry[open] == 0x5b);
+    }
+    lemma_stars_before_a_match(entry, name, open);
+    name
+}
+
+/// MO-18. An entry that matches what could be a server's name has one of the
+/// two forms.
+proof fn lemma_a_match_of_a_host_has_a_form(entry: Seq<u8>, name: Seq<u8>)
+    requires
+        spec_could_be_host(name),
+        spec_glob(entry, name),
+    ensures
+        entry.len() > 0,
+        spec_name_form(entry) || spec_bracket_form(entry),
+{
+    let ends = lemma_shares_of_a_match(entry, name);
+    assert(entry.len() > 0);
+    if forall|i: int| 0 <= i < name.len() ==> spec_is_dns_byte(#[trigger] name[i]) {
+        assert forall|i: int| 0 <= i < entry.len() implies spec_is_dns_byte(#[trigger] entry[i])
+            || spec_is_wild(entry[i]) by {
+            assert(ends[i] <= ends[i + 1]);
+            if !spec_is_wild(entry[i]) {
+                assert(spec_is_dns_byte(name[ends[i]]));
+            }
+        }
+        assert(spec_name_form(entry));
+    } else {
+        let last = name.len() - 1;
+        assert forall|i: int| 0 <= i < entry.len() implies {
+            ||| #[trigger] entry[i] == 0x5b && forall|j: int| 0 <= j < i ==> entry[j] == 0x2a
+            ||| entry[i] == 0x5d && forall|j: int| i < j < entry.len() ==> entry[j] == 0x2a
+            ||| spec_is_ipv6_byte(entry[i])
+            ||| spec_is_wild(entry[i])
+        } by {
+            assert(ends[i] <= ends[i + 1]);
+            if !spec_is_wild(entry[i]) {
+                if ends[i] == 0 {
+                    assert forall|j: int| 0 <= j < i implies entry[j] == 0x2a by {
+                        assert(ends[j] <= ends[j + 1]);
+                        lemma_shares_rise(entry, name, ends, j + 1, i);
+                    }
+                } else if ends[i] == last {
+                    assert forall|j: int| i < j < entry.len() implies entry[j] == 0x2a by {
+                        assert(ends[j] <= ends[j + 1]);
+                        lemma_shares_rise(entry, name, ends, i + 1, j);
+                    }
+                } else {
+                    assert(spec_is_ipv6_byte(name[ends[i]]));
+                }
+            }
+        }
+        assert(ends[0] <= ends[0int + 1]);
+        assert(ends[entry.len() - 1] <= ends[entry.len() - 1 + 1]);
+        assert(spec_bracket_form(entry));
+    }
+}
+
+/// Two entries being the same but for case is symmetric and transitive.
+proof fn lemma_same_entry(one: Seq<u8>, other: Seq<u8>, third: Seq<u8>)
+    ensures
+        spec_same_entry(one, other) == spec_same_entry(other, one),
+        spec_same_entry(one, one),
+        spec_same_entry(one, other) && spec_same_entry(other, third) ==> spec_same_entry(
+            one,
+            third,
+        ),
+{
+    if spec_same_entry(one, other) {
+        assert forall|i: int| 0 <= i < other.len() implies spec_folded(#[trigger] other[i])
+            == spec_folded(one[i]) by {
+            let _ = one[i];
+        }
+    }
+    if spec_same_entry(other, one) {
+        assert forall|i: int| 0 <= i < one.len() implies spec_folded(#[trigger] one[i])
+            == spec_folded(other[i]) by {
+            let _ = other[i];
+        }
+    }
+    if spec_same_entry(one, other) && spec_same_entry(other, third) {
+        assert forall|i: int| 0 <= i < one.len() implies spec_folded(#[trigger] one[i])
+            == spec_folded(third[i]) by {
+            let _ = other[i];
+        }
+    }
+}
+
+/// A list holds an entry in one case exactly when it does in another.
+proof fn lemma_holds_in_any_case(entries: Seq<Seq<u8>>, one: Seq<u8>, other: Seq<u8>)
+    requires
+        spec_same_entry(one, other),
+    ensures
+        spec_holds(entries, one) == spec_holds(entries, other),
+{
+    lemma_same_entry(one, other, one);
+    if spec_holds(entries, one) {
+        let i = choose|i: int|
+            0 <= i < entries.len() && spec_same_entry(#[trigger] entries[i], one);
+        lemma_same_entry(entries[i], one, other);
+        assert(spec_same_entry(entries[i], other));
+    }
+    if spec_holds(entries, other) {
+        let i = choose|i: int|
+            0 <= i < entries.len() && spec_same_entry(#[trigger] entries[i], other);
+        lemma_same_entry(entries[i], other, one);
+        assert(spec_same_entry(entries[i], one));
+    }
+}
+
+/// What a list with one entry more holds.
+proof fn lemma_holds_one_more(entries: Seq<Seq<u8>>, more: Seq<u8>, entry: Seq<u8>)
+    ensures
+        spec_holds(entries.push(more), entry) <==> spec_holds(entries, entry) || spec_same_entry(
+            more,
+            entry,
+        ),
+{
+    let all = entries.push(more);
+    assert(all[entries.len() as int] == more);
+    if spec_holds(entries, entry) {
+        let i = choose|i: int|
+            0 <= i < entries.len() && spec_same_entry(#[trigger] entries[i], entry);
+        assert(all[i] == entries[i]);
+    }
+    if spec_holds(all, entry) {
+        let i = choose|i: int| 0 <= i < all.len() && spec_same_entry(#[trigger] all[i], entry);
+        if i < entries.len() {
+            assert(all[i] == entries[i]);
+        }
+    }
+}
+
+/// What the short lists of `lemma_mo19_edits_in_values` hold.
+proof fn lemma_holds_one_byte()
+    ensures
+        forall|entry: Seq<u8>| !#[trigger] spec_holds(seq![], entry),
+        forall|entries: Seq<Seq<u8>>, more: Seq<u8>, entry: Seq<u8>| #[trigger]
+            spec_holds(entries.push(more), entry) <==> spec_holds(entries, entry)
+                || spec_same_entry(more, entry),
+        forall|a: u8, b: u8| #[trigger]
+            spec_same_entry(seq![a], seq![b]) <==> spec_folded(a) == spec_folded(b),
+{
+    assert forall|entries: Seq<Seq<u8>>, more: Seq<u8>, entry: Seq<u8>| #[trigger]
+        spec_holds(entries.push(more), entry) <==> spec_holds(entries, entry) || spec_same_entry(
+            more,
+            entry,
+        ) by {
+        lemma_holds_one_more(entries, more, entry);
+    }
+    assert forall|a: u8, b: u8| #[trigger]
+        spec_same_entry(seq![a], seq![b]) <==> spec_folded(a) == spec_folded(b) by {
+        assert(seq![a][0] == a && seq![b][0] == b);
+    }
+}
+
+/// Nothing stays of an empty list.
+proof fn lemma_without_nothing(remove: Seq<Seq<u8>>)
+    ensures
+        spec_without(seq![], remove) == Seq::<Seq<u8>>::empty(),
+{
+    reveal(Seq::filter);
+}
+
+/// What stays of a list with one entry more.
+proof fn lemma_without_push(entries: Seq<Seq<u8>>, entry: Seq<u8>, remove: Seq<Seq<u8>>)
+    ensures
+        spec_without(entries.push(entry), remove) == if spec_holds(remove, entry) {
+            spec_without(entries, remove)
+        } else {
+            spec_without(entries, remove).push(entry)
+        },
+{
+    reveal(Seq::filter);
+    assert(entries.push(entry).drop_last() =~= entries);
+}
+
+/// The places of what stays of a list.
+proof fn lemma_places_of_what_stays(entries: Seq<Seq<u8>>, remove: Seq<Seq<u8>>) -> (places: Seq<
+    int,
+>)
+    ensures
+        spec_stays(entries, remove, spec_without(entries, remove), places),
+    decreases entries.len(),
+{
+    if entries.len() == 0 {
+        assert(entries =~= seq![]);
+        lemma_without_nothing(remove);
+        seq![]
+    } else {
+        let rest = entries.drop_last();
+        let entry = entries.last();
+        let before = lemma_places_of_what_stays(rest, remove);
+        assert(entries =~= rest.push(entry));
+        lemma_without_push(rest, entry, remove);
+        let kept = spec_without(entries, remove);
+        let places = if spec_holds(remove, entry) {
+            before
+        } else {
+            before.push(rest.len() as int)
+        };
+        assert forall|k: int| 0 <= k < places.len() implies 0 <= #[trigger] places[k]
+            < entries.len() && kept[k] == entries[places[k]] by {
+            if k < before.len() {
+                assert(places[k] == before[k]);
+            }
+        }
+        assert forall|k: int, l: int| 0 <= k < l < places.len() implies #[trigger] places[k]
+            < #[trigger] places[l] by {
+            assert(places[k] == before[k]);
+            if l < before.len() {
+                assert(places[l] == before[l]);
+            }
+        }
+        assert forall|at: int| 0 <= at < entries.len() implies (#[trigger] places.contains(at)
+            <==> !spec_holds(remove, entries[at])) by {
+            if at < rest.len() {
+                assert(rest[at] == entries[at]);
+                assert(before.contains(at) <==> !spec_holds(remove, rest[at]));
+                if before.contains(at) {
+                    let k = before.index_of(at);
+                    assert(places[k] == at);
+                }
+                if places.contains(at) {
+                    let k = places.index_of(at);
+                    assert(before[k] == at);
+                }
+            } else {
+                if places.contains(at) {
+                    let k = places.index_of(at);
+                    if k < before.len() {
+                        assert(before[k] < rest.len());
+                    }
+                }
+                if !spec_holds(remove, entry) {
+                    assert(places[before.len() as int] == at);
+                }
+            }
+        }
+        places
+    }
+}
+
+/// What additions make of a list: it stays in front, and each entry after it
+/// is an addition that nothing before it is the same as.
+proof fn lemma_what_is_added(kept: Seq<Seq<u8>>, add: Seq<Seq<u8>>)
+    ensures
+        kept.len() <= spec_with(kept, add).len() <= kept.len() + add.len(),
+        spec_with(kept, add).take(kept.len() as int) == kept,
+        forall|i: int|
+            kept.len() <= i < spec_with(kept, add).len() ==> add.contains(
+                #[trigger] spec_with(kept, add)[i],
+            ) && !spec_holds(spec_with(kept, add).take(i), spec_with(kept, add)[i]),
+    decreases add.len(),
+{
+    let new = spec_with(kept, add);
+    if add.len() == 0 {
+        assert(kept.take(kept.len() as int) =~= kept);
+    } else {
+        let fewer = add.drop_last();
+        lemma_what_is_added(kept, fewer);
+        let before = spec_with(kept, fewer);
+        assert(new.take(kept.len() as int) =~= before.take(kept.len() as int));
+        assert forall|i: int| kept.len() <= i < new.len() implies add.contains(#[trigger] new[i])
+            && !spec_holds(new.take(i), new[i]) by {
+            assert(new.take(i) =~= before.take(i));
+            if i < before.len() {
+                assert(new[i] == before[i]);
+                let j = fewer.index_of(before[i]);
+                assert(add[j] == new[i]);
+            } else {
+                assert(before.take(i) =~= before);
+                assert(add[add.len() - 1] == new[i]);
+            }
+        }
+    }
+}
+
+/// An edit of nothing leaves one half of a list as it is.
+proof fn lemma_nothing_edited(entries: Seq<Seq<u8>>)
+    ensures
+        spec_with(spec_without(entries, seq![]), seq![]) == entries,
+    decreases entries.len(),
+{
+    if entries.len() == 0 {
+        assert(entries =~= seq![]);
+        lemma_without_nothing(seq![]);
+    } else {
+        lemma_nothing_edited(entries.drop_last());
+        lemma_without_push(entries.drop_last(), entries.last(), seq![]);
+        assert(entries.drop_last().push(entries.last()) =~= entries);
+    }
+}
+
+/// What stays of a list holds an entry exactly when the list does and the
+/// removals do not.
+proof fn lemma_what_stays_holds(entries: Seq<Seq<u8>>, remove: Seq<Seq<u8>>, entry: Seq<u8>)
+    ensures
+        spec_holds(spec_without(entries, remove), entry) <==> spec_holds(entries, entry)
+            && !spec_holds(remove, entry),
+    decreases entries.len(),
+{
+    if entries.len() == 0 {
+        assert(entries =~= seq![]);
+        lemma_without_nothing(remove);
+    } else {
+        let rest = entries.drop_last();
+        let last = entries.last();
+        assert(entries =~= rest.push(last));
+        lemma_what_stays_holds(rest, remove, entry);
+        lemma_without_push(rest, last, remove);
+        lemma_holds_one_more(rest, last, entry);
+        lemma_holds_one_more(spec_without(rest, remove), last, entry);
+        if spec_same_entry(last, entry) {
+            lemma_holds_in_any_case(remove, last, entry);
+        }
+    }
+}
+
+/// What one half of a list holds after an edit.
+proof fn lemma_edited_half_holds(
+    entries: Seq<Seq<u8>>,
+    remove: Seq<Seq<u8>>,
+    add: Seq<Seq<u8>>,
+    entry: Seq<u8>,
+)
+    ensures
+        spec_holds(spec_with(spec_without(entries, remove), add), entry) <==> spec_holds(add, entry)
+            || spec_holds(entries, entry) && !spec_holds(remove, entry),
+    decreases add.len(),
+{
+    if add.len() == 0 {
+        lemma_what_stays_holds(entries, remove, entry);
+    } else {
+        let fewer = add.drop_last();
+        let last = add.last();
+        let before = spec_with(spec_without(entries, remove), fewer);
+        lemma_edited_half_holds(entries, remove, fewer, entry);
+        assert(add =~= fewer.push(last));
+        lemma_holds_one_more(fewer, last, entry);
+        lemma_holds_one_more(before, last, entry);
+        if spec_same_entry(last, entry) {
+            lemma_holds_in_any_case(before, last, entry);
+        }
+    }
+}
+
+/// Every entry of one half of a list after an edit was there or was added.
+proof fn lemma_where_entries_come_from(
+    entries: Seq<Seq<u8>>,
+    remove: Seq<Seq<u8>>,
+    add: Seq<Seq<u8>>,
+)
+    ensures
+        forall|i: int|
+            0 <= i < spec_with(spec_without(entries, remove), add).len() ==> entries.contains(
+                #[trigger] spec_with(spec_without(entries, remove), add)[i],
+            ) || add.contains(spec_with(spec_without(entries, remove), add)[i]),
+{
+    let kept = spec_without(entries, remove);
+    let new = spec_with(kept, add);
+    lemma_what_is_added(kept, add);
+    let places = lemma_places_of_what_stays(entries, remove);
+    assert forall|i: int| 0 <= i < new.len() implies entries.contains(#[trigger] new[i])
+        || add.contains(new[i]) by {
+        if i < kept.len() {
+            assert(new[i] == new.take(kept.len() as int)[i]);
+            assert(kept[i] == entries[places[i]]);
+        }
+    }
+}
+
+/// The places of the servers newly shut out are those servers' and no
+/// others, rising.
+proof fn lemma_all_newly_out(acl: Option<AclModel>, new: AclModel, servers: Seq<HostModel>)
+    ensures
+        forall|i: int| #[trigger]
+            spec_all_newly_out(acl, new, servers).contains(i) <==> 0 <= i < servers.len()
+                && spec_newly_out(acl, new, servers[i]),
+        forall|a: int, b: int|
+            0 <= a < b < spec_all_newly_out(acl, new, servers).len()
+                ==> #[trigger] spec_all_newly_out(acl, new, servers)[a]
+                < #[trigger] spec_all_newly_out(acl, new, servers)[b],
+        forall|a: int|
+            0 <= a < spec_all_newly_out(acl, new, servers).len() ==> 0
+                <= #[trigger] spec_all_newly_out(acl, new, servers)[a] < servers.len(),
+    decreases servers.len(),
+{
+    let out = spec_all_newly_out(acl, new, servers);
+    if servers.len() > 0 {
+        let fewer = servers.drop_last();
+        lemma_all_newly_out(acl, new, fewer);
+        let before = spec_all_newly_out(acl, new, fewer);
+        assert forall|i: int| #[trigger]
+            out.contains(i) <==> 0 <= i < servers.len() && spec_newly_out(acl, new, servers[i]) by {
+            if out.contains(i) {
+                let k = out.index_of(i);
+                if k < before.len() {
+                    assert(before[k] == i);
+                    assert(before.contains(i));
+                    assert(fewer[i] == servers[i]);
+                }
+            }
+            if 0 <= i < servers.len() && spec_newly_out(acl, new, servers[i]) {
+                if i < fewer.len() {
+                    assert(fewer[i] == servers[i]);
+                    assert(before.contains(i));
+                    let k = before.index_of(i);
+                    assert(out[k] == i);
+                } else {
+                    assert(out[out.len() - 1] == i);
+                }
+            }
+        }
+    }
+}
+
+/// The first fault is one, and no entry before it has any.
+proof fn lemma_first_fault(entries: Seq<Seq<u8>>)
+    ensures
+        spec_first_fault(entries) is None <==> forall|i: int|
+            0 <= i < entries.len() ==> spec_entry_fault(#[trigger] entries[i]) is None,
+        spec_first_fault(entries) matches Some((at, fault)) ==> 0 <= at < entries.len()
+            && spec_entry_fault(entries[at]) == Some(fault) && forall|i: int|
+            0 <= i < at ==> spec_entry_fault(#[trigger] entries[i]) is None,
+    decreases entries.len(),
+{
+    if entries.len() > 0 {
+        let fewer = entries.drop_last();
+        lemma_first_fault(fewer);
+        assert(entries.last() == entries[entries.len() - 1]);
+        assert forall|i: int| 0 <= i < fewer.len() implies #[trigger] entries[i] == fewer[i] by {}
+        if let Some((at, _)) = spec_first_fault(fewer) {
+            assert(fewer[at] == entries[at]);
+        }
+        assert forall|i: int| 0 <= i < fewer.len() implies #[trigger] fewer[i] == entries[i] by {}
+    }
+}
+
+/// An entry without a wildcard matches its own name in any case and no other.
+proof fn lemma_plain_entry(pattern: Seq<u8>, name: Seq<u8>)
+    requires
+        forall|i: int|
+            0 <= i < pattern.len() ==> #[trigger] pattern[i] != 0x2a && pattern[i] != 0x3f,
+    ensures
+        spec_glob(pattern, name) <==> {
+            &&& pattern.len() == name.len()
+            &&& forall|i: int|
+                0 <= i < pattern.len() ==> spec_folded(#[trigger] pattern[i]) == spec_folded(
+                    name[i],
+                )
+        },
+    decreases pattern.len(),
+{
+    if pattern.len() > 0 && name.len() > 0 {
+        let rest = pattern.drop_first();
+        let left = name.drop_first();
+        assert forall|i: int| 0 <= i < rest.len() implies #[trigger] rest[i] != 0x2a && rest[i]
+            != 0x3f by {
+            assert(rest[i] == pattern[i + 1]);
+        }
+        lemma_plain_entry(rest, left);
+        if spec_glob(pattern, name) {
+            assert forall|i: int| 0 <= i < pattern.len() implies spec_folded(#[trigger] pattern[i])
+                == spec_folded(name[i]) by {
+                if i > 0 {
+                    assert(spec_folded(rest[i - 1]) == spec_folded(left[i - 1]));
+                }
+            }
+        }
+        if pattern.len() == name.len() && forall|i: int|
+            0 <= i < pattern.len() ==> spec_folded(#[trigger] pattern[i]) == spec_folded(name[i]) {
+            assert forall|i: int| 0 <= i < rest.len() implies spec_folded(#[trigger] rest[i])
+                == spec_folded(left[i]) by {
+                assert(rest[i] == pattern[i + 1]);
+            }
+            assert(spec_folded(pattern[0]) == spec_folded(name[0]));
+        }
+    } else if pattern.len() > 0 {
+        assert(pattern[0] != 0x2a);
+    }
+}
+
+/// What stays of the list `a`, `B`, `a`, `c` of `lemma_mo19_edits_in_values`.
+proof fn lemma_removals_in_values()
+    ensures
+        ({
+            let a = seq![b'a'];
+            let big_b = seq![b'B'];
+            let c = seq![b'c'];
+            let entries = seq![a, big_b, a, c];
+            &&& spec_without(entries, seq![]) == entries
+            &&& spec_without(entries, seq![seq![b'b']]) == seq![a, a, c]
+            &&& spec_without(entries, seq![seq![b'A']]) == seq![big_b, c]
+            &&& spec_without(entries, seq![big_b]) == seq![a, a, c]
+            &&& spec_without(entries, seq![seq![b'd']]) == entries
+        }),
+{
+    let a = seq![b'a'];
+    let big_b = seq![b'B'];
+    let c = seq![b'c'];
+    lemma_holds_one_byte();
+    lemma_what_stays_of_four(a, big_b, a, c, seq![]);
+    lemma_what_stays_of_four(a, big_b, a, c, seq![seq![b'b']]);
+    lemma_what_stays_of_four(a, big_b, a, c, seq![seq![b'A']]);
+    lemma_what_stays_of_four(a, big_b, a, c, seq![big_b]);
+    lemma_what_stays_of_four(a, big_b, a, c, seq![seq![b'd']]);
+}
+
+/// What stays of a list of four, one entry after another.
+proof fn lemma_what_stays_of_four(
+    one: Seq<u8>,
+    two: Seq<u8>,
+    three: Seq<u8>,
+    four: Seq<u8>,
+    remove: Seq<Seq<u8>>,
+)
+    ensures
+        spec_without(seq![one, two, three, four], remove) == ({
+            let first = if spec_holds(remove, one) {
+                seq![]
+            } else {
+                seq![one]
+            };
+            let second = if spec_holds(remove, two) {
+                first
+            } else {
+                first.push(two)
+            };
+            let third = if spec_holds(remove, three) {
+                second
+            } else {
+                second.push(three)
+            };
+            if spec_holds(remove, four) {
+                third
+            } else {
+                third.push(four)
+            }
+        }),
+{
+    assert(seq![one, two] =~= seq![one].push(two));
+    assert(seq![one, two, three] =~= seq![one, two].push(three));
+    assert(seq![one, two, three, four] =~= seq![one, two, three].push(four));
+    lemma_without_nothing(remove);
+    lemma_without_push(seq![], one, remove);
+    lemma_without_push(seq![one], two, remove);
+    lemma_without_push(seq![one, two], three, remove);
+    lemma_without_push(seq![one, two, three], four, remove);
+}
+
+/// A list with one addition more.
+proof fn lemma_with_one_more(entries: Seq<Seq<u8>>, add: Seq<Seq<u8>>, entry: Seq<u8>)
+    ensures
+        spec_with(entries, seq![]) == entries,
+        spec_with(entries, add.push(entry)) == ({
+            let before = spec_with(entries, add);
+            if spec_holds(before, entry) {
+                before
+            } else {
+                before.push(entry)
+            }
+        }),
+{
+    assert(add.push(entry).drop_last() =~= add);
 }
 
 } // verus!

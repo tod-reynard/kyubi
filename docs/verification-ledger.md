@@ -47420,6 +47420,123 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   was not seen by the solver in the trial body of `edit_step`; a `match`
   over the pair was. `spec_glob` over literals is proved by `compute`.
 
+### 2026-12-22, Moderation, verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), MO-1 to MO-23, all
+  attempted and proved against the third frozen spec, the commit "Freeze
+  the spec of moderation after its second audit (MO-1 to MO-23)"
+  (`368b50ce`). Not proved: none. MO-21 has no clause of its own: no
+  public function has a precondition, and Verus checks the rest. The
+  number of steps `glob_matches` takes is no property and is measured
+  below. The entry above is the specification's.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, as in the entry above. The
+  proof, `claude-opus-5-6` as the verus-prover, a subagent of the
+  session that wrote D470 to D473 (Claude Code harness, at a
+  reasoning-effort setting of 8). No escalation to the specifier and no
+  switch of model.
+
+- **Size**: `moderation.rs` grows from 2,201 to 2,951 lines and
+  `moderation/server_acl.rs` from 1,380 to 3,619; the diff removes only
+  the stubs' lines and one `use` line, which is widened. Counted by a
+  script (not committed) over the formatted files, as non-blank,
+  non-comment lines: 1,086 exec (type definitions included), 848
+  specification, and 3,362 proof (proof functions, contracts,
+  invariants, proof blocks and hints). Ratio of the last two to exec
+  about 3.9 to 1. New: 45 private exec functions, three private
+  specification functions, and 44 private lemmas, two of them in
+  `moderation.rs`.
+
+- **Effort**: one session of about 20 minutes, in a disposable cloud
+  container, where Verus ran locally. It started from the specifier's
+  uncommitted trial bodies and proofs, which met the contracts of the
+  four steps, and split the bodies into helpers that each carry one
+  specification function in their contract. The bodies were committed
+  first, as a step, with one public lemma and one helper lemma open.
+  Failed runs, all focused, on a copy of the two modules with stand-in
+  enums:
+  - four runs stopped at names and types: a binding made by `matches` in
+    the condition of an `if`, an index `0 + 1` that is a `nat`, and
+    recursion in a public lemma whose frozen signature has no
+    `decreases` (a private lemma recurses instead);
+  - `levels_answered` and `acl_answered`: a missing invariant. The
+    unwrapped agreement had the name of the parameter, so no invariant
+    could say that the one came from the other;
+  - `lemma_shares_of_a_match`: `skip(1)` and `drop_first()` not
+    recognised as equal;
+  - `glob_matches`: the resource limit, in two of four runs, with the
+    proof written into the loop. With the state of the loop in an opaque
+    specification function and one lemma for each branch it takes 1.1
+    million units;
+  - `lemma_shares_make_a_match`: the resource limit; its two cases
+    became lemmas;
+  - `lemma_mo19_edits_in_values`: three runs, first with `forall` over
+    the removals and the additions, which the solver did not finish, and
+    then because `seq![a, b]` is no `push` to it while `seq![a]` is.
+
+  The final focused runs: 85 verified in `moderation`, 113 in
+  `server_acl`, 0 errors; the costliest functions are
+  `lemma_mo18_faults_in_values` (7.9 million units, with the empty body
+  of the specification) and `levels_step` (6.3 million). The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,968 verified, 0 errors, in 4 min 39 s beside other builds.
+  `scripts/verus-api-check.py`: 515 files, 0 findings. Clippy with
+  warnings denied and `cargo doc` pass for `kyubi-core`.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run needed a
+  hint, an invariant or a smaller lemma.
+
+- **Second statements**: as in the entry above; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry above, unchanged.
+
+- **Second check**: missing as committed tests, as in the entry above.
+  Run once by the prover, outside the tree and not committed: `admits`
+  against a matcher that tries every share, over 117,186 pairs of an
+  entry of up to six bytes and a name of up to five; `entry_fault`
+  against a search for a name that matches, over all 1,111 entries of up
+  to three of ten bytes. Both agree throughout. Three entries of 256 to
+  1,001 bytes, one of 500 `*a` and one of 1,000 `*`, against a name of
+  255 bytes take 5 to 8 microseconds each in an unoptimized build.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `hide` in an exec function, a
+  `decreases` of two parts with a `match` in it, and `vec![vec![..]]`
+  verified as written.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the third freeze was not audited again. The second
+  audit said that the proof may start, and the freeze after it took only
+  its three smallest repairs (`users_default` as an entry of its own,
+  the room in two agreements, and the half in `AclStep::Entry`), so the
+  session that launched the roles started the proof without a third
+  audit. The prover changed no specification function, `requires` or
+  `ensures`, found no statement false, and noticed no slip or misreading
+  that the spec lets through. The owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component in the core; the shell's
+  part is in section 115's *Not proved*.
+
+- **Notes**: why going back to the last `*` alone is enough is
+  `lemma_later_star_makes_up`. A match in which an earlier `*` takes
+  more has the later `*` begin further on in the name
+  (`lemma_after_a_star`), and a `*` that matches from there on matches
+  from here on too (`lemma_star_takes_more`). For MO-18 an entry's name
+  is written out: the entry with an `a`, or a `1` between brackets, for
+  each wildcard.
+
 ### 2026-12-22, The inbox, not verified
 
 - **Component and properties**:

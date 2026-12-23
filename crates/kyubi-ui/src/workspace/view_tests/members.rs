@@ -90,7 +90,9 @@ fn member(
         own: false,
         membership,
         power,
+        listed: power != Power::Level(0),
         role,
+        reason: None,
         face: kyubi_matrix::account::avatars::Face::default(),
     }
 }
@@ -172,6 +174,7 @@ fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_li
             MembersEvent::List {
                 room: RoomKey(1),
                 outcome: Ok(members_list),
+                rights: None,
             },
             cx,
         );
@@ -235,6 +238,7 @@ fn the_members_view_orders_filters_and_follows_its_list(cx: &mut TestAppContext)
             membership: "joined",
             power: None,
             role: "creator",
+            marked: false,
         }),
         "a creator has no number"
     );
@@ -303,8 +307,10 @@ fn the_members_view_orders_filters_and_follows_its_list(cx: &mut TestAppContext)
         Some(("invited", String::new(), vec![5], None)),
         "bob is not invited"
     );
-    cx.dispatch_action(members::NextMembership);
-    cx.dispatch_action(members::NextMembership);
+    for _ in 0..3 {
+        // Past who asks to join, which is nobody, and who left.
+        cx.dispatch_action(members::NextMembership);
+    }
     cx.run_until_parked();
     assert_eq!(
         view(&workspace, cx).map(|v| (v.0, v.2)),

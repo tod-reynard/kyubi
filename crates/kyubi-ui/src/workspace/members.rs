@@ -70,8 +70,17 @@
 //! the keys in it, where the members view's keys work as in its own panel.
 //! Its state is the timeline panel's, under the same `PanelId`, so
 //! [`Workspace::members_of`] is all that tells the two apart.
+//!
+//! What can be done to the members (D473) acts on the marked ones, or on
+//! the selected one while none is marked: `members::Remove`, `Ban`,
+//! `Unban`, `SetRole` and `LetIn` hand them to `acting.rs`, which asks
+//! first. `members::Mark` marks the selected member, `MarkAll` everybody
+//! the list shows. Marks belong to the list shown: they go when another
+//! membership is shown, and a member who leaves the list loses theirs.
+//! Which acts the menu and the bar offer is the core's answer for these
+//! members (`Rights::refuses`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use crate::a11y::Pressable as _;
@@ -88,19 +97,23 @@ use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_core::members::{MemberSeen, member_order};
+use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::crypto::{IdentityStatus, identity_reply};
 use kyubi_matrix::account::members::{
     ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role as MemberRole,
     chat_reply,
 };
+use kyubi_matrix::account::moderation::Rights;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
+use super::acting::{ROLES, Target, Wanted};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
 use super::staged::InPlace as _;
+use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO};
@@ -127,7 +140,30 @@ pub mod actions {
             SelectPrev,
             /// Read the room's members again.
             Refresh,
-            /// Show the next membership: joined, invited, left, banned.
+            /// Mark the selected member, or take the mark off: an act on the
+            /// members takes the marked ones.
+            Mark,
+            /// Mark every member the list shows, or take every mark off once
+            /// all are marked.
+            MarkAll,
+            /// Take every mark off.
+            ClearMarks,
+            /// Remove the marked members from the room, or the selected
+            /// one. Turns down who asked to join, and takes an invitation
+            /// back.
+            Remove,
+            /// Ban the marked members from the room, or the selected one.
+            Ban,
+            /// Lift the ban of the marked members, or of the selected one.
+            Unban,
+            /// Change the role of the marked members, or of the selected
+            /// one.
+            SetRole,
+            /// Let the marked people who asked to join in, or the selected
+            /// one; anyone else who is not in the room is invited.
+            LetIn,
+            /// Show the next membership: joined, invited, asking to join,
+            /// left, banned.
             NextMembership,
             /// Show the previous membership.
             PrevMembership,
@@ -156,6 +192,12 @@ pub mod actions {
             ToggleMembers,
             /// Put the keys in the focused timeline's member sidebar, showing it if it is hidden.
             FocusMembers,
+            /// Open the members of the space the navigator shows.
+            OpenSpaceMembers,
+            /// Remove the selected message's sender from the room.
+            RemoveSender,
+            /// Ban the selected message's sender from the room.
+            BanSender,
         ]
     );
 
@@ -181,6 +223,159 @@ pub mod actions {
     pub struct Select {
         /// The member's interned key.
         pub member: u64,
+    }
+
+    /// Mark a member of the focused members view by their interned key, or
+    /// take the mark off: what a click with `ctrl` (`cmd` on macOS) does.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = members)]
+    pub struct MarkMember {
+        /// The member's interned key.
+        pub member: u64,
+    }
+
+    /// Mark everyone from the selected member of the focused members view to
+    /// the one of this interned key: what a click with `shift` does.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = members)]
+    pub struct MarkTo {
+        /// The member's interned key.
+        pub member: u64,
+    }
+
+    /// Which of a room's member lists to show.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum List {
+        /// Who has joined.
+        Joined,
+        /// Who is invited.
+        Invited,
+        /// Who asks to join.
+        Asking,
+        /// Who has left.
+        Left,
+        /// Who is banned.
+        Banned,
+    }
+
+    /// Show one of the room's member lists in the focused members view.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = members)]
+    pub struct Show {
+        /// Which.
+        pub list: List,
+    }
+}
+
+/// Listens to the acts on members on the workspace's root.
+pub(super) fn on_acts<E: gpui::InteractiveElement>(root: E, cx: &mut Context<'_, Workspace>) -> E {
+    root.on_action(cx.listener(|this, _: &actions::Mark, _, cx| {
+        this.mark_member(None, cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::MarkMember, _, cx| {
+        this.mark_member(Some(a.member), cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::MarkTo, _, cx| {
+        this.mark_members_to(a.member, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::MarkAll, _, cx| {
+        this.mark_all_members(true, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::ClearMarks, _, cx| {
+        this.mark_all_members(false, cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::Show, _, cx| {
+        this.show_membership(a.list, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::Remove, w, cx| {
+        this.act_on_members(MemberAct::Remove, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::Ban, w, cx| {
+        this.act_on_members(MemberAct::Ban, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::Unban, w, cx| {
+        this.act_on_members(MemberAct::Unban, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::SetRole, w, cx| {
+        this.act_on_members(MemberAct::SetRole, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::LetIn, w, cx| {
+        this.act_on_members(MemberAct::LetIn, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::RemoveSender, w, cx| {
+        this.act_on_sender(Act::Remove, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::BanSender, w, cx| {
+        this.act_on_sender(Act::Ban, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::OpenSpaceMembers, w, cx| {
+        this.open_space_members(w, cx);
+    }))
+}
+
+/// An act on the members of a list, as the menu and the bar offer it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MemberAct {
+    LetIn,
+    SetRole,
+    Remove,
+    Ban,
+    Unban,
+}
+
+impl MemberAct {
+    /// The acts that make sense for people of `membership`, in the order
+    /// offered.
+    const fn of(membership: Membership) -> &'static [Self] {
+        match membership {
+            Membership::Joined => &[Self::SetRole, Self::Remove, Self::Ban],
+            Membership::Invited => &[Self::Remove, Self::Ban],
+            Membership::Asking => &[Self::LetIn, Self::Remove, Self::Ban],
+            Membership::Left => &[Self::LetIn, Self::Ban],
+            Membership::Banned => &[Self::Unban],
+        }
+    }
+
+    /// Its part of an accessibility ID.
+    pub(super) const fn id(self) -> &'static str {
+        match self {
+            Self::LetIn => "let_in",
+            Self::SetRole => "set_role",
+            Self::Remove => "remove",
+            Self::Ban => "ban",
+            Self::Unban => "unban",
+        }
+    }
+
+    /// What it is called for people of `membership`.
+    pub(super) const fn label(self, membership: Membership) -> &'static str {
+        match (self, membership) {
+            (Self::LetIn, Membership::Asking) => "Let in",
+            (Self::LetIn, _) => "Invite",
+            (Self::SetRole, _) => "Change role",
+            (Self::Remove, Membership::Invited) => "Take back invitation",
+            (Self::Remove, Membership::Asking) => "Turn down",
+            (Self::Remove, _) => "Remove from room",
+            (Self::Ban, _) => "Ban from room",
+            (Self::Unban, _) => "Lift ban",
+        }
+    }
+
+    pub(super) fn action(self) -> Box<dyn gpui::Action> {
+        match self {
+            Self::LetIn => Box::new(actions::LetIn),
+            Self::SetRole => Box::new(actions::SetRole),
+            Self::Remove => Box::new(actions::Remove),
+            Self::Ban => Box::new(actions::Ban),
+            Self::Unban => Box::new(actions::Unban),
+        }
     }
 }
 
@@ -252,6 +447,8 @@ impl Identity {
 /// One (account, room)'s members, as the actor last sent them.
 struct MemberList {
     members: Vec<Member>,
+    /// What the account may do to them, as read with the list.
+    rights: Option<Rights>,
     listing: Listing,
 }
 
@@ -261,6 +458,12 @@ struct PanelState {
     membership: Membership,
     /// The selected member, by key.
     selected: Option<UserKey>,
+    /// The marked members of the membership shown, by key.
+    marked: BTreeSet<u64>,
+    /// Whether every marked member went off the list, by somebody else's
+    /// doing. An act then takes nobody, rather than the selected member
+    /// whom the user did not mean, until something is chosen anew.
+    lost: bool,
     /// The places in the list's members to draw, in the core's order: the
     /// answer of `member_order` for the membership shown and the filter.
     shown: Vec<usize>,
@@ -329,6 +532,8 @@ impl Default for PanelState {
         Self {
             membership: Membership::Joined,
             selected: None,
+            marked: BTreeSet::new(),
+            lost: false,
             shown: Vec::new(),
             lines: Vec::new(),
             scroll: UniformListScrollHandle::new(),
@@ -471,20 +676,47 @@ impl Workspace {
         ContextKey::new(key)
     }
 
-    /// `timeline::OpenMembers`: opens the focused timeline's room's members
-    /// view, through the panel's account, where the layout core's open
-    /// rules place it, and follows the members.
+    /// `timeline::OpenMembers`: opens the members view of the room in focus,
+    /// or of the one selected in the navigator, through its account, where
+    /// the layout core's open rules place it, and follows the members.
     pub(super) fn open_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let from = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(from) else {
-            self.status = Some("Refused: open the members from a room's timeline".into());
+        let Some((account, room)) = self.room_acted_on() else {
+            self.status = Some("Refused: open the members from a room".into());
             cx.notify();
             return;
         };
+        self.open_members_of(account, room, window, cx);
+    }
+
+    /// `timeline::OpenSpaceMembers`: opens the members view of the space
+    /// whose tab the navigator shows.
+    fn open_space_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Tab::Space(space) = self.nav.tab else {
+            self.status = Some("Refused: choose a space in the navigator".into());
+            cx.notify();
+            return;
+        };
+        self.open_members_of(self.nav.account, space, window, cx);
+    }
+
+    fn open_members_of(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let from = self.layout.focused_panel();
         let Some(facts) = self.members_facts(account, room) else {
             return;
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        // From the navigator they stand in the place of the room looked at;
+        // from a timeline, where the core puts what it opens.
+        if self.panel_kind(from) == PanelKind::View(crate::views::ViewKind::Navigator) {
+            self.open_in_preview(facts, window, cx);
+        } else {
+            self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        }
         self.follow_members(account, room, cx);
     }
 
@@ -663,6 +895,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Reads the list of (`account`, `room`) again, whole, if a view shows it.
+    pub(super) fn reread_open_list(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.members.lists.contains_key(&(account, room)) {
+            self.ask_members(account, room, MembersCommand::Refresh { room }, cx);
+        }
+    }
+
     /// `members::Refresh`: reads the focused members view's list again, and
     /// its selected member's identity.
     pub(super) fn refresh_members(&mut self, cx: &mut Context<'_, Self>) {
@@ -772,6 +1016,7 @@ impl Workspace {
             .entry((account, room))
             .or_insert(MemberList {
                 members: Vec::new(),
+                rights: None,
                 listing: Listing::Asked,
             });
         list.listing = Listing::Asked;
@@ -788,13 +1033,19 @@ impl Workspace {
         event: MembersEvent,
         cx: &mut Context<'_, Self>,
     ) {
-        let MembersEvent::List { room, outcome } = event;
+        let MembersEvent::List {
+            room,
+            outcome,
+            rights,
+        } = event;
+        self.keep_rights((account, room), rights);
         let Some(list) = self.members.lists.get_mut(&(account, room)) else {
             return;
         };
         match outcome {
             Ok(members) => {
                 list.members = members;
+                list.rights = rights;
                 list.listing = Listing::Shown;
             }
             Err(e) => {
@@ -853,6 +1104,14 @@ impl Workspace {
             .filter_map(|i| members.get(*i).map(|m| m.role))
             .collect();
         state.lines = lines(&roles);
+        let here = |key: &u64| {
+            members
+                .iter()
+                .any(|m| m.user.0 == *key && m.membership == state.membership)
+        };
+        let had = !state.marked.is_empty();
+        state.marked.retain(here);
+        state.lost |= had && state.marked.is_empty();
         if let Some(key) = state.selected
             && !state
                 .shown
@@ -973,6 +1232,7 @@ impl Workspace {
             .and_then(|key| keys.iter().position(|k| *k == key));
         let to = move_in(at, keys.len(), step);
         state.selected = to.and_then(|i| keys.get(i).copied());
+        state.lost = false;
         if let Some(i) = to {
             state.scroll_to(i);
         }
@@ -1005,6 +1265,7 @@ impl Workspace {
         };
         let state = self.members.panels.entry(panel.raw()).or_default();
         state.selected = Some(UserKey(member));
+        state.lost = false;
         state.scroll_to(at);
         self.status = None;
         self.ask_identity(account, UserKey(member), false, cx);
@@ -1044,9 +1305,305 @@ impl Workspace {
         }
         let state = self.members.panels.entry(panel.raw()).or_default();
         state.membership = next_membership(state.membership, forward);
+        state.marked.clear();
+        state.lost = false;
         self.order_members(panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// `members::Show`: shows one of the lists in the focused members view.
+    pub(super) fn show_membership(&mut self, list: actions::List, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if self.members_of(panel).is_none() {
+            self.status = Some("Refused: the focused panel shows no members".into());
+            cx.notify();
+            return;
+        }
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        let membership = match list {
+            actions::List::Joined => Membership::Joined,
+            actions::List::Invited => Membership::Invited,
+            actions::List::Asking => Membership::Asking,
+            actions::List::Left => Membership::Left,
+            actions::List::Banned => Membership::Banned,
+        };
+        if state.membership != membership {
+            state.membership = membership;
+            state.marked.clear();
+            state.lost = false;
+        }
+        self.order_members(panel.raw(), cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `members::Mark` and `MarkMember`: marks `member`, or the selected
+    /// one, or takes the mark off.
+    pub(super) fn mark_member(&mut self, member: Option<u64>, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some((account, room)) = self.members_of(panel) else {
+            return;
+        };
+        let member = member.or_else(|| self.members_selected(panel.raw()).map(|key| key.0));
+        let listed = member.filter(|key| {
+            self.listed_members(panel.raw(), account, room)
+                .iter()
+                .any(|m| m.user.0 == *key)
+        });
+        let Some(key) = listed else {
+            self.status = Some("Refused: no member selected".into());
+            cx.notify();
+            return;
+        };
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        if !state.marked.remove(&key) {
+            state.marked.insert(key);
+        }
+        state.lost = false;
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `members::MarkTo`: marks everyone the list shows between the selected
+    /// member, or its first, and `member`, both included. The selection
+    /// stays, so that the next one starts there too.
+    pub(super) fn mark_members_to(&mut self, member: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some((account, room)) = self.members_of(panel) else {
+            return;
+        };
+        let keys: Vec<u64> = self
+            .listed_members(panel.raw(), account, room)
+            .iter()
+            .map(|m| m.user.0)
+            .collect();
+        let place = |key: u64| keys.iter().position(|k| *k == key);
+        let Some(to) = place(member) else {
+            return;
+        };
+        let from = self
+            .members_selected(panel.raw())
+            .and_then(|key| place(key.0))
+            .unwrap_or_default();
+        let between = keys
+            .iter()
+            .skip(from.min(to))
+            .take(from.abs_diff(to).saturating_add(1));
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        state.marked.extend(between);
+        state.lost = false;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `members::MarkAll`: marks everybody the list shows, or nobody once
+    /// they all are. `members::ClearMarks`: marks nobody.
+    pub(super) fn mark_all_members(&mut self, all: bool, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some((account, room)) = self.members_of(panel) else {
+            return;
+        };
+        let shown: BTreeSet<u64> = self
+            .listed_members(panel.raw(), account, room)
+            .iter()
+            .map(|m| m.user.0)
+            .collect();
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        if !all || shown.is_subset(&state.marked) {
+            state.marked.clear();
+        } else {
+            state.marked.extend(shown);
+        }
+        state.lost = false;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Takes every mark off panel `panel` unless `member` is marked: a menu
+    /// opened on someone who is not marked is about them alone.
+    pub(super) fn keep_marks_with(&mut self, panel: u64, member: u64) {
+        if let Some(state) = self.members.panels.get_mut(&panel)
+            && !state.marked.contains(&member)
+        {
+            state.marked.clear();
+            state.lost = false;
+        }
+    }
+
+    /// Whom an act in panel `panel` takes: the marked members, or the
+    /// selected one while none is marked; nobody once the marked ones are
+    /// all gone from the list.
+    fn acted_on(&self, panel: u64, account: usize, room: RoomKey) -> Vec<&Member> {
+        let Some(state) = self.members.panels.get(&panel) else {
+            return Vec::new();
+        };
+        let mut people: Vec<&Member> = self
+            .member_list(account, room)
+            .iter()
+            .filter(|m| {
+                if state.marked.is_empty() {
+                    !state.lost && state.selected == Some(m.user)
+                } else {
+                    state.marked.contains(&m.user.0)
+                }
+            })
+            .collect();
+        // As the list has them; whom a filter hides comes last.
+        let places: HashMap<u64, usize> = self
+            .listed_members(panel, account, room)
+            .iter()
+            .enumerate()
+            .map(|(at, m)| (m.user.0, at))
+            .collect();
+        people.sort_by_key(|m| places.get(&m.user.0).copied().unwrap_or(usize::MAX));
+        people
+    }
+
+    /// Whether an act of panel `panel` would be about somebody.
+    pub(super) fn acts_on_anybody(&self, panel: u64) -> bool {
+        self.members_of_raw(panel)
+            .is_some_and(|(account, room)| !self.acted_on(panel, account, room).is_empty())
+    }
+
+    /// The acts panel `panel` offers for whom it would take, with what each
+    /// is called: those the core allows for one of them at least.
+    pub(super) fn member_acts(&self, panel: u64) -> Vec<(MemberAct, &'static str)> {
+        let Some((account, room)) = self.members_of_raw(panel) else {
+            return Vec::new();
+        };
+        let Some(rights) = self
+            .members
+            .lists
+            .get(&(account, room))
+            .and_then(|l| l.rights)
+        else {
+            return Vec::new();
+        };
+        let membership = self
+            .members
+            .panels
+            .get(&panel)
+            .map_or(Membership::Joined, |s| s.membership);
+        let people = self.acted_on(panel, account, room);
+        let allows = |act| {
+            people
+                .iter()
+                .any(|m| rights.refuses(room, m, act).is_none())
+        };
+        MemberAct::of(membership)
+            .iter()
+            .filter(|act| match act {
+                MemberAct::LetIn => allows(Act::Invite),
+                MemberAct::Remove => allows(Act::Remove),
+                MemberAct::Ban => allows(Act::Ban),
+                MemberAct::Unban => allows(Act::Unban),
+                // Some role other than the one they have.
+                MemberAct::SetRole => ROLES
+                    .iter()
+                    .map(|(_, level)| *level)
+                    .chain([rights.users_default])
+                    .any(|level| allows(Act::SetLevel(level))),
+            })
+            .map(|act| (*act, act.label(membership)))
+            .collect()
+    }
+
+    /// `members::Remove`, `Ban`, `Unban`, `SetRole` and `LetIn`: hands the
+    /// marked members, or the selected one, to the question (`acting.rs`).
+    pub(super) fn act_on_members(
+        &mut self,
+        act: MemberAct,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel();
+        let Some((account, room)) = self.members_of(panel) else {
+            self.status = Some("Refused: the focused panel shows no members".into());
+            cx.notify();
+            return;
+        };
+        let people = self.acted_on(panel.raw(), account, room);
+        let level = people.first().map_or(0, |m| match m.power {
+            Power::Creator => i64::MAX,
+            Power::Level(level) => level,
+        });
+        let targets: Vec<Target> = people
+            .into_iter()
+            .map(|m| Target {
+                room,
+                user: m.user,
+                name: member_name(m),
+                id: Some(m.user_id.clone()),
+            })
+            .collect();
+        if targets.is_empty() {
+            let state = self.members.panels.get_mut(&panel.raw());
+            // Told once; the next act is about who is selected.
+            let lost = state.is_some_and(|state| std::mem::take(&mut state.lost));
+            self.status = Some(StatusLine::refused(if lost {
+                "Refused: whoever was marked is not in this list any more"
+            } else {
+                "Refused: no member selected"
+            }));
+            cx.notify();
+            return;
+        }
+        let wanted = Wanted {
+            account,
+            act: match act {
+                MemberAct::LetIn => Act::Invite,
+                MemberAct::SetRole => Act::SetLevel(level),
+                MemberAct::Remove => Act::Remove,
+                MemberAct::Ban => Act::Ban,
+                MemberAct::Unban => Act::Unban,
+            },
+            targets,
+            reason: String::new(),
+            pattern: false,
+            yes: false,
+            choose: act == MemberAct::SetRole,
+        };
+        self.act_on_people(wanted, window, cx);
+    }
+
+    /// `timeline::RemoveSender` and `BanSender`: asks about the sender of
+    /// the selected message.
+    pub(super) fn act_on_sender(
+        &mut self,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some((account, room)) = self.room_acted_on() else {
+            return;
+        };
+        let Some(row) = self.chosen_row(cx) else {
+            return;
+        };
+        let Some(user) = row.sender else {
+            self.status = Some("Refused: the selected row has no sender".into());
+            cx.notify();
+            return;
+        };
+        let known = row.named_by_id();
+        let target = Target {
+            room,
+            user,
+            name: (!known).then(|| row.sender_name.clone()),
+            id: known.then(|| row.sender_name.clone()),
+        };
+        let wanted = Wanted {
+            account,
+            act,
+            targets: vec![target],
+            reason: String::new(),
+            pattern: false,
+            yes: false,
+            choose: false,
+        };
+        self.act_on_people(wanted, window, cx);
     }
 
     /// `members::FocusFilter`: puts focus in the focused members view's
@@ -1331,6 +1888,8 @@ impl Workspace {
         let t = &self.tokens;
         let key = member.user.0;
         let selected = state.selected == Some(member.user);
+        let marked = state.marked.contains(&key);
+        let marking = !state.marked.is_empty();
         let name = member_name(member);
         let power = member_power(member);
         let holds_keys = self.members.sidebars.get(&panel).is_none_or(|s| s.active);
@@ -1372,7 +1931,11 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
-            .aria_label(format!("{label}, {power}"))
+            .aria_label(if marked {
+                format!("{label}, {power}, marked")
+            } else {
+                format!("{label}, {power}")
+            })
             // A sidebar's list is chosen in only while it has the keys: the
             // focus is the timeline's otherwise, and so is what a reader
             // says.
@@ -1389,7 +1952,17 @@ impl Workspace {
             )
             .pressable(
                 format!("{}.member.{key}", self.members_id(panel)),
-                crate::a11y::click_handler(None, Box::new(actions::Select { member: key })),
+                move |event, window, cx| {
+                    let held = event.modifiers();
+                    let act: Box<dyn gpui::Action> = if held.shift {
+                        Box::new(actions::MarkTo { member: key })
+                    } else if held.secondary(cx) {
+                        Box::new(actions::MarkMember { member: key })
+                    } else {
+                        Box::new(actions::Select { member: key })
+                    };
+                    window.dispatch_action(act, cx);
+                },
             )
             .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
@@ -1408,6 +1981,22 @@ impl Workspace {
                 } else {
                     d.hover(|d| d.bg(t.hover))
                 }
+            })
+            .when(marking, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .size(scaled(12.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(scaled(3.))
+                        .border_1()
+                        .border_color(if marked { t.accent } else { t.border })
+                        .when(marked, |d| {
+                            d.child(div().size(scaled(6.)).rounded(scaled(1.)).bg(t.accent))
+                        }),
+                )
             })
             .child(self.person_avatar(
                 account,
@@ -1542,6 +2131,7 @@ impl Workspace {
         let shown = format!("{} members: {count}", membership.name());
         let heading = match membership {
             Membership::Joined => "Members".to_owned(),
+            Membership::Asking => "Asking to join".to_owned(),
             other => format!("Members, {}", other.name()),
         };
         let note = |part: &str, text: &'static str| {
@@ -1605,7 +2195,21 @@ impl Workspace {
                                     .child(count.to_string()),
                             ),
                     )
-                    .children(close),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .child(self.icon_button(
+                                format!("{id}.manage"),
+                                Icon::Settings,
+                                "Manage",
+                                false,
+                                Some(p),
+                                Box::new(super::manage::actions::Open),
+                            ))
+                            .children(close),
+                    ),
             )
             .when_some(self.members.filters.get(&p), |d, filter| {
                 let focus = filter.input.read(cx).focus_handle(cx);
@@ -1629,6 +2233,7 @@ impl Workspace {
                         .child(Input::new(&filter.input)),
                 )
             })
+            .children(self.render_member_lists(p, &id, account, room, membership))
             .children(status.map(|status| note("state", status)))
             .child(
                 div()
@@ -1645,12 +2250,142 @@ impl Workspace {
                     .child(rows)
                     .children(state.map(|s| scroll_bar(&s.scroll))),
             )
+            // Under the list, so that no row moves from under the pointer as
+            // the first mark brings it up.
+            .children(self.render_marked_bar(p, &id))
             .children(
                 self.selected_identity(p, account)
                     .map(|identity| note("identity", identity.text())),
             )
             .children(self.render_member_chat(p))
             .into_any_element()
+    }
+
+    /// The room's member lists that have somebody, to go from one to the
+    /// other by mouse; nothing while everybody has joined.
+    fn render_member_lists(
+        &self,
+        p: u64,
+        id: &str,
+        account: usize,
+        room: RoomKey,
+        shown: Membership,
+    ) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let members = self.member_list(account, room);
+        let lists: Vec<(Membership, usize)> = Membership::ALL
+            .into_iter()
+            .map(|list| {
+                (
+                    list,
+                    members.iter().filter(|m| m.membership == list).count(),
+                )
+            })
+            .filter(|(list, count)| *count > 0 || *list == shown || *list == Membership::Joined)
+            .collect();
+        if lists.len() < 2 {
+            return None;
+        }
+        let tabs = lists.into_iter().map(|(list, count)| {
+            let (word, which) = match list {
+                Membership::Joined => ("Joined", actions::List::Joined),
+                Membership::Invited => ("Invited", actions::List::Invited),
+                Membership::Asking => ("Asking to join", actions::List::Asking),
+                Membership::Left => ("Left", actions::List::Left),
+                Membership::Banned => ("Banned", actions::List::Banned),
+            };
+            let on = list == shown;
+            let waits = list == Membership::Asking;
+            let tab = format!("{id}.show.{}", list.name());
+            div()
+                .id(SharedString::from(tab.clone()))
+                .role(Role::Tab)
+                .aria_label(format!("{word}, {count}"))
+                .aria_selected(on)
+                .pressable(
+                    tab,
+                    crate::a11y::click_handler(Some(p), Box::new(actions::Show { list: which })),
+                )
+                .cursor_pointer()
+                .px(scaled(6.))
+                .py(scaled(2.))
+                .rounded(RADIUS_CONTROL)
+                .text_size(scaled(11.))
+                .text_color(if on || waits { t.text } else { t.text_muted })
+                .when(on, |d| d.bg(t.selection))
+                .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+                .child(format!("{word} {count}"))
+        });
+        Some(
+            div()
+                .id(SharedString::from(format!("members-{p}-lists")))
+                .role(Role::TabList)
+                .aria_label("Member lists")
+                .flex_none()
+                .mx(scaled(8.))
+                .mt(scaled(6.))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(scaled(2.))
+                .children(tabs)
+                .into_any_element(),
+        )
+    }
+
+    /// How many members are marked, and what can be done to them. Its labels
+    /// leave out where, since a sidebar is narrow and the question says it.
+    fn render_marked_bar(&self, p: u64, id: &str) -> Option<AnyElement> {
+        let count = self.members.panels.get(&p)?.marked.len();
+        if count == 0 {
+            return None;
+        }
+        let t = &self.tokens;
+        let text = format!("{count} marked");
+        let acts = self.member_acts(p).into_iter().map(|(act, label)| {
+            self.text_button(
+                p,
+                format!("{id}.marked.{}", act.id()),
+                label.split(" from ").next().unwrap_or(label),
+                false,
+                act.action(),
+            )
+        });
+        Some(
+            div()
+                .id(SharedString::from(format!("members-{p}-marked")))
+                .role(Role::Group)
+                .aria_label(text.clone())
+                .accessibility_id(format!("{id}.marked"))
+                .flex_none()
+                .mx(scaled(8.))
+                .my(scaled(6.))
+                .p(scaled(6.))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(scaled(5.))
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(scaled(12.))
+                        .whitespace_nowrap()
+                        .child(text),
+                )
+                .children(acts)
+                .child(self.text_button(
+                    p,
+                    format!("{id}.marked.clear"),
+                    "Clear",
+                    false,
+                    Box::new(actions::ClearMarks),
+                ))
+                .into_any_element(),
+        )
     }
 
     /// The view model of a timeline's member sidebar, while it is shown.
@@ -1681,6 +2416,7 @@ impl Workspace {
                     Power::Level(level) => Some(level),
                 },
                 role: m.role.name(),
+                marked: state.is_some_and(|s| s.marked.contains(&m.user.0)),
             })
             .collect();
         Some(ModelSnap::Members {

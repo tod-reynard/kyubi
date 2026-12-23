@@ -65,6 +65,8 @@ mod message_edits;
 mod message_search_rules;
 #[path = "../mock_server.rs"]
 mod mock_server;
+#[path = "../moderation.rs"]
+mod moderation;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]

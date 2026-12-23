@@ -14,7 +14,7 @@
 
 use kyubi_core::layout::{PanelRole, SessionCase};
 
-use super::{focused, members, room_info, search, source, threads, verification};
+use super::{focused, manage, members, room_info, search, source, threads, verification};
 use crate::views::ViewKind;
 
 /// The view names a saved layout gives the panels that have no
@@ -31,6 +31,8 @@ pub(super) enum RoomView {
     Timeline,
     /// A room's members.
     Members,
+    /// What a room is set to.
+    Manage,
     /// A search of a room's messages.
     Search,
     /// What a room is.
@@ -49,6 +51,7 @@ impl RoomView {
         [
             Self::Timeline,
             Self::Members,
+            Self::Manage,
             Self::Search,
             Self::RoomInfo,
             Self::ThreadList,
@@ -64,6 +67,7 @@ impl RoomView {
         match self {
             Self::Timeline => TIMELINE_VIEW,
             Self::Members => members::MEMBERS_VIEW,
+            Self::Manage => manage::MANAGE_VIEW,
             Self::Search => search::SEARCH_VIEW,
             Self::RoomInfo => room_info::ROOM_INFO_VIEW,
             Self::ThreadList => threads::THREAD_LIST_VIEW,
@@ -76,7 +80,7 @@ impl RoomView {
     pub(super) fn role(self) -> PanelRole {
         match self {
             Self::Timeline | Self::Thread => PanelRole::Timeline,
-            Self::Members | Self::Search | Self::RoomInfo | Self::ThreadList => {
+            Self::Members | Self::Manage | Self::Search | Self::RoomInfo | Self::ThreadList => {
                 PanelRole::Navigation
             }
             Self::Settings => PanelRole::Other,
@@ -518,6 +522,7 @@ mod tests {
         for view in [
             RoomView::Timeline,
             RoomView::Members,
+            RoomView::Manage,
             RoomView::Search,
             RoomView::RoomInfo,
             RoomView::ThreadList,

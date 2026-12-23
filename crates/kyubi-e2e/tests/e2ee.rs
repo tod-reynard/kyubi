@@ -305,6 +305,7 @@ impl Account {
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
+            | AccountEvent::Moderation(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Typing { .. }

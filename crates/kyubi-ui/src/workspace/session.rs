@@ -66,7 +66,7 @@ use super::session_plan::{
     Saving, SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, SettingsOf, Workspace, focused, members, nav_tab, room_info, search, source,
+    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, room_info, search, source,
     threads, verification, window_geometry,
 };
 use crate::accounts::AccountsGlobal;
@@ -363,6 +363,7 @@ impl Naming<'_> {
             },
             PanelKind::Timeline(a, room) => self.with_room(TIMELINE_VIEW, a, room),
             PanelKind::Members(a, room) => self.with_room(members::MEMBERS_VIEW, a, room),
+            PanelKind::Manage(a, room) => self.with_room(manage::MANAGE_VIEW, a, room),
             PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
             PanelKind::RoomInfo(a, room) => self.with_room(room_info::ROOM_INFO_VIEW, a, room),
             PanelKind::Search(a, Some(room)) => self.with_room(search::SEARCH_VIEW, a, room),
@@ -727,6 +728,7 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
+                | PanelKind::Manage(a, room)
                 | PanelKind::Search(a, Some(room))
                 | PanelKind::RoomInfo(a, room)
                 | PanelKind::ThreadList(a, room)
@@ -1662,6 +1664,10 @@ impl Workspace {
             }
             (RoomView::Members, ..) => {
                 self.adopt_members_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Manage, ..) => {
+                self.adopt_manage_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
             (RoomView::Settings, ..) => {

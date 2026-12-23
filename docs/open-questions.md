@@ -4717,6 +4717,21 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+- **Q770. Which other moderation acts count as ones the account cannot
+  take back?** (Raised 2026-12-22 with
+  [D470](architecture.md#decision-records).) The question before an act
+  says so today when it gives someone the account's own power or more,
+  lowers the account's own, or bans someone it could not unban. Three
+  more leave something it could not put back itself: a removal by
+  someone who may not invite, an invitation by someone who may not
+  remove, and lowering a person who had more power only because everyone
+  has it. If they count, their question says so and `--yes` never
+  answers it, so a command run by such a moderator always stops to ask.
+  **Recommended:** no. Another moderator can put each of them right, and
+  a warning that comes often is not read. Built that way
+  ([verification.md §115](verification.md#115-moderation)).
+  [architecture.md, D470]
+
 - **Q631. Where does a thread go when its split does not fit?** (Raised
   2026-12-22 with [D330](architecture.md#decision-records).) The first
   thread from a timeline opens in a new group to its right. `split`

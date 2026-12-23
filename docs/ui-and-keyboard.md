@@ -1574,6 +1574,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
 | Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member, or offers `room::StartDm` when there is none (built 2026-12-13) |
+| Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
@@ -3054,6 +3055,88 @@ when one of the account's verifications moves on. The snapshot's
 `members` model carries it as `identity` (`reading`, `verified`,
 `unverified`, `unknown` or `failed`; automation protocol 20).
 
+*Built (2026-12-22, [D470, D473](architecture.md#decision-records)):*
+acting on members. The lists that have somebody stand over the members
+as tabs with their counts (`members::Show`), *Asking to join* among
+them, which holds the requests to join. `x` (`members::Mark`), or
+`secondary` and a click, marks the selected member and goes to the next;
+a click with `shift` marks everyone from the selected member to there
+(`members::MarkTo`), and the member's menu has *Mark* too; `secondary-a`
+marks everyone listed under the filter; `u` (`members::ClearMarks`)
+takes the marks off. A right click on somebody without a mark also takes
+them off, so that the menu is about whom it was opened on. The acts take
+the marked members, or without marks the selected one: `a`
+(`members::LetIn`: lets in who asked, invites who left), `shift-x`
+(`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
+(`SetRole`). They are in the member's menu and, while somebody is
+marked, on the bar under the list. A menu offers an act where the power
+levels let the account do it to this member. The members of a space are
+opened from its tab's menu (`timeline::OpenSpaceMembers`), and those of
+a selected room by `space o m` in the navigator.
+
+The question before an act is one for the window, drawn at the foot of
+the panel it was asked from, over the composer in a timeline
+(`kyubi.panel.<view>.<p>.acting`, an `AlertDialog`, key context
+`Acting`). It names the act, the people, the room and the account; lists
+everyone where there is more than one, with why the core refuses some;
+says what the account could not take back; and has the reason, the roles
+to choose from with the power level beside them, and in a space the box
+for its rooms. `y` or `secondary-enter` (`moderate::Confirm`) agrees,
+`n` or `escape` (`moderate::Cancel`) closes it or stops what is under
+way, `r` or `tab` goes to the field, `h` and `l` choose the role, `s` or
+`alt-s` takes the space's rooms in, and `w` or `alt-w`
+(`moderate::WithoutHistory`) goes on with invitations that failed over
+the room's earlier messages without sharing them. `enter` alone agrees
+to nothing. While requests go out it counts them. Afterwards it closes
+if all were done and otherwise stays with why not, and "Try again" for
+those that failed. The snapshot's `acting` names nobody, and a member's
+`marked` says who is marked (automation protocol 50).
+
+#### Manage view
+
+*Built (2026-12-22, [D471, D472](architecture.md#decision-records)):*
+what a room or a space is set to, for everyone in it. `manage::Open`
+(`space o e`; "Manage room" or "Manage space" in the menus of a room, a
+subspace, a space's tab and a room's panel; the gear over the members)
+opens it for the room in focus, and `manage::OpenSpace` for the space
+the navigator shows. Its head says that everyone sees what is set here
+and leads to the members and to Kyubi's own settings. It opens in place,
+in the preview tab, and stays open once something in it is changed.
+
+It is a list of lines in the sections *Overview*, *Access*,
+*Permissions* and *Servers*. In `Manage && !Input`, `j`/`k` select a
+line, `]`/`[` or `pagedown`/`pageup` the first of the next or previous
+section, whose heading comes to the top, `l`/`h` choose the next or
+previous value, `enter` goes into a line's field, turns it on or off, or
+opens the field for a power level of any number, `x` takes an entry off
+the server list or puts it back and shuts a server out or lets it in,
+`u` takes the line's change back, `shift-u` all of them, `r` reads the
+room again and `secondary-s` saves, from the fields too. In the field
+for a new entry `enter` shuts out what is typed and `secondary-enter`
+lets it in. Each list shows 60 entries or servers at most; what is typed
+there narrows a longer one. By mouse every value, box and button is a
+control of its own.
+
+A changed line has a dot, and a bar at the foot counts the changes. A
+save asks the account what each would do first: if the core refuses one,
+nothing is sent and the foot says why; what it asks about stands in one
+question (key context `Manage manage_asking`), under which the lines
+stay where they are, answered with `y` or `secondary-enter`, or closed
+with `n` or `escape`. A save under way is stopped with `escape`. What
+was not done stays a change, with why. Another administrator's edit is
+shown as it arrives and leaves the changes made here alone. Whoever
+lacks the power reads the same view without its controls, and is told
+whose power it takes.
+
+Accessibility IDs `kyubi.panel.manage.<p>`, `.title`, `.section.<name>`,
+`.list`, a `ListItem` for each line (`.name`, `.join`, `.level.ban`; a
+server, an entry and an unknown permission by their place, `.server.31`)
+with its controls under it (`.value.<n>`, `.toggle`, `.field`),
+`.question`, `.problem.<n>`, `.save` and `.discard`. The snapshot model
+is `manage` (automation protocol 50): the lines with their value,
+whether changed and whether locked, the count of changes, how far a save
+is and what its question warns of. No server's name is in either.
+
 #### Search
 
 *Built (2026-12-22):* the message search
@@ -3113,9 +3196,10 @@ opens it for the room in focus. It shows the avatar, name and whole
 topic, how many members there are, whether messages are encrypted, who
 can join and who can read earlier messages, the account's own role, the
 room's version, its address and its room ID. Buttons lead to the search,
-the members and, once the account has joined, the room's own settings
-(`room::OpenSettings`, D146). It follows the room while it is open and
-sends nothing but, at most, the fetch of the room's avatar.
+the members, the [Manage view](#manage-view) and, once the account has
+joined, the room's own settings (`room::OpenSettings`, D146). It follows
+the room while it is open and sends nothing but, at most, the fetch of
+the room's avatar.
 
 | Keys | Action |
 |---|---|

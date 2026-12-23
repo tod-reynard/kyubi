@@ -78,6 +78,7 @@ use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
+use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -705,6 +706,9 @@ pub enum Command {
     /// follow a room's member list, read it again, stop, or find a
     /// member's direct room.
     Members(MembersCommand),
+    /// Act on people in rooms, or read or change what a room is set to
+    /// (D470 to D473, `super::moderation`).
+    Moderation(ModerationCommand),
     /// Follow what a room is, for the room info view, or stop
     /// (`super::room_info`, D362).
     RoomInfo(RoomInfoCommand),
@@ -1059,6 +1063,8 @@ pub enum AccountEvent {
     Pins(PinEvent),
     /// A followed room's member list was read (`super::members`).
     Members(MembersEvent),
+    /// What a followed room is set to was read (`super::moderation`).
+    Moderation(ModerationEvent),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
     /// A search's results changed (`super::search`).
@@ -1886,6 +1892,13 @@ pub async fn start_prepared(
         acct,
         options.room_settings.clone(),
     );
+    let moderation = Moderation::new(
+        client.clone(),
+        keys.clone(),
+        read_only.clone(),
+        events.clone(),
+        busy.clone(),
+    );
     let avatars = Avatars::new(
         client.clone(),
         acct,
@@ -1947,6 +1960,7 @@ pub async fn start_prepared(
             spaces,
             pins,
             members,
+            moderation,
             room_infos,
             searches,
             focused,
@@ -2046,6 +2060,7 @@ struct Actor {
     pins: Pins,
     /// The followed member lists.
     members: Members,
+    moderation: Moderation,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The open searches.
@@ -2856,6 +2871,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.focused.paginate(focus, done, actor.busy.raise());
             }
             Command::Members(command) => actor.members.command(command),
+            Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
@@ -3016,6 +3032,7 @@ async fn serve(mut actor: Actor) {
     actor.polls.stop();
     actor.pins.stop();
     actor.members.stop();
+    actor.moderation.stop();
     actor.room_infos.stop().await;
     actor.searches.stop().await;
     actor.focused.stop();
@@ -3644,7 +3661,7 @@ impl Actor {
         let sent = match target {
             (Some(room), Some(user)) if share => room.invite_user_by_id(&user).await.is_ok(),
             (Some(room), Some(user)) => {
-                crate::room::invite_without_history(&self.client, &room, &user)
+                crate::room::invite_without_history(&self.client, &room, &user, None)
                     .await
                     .is_ok()
             }

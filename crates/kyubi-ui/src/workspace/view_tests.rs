@@ -1406,12 +1406,15 @@ pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
         own,
         membership: Membership::Joined,
         power: Power::Level(0),
+        listed: false,
         role: Role::User,
+        reason: None,
         face: kyubi_matrix::account::avatars::Face::default(),
     };
     MembersEvent::List {
         room: RoomKey(1),
         outcome: Ok(vec![joined(41, Some("Me"), true), joined(42, None, false)]),
+        rights: None,
     }
 }
 
@@ -1475,6 +1478,7 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
                 membership: "joined",
                 power: Some(0),
                 role: "user",
+                marked: false,
             },
             MemberSnap {
                 user: 42,
@@ -1483,6 +1487,7 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
                 membership: "joined",
                 power: Some(0),
                 role: "user",
+                marked: false,
             },
         ]
     );
@@ -1859,6 +1864,10 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
+
+/// The question before people are acted on, and the Manage view
+/// (`view_tests/moderation.rs`).
+mod moderation;
 
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
