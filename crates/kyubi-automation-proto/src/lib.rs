@@ -932,11 +932,6 @@ pub enum PanelModel {
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
-        /// The selected member's identity, as the panel's account trusts
-        /// it: `reading`, `verified`, `unverified`, `unknown` (no identity
-        /// in the account's store) or `failed` (protocol 20).
-        #[serde(default)]
-        identity: Option<String>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,
@@ -1284,13 +1279,18 @@ pub enum PanelModel {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnapshot>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The first record of the selected range in the table's order, while
+        /// The first record of the open range in the table's order, while
         /// there is one.
         range_start: Option<u64>,
-        /// The last record of the selected range, while there is one.
+        /// The last record of the open range, while there is one.
         range_end: Option<u64>,
+        /// How many records are selected (protocol 61).
+        chosen: u64,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are (protocol 61).
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -1325,6 +1325,8 @@ pub struct LogRowSnapshot {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take (protocol 61).
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view (protocol 19).
@@ -2148,13 +2150,16 @@ pub struct DeletionSnapshot {
 pub struct EmojiPickerSnapshot {
     /// What it picks for: `composer` or `reaction`.
     pub of: String,
+    /// What it lists: `emoji` or `stickers` (protocol 61).
+    pub shows: String,
     /// How many characters the filter holds.
     pub query_chars: usize,
-    /// How many emoji it lists.
+    /// How many emoji or stickers it lists.
     pub listed: usize,
-    /// The selected emoji's category, while the filter is empty.
+    /// The selected emoji's category while the filter is empty, or the pack
+    /// of the selected picture.
     pub category: Option<String>,
-    /// The selected emoji.
+    /// The selected emoji, or `:name:` of the selected picture.
     pub selected: Option<String>,
 }
 

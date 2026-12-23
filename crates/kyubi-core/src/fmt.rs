@@ -482,6 +482,12 @@ debug_variants!(crate::appearance::OsContrast {
     Normal,
     Unknown
 });
+debug_variants!(crate::appearance::LastInput { Key, Pointer });
+debug_variants!(crate::appearance::RowMark {
+    None,
+    Wedge,
+    Outline
+});
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
@@ -978,6 +984,18 @@ impl fmt::Debug for crate::layout::DockExtents {
             .field("right", &self.right)
             .field("bottom", &self.bottom)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::DockPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refuse => "Refuse",
+            Self::Hide => "Hide",
+            Self::Leave => "Leave",
+            Self::Show => "Show",
+            Self::Focus => "Focus",
+        })
     }
 }
 
@@ -6604,7 +6622,7 @@ debug_variants!(crate::identity_reset::Cause {
     Failed
 });
 
-// Asking for the account's own keys again (IR-20 to IR-24).
+// Asking for the keys of the account's own user (IR-20 to IR-26).
 debug_variants!(crate::identity_reset::OwnDevice {
     Unknown,
     Unverified,
@@ -6636,6 +6654,7 @@ impl fmt::Debug for crate::identity_reset::OwnKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OwnKeys")
             .field("asked", &self.asked)
+            .field("owed", &self.owed)
             .field("work", &self.work)
             .finish()
     }
@@ -6645,7 +6664,7 @@ impl fmt::Debug for crate::identity_reset::OwnKeysAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Wait { ms } => f.debug_struct("Wait").field("ms", ms).finish(),
-            Self::Ask => f.write_str("Ask"),
+            Self::Ask { may_sign } => f.debug_struct("Ask").field("may_sign", may_sign).finish(),
             Self::DropRequest => f.write_str("DropRequest"),
         }
     }
@@ -7497,6 +7516,18 @@ impl fmt::Debug for crate::switcher::Place {
     }
 }
 
+// A command's title may name an account, a room or a space: counts and lengths
+// are printed.
+impl fmt::Debug for crate::command_search::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("title_words", &self.title.len())
+            .field("hidden_words", &self.hidden.len())
+            .field("text_len", &self.text.len())
+            .finish()
+    }
+}
+
 // A message, as its head reads it (MH-2). Its time says when somebody wrote:
 // whether there is one is printed, never the time.
 impl fmt::Debug for crate::message_heads::Message {
@@ -7904,6 +7935,46 @@ impl fmt::Debug for crate::saved_layouts::Named {
             Self::Reserved(at) => f.debug_tuple("Reserved").field(at).finish(),
             Self::Saved(at) => f.debug_tuple("Saved").field(at).finish(),
             Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+// Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
+// a room, a state key or a name.
+impl fmt::Debug for crate::image_packs::PackSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackSeen")
+            .field("room", &self.room)
+            .field("key", &self.key)
+            .field("place", &self.place)
+            .field("older", &self.older)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PackUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackUse")
+            .field("emoji", &self.emoji)
+            .field("stickers", &self.stickers)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PictureName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Title { from, to } => f
+                .debug_struct("Title")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Alt { from, to } => f
+                .debug_struct("Alt")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Unnamed => f.write_str("Unnamed"),
         }
     }
 }

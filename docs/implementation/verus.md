@@ -68,18 +68,19 @@ and time is never read.
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
-`log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `broadcast`, `readers`, `copied`,
-`identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
-`membership`, `switcher`, `space_order`, `moderation`, `profiles`,
-`saved_layouts`, `wrong_account`, `message_heads`, `message_text`,
-`command`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s.
+`log_filter`, `id_escape`, `emoji`, `log_order`, `log_select`,
+`settings_search`, `room_order`, `readers`, `broadcast`, `readers`,
+`copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
+`quiet`, `membership`, `switcher`, `space_order`, `moderation`,
+`profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
+`message_text`, `command`, `image_packs`, `command_search`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -232,7 +233,8 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language). The ranges are in the
+  `CL-` (the command language), `IP-` (image packs), `PA-` (the
+  palette's order). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1407,6 +1409,26 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, image packs
+
+Found while image packs (component 118) were proved, at the pinned
+release.
+
+- **A lemma over a `Vec::insert` takes the new list item by item.** With
+  `after == before.insert(at, i)` in its `requires`, a lemma that a
+  sorted list stays sorted cost 5 to 11 million rlimit units by the
+  solver's seed. With the length, `after[at] == i` and a `forall` for
+  each side in its place, it cost 0.7 to 1.4 million, and the exec
+  function proves those facts unaided (`image_packs::lemma_inserted`).
+- **A trim checked with one seed can go too far.** A hint counted as
+  unneeded when the module verified without it; the worked example then
+  met the resource limit with three seeds of four. Run the trimmed text
+  with several (`-V spinoff-all --smt-option smt.random_seed=<n>`).
+- **A walk over a literal list of six entries is not unfolded by fuel.**
+  `reveal_with_fuel` of two such specification functions met the limit.
+  The lemma that says what the walk finds, called for each entry, gives
+  the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1829,6 +1851,12 @@ skill's own gotchas cover Verus in general.
     `new()` with no arguments: name the constructor for what it makes
     (`SettingsMemo::unasked`). And rustdoc refuses a public item whose
     doc comment links to a private function.
+15. **Two closures alike in text are not always one sequence.** A
+    `Seq::new(n, |k: int| ..)` in a proof whose body holds
+    `!= (k == at)` did not count as the same one written in a
+    specification function, even under `=~=` (met 2026-12-23, pinned
+    release). Give the sequence its own private specification function
+    with the same parameters and compare with that (`log_select`).
 
 ## Worked example: a change to `split`
 

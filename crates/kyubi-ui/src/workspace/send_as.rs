@@ -49,6 +49,7 @@ use super::messages_at::MessagesAt;
 use super::row_actions::{Act, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::stickers::Sticker;
 use super::{PanelKind, Workspace};
 
 /// A send from a timeline panel, kept while it waits for the user.
@@ -95,6 +96,8 @@ pub(super) enum PendingSend {
         /// What changes.
         change: Change,
     },
+    /// A sticker from the picker (`stickers.rs`).
+    Sticker(Sticker),
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -108,8 +111,10 @@ impl PendingSend {
     /// Has it wait in panel `now`, which a loaded layout carried its panel
     /// into.
     pub(super) const fn move_to(&mut self, now: PanelId) {
-        if let Self::Change { at, .. } = self {
-            at.panel = now;
+        match self {
+            Self::Change { at, .. } => at.panel = now,
+            Self::Sticker(sticker) => sticker.move_to(now),
+            _ => {}
         }
     }
 
@@ -147,6 +152,7 @@ impl PendingSend {
                 change: Change::GiveUp { .. },
                 ..
             } => "give_up",
+            Self::Sticker(_) => "sticker",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -224,6 +230,10 @@ impl Workspace {
             self.send_change(at, row, change, confirmed, window, cx);
             return;
         }
+        if let PendingSend::Sticker(sticker) = pending {
+            self.send_sticker(sticker, confirmed, window, cx);
+            return;
+        }
         // Sending from a preview keeps it (D99).
         self.keep_preview(panel, cx);
         let Some(model) = self.accounts.get(account) else {
@@ -294,7 +304,9 @@ impl Workspace {
                 done,
             },
             // Carried out above.
-            PendingSend::Change { .. } | PendingSend::Module { .. } => return,
+            PendingSend::Change { .. } | PendingSend::Sticker(_) | PendingSend::Module { .. } => {
+                return;
+            }
         };
         if model.handle.command(command).is_err() {
             self.give_back(panel, &pending, cx);
@@ -375,7 +387,7 @@ impl Workspace {
         match outcome {
             Ok(()) => {
                 if let PendingSend::Text { body, .. } = &pending {
-                    self.draft_sent(account, whole(room), body, answered, cx);
+                    self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }
             }
             Err(SendError::ConfirmSend) => match ui {
@@ -431,7 +443,13 @@ impl Workspace {
 
     /// Has timeline panel `panel` ask whether to reply to row `row`, which
     /// another account's keys decrypted. Whether it does.
-    fn ask_for_reply(&mut self, panel: u64, account: usize, room: RoomKey, row: RowKey) -> bool {
+    pub(super) fn ask_for_reply(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        row: RowKey,
+    ) -> bool {
         let shows = |at: PanelId| {
             at.raw() == panel && self.panel_kind(at) == PanelKind::Timeline(account, room)
         };

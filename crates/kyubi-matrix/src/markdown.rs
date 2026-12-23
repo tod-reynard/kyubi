@@ -32,6 +32,8 @@ use std::ops::Range;
 
 use comrak::nodes::{LineColumn, ListType, NodeValue, Sourcepos};
 use comrak::{Arena, Node, Options, parse_document};
+use kyubi_core::ids::MxcUri;
+use kyubi_core::image_packs::{PictureName, picture_name};
 use kyubi_core::rich_text::{
     HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichText, RichToken, Theme, sanitize,
 };
@@ -77,14 +79,55 @@ impl Outgoing {
     }
 }
 
-/// A mention in a draft.
+/// A mention or a custom emoji in a draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
     /// Where its text stands in the draft, in UTF-8 bytes.
     pub range: Range<usize>,
     /// The link to whom it names; `None` for the whole room, which has none.
+    /// A Matrix content address (`mxc://`) is a custom emoji's picture, which
+    /// goes out as one with the text as its name (D512).
     pub href: Option<String>,
 }
+
+/// The attribute that makes an `img` a custom emoji
+/// ([Matrix 1.20, image packs](https://spec.matrix.org/v1.20/client-server-api/#image-packs)).
+pub const EMOTICON: &str = "data-mx-emoticon";
+
+/// The longest name of a custom emoji that is shown, in characters.
+const EMOJI_NAME: usize = 100;
+
+/// What stands for a custom emoji where its picture does not: `:name:`, by
+/// the `title` or else the `alt` of the `img` whose attributes `attrs` are
+/// (IP-6), or words for one without a name. `None` for any other image.
+pub fn emoji_text(attrs: &[HtmlAttr]) -> Option<String> {
+    let value = |name: &str| {
+        let found = attrs.iter().find(|attr| attr.name == name);
+        found.map(|attr| attr.value.as_str())
+    };
+    value(EMOTICON)?;
+    let (title, alt) = (value("title").unwrap_or(""), value("alt").unwrap_or(""));
+    let name = match picture_name(title.as_bytes(), alt.as_bytes()) {
+        PictureName::Title { from, to } => title.get(from..to),
+        PictureName::Alt { from, to } => alt.get(from..to),
+        PictureName::Unnamed => None,
+    };
+    let words = |name: &str| {
+        let words = name.split(|c: char| c.is_whitespace() || c.is_control());
+        let line = words
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        line.chars().take(EMOJI_NAME).collect::<String>()
+    };
+    Some(match name.map(words) {
+        Some(name) if !name.is_empty() => format!(":{name}:"),
+        _ => NO_NAME.to_owned(),
+    })
+}
+
+/// What a custom emoji without a name is called.
+pub const NO_NAME: &str = "custom emoji";
 
 /// A mention while the parser reads its draft.
 struct Stand<'a> {
@@ -632,7 +675,8 @@ struct Flat {
     formatted: bool,
     /// Whether it holds a spoiler.
     spoiler: bool,
-    /// The positions in `tokens` of the links that are mentions.
+    /// The positions in `tokens` of the links that are mentions and of the
+    /// custom emoji.
     mentions: BTreeSet<usize>,
 }
 
@@ -664,7 +708,7 @@ impl Flat {
     }
 
     /// Puts the names back where a character stands for each of `mentions`,
-    /// as a link where one may stand.
+    /// as a link or a custom emoji where one may stand.
     fn put_names(&mut self, mentions: &[Stand<'_>]) {
         if mentions.is_empty() {
             return;
@@ -718,6 +762,21 @@ impl Flat {
                         self.tokens.push(HtmlToken::Text(std::mem::take(&mut run)));
                     }
                     self.mentions.insert(self.tokens.len());
+                    if MxcUri::parse(href).is_ok() {
+                        self.tokens.extend([
+                            HtmlToken::Open {
+                                tag: "img".to_owned(),
+                                attrs: vec![
+                                    attr(EMOTICON, ""),
+                                    attr("src", href),
+                                    attr("alt", name),
+                                    attr("title", name),
+                                ],
+                            },
+                            HtmlToken::Close,
+                        ]);
+                        continue;
+                    }
                     self.tokens.extend([
                         HtmlToken::Open {
                             tag: "a".to_owned(),
@@ -1208,8 +1267,19 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
             RichToken::Text { source, len } => escape(&mut out, run(input, *source, *len)),
             RichToken::Break { .. } => out.push_str("<br>"),
             RichToken::Rule { .. } => out.push_str("<hr>"),
-            // A draft makes none.
-            RichToken::Image { .. } => {}
+            // A draft makes none but custom emoji, whose name is the text
+            // that stood for it. The height is the specification's.
+            RichToken::Image { src, alt, .. } => {
+                let name = alt.as_deref().unwrap_or_default();
+                out.push_str("<img data-mx-emoticon src=\"");
+                escape(&mut out, src);
+                for (name_of, value) in [("alt", name), ("title", name)] {
+                    // Writing to a `String` cannot fail.
+                    let _written = write!(out, "\" {name_of}=\"");
+                    escape(&mut out, value);
+                }
+                out.push_str("\" height=\"32\">");
+            }
         }
     }
     out
@@ -1314,7 +1384,13 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
                 out.text("---");
                 out.block();
             }
-            RichToken::Image { .. } => {}
+            RichToken::Image { source, .. } => {
+                if let Some(HtmlToken::Open { attrs, .. }) = input.get(*source)
+                    && let Some(text) = emoji_text(attrs)
+                {
+                    out.text(&text);
+                }
+            }
         }
     }
     out.text.truncate(out.text.trim_end().len());

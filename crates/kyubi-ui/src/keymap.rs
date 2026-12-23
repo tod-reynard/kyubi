@@ -238,6 +238,9 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
 const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
                           && !paste_asking";
 
+/// The media viewer, but for the emoji picker's field in it.
+const VIEWER: &str = "MediaViewer && !Input";
+
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 
@@ -1000,6 +1003,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", log::SortNextColumn, LOG),
             bare("shift-s", log::ReverseSort, LOG),
             bare("v", log::SelectRange, LOG),
+            bare("x", log::Mark, LOG),
+            bare("u", log::ClearMarks, LOG),
             all("secondary-a", log::SelectAll, LOG),
             bare("y", log::CopySelected, LOG),
             standard("secondary-c", log::CopySelected, LOG),
@@ -1246,6 +1251,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-pagedown", emoji::NextCategory, EMOJI),
             all("ctrl-pageup", emoji::PrevCategory, EMOJI),
             all("alt-t", emoji::NextTone, EMOJI),
+            // The key that opened it turns it over (D512).
+            all("secondary-e", emoji::ToggleStickers, EMOJI),
             all("enter", emoji::Take::default(), EMOJI),
             all("shift-enter", more, EMOJI),
             all("escape", emoji::Close, EMOJI),
@@ -1526,12 +1533,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
         all("right", viewer::Next, VIEWER),
-        bare("h", viewer::Previous, VIEWER),
-        bare("l", viewer::Next, VIEWER),
+        // The `kyubi` preset reacts with these two, as in a timeline (D303).
+        vim("h", viewer::Previous, VIEWER),
+        vim("l", viewer::Next, VIEWER),
         all("up", viewer::ZoomIn, VIEWER),
         all("down", viewer::ZoomOut, VIEWER),
         bare("k", viewer::ZoomIn, VIEWER),
@@ -1543,7 +1550,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("end", viewer::ActualSize, VIEWER),
         bare("0", viewer::Fit, VIEWER),
         bare("1", viewer::ActualSize, VIEWER),
-        all("enter", viewer::ToggleSize, VIEWER),
+        classic("enter", viewer::ToggleSize, VIEWER),
+        bare("z", viewer::ToggleSize, VIEWER),
         all("shift-left", viewer::PanLeft, VIEWER),
         all("shift-right", viewer::PanRight, VIEWER),
         all("shift-up", viewer::PanUp, VIEWER),
@@ -1555,7 +1563,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
         all("f5", viewer::Retry, VIEWER),
-        bare("r", viewer::Retry, VIEWER),
+        vim("r", accounts::Reply, VIEWER),
+        vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
@@ -1606,16 +1615,17 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("secondary-t", actions::NewTab, "Workspace"),
         kyubi("enter", accounts::Reply, ROW),
         kyubi("r", accounts::PickReaction, ROW),
+        // On the message of the image shown (D303).
+        kyubi("enter", accounts::Reply, VIEWER),
+        kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for (keys, reaction) in [
-        ("l", "\u{1f44d}"),
-        ("h", "\u{2764}\u{fe0f}"),
-        ("d", "\u{1f44e}"),
-    ] {
-        let action = accounts::React {
-            key: reaction.to_owned(),
-        };
-        rows.push(kyubi(keys, action, ROW));
+    for row in [ROW, VIEWER] {
+        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
+            let action = accounts::React {
+                key: quick.reaction.to_owned(),
+            };
+            kyubi(quick.keys, action, row)
+        }));
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());

@@ -253,8 +253,12 @@ impl EditsUi {
 
     /// The focus of the field for a reason in panel `panel`'s question.
     pub(super) fn reason_focus(&self, panel: u64, cx: &App) -> Option<FocusHandle> {
-        let field = self.asked.get(&panel)?.reason.as_ref()?;
-        Some(field.read(cx).focus_handle(cx))
+        Some(self.reason_field(panel)?.read(cx).focus_handle(cx))
+    }
+
+    /// The field for a reason in panel `panel`'s question.
+    pub(super) fn reason_field(&self, panel: u64) -> Option<&Entity<InputState>> {
+        self.asked.get(&panel)?.reason.as_ref()
     }
 
     /// Moves what names a row of (`account`, `room`)'s timeline to the row
@@ -896,7 +900,7 @@ impl Workspace {
 
     /// Puts `pending` behind the confirmation of the panel of `at`. Whether
     /// another send waits there, which stays (D70).
-    fn hold_send_at(&mut self, at: MessagesAt, pending: PendingSend) -> bool {
+    pub(super) fn hold_send_at(&mut self, at: MessagesAt, pending: PendingSend) -> bool {
         let panel = at.panel.raw();
         match at.thread {
             None => {

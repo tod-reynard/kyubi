@@ -8,7 +8,8 @@
 //! and a deletion takes whole; the actor takes it as a stretch of the text
 //! and whom it names ([`DraftText`]). A token's ID says whom, by the
 //! account's own keys, and names that account, so that a token never
-//! mentions somebody through another account. A copy from the field is plain
+//! mentions somebody through another account. A custom emoji is a token too
+//! (D512), whose text is `:name:`. A copy from the field is plain
 //! text and carries no token.
 
 use gpui::{App, Context, Entity, SharedString, Window};
@@ -26,6 +27,7 @@ pub(super) fn token_id(acct: AcctId, to: &MentionTo) -> String {
         MentionTo::Room(room) => format!("{acct}/r/{}", room.0),
         MentionTo::Everyone => format!("{acct}/a/"),
         MentionTo::Link(href) => format!("{acct}/l/{href}"),
+        MentionTo::Emoji(uri) => format!("{acct}/e/{uri}"),
         // A command makes it for the message it sends; no field holds one.
         MentionTo::Nobody => format!("{acct}/n/"),
     }
@@ -40,6 +42,7 @@ pub(super) fn mention_of(id: &str, acct: AcctId) -> Option<MentionTo> {
         "r" => name.parse().ok().map(|key| MentionTo::Room(RoomKey(key))),
         "a" => Some(MentionTo::Everyone),
         "l" => Some(MentionTo::Link(name.to_owned())),
+        "e" => Some(MentionTo::Emoji(name.to_owned())),
         _ => None,
     }
 }
@@ -151,16 +154,20 @@ mod tests {
         let (acct, other) = (AcctId::new_random(), AcctId::new_random());
         let href = "https://matrix.to/#/@dave:example.org";
         let given = draft(
-            "@Carol #Lab @room Dave",
+            "@Carol #Lab @room Dave :wave:",
             vec![
                 (0..6, MentionTo::User(UserKey(7))),
                 (7..11, MentionTo::Room(RoomKey(8))),
                 (12..17, MentionTo::Everyone),
                 (18..22, MentionTo::Link(href.to_owned())),
+                (
+                    23..29,
+                    MentionTo::Emoji("mxc://example.org/wave".to_owned()),
+                ),
             ],
         );
         let content = content_of(&given, acct);
-        assert_eq!(content.tokens().len(), 4);
+        assert_eq!(content.tokens().len(), 5);
         assert_eq!(draft_of(&content, acct), given);
         assert_eq!(draft_of(&content, other), given.text.as_str().into());
         let quoted = behind("> hi\n", given.clone());

@@ -25,18 +25,21 @@ use gpui::{
 };
 use gpui_base::input;
 use kyubi_core::layout::OpenKind;
+use kyubi_core::moderation::Act;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::edits::RedactRights;
+use kyubi_matrix::account::moderation::ModerationCommand;
 use kyubi_matrix::account::polls::PollCommand;
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::room_info::RoomInfoEvent;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow, UserKey};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use serde_json::{Value, json};
 
+use super::super::acting::{Target, Wanted};
 use super::super::context_menu_tests::right_click;
 use super::super::room_info::actions as info;
 use super::super::{Workspace, message_edit_actions};
@@ -228,6 +231,8 @@ impl AccountHandle for Ready {
             Command::ChangeMessage(_) => "an edit or a deletion",
             Command::Polls(PollCommand::Create { .. }) => "a poll",
             Command::Report(_) => "a report",
+            Command::Moderation(ModerationCommand::Act { .. }) => "an act on a member",
+            Command::Invite { .. } => "an invitation",
             _ => return Ok(()),
         };
         if let Ok(mut sent) = self.sent.lock() {
@@ -349,6 +354,14 @@ enum Field {
     PollAnswer,
     ReportReason,
     DeletionReason,
+    /// The reason in the question before somebody is banned.
+    BanReason,
+    /// The power level in the question before somebody is given one.
+    PowerLevel,
+    InvitedUser,
+    /// The filter of the member list beside the messages.
+    MemberFilter,
+    EmojiFilter,
 }
 
 impl Field {
@@ -361,7 +374,12 @@ impl Field {
             Self::PollQuestion => Self::PollAnswer,
             Self::PollAnswer => Self::ReportReason,
             Self::ReportReason => Self::DeletionReason,
-            Self::DeletionReason => return None,
+            Self::DeletionReason => Self::BanReason,
+            Self::BanReason => Self::PowerLevel,
+            Self::PowerLevel => Self::InvitedUser,
+            Self::InvitedUser => Self::MemberFilter,
+            Self::MemberFilter => Self::EmojiFilter,
+            Self::EmojiFilter => return None,
         })
     }
 
@@ -386,6 +404,13 @@ impl Field {
                     workspace.clone(),
                     ws.edits.reason_focus(p, cx).expect("a deletion's reason"),
                 ),
+                Self::BanReason => State::Line(ws.acting_reason().expect("a question")),
+                Self::PowerLevel => {
+                    State::Line(ws.acting.question(p).expect("a question").level.clone())
+                }
+                Self::InvitedUser => State::Line(ws.invite_input(p).expect("an invite")),
+                Self::MemberFilter => State::Line(ws.member_filter(p).expect("a member list")),
+                Self::EmojiFilter => State::Line(ws.emoji_filter(cx).expect("an emoji picker")),
             }
         })
     }
@@ -427,9 +452,42 @@ impl Field {
                 select(cx, 5);
                 act(cx, message_edit_actions::DeleteMessage);
             }
+            Self::BanReason => choose_act(workspace, cx, Act::Ban),
+            Self::PowerLevel => choose_act(workspace, cx, Act::SetLevel(50)),
+            Self::InvitedUser => {
+                workspace.update_in(cx, |ws, window, cx| ws.open_invite(window, cx));
+            }
+            Self::MemberFilter => workspace.update_in(cx, |ws, window, cx| {
+                ws.focus_members(window, cx);
+                ws.focus_member_filter(window, cx);
+            }),
+            Self::EmojiFilter => {
+                workspace.update_in(cx, |ws, window, cx| ws.pick_emoji(window, cx));
+            }
         }
         cx.run_until_parked();
     }
+}
+
+/// Has the focused panel ask before `act` on a member of room 1.
+fn choose_act(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, act: Act) {
+    let wanted = Wanted {
+        account: PASTES,
+        act,
+        targets: vec![Target {
+            room: RoomKey(1),
+            user: UserKey(3),
+            name: None,
+            id: None,
+        }],
+        reason: String::new(),
+        pattern: false,
+        yes: false,
+        choose: true,
+        dry: false,
+        typed: None,
+    };
+    workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
 }
 
 /// A field's state: one of several lines, or of one, or the reason of a
@@ -582,6 +640,11 @@ each_field_asks! {
     a_polls_answer_asks: PollAnswer;
     a_reports_reason_asks: ReportReason;
     a_deletions_reason_asks: DeletionReason;
+    a_bans_reason_asks: BanReason;
+    a_power_level_asks: PowerLevel;
+    an_invited_user_asks: InvitedUser;
+    a_member_filter_asks: MemberFilter;
+    an_emoji_filter_asks: EmojiFilter;
 }
 
 /// The other gestures that paste in some programs bring nothing into the
@@ -735,15 +798,81 @@ fn a_copied_room_address_is_its_accounts(cx: &mut TestAppContext) {
     assert!(unasked.is_empty(), "pasted unasked: {unasked:?}");
 }
 
-/// A `Copy` with nothing selected copies nothing, so what the clipboard
-/// holds stays whose it was.
+/// A copy or a cut that takes nothing, since nothing is selected or since the
+/// field is only to be read, leaves the clipboard whose it was.
 #[gpui::test]
 fn a_copy_of_nothing_is_nobodys(cx: &mut TestAppContext) {
     let (workspace, cx, _) = window(cx);
     copy_as(&workspace, cx, COPIES, "a plan", input::Copy);
     open(&workspace, cx, PASTES);
-    focus(&workspace, cx, Field::Composer);
-    act(cx, input::Copy);
-    assert!(asks_as(&workspace, cx, PASTES), "it was copied elsewhere");
-    assert!(!asks_as(&workspace, cx, COPIES), "its own account");
+    let composer = Field::Composer.state(&workspace, cx);
+    for selected in [false, true] {
+        focus(&workspace, cx, Field::Composer);
+        composer.clear(cx);
+        if selected {
+            // Other words than those on the clipboard.
+            cx.simulate_input("a word");
+        }
+        act(cx, input::Copy);
+        act(cx, input::Cut);
+        composer.clear(cx);
+        assert!(asks_as(&workspace, cx, PASTES), "it was copied elsewhere");
+        assert!(!asks_as(&workspace, cx, COPIES), "its own account");
+        open(&workspace, cx, PASTES);
+    }
+}
+
+/// The dialog a message's text is read in gives a copy and no cut, also
+/// where the text is what the clipboard holds.
+#[gpui::test]
+fn a_text_only_read_is_copied_and_not_cut(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    copy_as(&workspace, cx, COPIES, "hello", input::Copy);
+    for (action, copies) in [
+        (Box::new(input::Cut) as Box<dyn gpui::Action>, false),
+        (Box::new(input::Copy), true),
+    ] {
+        let p = open(&workspace, cx, PASTES);
+        reset(&workspace, cx, vec![message(5)]);
+        workspace.update(cx, |ws, _| {
+            ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(5));
+        });
+        act(cx, accounts::SelectText);
+        let field = cx.update(|_, cx| workspace.read(cx).text_dialogs.field(p).cloned());
+        let field = State::Area(field.expect("the dialog is open"));
+        let handle = field.handle(cx);
+        cx.update(|window, cx| window.focus(&handle, cx));
+        act(cx, input::SelectAll);
+        cx.update(|window, cx| window.dispatch_action(action, cx));
+        cx.run_until_parked();
+        press(cx, "escape");
+        assert_eq!(!asks_as(&workspace, cx, PASTES), copies, "its own copy");
+    }
+}
+
+/// A yes once the field has gone pastes nothing, says so and leaves the copy
+/// asked about; the keys stay with the panel.
+#[gpui::test]
+fn a_yes_for_a_field_that_went_pastes_nothing(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    copy_as(&workspace, cx, COPIES, "a plan", input::Copy);
+    let p = open(&workspace, cx, PASTES);
+    Field::Caption.open(&workspace, cx);
+    focus(&workspace, cx, Field::Caption);
+    act(cx, input::Paste);
+    assert!(question(&workspace, cx).is_some());
+    workspace.update(cx, |ws, cx| {
+        ws.review_dialogs.dialogs.remove(&p);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    press(cx, "enter");
+    assert!(question(&workspace, cx).is_none());
+    assert_eq!(Field::Composer.state(&workspace, cx).chars(cx), 0);
+    let panel = workspace.update_in(cx, |ws, window, cx| {
+        let own = ws.handle_for(ws.layout.focused_panel(), cx);
+        own.contains_focused(window, cx)
+    });
+    assert!(panel, "the keys are the panel's");
+    assert!(asks_as(&workspace, cx, PASTES), "nothing was allowed");
 }

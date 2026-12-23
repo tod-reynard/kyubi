@@ -22,16 +22,27 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gpui::{Context, Div, FontWeight, Hsla, ParentElement as _, Rems, Styled as _, div, relative};
+use gpui::{
+    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
+    Styled as _, div, relative,
+};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
 use kyubi_matrix::account::rows::RoomKey;
 use tokio::sync::mpsc;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+
+/// The size of an account's avatar as a badge on another (D496).
+const BADGE: f32 = 11.;
+/// How far the badge reaches past the corner it is on.
+const BADGE_OUT: f32 = 4.;
+/// The gap around it.
+const BADGE_GAP: f32 = 1.5;
 
 /// The outline an avatar is cut to: people are round, rooms and spaces are
 /// rounded squares, and accounts are squares rounded a little more.
@@ -325,6 +336,42 @@ impl Workspace {
         self.account_tile(image, account, size, element)
     }
 
+    /// `shown`, the avatar of a room or a person, with the account's own as
+    /// a badge on its lower right corner (D496), drawn as `element` and named
+    /// `selector` in tests. A gap in `back`, the colour under both, keeps the
+    /// two apart. The badge has one letter at most: two are unreadable at its
+    /// size.
+    pub(super) fn with_account(
+        &self,
+        shown: impl IntoElement,
+        account: usize,
+        element: Element,
+        back: Hsla,
+        selector: String,
+    ) -> Div {
+        let image = self
+            .accounts
+            .get(account)
+            .and_then(|model| model.own_profile.as_ref())
+            .and_then(|profile| self.face_image(account, None, profile.face));
+        let badge = self.account_tile(image, account, BADGE, element);
+        div()
+            .flex_none()
+            .relative()
+            .mr(scaled(BADGE_OUT))
+            .child(shown)
+            .child(
+                div()
+                    .absolute()
+                    .right(scaled(-BADGE_OUT - BADGE_GAP))
+                    .bottom(scaled(-BADGE_OUT - BADGE_GAP))
+                    .p(scaled(BADGE_GAP))
+                    .rounded(scaled(4. + BADGE_GAP))
+                    .bg(back)
+                    .child(badge.debug_selector(|| selector)),
+            )
+    }
+
     fn account_tile(
         &self,
         image: Option<Rc<Picture>>,
@@ -342,10 +389,14 @@ impl Workspace {
             .map_or((t.surface_raised, t.text_muted), |colour| {
                 (colour, t.background)
             });
-        match image {
-            Some(image) => with_picture(frame, Shape::Account, size, image),
-            None => lettered(frame, self.account_initials(account), size, back, ink),
+        if let Some(image) = image {
+            return with_picture(frame, Shape::Account, size, image);
         }
+        let mut letters = self.account_initials(account);
+        if size <= BADGE {
+            letters = letters.graphemes(true).take(1).collect();
+        }
+        lettered(frame, letters, size, back, ink)
     }
 
     /// The letters that stand for account `account`: its marker's tag, or

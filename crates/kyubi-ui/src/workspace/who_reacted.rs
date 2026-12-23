@@ -25,6 +25,7 @@ use kyubi_matrix::account::rows::{Reaction, RoomKey, TimelineRow};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::Workspace;
+use super::custom_emoji::ReactionKey;
 use super::id_draw::{self, Drawn};
 use super::key_tip::key_cap;
 use super::navigator_view::Tip;
@@ -80,8 +81,9 @@ fn unnamed(reaction: &Reaction) -> usize {
 }
 
 /// "👍 3: you, Mika and 1 more", by display names alone.
-pub(super) fn label(reaction: &Reaction) -> String {
-    let Reaction { key, count, .. } = reaction;
+/// `key` is what the reaction is called.
+pub(super) fn label(key: &str, reaction: &Reaction) -> String {
+    let count = reaction.count;
     let mut names: Vec<String> = reaction
         .own
         .then(|| "you".to_owned())
@@ -141,8 +143,8 @@ fn names(drawn: Drawn, muted: Hsla) -> gpui::Div {
 
 /// A reaction's key drawn `size` large where it is one character, as an
 /// emoji is, and as a text that wraps where it is more.
-fn key_drawn(key: &str, size: f32) -> gpui::Div {
-    let one = key.graphemes(true).nth(1).is_none();
+fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
+    let one = key.is_picture() || key.name.graphemes(true).nth(1).is_none();
     div()
         .flex_none()
         .map(|d| {
@@ -153,7 +155,7 @@ fn key_drawn(key: &str, size: f32) -> gpui::Div {
                 d.max_w(scaled(KEY_WIDEST)).text_size(scaled(WORDS))
             }
         })
-        .child(crate::emoji::reaction_key(key.to_owned()))
+        .child(key.drawn(size))
 }
 
 /// The action that adds the reaction at place `i`, from 0, or takes it back:
@@ -174,10 +176,13 @@ impl Workspace {
         reaction: &Reaction,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(row.key)
-            && self.selection_shown(p);
+            && self.selection_shown(p)
+            // In the media viewer the digits are for the zoom.
+            && self.viewer.is_none();
         let own = self.focus_handles.get(&p).cloned().filter(|_| selected);
         let tokens = self.tokens.clone();
         let reaction = reaction.clone();
+        let key = self.reaction_of(p, &reaction);
         move |window, cx| {
             let keys = own
                 .as_ref()
@@ -189,7 +194,7 @@ impl Workspace {
                 "adds yours"
             };
             let who = named(&reaction, "\n").tip();
-            let (tokens, key) = (tokens.clone(), reaction.key.clone());
+            let (tokens, key) = (tokens.clone(), key.clone());
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
@@ -206,6 +211,13 @@ impl Workspace {
                             .min_w_0()
                             .max_w(scaled(NAMES_WIDEST))
                             .gap(scaled(6.))
+                            // A picture says no name of its own.
+                            .children(key.is_picture().then(|| {
+                                div()
+                                    .truncate()
+                                    .text_color(tokens.text_muted)
+                                    .child(crate::emoji::text(key.name.clone()))
+                            }))
                             .child(names(who.clone(), tokens.text_muted))
                             .children(keys.as_ref().map(|keys| {
                                 div()
@@ -224,6 +236,14 @@ impl Workspace {
             })
             .build(window, cx);
             cx.new(|_| Tip(tooltip)).into()
+        }
+    }
+
+    /// How `reaction` of a message in panel `p` is shown.
+    pub(super) fn reaction_of(&self, p: u64, reaction: &Reaction) -> ReactionKey {
+        match self.messages_of(p) {
+            Some((account, room)) => self.reaction_key(account, room, reaction),
+            None => ReactionKey::named(reaction),
         }
     }
 
@@ -301,13 +321,16 @@ impl Workspace {
             })
             .map_or(&[], |row| row.reactions.as_slice());
         let base = format!("kyubi.panel.timeline.{p}.reacted");
-        let labels: Vec<String> = reactions.iter().map(label).collect();
+        let keys = reactions
+            .iter()
+            .map(|r| self.reaction_key(account, room, r));
+        let keys: Vec<ReactionKey> = keys.collect();
         let count = reactions.len();
-        let entry = |(i, (reaction, label)): (usize, (&Reaction, String))| {
+        let entry = |(i, (reaction, key)): (usize, (&Reaction, ReactionKey))| {
             div()
                 .id(SharedString::from(format!("reacted-{p}-{i}")))
                 .role(Role::ListItem)
-                .aria_label(label)
+                .aria_label(label(&key.name, reaction))
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(count)
                 .accessibility_id(format!("{base}.{}", i + 1))
@@ -324,7 +347,7 @@ impl Workspace {
                         .w(scaled(18.))
                         .children(toggle(i).map(|a| key_cap(t, &a.nth.to_string()))),
                 )
-                .child(key_drawn(&reaction.key, IN_CARD).min_w(scaled(36.)))
+                .child(key_drawn(&key, IN_CARD).min_w(scaled(36.)))
                 .child(
                     div()
                         .flex_none()
@@ -351,7 +374,7 @@ impl Workspace {
             .flex_col()
             .gap(scaled(4.))
             .pr(scaled(12.))
-            .children(reactions.iter().zip(labels).enumerate().map(entry));
+            .children(reactions.iter().zip(keys).enumerate().map(entry));
         Some(
             div()
                 .id(SharedString::from(format!("who-reacted-{p}")))
@@ -411,6 +434,7 @@ mod tests {
             key: "+1".to_owned(),
             count,
             own,
+            image: None,
             others: (1..)
                 .zip(others)
                 .map(|(n, name)| person(n, *name, &format!("@p{n}:example.org")))
@@ -438,18 +462,18 @@ mod tests {
             ),
             (reaction(2, false, &[]), "+1 2", "2 people"),
         ] {
-            assert_eq!(label(&reaction), said);
+            assert_eq!(label("+1", &reaction), said);
             assert_eq!(named(&reaction, ", ").drawn().text, drawn);
         }
         let many = reaction(NAMED + 6, true, &[mika; NAMED + 5]);
-        assert!(label(&many).ends_with(", Mika and 5 more"));
+        assert!(label("+1", &many).ends_with(", Mika and 5 more"));
     }
 
     /// D92: a label never holds a user ID, though the drawn text does.
     #[test]
     fn a_label_names_nobody_by_their_user_id() {
         let reaction = reaction(1, false, &[None]);
-        assert_eq!(label(&reaction), format!("+1 1: {UNNAMED_PERSON}"));
+        assert_eq!(label("+1", &reaction), format!("+1 1: {UNNAMED_PERSON}"));
         assert_eq!(named(&reaction, "\n").drawn().text, "@p1:example.org");
     }
 }

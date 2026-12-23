@@ -1132,13 +1132,23 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
 }
 
 /// The open emoji picker.
-fn emoji_snapshot(picker: &EmojiPickerSnap) -> EmojiPickerSnapshot {
+/// The names of a pack and of its pictures are somebody's text, as `clear`
+/// allows.
+fn emoji_snapshot(picker: &EmojiPickerSnap, clear: Option<&RevealPermit>) -> EmojiPickerSnapshot {
+    let named = |name: &String| {
+        if picker.picture {
+            shown(name, clear)
+        } else {
+            name.clone()
+        }
+    };
     EmojiPickerSnapshot {
         of: picker.of.to_owned(),
+        shows: picker.shows.to_owned(),
         query_chars: picker.query_chars,
         listed: picker.listed,
-        category: picker.category.map(str::to_owned),
-        selected: picker.selected.map(str::to_owned),
+        category: picker.category.as_ref().map(named),
+        selected: picker.selected.as_ref().map(named),
     }
 }
 
@@ -1556,7 +1566,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1838,7 +1850,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
@@ -1858,7 +1872,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => PanelModel::Members {
@@ -1882,7 +1895,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
-            identity: identity.map(str::to_owned),
             report: report.as_ref().map(|r| ReportSnapshot {
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),
@@ -2297,6 +2309,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             selected,
             range,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -2321,11 +2335,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     target: r.target.clone(),
                     name: r.name.clone(),
                     fields: r.fields.clone(),
+                    chosen: r.chosen,
                 })
                 .collect(),
             selected: *selected,
             range_start: range.map(|(first, _)| first),
             range_end: range.map(|(_, last)| last),
+            chosen: u64::try_from(*chosen).unwrap_or(u64::MAX),
+            marking: *marking,
             follow: *follow,
             detail: *detail,
             field: field.clone(),

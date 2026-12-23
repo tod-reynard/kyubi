@@ -497,8 +497,7 @@ impl Workspace {
         )
     }
 
-    /// The reason field of panel `panel`'s open dialog, for a view test.
-    #[cfg(test)]
+    /// The reason field of panel `panel`'s open dialog.
     pub(super) fn reason_input(&self, panel: u64) -> Option<Entity<InputState>> {
         self.reports.dialogs.get(&panel).map(|d| d.input.clone())
     }

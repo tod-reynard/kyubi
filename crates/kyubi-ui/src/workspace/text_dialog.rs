@@ -57,6 +57,11 @@ impl TextDialogs {
         self.fields.contains_key(&panel)
     }
 
+    /// The field that shows panel `panel`'s text.
+    pub(super) fn field(&self, panel: u64) -> Option<&Entity<TextareaState>> {
+        self.fields.get(&panel)
+    }
+
     /// Forgets the texts of panels that are gone. `live` lists the open
     /// panels' raw IDs.
     pub(super) fn keep(&mut self, live: &[u64]) {

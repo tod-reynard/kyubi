@@ -13,6 +13,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px, transparent_black, uniform_list,
 };
+use kyubi_core::appearance::RowMark;
 use kyubi_core::inbox::Filter;
 use kyubi_core::layout::PanelId;
 
@@ -21,6 +22,7 @@ use super::context_menu::actions::Subject;
 use super::identity::Element;
 use super::inbox::{Line, filter_name};
 use super::key_tip::Words;
+use super::keys_mark::wedge;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
@@ -314,6 +316,7 @@ impl Workspace {
         let selected = self.inbox.selected() == Some(i);
         let focused = self.panel_kind(self.layout.focused_panel())
             == PanelKind::View(ViewKind::Notifications);
+        let keys = self.row_mark(focused, selected);
         let t = &self.tokens;
         let (label, body) = match line {
             Line::Room { .. } => self.inbox_room_row(p, key, line)?,
@@ -369,14 +372,17 @@ impl Workspace {
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(if selected && focused {
+            .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
                 transparent_black()
             })
             .when(selected, |d| d.bg(t.hover))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .children(body);
+            .children(body)
+            .when(keys == RowMark::Wedge, |d| {
+                d.child(wedge(t, false).debug_selector(|| format!("inbox-{p}-keys-{id}")))
+            });
         Some(
             div()
                 .w_full()

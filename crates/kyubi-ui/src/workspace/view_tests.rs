@@ -1894,6 +1894,11 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// What is marked by what is on screen and what was used last: docks'
+/// buttons, dimmed panels, the keys' row, fields and the way back
+/// (`view_tests/marks.rs`, D491, D493 to D495).
+mod marks;
+
 /// Addresses, actions and emoji alone in a message
 /// (`view_tests/message_text.rs`, D266).
 mod message_text;
@@ -2017,6 +2022,9 @@ mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;
+
+/// Custom emoji and stickers (`custom_emoji.rs`, `stickers.rs`).
+mod custom_emoji;
 
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).

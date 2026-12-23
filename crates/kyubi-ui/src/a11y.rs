@@ -144,17 +144,19 @@ pub fn field_target(id: impl Into<SharedString>, focus: FocusHandle) -> impl Int
     hint_target(id, press, None)
 }
 
-/// The border of a text field: in the accent of keyboard focus while the
-/// field has the keys, else in `idle`. Its parent is the field's own box,
+/// The border of a text field: while the field has the keys the theme's
+/// `ring`, as every other field has it, which is quiet where the mouse put
+/// the focus there (D495), else `idle`. Its parent is the field's own box,
 /// which draws no border itself, since GPUI would draw that one over it.
 /// It is painted by where the focus is then, so the box needs no state.
-pub fn field_border(field: &Entity<InputState>, idle: Hsla, accent: Hsla) -> impl IntoElement {
+pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement {
     let field = field.clone();
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
             let keyed = field.read(cx).focus_handle(cx).is_focused(window);
-            let color = if keyed { accent } else { idle };
+            let ring = gpui_component::Theme::global(cx).colors.ring;
+            let color = if keyed { ring } else { idle };
             let corners = RADIUS_CONTROL.to_pixels(window.rem_size());
             window.paint_quad(outline(bounds, color, BorderStyle::Solid).corner_radii(corners));
         },
