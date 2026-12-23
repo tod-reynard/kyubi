@@ -1649,17 +1649,17 @@ that every other statement named. What that means in kyubi:
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
   a person, PV-18 to PV-22, which other accounts are looked through and
   what each asks, PV-8 to PV-12 and PV-16, which devices are said to
-  read, and PV-30 to PV-36, which device is blocked, by which accounts,
-  and what each asks for it), 92 (profiles: PF-1, what launch connects,
-  and PF-15, capture during a switch), 106 (identity reset), 98 (adding
-  an account: AA-1 to AA-3, what an add undoes and leaves on the server,
-  AA-7 to AA-9, the login page and a proxy's address, and AA-11, when
-  OAuth may be used), 95 (joining and leaving a room), 115 (moderation)
-  and 96 (what a re-encoded picture is written with) and 102
-  (wrong-account guards) and 114 (the command language: CL-8, what is
-  refused before a command acts, CL-18, whom a pattern names, and CL-22,
-  whom a word names) and 130 (encrypted databases: DB-1 to DB-6). A new
-  component that decides what leaves the machine, what is shown in
+  read, and PV-30 to PV-36 and PV-38, which device is blocked, by which
+  accounts, and what each asks for it), 92 (profiles: PF-1, what launch
+  connects, and PF-15, capture during a switch), 106 (identity reset),
+  98 (adding an account: AA-1 to AA-3, what an add undoes and leaves on
+  the server, AA-7 to AA-9, the login page and a proxy's address, and
+  AA-11, when OAuth may be used), 95 (joining and leaving a room), 115
+  (moderation) and 96 (what a re-encoded picture is written with) and
+  102 (wrong-account guards) and 114 (the command language: CL-8, what
+  is refused before a command acts, CL-18, whom a pattern names, and
+  CL-22, whom a word names) and 130 (encrypted databases: DB-1 to DB-6).
+  A new component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an

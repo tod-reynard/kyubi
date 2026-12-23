@@ -1693,22 +1693,22 @@ What M6 built is under Done. What is left of the rules in
       mutation pass has run with each survivor fixed or explained.
 
 - [ ] Person panel, blocking one device (component 111, PV-9 and PV-16
-      as amended and PV-30 to PV-37;
+      as amended and PV-30 to PV-38;
       [verification.md §111](docs/verification.md#111-person-panel),
       [D444](docs/architecture.md#decision-records)): the spec of
       `block_button`, `block_covers` and `block_step`, and what the
       patched matrix-sdk-crypto changes for `device_reads`, was frozen
       on 2026-12-23 over stubs (ledger entry "Person panel (blocking one
-      device), not verified"). Left: the verus-auditor's audit
-      ([D89](docs/architecture.md#decision-records)); the bodies and
-      proofs, for the verus-prover, and with the body of `device_reads`
-      the test `a_signed_device_reads_until_it_is_blocked` of
-      `kyubi-matrix`, which still expects upstream's answer; the shell's
-      side, in the same feature; the owner's reading of the top-level
-      statements (the component is on the high-stakes list); and the
-      independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when all five
-      are, and the ledger says so.
+      device), not verified"). Audited
+      ([D89](docs/architecture.md#decision-records)) and amended the
+      same day. Left: the bodies and proofs, for the verus-prover, and
+      with the body of `device_reads` the test
+      `a_signed_device_reads_until_it_is_blocked` of `kyubi-matrix`,
+      which still expects upstream's answer; the shell's side, in the
+      same feature; the owner's reading of the top-level statements (the
+      component is on the high-stakes list); and the independent
+      mutation pass ([D84](docs/architecture.md#decision-records)). Done
+      when all four are, and the ledger says so.
 
 - [ ] What the profile view leaves out
       ([D440 to D443](docs/architecture.md#decision-records), built

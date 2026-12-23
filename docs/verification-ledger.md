@@ -58880,10 +58880,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Component and properties**:
   [111. Person panel](verification.md#111-person-panel), for
   [D444](architecture.md#decision-records), in `kyubi-core::person`:
-  PV-9 and PV-16 changed, for `device_reads`, and PV-30 to PV-37 new
+  PV-9 and PV-16 changed, for `device_reads`, and PV-30 to PV-38 new
   (`block_button`, `block_covers` and `block_step`, with their input and
-  answer types). Specified and frozen, not audited, not proved. The new
-  bodies are stubs. `device_reads` and its helpers keep the bodies
+  answer types). Specified, frozen, audited and amended, not proved. The
+  new bodies are stubs. `device_reads` and its helpers keep the bodies
   proved in
   ["Person panel, verified"](#2026-12-22-person-panel-verified), two of
   which (`given_when_sent`, `given_when_asked`) no longer meet their
@@ -58950,12 +58950,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_pv32_a_lift_leaves_no_block` and the values. PV-33: the clauses
   on the empty answer, on the panel's account, on the order and on when
   there is more than one place,
-  `lemma_pv33_an_account_that_leaves_takes_only_itself` and the values.
+  `lemma_pv33_an_account_that_leaves_takes_what_it_told` and the values.
   PV-34: the clauses of `block_step` on `Lift`,
   `lemma_pv35_a_finished_act_holds` and `lemma_pv34_to_pv36_in_values`.
   PV-35: the clauses on `SetBlocked` and `Done`, the same two lemmas.
   PV-36: the clauses on `AskDevices` and on each reason,
-  `lemma_pv36_an_act_ends` and the values. PV-37: the signatures.
+  `lemma_pv36_an_act_ends` and the values. PV-37: the signatures. PV-38:
+  the clause on `Dropped`, and `current` in every other clause of
+  `block_step`.
 
 - **Mutants**: planned for the independent mutation pass (D84). The
   specifier ran those marked * with Verus on the copy named under
@@ -59017,6 +59019,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - (127)* `this` not looked at by the button;
   - (128)* the last account of the profile not looked at.
 
+  Added with the amendments, not run: (129) PV-30, only the panel
+  account's own user counts as the user; (130) PV-30, an account that is
+  gone counts too; (131) PV-38, an act that no longer counts sets its
+  block all the same, or (132) is told as `Done`; (133) PV-36, a store
+  that cannot be read is told as one without the device.
+
 - **Second check**: missing. The row "Person panel" of verification.md's
   *Property tests in the shell* says what is owed; the `TODO.md` item is
   "The person panel's property test", for neither Verus role (D77). One
@@ -59045,8 +59053,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   111, *Readings chosen*), and changed `spec_shares`, the three clauses
   on it, the values and mutant (105) itself; the counts under *Effort*
   and the runs of the mutants are of the text before that. On the
-  high-stakes list; the owner has not read the top-level statements, and
-  no auditor has read the specification.
+  high-stakes list; the owner has not read the top-level statements.
+
+- **Audit**: `claude-fable-5-2` as the verus-auditor (D89), a subagent
+  of the same session, on the text with the change of `spec_shares`. It
+  reported eight findings:
+  1. *Wrong*: `lemma_pv33_an_account_that_leaves_takes_only_itself` was
+     false to set a block, once an account could share a room by another
+     one's word alone. It showed so with Verus, on a copy. Restated as
+     `lemma_pv33_an_account_that_leaves_takes_what_it_told`.
+  2. *Weak*: an account that still waited for its turn set its block
+     after the user had lifted it, or after it had left the profile. New
+     input `current`, new answer `Dropped`, PV-38.
+  3. *Doubt*: where only another account blocks, the panel had no way to
+     lift that block. D444 now gives the question a third answer; the
+     core already answers for it (`block_covers` of the other act).
+  4. *Doubt*: a person who is another account of the profile had devices
+     that could be blocked. PV-30 now refuses them.
+  5. *Doubt*: a device kept in the store because it is blocked stays
+     listed once the block is lifted, until the next key query. Written
+     down in D444; nothing can read by it.
+  6. *Weak*: a store that cannot be read had no answer of its own and
+     would have led to a request. New type `Held`, new reason `Store`.
+  7. *Weak*: one clause of PV-31 used the function it was to check.
+     Written out.
+  8. *Doubt*: D444 was amended in the commit that changed `spec_shares`.
+     Left: the record had not landed yet.
+
+  It also found by enumeration that the clauses of `block_covers` leave
+  one answer on 2.7 million inputs, and those of `device_reads` one on
+  3,456. The amended text is well formed: 114 verified, 10 errors, all
+  in stubs, in the two old bodies and in lemmas without a proof.
 
 - **Upgrade breakage**: none yet. A new copy of matrix-sdk-crypto needs
   PV-9 and PV-16 read against it again.

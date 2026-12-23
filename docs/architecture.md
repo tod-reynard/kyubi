@@ -9549,16 +9549,27 @@ D440's *No blocking of single devices yet*.
   block the device yet. Each of them sets its own block, at once. One
   whose store does not have the device asks its homeserver for the
   person's devices first, at a turn of its own (D332), and the panel
-  says for which accounts the block could not be set and why. The person
-  can see that each of these accounts blocked the device, and the
-  question says that too.
+  says for which accounts the block could not be set and why. An account
+  that still waits when the user presses again for the same device, or
+  that leaves the profile, does nothing more. The person can see that
+  each of these accounts blocked the device, and the question says that
+  too.
 - **Lifting a block** is the same button and key. Its second answer is
   every account of the profile that blocks the device, whether or not it
-  still shares a room with the person, so that no block is out of reach.
-  A device whose block is lifted has no trust set by hand; one the user
-  had marked as verified by hand before the block is not so marked
-  again. The keys go to it from the next message on.
-- **The user's own devices are not blocked.** Signing one out is the way
+  still shares a room with the person. A device whose block is lifted
+  has no trust set by hand; one the user had marked as verified by hand
+  before the block is not so marked again. The keys go to it from the
+  next message on. One that its homeserver stopped listing while it was
+  blocked stays in the list until the account next asks for the person's
+  devices.
+- **The accounts can differ**: the panel's account blocks and another
+  one that shares a room does not, or the other way round. The question
+  then has a third answer that does the reverse for the others alone: to
+  lift their blocks where the panel's account has none, or to set theirs
+  where it has one. So no block is out of reach, and none has to be set
+  first to be lifted.
+- **The user's own devices are not blocked**, nor are those of a person
+  who is another account of the same profile. Signing one out is the way
   to stop it.
 - **The panel shows** a blocked device as blocked by its own account
   and, where another account of the profile blocks it, says so.
