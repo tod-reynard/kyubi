@@ -7596,3 +7596,134 @@ and Zed lets every item be hidden from its own menu
 read 2026-12-22). VS Code puts the global items at the left; kyubi
 follows the mockup and keeps them at the right, since the panel's name
 at the left is what the keys depend on.
+
+### D430. The inbox: unread rooms and what notified, in one tab of the bottom dock (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for a notification centre or inbox,
+probably as a tab of the bottom dock. The views table of
+[ui-and-keyboard.md](ui-and-keyboard.md#views) had held a
+"Notifications" view since the first design, with keys and no
+description, and nothing was built: a desktop notification that was
+missed was gone.
+
+- **One view, `Notifications`, titled "Inbox".** It opens as a tab of
+  the bottom dock, as the log does, and can be moved anywhere (D17). It
+  covers the accounts of the window's profile and no other (D134).
+- **Grouped by room** (**proposed**). Each (account, room) with
+  something unread is one group: a line for the room, with its account's
+  marker, its counts and a button that marks it read, and under it the
+  messages that notified, newest first and at most five. A room two
+  accounts are in is two groups, as in the navigator (RL-3), but one
+  message is listed once, under the account that received it first, or
+  the first that it mentions. A room the user has muted is not listed.
+- **Invitations are listed first**, each a line that opens the
+  invitation's own page (D280). The inbox does not answer them.
+- **What is listed** is what kyubi would notify of if desktop
+  notifications were on: the push rules, the thread rules, the account's
+  mute and the rule on one's own other accounts decide, as for a
+  notification. "Do not disturb" and `notifications.enabled` do not
+  count, since what they hold back is what one looks for here.
+- **Filters** (**proposed**): everything, mentions, direct messages,
+  threads, invitations. "Show read" adds the messages already read.
+- **Kept in memory only.** The messages are those that arrived while
+  kyubi ran, the newest 500 (**proposed**). A room that was unread
+  before that is listed with its count and its latest message, from the
+  account's own room list. Nothing is written to disk, nothing is asked
+  of the homeserver, and a message that is deleted leaves the inbox.
+  Whether to keep them over a restart is
+  [Q730](open-questions.md#for-the-user).
+- **Looking marks nothing read.** Opening a room from the inbox is
+  opening a room: the focused timeline sends its receipt as ever.
+- **Going through everything unread** needs no view of its own:
+  `notifications::OpenNextUnread` opens the first unread room that is
+  not the focused one, mentions first, from anywhere.
+- **The core decides** (`kyubi_core::inbox`,
+  [verification.md §110](verification.md#110-the-inbox)) what is listed,
+  which messages count as read, the groups and their order, where the
+  selection goes when a row leaves, and which room is next.
+
+Reason: with several accounts live at once, "what did I miss" has no
+other answer than opening each account in turn. The homeserver's
+`GET /notifications` would give a longer history, but it cannot see
+mentions in encrypted rooms, and few clients ask for it, so asking would
+set kyubi apart (D23).
+
+### D431. A room is marked read from a list, without opening it (accepted; the choices listed as proposed are proposed)
+
+- **An explicit act.** `notifications::MarkRead` sends one read receipt
+  for the room's newest event the account holds, through the group's own
+  account. It is public or private as `privacy.receipts.public` resolves
+  for the room (SA-9), as an automatic receipt is.
+- **For the whole room, threads too** (**proposed**), since the user
+  says they are done with the room: the receipt is unthreaded, and each
+  thread with something unread gets one of its own, because matrix-sdk
+  0.20.1 counts a thread as read by its own receipts alone.
+- **Marking all** (**proposed**) asks first, because a receipt cannot be
+  taken back, and names how many rooms and accounts it covers. It covers
+  the unread rooms the filter shows, and no invitation. The accounts
+  follow one another with the core's fan-out gaps (D11), and the rooms
+  of one account go one at a time.
+
+Reason: a list of unread rooms that can only be emptied by opening each
+one is a chore, and is what users of other clients ask to be spared
+([element-web 13859](https://github.com/element-hq/element-web/issues/13859)).
+
+### D432. A room whose sync was cut short is asked for what was missed (accepted; the numbers are proposed)
+
+2026-12-22. The room list asks for each room's newest event only
+(`timeline_limit` 1, matrix-sdk-ui 0.20.1), so of several messages that
+arrive between two sync answers in a room no panel shows, kyubi heard of
+the newest alone. The ones before it, mentions too, raised no
+notification and were not in the inbox (B376).
+
+- **The sign is the answer's own.** A room's part of a sync answer
+  carries `limited` where there were more events than it holds, and
+  [MSC4186](https://github.com/matrix-org/matrix-spec-proposals/pull/4186)
+  says that the client should then paginate. It is said of encrypted
+  rooms too, and needs no count. Tuwunel, tried on 2026-12-22, says it
+  only where something was missed.
+- **What is asked** is the room's older messages from there on, through
+  the account's own client: `GET /rooms/{roomId}/messages`, the request
+  that scrolling up makes, by the SDK's event cache, which keeps the
+  answer. At most 30 events a request and 3 requests for one gap. The
+  search ends where the oldest event of an answer is one the session
+  heard of before, where the room starts, and where a whole answer is
+  older than the session.
+- **When.** Only after the session's first sync, only where the newest
+  event is new to the session and not older than it (NT-16), only in a
+  room of which the session has heard before, and not in one known to be
+  muted. The first part of a room says nothing of a gap: a room just
+  joined has a history that nobody missed. As for mutes, a room whose
+  mute is not known yet is asked, since the push rules still decide. A
+  server may send a room again as cut short after a pause in the
+  connection, and nothing was missed there.
+- **One gap at a time in each account**, the others waiting in the order
+  heard, so that a wake from sleep does not ask for every room at once.
+  A request that fails gives up its gap and those that waited then: the
+  next burst asks anew. Where a server is overloaded, matrix-sdk tries
+  again by itself before the request counts as failed, for up to 15
+  minutes with growing pauses, as when the user scrolls up.
+- **What was missed** is every event of the answers that the session had
+  not heard of, those behind a known one too. A room can be cut short
+  again while its request waits, and the server's order of a room's
+  history is not the order in which a sync brought it, so a known event
+  says nothing of those behind it. Not missed is what lies before the
+  first event of the room that the session heard of, which may be the
+  user's own joining, and what the account's read receipts cover, from
+  any device.
+- **It is then heard like the rest**, oldest first and before the
+  newest, which waits for it for ten seconds at most. No other room
+  waits. What was deleted by then is left out. The push rules run on it
+  here, on the decrypted text, and NT-10 to NT-16 say what is reported.
+  A message whose key is not here yet is heard of as an encrypted one,
+  as before.
+- **Why not a longer list.** `with_room_list_timeline_limit` would raise
+  the limit for every room of every sync. It makes the first sync
+  larger, sets kyubi's requests apart from the SDK's default ones (D23),
+  and a longer burst is still cut.
+- **What it shows the server.** That the account's client asked for a
+  few older messages of a room shortly after a burst, without the user
+  opening it. The SDK does the same by itself where a client turns its
+  automatic back-pagination on, with as many events a request. Kyubi
+  leaves that off (D175), since it asks in rooms that missed nothing
+  too.

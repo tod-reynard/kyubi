@@ -1277,6 +1277,16 @@ What M6 built is under Done. What is left of the rules in
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
 
+- [ ] The test of what a cut sync left out (NT-27 to NT-29, component
+      10;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row "Notification decision"), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::notify` (D77), in `kyubi-matrix`, written from
+      [D432](docs/architecture.md#decision-records). What it covers is
+      in the row. Done when it fails on the frozen spec's stub bodies
+      and passes on the proved ones.
+
 - [ ] The status bar's independent test (BA-1 to BA-8, component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
       D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
