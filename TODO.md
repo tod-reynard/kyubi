@@ -2112,31 +2112,6 @@ What M6 built is under Done. What is left of the rules in
       body took 847 ms on 100 kB of `%40`. Nothing guards it until the
       benchmark exists.
 
-- [ ] A link inside a masked spoiler is opened before the reveal (bug
-      B38; found by the verus-auditor's audit of component 16 on
-      2026-12-19, from the sources, not run). ui-and-keyboard.md (Rich
-      text, Spoilers): "a click on masked text reveals that message's; a
-      link inside a masked spoiler takes no click until it is revealed".
-      In `crates/kyubi-ui/src/workspace/rich_rows.rs`, `render_body`
-      passes `InteractiveText::on_click` a masked row's spoiler ranges
-      before its link ranges and relies on the first range taking the
-      click, but `gpui-pre` 0.3.14 calls the listener for every range
-      that holds both the mouse-down and the mouse-up
-      (`src/elements/text.rs` 1032-1039), so one click dispatches both
-      `ToggleSpoilers` and `OpenLink`: a Matrix link opens at once, a
-      web link raises the question that shows its full URL. `find_link`
-      (`o`, `kyubi-ctl do timeline::OpenLink`) takes `rich.links` by
-      index and never asks whether the link lies in a masked spoiler.
-      The sanitizer's output nests the link inside the spoiler node
-      (HS-9); `prepare_tokens` loses that when it flattens the links.
-      The design names the click only; refusing `o` too is the reading
-      that keeps hidden text hidden. Outcome: a masked row gives
-      `on_click` no link range inside a masked spoiler, and `find_link`
-      refuses such a link until the row is revealed. Done when a view
-      test clicks a link inside a masked spoiler and sees only the
-      reveal, a second click opens the link, and `o` on the masked row
-      refuses.
-
 - [ ] The settings resolver's second check after S-3, S-5 and S-11
       ([verification.md, Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       row "Settings resolver"). Written from configuration.md, by an
@@ -10209,6 +10184,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
       errors, and the erasure build. The independent test is open under
       *Verified core*.
+
+- [x] A link inside a masked spoiler is opened before the reveal (bug
+      B38). Done 2026-12-23: the first click only reveals, the second
+      opens the link's question, and `o` says that a spoiler hides the
+      link until it is revealed. Refusing `o` too is a reading: the
+      design names the click only. Tested in `view_tests::panel_links`,
+      which fails without either half of the fix.
 
 - [x] The test of a space's own room order (SO-1 to SO-8,
       [verification.md](docs/verification.md#property-tests-in-the-shell)).

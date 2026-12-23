@@ -296,6 +296,12 @@ impl Block {
         }
     }
 
+    /// Whether any of the stretch `range` is inside a spoiler.
+    fn meets_spoiler(&self, range: &Range<usize>) -> bool {
+        let over = |s: &Range<usize>| s.start < range.end && range.start < s.end;
+        self.spoilers.iter().any(over)
+    }
+
     /// Whether every stretch of the block's text that is not white space
     /// is a superscript or a subscript: a line of small text.
     fn all_small(&self) -> bool {
@@ -427,6 +433,15 @@ impl Prepared {
         out
     }
 
+    /// Whether any of link `place`'s text is inside a spoiler, which hides
+    /// the link while it is masked.
+    fn in_spoiler(&self, place: usize) -> bool {
+        self.blocks.iter().any(|block| {
+            let mut links = block.links.iter().filter(|(_, at)| *at == place);
+            links.any(|(range, _)| block.meets_spoiler(range))
+        })
+    }
+
     /// Whether any of the text is inside a spoiler.
     fn has_spoilers(&self) -> bool {
         self.blocks.iter().any(|b| !b.spoilers.is_empty())
@@ -437,6 +452,9 @@ impl Prepared {
 /// label, while nothing has read its body: before its parse is in, when
 /// the sanitizer kept nothing of it, and in a view that draws no rich text.
 pub(super) const SPOILER_PENDING_TEXT: &str = "Message with a spoiler";
+
+/// Said of a link that a masked spoiler hides.
+pub(super) const HIDDEN_LINK: &str = "Refused: a spoiler hides the link until it is revealed";
 
 /// What a masked spoiler shows in a high-contrast theme (D400), padded as a
 /// pill's text is.
@@ -1557,10 +1575,7 @@ impl Workspace {
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.
-            let masked = |r: &Range<usize>| {
-                let over = |s: &Range<usize>| s.start < r.end && r.start < s.end;
-                !revealed && block.spoilers.iter().any(over)
-            };
+            let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
             let pills: Vec<(Range<usize>, Hsla)> = block
                 .pills
                 .iter()
@@ -1600,16 +1615,19 @@ impl Workspace {
                     Some((r.clone(), said.into()))
                 })
                 .collect();
-            // A masked spoiler takes the click before a link inside it, so
-            // the first click reveals and never opens what is still hidden.
+            // A click runs the listener for every range that holds it, so a
+            // link that a spoiler still hides gives none: the first click
+            // reveals and never opens what is hidden (B38).
             let mut ranges: Vec<Range<usize>> = Vec::new();
             let mut targets: Vec<Option<usize>> = Vec::new();
             if !revealed {
                 ranges.extend(block.spoilers.iter().cloned());
                 targets.extend(block.spoilers.iter().map(|_| None));
             }
-            ranges.extend(block.links.iter().map(|(r, _)| r.clone()));
-            targets.extend(block.links.iter().map(|(_, place)| Some(*place)));
+            for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
+                ranges.push(range.clone());
+                targets.push(Some(*place));
+            }
             let said: Said = {
                 let rich = Arc::clone(&rich);
                 Rc::new(move |r| rich.said(at, r, revealed))
@@ -2053,7 +2071,8 @@ impl Workspace {
         }
     }
 
-    /// The panel, account and target of the link `action` names.
+    /// The panel, account and target of the link `action` names, which no
+    /// masked spoiler hides (B38).
     pub(super) fn find_link(
         &self,
         action: &actions::OpenLink,
@@ -2068,6 +2087,9 @@ impl Workspace {
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
+        if rich.in_spoiler(action.link) && !self.spoilers_revealed(found.at.panel, found.row) {
+            return Err(HIDDEN_LINK);
+        }
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 

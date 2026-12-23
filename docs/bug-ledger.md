@@ -1015,9 +1015,14 @@ found is answered under I or V, which would have come before it.
   its inputs, judged by "a key or press acts on what is drawn": masked
   text is not drawn, so a press on it or `o` on its row may reveal it
   and do nothing else. It does not exist.
-- **Regression test**: none; the fix is open.
-- **Fixed by**: open; the `TODO.md` item "A link inside a masked spoiler
-  is opened before the reveal".
+- **Regression test**: `kyubi-ui`'s `view_tests::panel_links`
+  (`hides_its_link`), in a thread panel and an event panel: `o` and the
+  link's own action are refused, the first click reveals and asks
+  nothing, the second is the link's.
+- **Fixed by**: this entry's commit of 2026-12-23: a masked row gives
+  the click no range of a link that a spoiler hides, and `find_link`
+  refuses such a link until the row is revealed. The test showed both
+  halves on `gpui` 0.3.0 before the fix.
 
 ### B39. 2026-12-19, a room's send queue stays disabled after a network error, so a message is never sent
 
