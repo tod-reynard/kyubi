@@ -5628,3 +5628,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: backticks, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, verusfmt on a match arm of numbers and ranges, slip
+
+- **Check**: `verusfmt --check` in `just lint`, `check` run 51335126082,
+  Linux.
+- **Change under test**: `5ad47c69`, the bodies of component 125.
+- **What failed**: verusfmt 0.7.4 cannot parse an arm that has a range
+  beside other patterns (`0x9004 | 0x9010..=0x9012`).
+- **Cause**: verusfmt is not in the cloud container, and the limit,
+  known since the profiles component, stood in this ledger alone.
+- **Bug**: none.
+- **Follow-up**: the numbers are written out in `b2d5912e`, and
+  [verus.md](implementation/verus.md#findings-of-2026-12-23) names the
+  limit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

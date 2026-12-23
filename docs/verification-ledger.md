@@ -54325,3 +54325,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   In that of one at a time, the case with a file under way needs that it
   stays the one under way. In `next`, the clause that a file is no
   longer queued comes from the type invariant.
+
+### 2026-12-23, What a file gives away, verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  in `kyubi-core::exposure`, against the spec frozen the third time, in
+  `84d10962`. Proved: MX-1 to MX-11, that is the whole contract of the
+  twelve functions, the type invariant of `Checks` and the nineteen
+  lemmas. Not proved: none. The entry of the specification is
+  ["What a file gives away, not verified"](#2026-12-23-what-a-file-gives-away-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `exposure.rs` has 1,548 lines without blank and comment
+  lines, counted by a script: 256 of exec bodies and private helpers'
+  bodies, 49 of invariants and proof steps in them, 232 of signatures
+  and contracts of exec functions, 300 of specification functions, 448
+  of the lemmas' statements, 165 of their proofs, and 98 of types and
+  the rest. Of the nineteen lemmas ten have empty bodies, as in the
+  frozen spec. New are fourteen private exec functions, seven private
+  lemmas, and no specification function.
+
+- **Effort**: one session, all runs on CI.
+  - `on-ci` 51335200941, on the first draft: refused before any proof
+    was tried. Verus takes no `push` on a field of a type with an
+    invariant. The three methods of `Checks` swap the list out since.
+  - `on-ci` 51335792023: the module alone, 72 verified, 0 errors, at the
+    first run that reached the solver. No proof obligation ever failed.
+  - `b2d5912e`: the gate of `check-verus` 51337132812, 7,705 verified, 0
+    errors, and the erasure build.
+  - The trim, `on-ci` 51336531898, each hint left out in turn with the
+    release's `verus` binary on the module alone: of 123 assertions and
+    lemma calls 68 were not needed, and two private lemmas went with
+    them.
+  - `676de657`, trimmed: the gate `check-verus` 51339648658
+    (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+    7,703 verified, 0 errors, with the erasure build. The module takes
+    2.0 s, 1.8 s of it in the solver; the heaviest item is
+    `lemma_mx10_a_queue_in_values` with 3.7 million rlimit units, and
+    every other is under half a million (`on-ci` 51338048327). In the
+    same run clippy with warnings denied, rustdoc, verusfmt and
+    `scripts/verus-api-check.py` (677 files, 0 findings) passed.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a mutable borrow of a field of a type
+  with an invariant, for a call that may unwind: the list is swapped
+  out, changed and put back. verusfmt 0.7.4 cannot parse a range beside
+  another pattern in a match arm: the numbers are written out.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature: against `84d10962`
+  the file loses only the lines of the stubs' bodies. It found no
+  statement false or unprovable. The third freeze was not audited by
+  itself, as the entry above says. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 125 lists under *Not proved*.
+
+- **Notes**: `want` and `ended` look through the lists from the start,
+  and the list of files a download was started for only grows while the
+  actor lives, so a call costs a pass over the account's own pictures
+  seen since kyubi started. The exposure's tags are tested after the
+  other tags of a directory, not before them as in the specification
+  function: the lists have no tag in common, which the proof of
+  `exif_kind` shows.

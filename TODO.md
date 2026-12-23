@@ -5580,14 +5580,14 @@ What M6 built is under Done. What is left of the rules in
       away". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
-- [ ] Prove component 125, what a file gives away
+- [ ] Have the owner read what component 125 says, what a file gives
+      away
       ([verification.md](docs/verification.md#125-what-a-file-gives-away),
-      D580 to D582). `kyubi-core::exposure` is specified and frozen with
-      stub bodies (2026-12-23, a second time after its audit), so the
-      gate fails. Intended outcome: the bodies and lemmas proved, and,
-      since the component is on the high-stakes list, the owner has read
-      the top-level statements of `value_shown`, `look` and `exif_kind`.
-      Done then, with a ledger entry for each.
+      D580 to D582). `kyubi-core::exposure` is specified and proved
+      (2026-12-23), each with its ledger entry. The component is on the
+      high-stakes list, so what remains is that the owner reads the
+      top-level statements of `value_shown`, `look`, `exif_kind` and
+      `track_kind`. Done then.
 
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
