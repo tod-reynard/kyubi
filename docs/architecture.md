@@ -10113,3 +10113,39 @@ shell's, from pixels.
 Reason: a dock that does not fit does the same: it yields and comes back
 when it is asked for ([ui-and-keyboard.md](ui-and-keyboard.md#regions)),
 so there is one behaviour to learn.
+
+### D612. A thread has one header (proposed)
+
+A thread stood under two bars: the panel's header, which named the room
+once more, and a strip of the thread's own with its buttons.
+
+- **Where a panel has a header**, the thread's part is in it: "Thread",
+  the first line of the message it hangs on, and the thread's own
+  buttons (follow, mark read, show in the room, the room's threads).
+  Where tabs take the header's place, the same stands in one bar under
+  them. The list of threads in a panel of its own does the same.
+- **A thread's tab says which thread it is**: "Thread · " and the first
+  line of that message, or the room's name until it is known. Several
+  threads of a room side by side had one title.
+- **The writer's name is not in the header**, but in its accessible
+  label: the thread's first message says it right below, and in a narrow
+  split it left no room for the text.
+
+Reason: two bars took a tenth of a small window's height and said less
+than one.
+
+### D613. A thread's split keeps the room's list beside its messages (proposed)
+
+By D611, a list of threads would be gone from beside the messages as
+soon as a thread was opened from it, in a window of common size: the
+split halves the room, and half is too narrow for both. Going through a
+room's threads one by one is what the list is for.
+
+- **A new split for a thread** gives the room the width of its messages
+  and its list, and the thread the rest, if a list stood beside the
+  messages, half the room would not hold it, and the thread gets at
+  least 320 px. Otherwise each gets half, as before.
+- **Only a new split.** One that is there already keeps the widths the
+  user gave it, and every split can be dragged as before.
+- The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
+  RB-7); the widths are the shell's.

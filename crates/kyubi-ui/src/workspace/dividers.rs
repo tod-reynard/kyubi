@@ -450,7 +450,7 @@ impl Workspace {
     /// A drag resized something. Unlike a key's edit it leaves the focus
     /// where it is: a drag beside a composer does not take the keys from
     /// it.
-    fn resized(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn resized(&mut self, cx: &mut Context<'_, Self>) {
         self.layout_changed(cx);
         self.status = None;
         cx.notify();

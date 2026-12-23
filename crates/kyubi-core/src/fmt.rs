@@ -8069,3 +8069,21 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
             .finish()
     }
 }
+
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
+// nothing.
+debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
+debug_variants!(crate::room_sidebar::SidebarPlace {
+    Beside,
+    Over,
+    Hidden
+});
+
+impl fmt::Debug for crate::room_sidebar::RoomSidebar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSidebar")
+            .field("list", &self.list)
+            .field("keys", &self.keys)
+            .finish()
+    }
+}

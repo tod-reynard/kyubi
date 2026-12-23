@@ -5789,6 +5789,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `a_thread_from_a_zoomed_room_halves_it` finds no fix, slip
+
+- **Check**: `kyubi-ui`'s new view test, on its first runs.
+- **Change under test**: the fix of B613.
+- **What failed**: the thread still got 209 of 495 px.
+- **Cause**: the edit that added the fix had matched nothing and said
+  nothing, so the code was as before.
+- **Bug**: none beyond B613.
+- **Follow-up**: the fix is in; edits made by a script assert that they
+  found their place.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `outage::a_stop_ends_an_account_in_the_middle_of_a_request`, flake
 
 - **Check**: end-to-end test (T0), in the cloud container, in a run of

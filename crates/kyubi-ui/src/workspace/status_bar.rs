@@ -28,6 +28,7 @@ use kyubi_core::account_state::AccountState;
 use kyubi_core::action_answer::TextKind;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::PanelId;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::status_bar::{
     Tone, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
 };
@@ -40,6 +41,7 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_text, id_tip};
+use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
 use super::{PanelKind, Workspace, notifier};
@@ -163,6 +165,8 @@ impl Part {
 pub(super) enum Lead {
     /// To the composer.
     Write,
+    /// To a thread's composer.
+    WriteInThread,
     /// To a reply to the selected message.
     Reply,
     /// Sends the draft.
@@ -171,6 +175,8 @@ pub(super) enum Lead {
     Messages,
     /// Opens the selected room.
     Open,
+    /// Opens the selected thread.
+    OpenThread,
     /// To the navigator's filter.
     Filter,
     /// To a label on everything that can be pressed.
@@ -179,19 +185,22 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Write,
+        Self::WriteInThread,
         Self::Reply,
         Self::Send,
         Self::Messages,
         Self::Open,
+        Self::OpenThread,
         Self::Filter,
         Self::Hints,
     ];
 
-    /// What the key does.
-    pub(super) fn action(self) -> Box<dyn Action> {
-        match self {
+    /// What the key does, or `None` while the module it belongs to is not
+    /// there.
+    pub(super) fn action(self, cx: &App) -> Option<Box<dyn Action>> {
+        Some(match self {
             Self::Write => Box::new(accounts::FocusComposer),
             Self::Reply => Box::new(accounts::Reply),
             Self::Send => Box::new(accounts::composer::Send::default()),
@@ -199,17 +208,19 @@ impl Lead {
             Self::Open => Box::new(nav_actions::Open),
             Self::Filter => Box::new(nav_actions::FocusFilter),
             Self::Hints => Box::new(super::hints::actions::Start),
-        }
+            Self::WriteInThread => return module_action("threads::ReplyInThread", cx),
+            Self::OpenThread => return module_action("threads::Open", cx),
+        })
     }
 
     /// The word beside the key.
     const fn word(self) -> &'static str {
         match self {
-            Self::Write => "write",
+            Self::Write | Self::WriteInThread => "write",
             Self::Reply => "reply",
             Self::Send => "send",
             Self::Messages => "messages",
-            Self::Open => "open",
+            Self::Open | Self::OpenThread => "open",
             Self::Filter => "filter",
             Self::Hints => "hints",
         }
@@ -219,10 +230,12 @@ impl Lead {
     const fn says(self) -> &'static str {
         match self {
             Self::Write => "Write a message",
+            Self::WriteInThread => "Write a reply in the thread",
             Self::Reply => "Reply to the selected message",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
             Self::Open => "Open the selected room",
+            Self::OpenThread => "Open the selected thread",
             Self::Filter => "Filter the rooms",
             Self::Hints => "Label everything that can be pressed",
         }
@@ -372,7 +385,8 @@ impl Workspace {
     }
 
     /// The keys that lead on from where the keyboard is, as the keymap in
-    /// force binds them there. A reply needs a message to answer.
+    /// force binds them there. A reply needs a message to answer, and a
+    /// thread is opened from a list of them.
     pub(super) fn leads_now(&self, window: &Window, cx: &App) -> Vec<(SharedString, Lead)> {
         let panel = self.layout.focused_panel().raw();
         let handle = window
@@ -383,8 +397,20 @@ impl Workspace {
         };
         Lead::ALL
             .into_iter()
-            .filter(|lead| *lead != Lead::Reply || self.selected_row().is_some())
-            .filter_map(|lead| Some((a11y::shortcut(&*lead.action(), &handle, window, cx)?, lead)))
+            .filter(|lead| match lead {
+                Lead::Reply => self.active_list(panel).is_none() && self.selected_row().is_some(),
+                Lead::OpenThread => {
+                    let focused = self.panel_kind(self.layout.focused_panel());
+                    (matches!(focused, PanelKind::ThreadList(..))
+                        || self.active_list(panel) == Some(SidebarList::Threads))
+                        && self.threads.selected_entry(panel).is_some()
+                }
+                _ => true,
+            })
+            .filter_map(|lead| {
+                let action = lead.action(cx)?;
+                Some((a11y::shortcut(&*action, &handle, window, cx)?, lead))
+            })
             .collect()
     }
 
@@ -424,7 +450,7 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(6.))
                         .child(self.status_place(focused))
-                        .children(self.status_keys()),
+                        .children(self.status_keys(cx)),
                 ),
             })
             .children(broadcast);
@@ -633,21 +659,24 @@ impl Workspace {
 
     /// The keys that lead on. Those that find no room wrap to a line below
     /// the bar's, which is not seen, so none is cut in half.
-    fn status_keys(&self) -> Option<AnyElement> {
+    fn status_keys(&self, cx: &App) -> Option<AnyElement> {
         let hints = self.frame_keys.hints();
         if !self.status_bar.keys || hints.is_empty() {
             return None;
         }
-        let keys = hints.iter().take(MOST_KEYS).map(|(keys, lead)| {
-            self.status_button(
-                &format!("key.{}", lead.word()),
-                lead.says(),
-                a11y::click_handler(None, lead.action()),
+        let keys = hints.iter().take(MOST_KEYS).filter_map(|(keys, lead)| {
+            let action = lead.action(cx)?;
+            Some(
+                self.status_button(
+                    &format!("key.{}", lead.word()),
+                    lead.says(),
+                    a11y::click_handler(None, action),
+                )
+                .aria_keyshortcuts(keys.clone())
+                .tooltip(id_tip(lead.says(), &[]))
+                .child(self.key_cap(keys))
+                .child(lead.word()),
             )
-            .aria_keyshortcuts(keys.clone())
-            .tooltip(id_tip(lead.says(), &[]))
-            .child(self.key_cap(keys))
-            .child(lead.word())
         });
         Some(
             div()
@@ -758,8 +787,14 @@ impl Workspace {
         Some(button.into_any_element())
     }
 
-    /// The focused view's name for the bar.
-    fn focused_view_title(&self, panel: PanelId) -> &'static str {
+    /// The name of the view that has the keys, for the bar: of the list at
+    /// a room's side while it holds them.
+    pub(super) fn focused_view_title(&self, panel: PanelId) -> &'static str {
+        match self.active_list(panel.raw()) {
+            Some(SidebarList::Members) => return "Members",
+            Some(SidebarList::Threads) => return "Threads",
+            None => {}
+        }
         match self.panel_kind(panel) {
             PanelKind::View(kind) => kind.title(),
             PanelKind::Timeline(..) => "Timeline",
