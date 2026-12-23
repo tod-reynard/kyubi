@@ -30,6 +30,8 @@ on:
       - "crates/kyubi-automation/**"
       - "crates/kyubi-automation-proto/**"
       - "scripts/release-check.py"
+      - "scripts/release_build.py"
+      - "scripts/build_paths.py"
       - "e2e/harness/automation-build.sh"
       - ".github/workflows/release-check.yml"
   pull_request:
@@ -40,6 +42,8 @@ on:
       - "crates/kyubi-automation/**"
       - "crates/kyubi-automation-proto/**"
       - "scripts/release-check.py"
+      - "scripts/release_build.py"
+      - "scripts/build_paths.py"
       - "e2e/harness/automation-build.sh"
       - ".github/workflows/release-check.yml"
   workflow_dispatch:

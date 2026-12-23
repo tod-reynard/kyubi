@@ -350,6 +350,20 @@ which enables the entry the rust skill leaves commented out. The
 `cfg(kani)` entry was added with the first harnesses on 2026-12-18
 (D105), so the table never declared a cfg nothing set.
 
+### Packaging tools
+
+What `packages.yml` makes the Windows installer and the AppImage with
+([D800](architecture.md#decision-records)). None is installed on the
+development machine or linked into kyubi; two of them leave code in what
+users download.
+
+| Tool | Version | Licence | From | In the package |
+|---|---|---|---|---|
+| NSIS | 3.10 (Ubuntu's `3.10-2ubuntu2`, read 2026-12-23) | zlib, and bzip2 and CPL-1.0 for two compression modules; the LZMA module's CPL-1.0 has an exception for installers ([licence](https://nsis.sourceforge.io/License)) | the CI runner's apt | the installer's and the uninstaller's own program |
+| AppImage type 2 runtime | release `20251108`, pinned by SHA-256 | MIT; static with musl, libfuse (LGPL-2.1) and squashfuse (BSD-2-Clause) ([source](https://github.com/AppImage/type2-runtime)) | its GitHub release | the start of the AppImage |
+| `mksquashfs`, `patchelf`, `strip` | the runner's | GPL-2.0-or-later, GPL-3.0-or-later | apt | nothing |
+| Docker's official Rust image `1.100-bookworm` | pinned by digest | Debian 12's packages | Docker Hub | `libxkbcommon`, `libxkbcommon-x11` and `libxcb-xkb` (MIT), for systems that lack them, with their copyright files |
+
 ## Planned dependencies
 
 Grouped by the kyubi crate that declares the dependency, following the
@@ -819,7 +833,7 @@ others, so their "used by" column is **proposed**.
 | `secrecy` | `0.10.3` | 2024-10-09 | Apache-2.0 OR MIT | 1.60 | `kyubi-matrix`, `kyubi-net` (SOCKS credentials) | none | API |
 | `uuid` | `1.29.3` | 2026-11-17 | Apache-2.0 OR MIT | 1.89 | `kyubi-matrix` (`acct-id`s, cache file names) | `v4` | API |
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
-| `embed-resource` | `3.0.12` | 2026-10-06 | MIT | 1.76 | `kyubi`, as a build-dependency: its build script compiles `resources/kyubi.rc`, which names `resources/kyubi.ico` (made from the brand mark by `scripts/make-windows-icon.py`) as icon resource 1, the one `gpui-pre-windows` 0.3.14 loads for the window and the taskbar (`platform.rs`, `load_icon`); on other targets it compiles nothing | none | API and licence (crates.io, read 2026-12-20; the latest release); already in the lockfile through `gpui-pre`'s `windows-manifest` feature, so adding it changed no version |
+| `embed-resource` | `3.0.12` | 2026-10-06 | MIT | 1.76 | `kyubi`, as a build-dependency: its build script compiles `resources/kyubi.rc`, which names `resources/kyubi.ico` (made from the brand mark by `scripts/make-icons.py`) as icon resource 1, the one `gpui-pre-windows` 0.3.14 loads for the window and the taskbar (`platform.rs`, `load_icon`); on other targets it compiles nothing | none | API and licence (crates.io, read 2026-12-20; the latest release); already in the lockfile through `gpui-pre`'s `windows-manifest` feature, so adding it changed no version |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters. Built (M2, 2026-11-30): the filter is `filter::Targets` (in the default set), which reads the `target=level` subset of `EnvFilter` syntax, so `env-filter` stays off | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
 | `blake3` | `1.8.7` | 2026-08-20 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | not declared | `kyubi` (the log redactor's tags: `keyed_hash` of each span's text under a key drawn at startup, cut to 8 hex digits, D33); `kyubi-matrix` since 2026-12-16 (the colour seed of a Matrix ID, a whole degree, [User colours](ui-and-keyboard.md#user-colours)); `kyubi-sqlite` since 2026-12-23 (the page key, D630) | `default-features = false`, `std` | API (crates.io, read 2026-11-30); already in the lockfile through `matrix-sdk-store-encryption`, so adding it changed no version |

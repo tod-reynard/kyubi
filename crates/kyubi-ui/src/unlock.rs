@@ -125,6 +125,8 @@ impl Unlock {
             .iter()
             .map(|(label, id)| masked_field(label, id, window, cx))
             .collect();
+        // What the taskbar and the window switcher call it.
+        window.set_window_title(crate::notify::APP_NAME);
         let focus = cx.focus_handle();
         let first = fields.first().map(|first| first.read(cx).focus_handle(cx));
         window.focus(first.as_ref().unwrap_or(&focus), cx);

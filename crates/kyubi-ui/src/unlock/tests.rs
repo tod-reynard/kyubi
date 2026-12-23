@@ -100,6 +100,7 @@ fn said(shown: &Shown, cx: &mut VisualTestContext) -> Option<String> {
 fn a_new_passphrase_is_typed_twice_and_makes_the_key_file(cx: &mut TestAppContext) {
     let dir = TempDir::new();
     let (shown, cx) = show(PassphraseStart::AskNew, dir.path(), cx);
+    assert_eq!(cx.window_title().as_deref(), Some("Kyubi"));
     for (texts, expected) in [
         (["cranes7", "cranes7"], "too short"),
         (["seven paper cranes", "seven paper crane"], "not the same"),
