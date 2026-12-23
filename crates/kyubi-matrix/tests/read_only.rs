@@ -412,6 +412,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 room,
                 user: Invitee(user_id!("@bob:hs.test").to_owned()),
                 reason: None,
+                own: None,
                 done
             }),
         ),
@@ -637,6 +638,7 @@ async fn a_new_room_asks_for_the_account() {
         let chat = put!(r, gate, |done| Command::Members(
             MembersCommand::StartChat {
                 member: UserKey(1),
+                own: None,
                 done
             }
         ));
@@ -670,6 +672,7 @@ async fn joining_leaving_and_verifying_go_on() {
                 href: "https://matrix.to/#/!elsewhere:hs.test".into(),
                 confirmed: false,
                 reason: None,
+                own: None,
                 done
             })),
             put!(r, gate, |done| Command::Threads(

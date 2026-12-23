@@ -89,6 +89,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_invites.rs"]
+mod own_invites;
 #[path = "../permalink.rs"]
 mod permalink;
 #[path = "../person.rs"]

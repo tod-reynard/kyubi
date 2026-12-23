@@ -705,6 +705,8 @@ impl Workspace {
             href,
             confirmed,
             reason,
+            // No command confirms a chat: `/msg` asks as a link does.
+            own: None,
             done,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -1083,8 +1085,20 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.carry(account, room, message, cx);
                     }
-                    Some(Ok(LinkTarget::AskChat | LinkTarget::AskJoin)) => {
-                        this.ask_link(panel, LinkAsk::Chat { href: href.clone() }, cx);
+                    Some(Ok(asks @ (LinkTarget::AskChat { .. } | LinkTarget::AskJoin))) => {
+                        let own = match asks {
+                            LinkTarget::AskChat { own } => own,
+                            LinkTarget::AskJoin | LinkTarget::Room { .. } => None,
+                        };
+                        let href_asked = href.clone();
+                        this.ask_link(
+                            panel,
+                            LinkAsk::Chat {
+                                href: href_asked,
+                                own,
+                            },
+                            cx,
+                        );
                         this.room_commands.chat = Some(Chat {
                             panel,
                             account,

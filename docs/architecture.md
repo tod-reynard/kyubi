@@ -11377,9 +11377,8 @@ homeservers that they belong together (D11, D37). The owner decided on
 
 Whether to ask is the core's, over the acting account, the user ID typed
 and the accounts held (D15). Parts 2 to 4 of Q258 (a locked account, a
-list that was not read, the spelling of a typed ID) stay open. Not built
-yet: [TODO.md](../TODO.md), "Ask before one of the user's accounts
-reaches another".
+list that was not read, the spelling of a typed ID) stay open. Built
+2026-12-23 (KV-23 to KV-25, `kyubi_matrix::account::reach`).
 
 ### D822. An onion address that ends in a dot is refused (accepted)
 

@@ -50,6 +50,7 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::questions::Answer;
@@ -129,8 +130,20 @@ struct InviteDialog {
     input: Entity<InputState>,
     /// The field for a reason.
     reason: Entity<InputState>,
+    /// The question about an account of the user's own, with the user ID it
+    /// was asked of: sending the same one again agrees to it (D821).
+    own: Option<(String, OwnAsked)>,
     /// Whether its invite is out, waiting for the actor's answer.
     sending: bool,
+}
+
+impl InviteDialog {
+    /// The question about an account of the user's own, while the field
+    /// still names it.
+    fn own(&self, cx: &gpui::App) -> Option<(&str, OwnAsked)> {
+        let (text, asked) = self.own.as_ref()?;
+        (self.input.read(cx).value().as_ref() == text.as_str()).then_some((text, *asked))
+    }
 }
 
 /// A failed invite, waiting for the user's choice.
@@ -213,6 +226,8 @@ pub struct InviteSnap {
     pub chars: usize,
     /// How many characters the reason has.
     pub reason_chars: usize,
+    /// Whether it asks about an invite to another of the user's accounts.
+    pub asks_own: bool,
     /// Whether its invite is out.
     pub sending: bool,
 }
@@ -261,6 +276,7 @@ impl Workspace {
                 room,
                 input,
                 reason,
+                own: None,
                 sending: false,
             },
         );
@@ -291,6 +307,7 @@ impl Workspace {
         };
         let (account, room) = (dialog.account, dialog.room);
         let reason = typed(&dialog.reason, cx);
+        let own = dialog.own(cx).map(|(_, asked)| asked);
         let (done, answer) = reply();
         let sent = self.accounts.get(account).is_some_and(|model| {
             model
@@ -299,6 +316,7 @@ impl Workspace {
                     room,
                     user,
                     reason,
+                    own,
                     done,
                 })
                 .is_ok()
@@ -317,6 +335,7 @@ impl Workspace {
             let outcome: Result<CryptoOutcome, _> = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.invites.pending = this.invites.pending.saturating_sub(1);
+                let mut own = None;
                 let close = match outcome {
                     Ok(Ok(())) => {
                         this.status = None;
@@ -334,6 +353,13 @@ impl Workspace {
                         );
                         true
                     }
+                    // Asked in the dialog; nothing was sent. One closed
+                    // meanwhile wants no answer.
+                    Ok(Err(CryptoError::AsksOwn(asked))) => {
+                        own = Some((text, asked));
+                        this.status = None;
+                        false
+                    }
                     Ok(Err(e)) => {
                         this.status = Some(format!("Refused: {e}").into());
                         false
@@ -348,6 +374,7 @@ impl Workspace {
                     |d: &&mut InviteDialog| d.sending && (d.account, d.room) == (account, room);
                 if let Some(dialog) = this.invites.dialogs.get_mut(&p).filter(asked) {
                     dialog.sending = false;
+                    dialog.own = own;
                     if close {
                         this.close_invite(p, window, cx);
                     }
@@ -522,23 +549,44 @@ impl Workspace {
     }
 
     /// Panel `p`'s invite dialog, while it is open.
-    pub(super) fn render_invite(&self, p: u64, room_name: &str) -> Option<AnyElement> {
+    pub(super) fn render_invite(
+        &self,
+        p: u64,
+        room_name: &str,
+        cx: &gpui::App,
+    ) -> Option<AnyElement> {
         let dialog = self.invites.dialogs.get(&p)?;
         let text = format!("Invite someone to {room_name}, sharing the room's history");
         let id = format!("kyubi.panel.timeline.{p}.invite");
+        let (own, label) = dialog
+            .own(cx)
+            .filter(|_| !dialog.sending)
+            .map(|(other, asked)| self.own_line(&id, dialog.account, asked, Some(other)))
+            .unzip();
+        let label = label.map_or_else(|| text.clone(), |own| format!("{text}. {own}"));
         let answers = if dialog.sending {
             vec![Answer::plain("cancel", "Close".to_owned(), actions::Cancel)]
         } else {
             vec![
-                Answer::strong("send", "Invite".to_owned(), actions::Send),
+                Answer::strong(
+                    "send",
+                    if own.is_some() {
+                        "Invite my account"
+                    } else {
+                        "Invite"
+                    }
+                    .to_owned(),
+                    actions::Send,
+                ),
                 Answer::cancel(actions::Cancel),
             ]
         };
         Some(
-            self.question(Role::Dialog, &id, text.clone())
+            self.question(Role::Dialog, &id, label)
                 .child(crate::emoji::text(text))
                 .child(self.add_field("User ID", "InviteDialog", &dialog.input))
                 .child(self.add_field(LABEL, "InviteDialog", &dialog.reason))
+                .children(own)
                 .children(
                     dialog
                         .sending
@@ -597,6 +645,7 @@ impl Workspace {
         Some(InviteSnap {
             chars: chars(&dialog.input, cx),
             reason_chars: chars(&dialog.reason, cx),
+            asks_own: dialog.own(cx).is_some(),
             sending: dialog.sending,
         })
     }

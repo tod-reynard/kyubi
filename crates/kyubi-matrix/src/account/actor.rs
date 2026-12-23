@@ -103,6 +103,7 @@ use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
+use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
@@ -333,7 +334,11 @@ pub enum Command {
         /// Why, which the person and everyone in the room can read (D463).
         /// A failed invite keeps it for the next try.
         reason: Option<Reason>,
-        /// Answered when sent, or with [`CryptoError::ReasonNotSent`] when
+        /// What the user agreed to, where the answer before was
+        /// [`CryptoError::AsksOwn`]. A failed invite keeps it too.
+        own: Option<OwnAsked>,
+        /// Answered when sent, or with [`CryptoError::AsksOwn`] when it was
+        /// not, or with [`CryptoError::ReasonNotSent`] when
         /// it was sent without its reason, or with
         /// [`CryptoError::InviteFailed`], or
         /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent, or
@@ -2118,7 +2123,14 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
-    let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
+    let members = Members::new(
+        client.clone(),
+        keys.clone(),
+        reaches.clone(),
+        events.clone(),
+        busy.clone(),
+    );
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let people = People::new(
         client.clone(),
@@ -2152,6 +2164,7 @@ pub async fn start_prepared(
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
+        reaches.clone(),
         read_only.clone(),
         events.clone(),
         busy.clone(),
@@ -2234,6 +2247,7 @@ pub async fn start_prepared(
             deed: None,
             asking: own_keys::Asking::new(),
             invite_reasons: HashMap::new(),
+            invite_agreed: HashMap::new(),
             flow_rooms: HashMap::new(),
             invites: PendingInvites::empty(),
             seat,
@@ -2264,6 +2278,7 @@ pub async fn start_prepared(
             file_looks,
             items: Items::default(),
             own_users: options.own_users.clone(),
+            reaches,
             finds: super::saved::Finds::default(),
             drafts,
             list_loaded,
@@ -2318,6 +2333,9 @@ struct Actor {
     asking: own_keys::Asking,
     /// The reasons of the invites in flight or failed that have one, by the invite's key.
     invite_reasons: HashMap<u64, Reason>,
+    /// What the user agreed to about the invites in flight or failed that
+    /// go to another account of theirs, by the invite's key.
+    invite_agreed: HashMap<u64, OwnAsked>,
     /// The direct room of each running in-room flow, subscribed to while
     /// the flow runs.
     flow_rooms: HashMap<FlowKey, OwnedRoomId>,
@@ -2415,6 +2433,8 @@ struct Actor {
     /// The user IDs of the profile's accounts, read at each verification
     /// ask.
     own_users: Option<ProfileUsers>,
+    /// What an invitation to one of the user's accounts is held back by.
+    reaches: Reaches,
     /// A restore's questions, held until the room list is complete (D110).
     finds: super::saved::Finds,
     /// The account's stored drafts.
@@ -2767,14 +2787,18 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 room,
                 user,
                 reason,
+                own,
                 done,
             } => {
                 let _busy = actor.busy.raise();
                 // A key that names no room the client knows is no input to
                 // the core: there is nothing to invite into, so nothing is
                 // kept as failed (Q70).
+                // Nor is one the user has to agree to first (D821).
                 let result = if actor.known_room(room).is_none() {
                     Err(CryptoError::UnknownRoom)
+                } else if let Err(asked) = actor.may_invite(&user.0, own) {
+                    Err(CryptoError::AsksOwn(asked))
                 } else {
                     let user = actor.keys.user(&user.0);
                     actor
@@ -2783,7 +2807,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                                 room: room.0,
                                 user: user.0,
                             },
-                            reason,
+                            (reason, own),
                         )
                         .await
                 };
@@ -2792,14 +2816,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::RetryInvite { invite, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor
-                    .invite(InviteInput::UserRetry { key: invite.0 }, None)
+                    .invite(InviteInput::UserRetry { key: invite.0 }, (None, None))
                     .await;
                 let _answered = done.send(result);
             }
             Command::InviteWithoutHistory { invite, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor
-                    .invite(InviteInput::UserWithoutHistory { key: invite.0 }, None)
+                    .invite(
+                        InviteInput::UserWithoutHistory { key: invite.0 },
+                        (None, None),
+                    )
                     .await;
                 let _answered = done.send(result);
             }
@@ -3368,7 +3395,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     &actor.keys,
                     actor.marks.ids.as_ref(),
                     &mut actor.links,
-                    &actor.read_only,
+                    (&actor.read_only, &actor.reaches),
                     |room| {
                         timelines
                             .get(&room)
@@ -3767,9 +3794,9 @@ impl Actor {
 
     /// Fetches the other user's identity from the account's homeserver and
     /// asks them to verify in a direct room. The core's `request_permit` is
-    /// asked before each of the two calls, with the profile's accounts as
-    /// they are then (KV-14, "When the shell asks"), and each call is made
-    /// for the user its permit names: a request to another of the profile's
+    /// asked before each of the two calls, with the user's accounts as they
+    /// are then (KV-14, "When the shell asks"), and each call is made for
+    /// the user its permit names: a request to another of the user's
     /// accounts reaches no homeserver.
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
         self.none_going_with(user)?;
@@ -3938,13 +3965,15 @@ impl Actor {
         }
     }
 
-    /// The user IDs of the account's profile as they are now; empty for an
-    /// actor started without the list.
+    /// The user IDs of the accounts of every profile as they are now (D821);
+    /// empty for an actor started without the list.
     fn own_users(&self) -> Vec<OwnedUserId> {
-        self.own_users.as_ref().map_or_default(ProfileUsers::read)
+        self.own_users
+            .as_ref()
+            .map_or_default(ProfileUsers::read_every)
     }
 
-    /// Who `other` is to this account (KV-13), with the profile's accounts
+    /// Who `other` is to this account (KV-13), with the user's accounts
     /// read now and given as read: `super::own_users` says which accounts
     /// the list holds while Q258 is open.
     fn party(&self, other: &UserId) -> Result<Party, CryptoError> {
@@ -3959,7 +3988,7 @@ impl Actor {
     }
 
     /// The core's permit for this account to take a step of a request to
-    /// `user` (KV-14), with `own`, the profile's accounts read just before.
+    /// `user` (KV-14), with `own`, the user's accounts read just before.
     /// It is spent for that step alone (KV-17).
     fn request_permit<'u>(
         &self,
@@ -3984,6 +4013,13 @@ impl Actor {
         self.send_checks.acct()
     }
 
+    /// Whether this account may invite `user` to a room now, or what the user
+    /// has to agree to first (D821).
+    fn may_invite(&self, user: &UserId, own: Option<OwnAsked>) -> Result<(), OwnAsked> {
+        self.reaches
+            .permit(&self.client, user, ReachStep::Invite, own)
+    }
+
     /// Feeds one input to the core's pending invites and keeps the state it
     /// returns.
     fn invite_step(&mut self, input: InviteInput) -> Option<InviteAction> {
@@ -3995,9 +4031,14 @@ impl Actor {
     /// Carries out one of the user's three invite commands as the core
     /// answers it: a `Send` is sent and its outcome fed back under its key,
     /// whatever happened, so no invite stays in flight; a failed outcome is
-    /// reported and kept until the user's choice (Q70). `reason` is a new
-    /// invite's; a choice sends the one its invite came with.
-    async fn invite(&mut self, input: InviteInput, reason: Option<Reason>) -> CryptoOutcome {
+    /// reported and kept until the user's choice (Q70). `reason` and `own`
+    /// are a new invite's; a choice sends the ones its invite came with. An
+    /// invite the user has to agree to first counts as not sent and is kept.
+    async fn invite(
+        &mut self,
+        input: InviteInput,
+        (reason, own): (Option<Reason>, Option<OwnAsked>),
+    ) -> CryptoOutcome {
         let (key, room, user, share) = match self.invite_step(input) {
             Some(InviteAction::Send {
                 key,
@@ -4015,15 +4056,27 @@ impl Actor {
         if let Some(reason) = reason {
             self.invite_reasons.insert(key, reason);
         }
+        if let Some(own) = own {
+            self.invite_agreed.insert(key, own);
+        }
         let reason = self.invite_reasons.get(&key).cloned();
-        let sent = self
-            .send_invite(RoomKey(room), UserKey(user), share, reason.as_ref())
-            .await;
+        let agreed = self.invite_agreed.get(&key).copied();
+        let asked = self
+            .keys
+            .user_id(UserKey(user))
+            .and_then(|user| self.may_invite(&user, agreed).err());
+        let sent = if asked.is_some() {
+            InviteSent::No
+        } else {
+            self.send_invite(RoomKey(room), UserKey(user), share, reason.as_ref())
+                .await
+        };
         let ok = sent != InviteSent::No;
         match self.invite_step(InviteInput::Outcome { key, ok }) {
             // The invite was sent and is forgotten (IV-5).
             None => {
                 self.invite_reasons.remove(&key);
+                self.invite_agreed.remove(&key);
                 if sent == InviteSent::WithoutReason {
                     Err(CryptoError::ReasonNotSent)
                 } else {
@@ -4036,7 +4089,7 @@ impl Actor {
                     invite,
                     room: RoomKey(room),
                 });
-                Err(CryptoError::InviteFailed(invite))
+                Err(asked.map_or(CryptoError::InviteFailed(invite), CryptoError::AsksOwn))
             }
             // An outcome never gets a `Send` or `OutOfKeys` (IV-2); nothing
             // is sent for one, and the invite is not kept as failed.

@@ -79,7 +79,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LINK_DONE, LinkAsk, facts};
+use super::link_opener::{Agreed, LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2820,7 +2820,7 @@ impl Workspace {
         };
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::OpenInApp => self.send_link(panel, account, href, Agreed::No, window, cx),
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
                 LinkAsk::Open {
@@ -2876,7 +2876,7 @@ impl Workspace {
         panel: u64,
         account: usize,
         href: String,
-        confirmed: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -2886,8 +2886,12 @@ impl Workspace {
         let (done, answer) = link_reply();
         let command = LinkCommand::Open {
             href: href.clone(),
-            confirmed,
+            confirmed: agreed != Agreed::No,
             reason: None,
+            own: match agreed {
+                Agreed::No => None,
+                Agreed::To(own) => own,
+            },
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {
@@ -2906,7 +2910,7 @@ impl Workspace {
                     // The user went elsewhere while the answer was under way.
                     // What they agreed to is done all the same.
                     Ok(Ok(LinkTarget::Room { .. })) if !there => {
-                        if confirmed {
+                        if agreed != Agreed::No {
                             this.status = Some(LINK_DONE.into());
                         }
                     }
@@ -2921,10 +2925,12 @@ impl Workspace {
                     }
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
-                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
+                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { .. }))
                         if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
-                    Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    Ok(Ok(LinkTarget::AskChat { own })) => {
+                        this.ask_link(panel, LinkAsk::Chat { href, own }, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
                 }

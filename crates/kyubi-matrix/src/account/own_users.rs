@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The user IDs of the user's own accounts, by profile: the list an actor
-//! gives `kyubi_core::key_verification`'s `request_permit` and `party`, so
-//! that no account verifies interactively with another of the user's
-//! accounts (KV-13 to KV-16,
+//! The user IDs of the user's own accounts: the list an actor gives
+//! `kyubi_core::key_verification`'s `request_permit` and `party`, so that no
+//! account verifies interactively with another of the user's accounts (KV-13
+//! to KV-16), and `reach`, so that none invites another without a question
+//! (KV-23 to KV-25;
 //! [verification.md §25](../../../../docs/verification.md#25-verification-actions);
 //! [accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+//! Both take the accounts of every profile (D821). Who a notification is
+//! from goes by the accounts of one profile alone.
 //!
 //! The manager records an account's user ID as soon as it reads the
 //! account's session: at a restore, before the start delay, and after a
@@ -17,8 +20,7 @@
 //! to the core as read. That leaves such an account's user to the rule
 //! for anyone else, which is what kyubi did before the list existed; the
 //! design's reading that a locked account makes the list unread waits on
-//! [Q258](../../../../docs/open-questions.md#for-the-user) (2), and the
-//! accounts of other profiles on its part (1).
+//! [Q258](../../../../docs/open-questions.md#for-the-user) (2).
 //!
 //! User IDs are identifiers: nothing here logs them, and `Debug` gives
 //! counts only.
@@ -122,5 +124,12 @@ impl ProfileUsers {
             .filter(|e| e.profile == self.profile)
             .map(|e| e.user.clone())
             .collect()
+    }
+
+    /// The user IDs of the accounts of every profile recorded now, in no
+    /// particular order.
+    #[must_use]
+    pub fn read_every(&self) -> Vec<OwnedUserId> {
+        self.users.lock().iter().map(|e| e.user.clone()).collect()
     }
 }

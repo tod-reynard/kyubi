@@ -1971,12 +1971,15 @@ after it returns
 
 An invite from A to B is a public act. It joins the two user IDs in the
 room's state for every member and every participating server to see.
-When A invites another local account, kyubi says this in the invite
-dialog. The to-device bundle message is visible as metadata to both
-homeservers, as are the key query and one-time-key claim for B's devices
-that precede it. When the invite succeeds, they add nothing to what the
-invite already shows. When the invite fails after the share, these
-requests are the only link, and only the two homeservers see it.
+When A invites another local account, of whichever profile, kyubi asks
+first in a question that names both accounts ([D821][dr]): in the invite
+dialog, for `/invite` even with `--yes`, and before a new direct chat
+with one, wherever it starts. The to-device bundle message is visible as
+metadata to both homeservers, as are the key query and one-time-key
+claim for B's devices that precede it. When the invite succeeds, they
+add nothing to what the invite already shows. When the invite fails
+after the share, these requests are the only link, and only the two
+homeservers see it.
 
 **Egress review ([D16][dr]).** Step 6's key query and one-time-key claim
 for B, the bundle upload (step 5) and the to-device message are egress

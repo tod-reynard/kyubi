@@ -60720,9 +60720,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: the prover changed no specification function,
   `requires`, `ensures` or public signature, and found no statement
-  false or unprovable. The audit (D89) ran beside the proof; its answer
-  was not known when this was written. Not read by the owner: the
-  properties are on the high-stakes list.
+  false or unprovable. The audit (D89) ran beside the proof, by
+  `claude-fable-5-2` as the verus-auditor: it found no rule wrong. Where
+  §25 speaks of a locked account twice, its readings agree. The second
+  check, by neither role, is since 2026-12-23
+  `own_accounts::an_own_account_is_reached_after_a_yes_to_that_question`.
+  Not read by the owner: the properties are on the high-stakes list.
 
 - **Upgrade breakage**: none yet.
 
