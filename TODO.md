@@ -2260,6 +2260,9 @@ What M6 built is under Done. What is left of the rules in
       homeservers in one instant where the cache holds no rows (B472).
       More threads in a thread list and the context of an event loaded
       again go at once too. D332 names the pages after the first alone.
+      The catch: the SDK reads the cache and asks the homeserver in one
+      call, so an open that waits for its turn also holds back rows that
+      are here already, up to five seconds for each account ahead.
       Outcome: what one user action makes several accounts of a
       workspace ask for takes turns in `kyubi-ui`'s `page_turns.rs`, the
       opening of timelines first. Done when a view test opens a saved
