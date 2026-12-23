@@ -132,6 +132,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [122. The palette's order](#122-the-palettes-order)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [130. Encrypted databases](#130-encrypted-databases)
+  - [136. The lock](#136-the-lock)
+  - [137. Log files](#137-log-files)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -175,7 +177,7 @@ attempt, successful or not, is recorded in
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-41 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
-| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-22 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
+| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-29 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)); a folder of another user is refused, one that others can reach is mended once, and one they can still write to is not used; an installation with accounts goes by where its keys are, whatever the setting says; and no key is deleted from the keyring while that is the store in use, nor one that differs ([D633, D634](architecture.md#decision-records); ST-23 to ST-29 specified and frozen on 2026-12-23, not proved yet) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::navigator` (`kyubi-core::markers` until D140) | NV-1 to NV-7 (MK-1 to MK-3 retired by [D140](architecture.md#decision-records), 2026-12-21) | A navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)). The `auto` account marker colour by registry position, which MK-1 to MK-3 specified, is gone: an account is in its identity colour or neutral (D140) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-8 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)). Specified and verified 2026-12-23 (SC-5 to SC-8): a failed read is always said and never with the advice to change the setting, the window is called hidden only where the call hid it, and the first-hidden notice is given once in a process and stays owed until then |
@@ -242,6 +244,8 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved yet |
+| 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-9 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, a file ends at 8 MiB, and the newest ten are kept ([D635](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -587,6 +591,9 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-29 | [D633, D634](architecture.md#decision-records) |
+| Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
+| Which frame of an encrypted log file is read next, and when the file is over or refused; whether a run writes one, when it is full, and how many are kept | [137. Log files](#137-log-files) | [D635](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -15909,6 +15916,61 @@ is authenticated, which needs the key they lead to. `chars` is
 `str::chars().count()` of the first entry, and `alike` compares the two
 entries as text.
 
+What a start does with the folders, what an installation begins with,
+the moves of the keys between the keyring and a passphrase, and the wait
+after wrong tries ([D633, D634](architecture.md#decision-records)) were
+specified and frozen on 2026-12-23 by the verus-specifier as ST-23 to
+ST-29 (ledger entry "Folders, moves of the keys, log files and the lock,
+not verified"). Not proved yet. D633 and D634 name ST-23 to ST-26; ST-27
+to ST-29 are what else those decisions need. The callers are planned in
+the same feature: `open_accounts` in `kyubi`'s `main.rs`, before it
+opens anything (ST-23, ST-24, ST-27, ST-28), the actions that move the
+keys (ST-29), the start after a move (ST-25) and the passphrase window
+(ST-26).
+
+*Sketch of the folders and the moves (as specified):*
+
+```rust
+pub enum OthersMay { Nothing, Read, Write }
+pub struct FolderAce { pub ace: Ace, pub passes_on: bool, pub lets_write: bool }
+pub enum FolderOwner { CurrentUser, System, Other }
+pub enum FolderRefusal { AnotherOwner, OthersWrite }
+pub enum FolderStep { Open, Mend, OpenExposed, Refuse(FolderRefusal) }
+pub fn mode_others(mode: u32) -> (r: OthersMay);
+pub fn acl_others(protected: bool, dacl_present: bool, aces: &[FolderAce]) -> (r: OthersMay);
+pub fn folder_step(owner: FolderOwner, others: OthersMay, mended: bool) -> (r: FolderStep);
+pub fn key_storage_at_start(setting: KeyStorage, registry_exists: bool, keys_file: bool)
+    -> (r: KeyStorage);
+pub enum KeyMove { ToPassphrase, ToKeyring }
+pub enum Held { Absent, Same, Different }
+pub enum KeyMoveRefusal { AlreadyThere, NoKeyring, AnothersKeys, FixtureStore }
+pub fn key_move_admitted(store: SecretStore, to: KeyMove, keyring_opens: bool,
+                         keyring_state_key: Held) -> (r: Result<(), KeyMoveRefusal>);
+pub fn forget_in_keyring(store: SecretStore, held: Held, state_key: bool, root: RootSource)
+    -> (r: bool);
+pub fn passphrase_wait_secs(failures: u32) -> (r: u32);
+```
+
+**What the shell supplies** for these.
+
+- `owner` is `System` for root on Unix, and for SYSTEM and the
+  Administrators group on Windows. An owner that cannot be read is
+  `Other`.
+- Access that cannot be read is `Write`. A folder that is not there yet
+  is made first, and then looked at like any other.
+- `mended` is whether this start has tried to mend that folder, whether
+  the attempt failed or not.
+- `passes_on` is that files and folders made inside inherit the entry,
+  at any depth. `lets_write` is about the entry's rights wherever they
+  hold, also those of an entry for what is made inside alone: write,
+  append, delete, delete what is inside, change the access or the owner.
+  `kyubi-platform` reads no rights from an entry that is neither an
+  allow nor a deny entry (its mask is 0), so the shell says `true` for
+  each.
+- `Held` compares what the keyring holds with the key in use. Something
+  that cannot be read is `Different`, never `Absent`.
+- `failures` counts the wrong tries since the start.
+
 *Sketch of the mode check (as specified):*
 
 ```rust
@@ -16127,6 +16189,70 @@ recovery brings back the identity and no room key.
   three literal clauses; and `lemma_st22_new_passphrase_in_values`, with
   the relation that more characters never turn a passphrase that was
   taken into one that is refused.
+- ST-23. A folder that others can reach (added 2026-12-23, D633, as are
+  ST-27 and ST-28). `folder_step` answers `Refuse(AnotherOwner)` exactly
+  for a folder that is neither the user's nor the system's, before
+  anything else and without mending it; `Open` exactly for one of theirs
+  that lets others do nothing; `Mend` exactly for any other of theirs
+  that this start has not tried to mend; and after that `OpenExposed`
+  exactly where others can only read it and `Refuse(OthersWrite)`
+  exactly where they can write to it. Second statements: the five
+  literal clauses; the relation `lemma_st23_at_most_one_mend`: whatever
+  is seen in the two looks a start can take, it mends at most once, and
+  what it uses was the user's or the system's when last looked at, and
+  not open to writing; and `lemma_st23_folders_in_values`, from Unix
+  modes on.
+- ST-24. What an installation goes by (added 2026-12-23, D634, as are
+  ST-25, ST-26 and ST-29). `key_storage_at_start` returns `Keyring`
+  where the root holds a registry and no `keys.enc`, and the setting
+  everywhere else; the shell passes the answer to `choose_secret_store`
+  in the setting's place. So the setting decides only for a root without
+  a registry. Second statements: the two literal clauses; and
+  `lemma_st24_no_setting_shuts_anyone_out`, which composes it with ST-3,
+  ST-4, ST-19 and ST-20: where a keyring opens, no start is refused for
+  want of a `keys.enc`; an installation with a registry uses the same
+  store whatever the setting says; and one with neither file begins with
+  what the setting asks for.
+- ST-25. What is deleted from the keyring. `forget_in_keyring` returns
+  true exactly where the store in use is `Passphrase`, the keyring's
+  copy is `Same`, and it is an account's key or the root is the system's
+  own place (`PlatformDefaults`). So nothing is deleted from the keyring
+  while the keyring is the store in use, and no key that differs ever
+  is. Second statements: the literal clause, which says when a key is
+  kept; and `lemma_st25_nothing_in_use_is_forgotten`: where a key is
+  deleted, no later start in that root that finds the `keys.enc` uses
+  the keyring, whatever became of the setting and the keyring; with each
+  case in values.
+- ST-26. Wrong tries wait. `passphrase_wait_secs` returns 0 for up to
+  three wrong tries in a row, then 1, 2, 4, 8 and 16, and 30 from the
+  ninth on. The rule is given as a doubling with a limit. Second
+  statements: the seven literal clauses, which alone fix every value;
+  and the relation `lemma_st26_the_wait_never_falls`.
+- ST-27. What a mode lets others do. `mode_others` returns `Write`
+  exactly when the group's or everyone else's write bit is set
+  (`0o022`), `Nothing` exactly when `mode_acceptable` says yes (ST-11),
+  and `Read` for any other mode. Second statements: the three literal
+  clauses, bit by bit; and `lemma_st27_modes_in_values`: eleven modes,
+  and that the six bits of ST-12 alone are read.
+- ST-28. What an ACL lets others do. `acl_others` returns `Write`
+  exactly when there is no DACL, or an entry for anyone but the user,
+  SYSTEM and Administrators, that is not a deny entry, lets them write;
+  `Nothing` exactly when `acl_acceptable` would say yes (ST-1) and every
+  entry passes on; and `Read` otherwise. Second statements: the two
+  literal clauses; `lemma_st28_lists_in_values`: the list kyubi writes,
+  and what one change makes of it; and the relation
+  `lemma_st28_an_entry_never_closes_a_folder`.
+- ST-29. Whether the keys may move. `key_move_admitted` succeeds exactly
+  from `OsKeyring` to a passphrase, and from `Passphrase` to a keyring
+  that opens and holds no state key or the same one. It answers
+  `FixtureStore` exactly in a harness root, `AlreadyThere` exactly for a
+  move to the store in use, and, for a move from a passphrase to the
+  keyring, `NoKeyring` exactly where none opens and `AnothersKeys`
+  exactly where one opens with another state key. Second statements: the
+  five literal clauses; and `lemma_st29_there_and_back`: of the two
+  moves at most one is admitted; the way back from a passphrase is open
+  whether the keyring's copy is still there or was deleted, and after a
+  move back that was cut short; and which refusal comes first.
 
 Where the design did not speak, ST-1 to ST-10 hold these readings. They
 were made with the code on 2026-11-30 and first listed here on
@@ -16193,6 +16319,39 @@ ST-4 and ST-19 to ST-22, for the owner to confirm:
   missing key could open.
 - With the fixture store a session is written as with a keyring: to the
   store's entry, and to `session.enc` where that refused it.
+
+Where D633 and D634 did not speak, these readings were made on
+2026-12-23 for ST-23 to ST-29, for the owner to confirm:
+
+- **An entry of an unknown type counts as an allow entry** for whether
+  others can write. D633 speaks of "an entry for anyone else that lets
+  them write", and some entries that let someone in are not of the plain
+  type (one with a condition, for instance). An ACL that kyubi wrote has
+  none.
+- **`Read` is all that is neither closed nor open to writing**: also a
+  list that may still inherit from its parent, a deny entry, a mode that
+  lets others only search, and an entry of the user's own that does not
+  pass on. Each is mended; where that fails, the folder is used and the
+  log says so.
+- **A folder of the system's is mended like the user's.** Kyubi can
+  seldom do it, and then goes by what others may do there.
+- **A mode's write bit counts without the search bit**, although others
+  cannot make files there without both.
+- **An empty list is closed**, as in ST-2.
+- **ST-24 reads the file and the registry, and not the keyring.** Where
+  no keyring opens, a registry without a `keys.enc` is still refused, as
+  D392 has it; the notice that no keyring opened then comes with it
+  whatever the setting says. This replaces the reading above by which a
+  start was refused where the setting asked for a passphrase beside a
+  keyring that opens.
+- **A move to a passphrase asks nothing about the keyring.** It is the
+  store in use, so it was open at the start.
+- **`NoKeyring` comes before `AnothersKeys`**, and the fixture store
+  before both: the first thing that would have to change is named.
+- **Only the state key is compared before a move to the keyring.**
+  Account keys are kept there under random `acct-id`s.
+- **The count of wrong tries starts anew with each start.** D634 says
+  that the wait slows a person, not a copy of the file.
 
 **When the shell asks** (ST-13 to ST-17). `begin` is asked when the user
 confirms the dialog, with `last_device` and `recovery_set_up` read then,
@@ -16278,7 +16437,23 @@ every step can be carried out again after a failure; what
 `StopActor` tells the key pool; that the facts are read when the user
 confirms; the modules' `on_removed` hooks; orphan directories found at
 the next start; and the time between two removals the user asks for,
-which is the user's.
+which is the user's. For ST-23 to ST-29: that the shell looks at the
+folders before it opens anything in them, says truthfully whose they are
+and what the entries let others do, looks again after it mended, and
+stops on `Refuse`; what others may do to the folders above these three;
+the files that are already inside. That a drive that keeps no owners is
+told from a folder of another user: on Linux the system names the user
+who mounted it, but on Windows a FAT drive is expected to report
+everyone as its owner and no list (not tried), which ST-23 refuses
+although D633 wants a stick used. That what is compared as `Same` is
+what the keyring holds then and the key that the `keys.enc` gave in this
+start. That nobody else reads the state key which ST-25 deletes: an
+installation under `--data-root` whose keys are in the keyring shares it
+with the one in the system's place, and would have its registry set
+aside (ST-8) once that one moved to a passphrase. What becomes of the
+sessions the keyring holds after a move, of which D634 says nothing.
+That the steps of a move come in D634's order, and that the keys are
+read back before the `keys.enc` is deleted. That the wait is kept.
 
 **Proposed: an empty harness allowlist** (2026-12-13, for the owner to
 read; nothing here is decided, specified or proved, and ST-3 stands as
@@ -33862,6 +34037,243 @@ database that is not encrypted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 136. The lock
+
+**Purpose.** Locking kyubi is ending the process and starting it again
+at the passphrase window ([D636](architecture.md#decision-records)).
+What locks it, and when the shell has to look again whether nobody was
+there for long enough, are choices over plain data, so under D15 the
+core makes them: `kyubi-core::lock`, specified and frozen on 2026-12-23
+by the verus-specifier. Not proved yet. It replaces the sketch in
+[the plan, 3.5](plans/on-device-data-security.md#35-verified-core-module-kyubi-corelock-lk-1lk-8),
+whose states have no use where a lock ends the process.
+
+*Sketch (as specified):*
+
+```rust
+pub struct LockSettings { pub idle_minutes: u32, pub on_screen_lock: bool, pub on_sleep: bool }
+pub enum LockCause { Asked, Idle { for_ms: u64 }, ScreenLocked, Sleeping }
+pub enum LockAnswer { Lock, NoPassphrase, Stay }
+pub fn lock_answer(store: SecretStore, settings: LockSettings, cause: LockCause)
+    -> (r: LockAnswer);
+pub fn idle_wait_ms(store: SecretStore, settings: LockSettings, for_ms: u64)
+    -> (r: Option<u64>);
+```
+
+**The caller** is planned in the same feature. `kyubi` asks
+`lock_answer` for the action `app::Lock`, and when the system says that
+it locked its screen or is about to sleep. It keeps one timer: at a
+start, when a setting changed and when the timer ends, it asks
+`idle_wait_ms` with the time since the last key, click or pointer
+movement in one of its windows. At 0 it asks `lock_answer`; otherwise it
+sets the timer to the answer. It sets no timer at each key. `for_ms`
+comes from a clock that does not go back.
+
+**Properties.** LK-1 is the one for the owner to read: a lock without a
+passphrase would only look like one, and one that does not come leaves
+an unattended kyubi open.
+
+- LK-1. Only a passphrase locks. `lock_answer` is `Lock` only where the
+  store is `Passphrase`. Second statements: the literal clause; and the
+  last part of `lemma_lk3_answers_in_values`, over both other stores and
+  every cause with every setting on.
+- LK-2. The user's asking. It locks wherever there is a passphrase,
+  whatever the settings. Without one the answer is `NoPassphrase`, and
+  nothing but the user's asking is ever answered so. Second statements:
+  the two literal clauses, `lemma_lk3_answers_in_values`, and the first
+  relation of `lemma_lk4_each_cause_reads_its_own_setting`.
+- LK-3. A time without input locks exactly where there is a passphrase,
+  the setting is not 0 and the time is at least that many minutes, for
+  every number of minutes a setting can hold. Second statements: the
+  literal clause, in seconds and milliseconds; and
+  `lemma_lk3_answers_in_values`, at 15 minutes, a millisecond before, at
+  0 minutes and at the greatest number.
+- LK-4. The system's own lock and its sleep each lock exactly where
+  there is a passphrase and their own setting is on. Second statements:
+  the literal clauses; and the relation
+  `lemma_lk4_each_cause_reads_its_own_setting`.
+- LK-5. The wait. `idle_wait_ms` is `None` exactly where such a time
+  never locks. Otherwise it is what is left of the minutes, and 0
+  exactly where `lock_answer` locks now. Second statements: the literal
+  clauses; and the relation `lemma_lk5_the_wait_ends_when_it_locks`: at
+  every later moment of the same time without input, kyubi locks exactly
+  when the wait is over, and never where there is none; with 15 minutes
+  in values.
+- LK-6. Totality. Neither function has a precondition, none panics, and
+  each depends on its arguments alone.
+
+**Readings chosen**, where D636 is silent or leaves room:
+
+- **The fixture store never locks**, as no passphrase opens it. A test
+  in a harness root sees `NoPassphrase` and no lock.
+- **The minutes are reached, not passed**: at exactly 15 minutes kyubi
+  locks.
+- **Whether kyubi is locked already is not asked.** At the passphrase
+  window there is no run to lock, and the shell asks nothing there.
+- **What does not lock says nothing.** Without a passphrase, the machine
+  going to sleep with `lock_on_sleep` on shows no notice.
+
+**Not proved.** That the shell asks for each cause, and passes on what
+the settings hold; what stands in for a setting that could not be read;
+that the store is the one of this run; that the system tells of its lock
+and its sleep, and in time; that every input in every window counts, and
+that the clock counts while the machine sleeps or not, which differs
+between systems; and all of what a lock does then: that the windows
+close first, that nothing readable stays in memory, and that a new
+process asks.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 137. Log files
+
+**Purpose.** Log files are encrypted, one stream for each run, in frames
+that are sealed one by one
+([D74, D635](architecture.md#decision-records); `KYL1`,
+[the plan, 6.1](plans/on-device-data-security.md#61-on-disk-log-format-kyl1-framed-aead-stream)).
+Which frame may come next and whether a file is whole, when a run writes
+at all, when a file is full and which old files go are choices over
+plain data, so under D15 the core makes them: `kyubi-core::log_file`,
+specified and frozen on 2026-12-23 by the verus-specifier. Not proved
+yet.
+
+*Sketch (as specified):*
+
+```rust
+pub const FRAME_HEAD_BYTES: u64 = 37;
+pub const FRAME_TAG_BYTES: u32 = 16;
+pub const LONGEST_FRAME_BYTES: u32 = 1_048_576;
+pub const FRAME_DATA: u8 = 1;
+pub const FRAME_LAST: u8 = 2;
+pub const FULL_FILE_BYTES: u64 = 8_388_608;
+pub const FILES_KEPT: usize = 10;
+pub struct FrameHead { pub kind: u8, pub len: u32, pub seq: u64 }
+pub enum LogEnd { Closed, NotClosed, CutShort }
+pub enum FrameRefusal { AfterTheLast, Kind, Number, Length }
+pub struct LogReader { /* private */ }
+pub struct FrameTicket { /* private */ }
+pub enum FrameStep { Take(FrameTicket), End(LogEnd), Refuse(FrameRefusal) }
+impl LogReader {
+    pub fn start() -> (r: LogReader);
+    pub fn frame(self, left: u64, head: Option<FrameHead>) -> (r: FrameStep);
+}
+impl FrameTicket {
+    pub fn bytes(&self) -> (r: u32);
+    pub fn opened(self) -> (r: LogReader);
+}
+pub enum LogFileStep { Write, Begin, Hold, Close, Nothing }
+pub fn log_file_step(to_file: bool, key: bool, open: bool) -> (r: LogFileStep);
+pub fn file_is_full(written: u64) -> (r: bool);
+pub fn files_to_delete(there_are: usize) -> (r: usize);
+```
+
+**The caller** is planned in the same feature. To read a file, the shell
+checks its header, takes a `LogReader::start()` and goes round: it asks
+`frame` with the bytes left in the file and the 37 that a frame begins
+with, reads `bytes()` more on `Take`, opens the seal with the head as
+associated data, and goes on with the reader that `opened()` gives back.
+Both the reader and the ticket are used up by the call and neither can
+be copied, so no frame is read twice, none after one whose seal did not
+open, and none after an end or a refusal. To write, the log thread asks
+`log_file_step` when it has records and when the setting or the key
+changed, `file_is_full` after each frame, and `files_to_delete` once it
+has begun a file. After `Begin` and `Close` it asks again. A full file
+gets its last frame, and the next question is asked with none open.
+
+**Properties.** LE-1 to LE-6 are the ones for the owner to read: a wrong
+one of LE-1 to LE-5 hides that a log was cut or changed, and a wrong
+LE-6 writes one that nobody asked for or that has no key.
+
+- LE-1. The end of a file. Where no byte is left, the file is over:
+  `Closed` exactly when its last frame was read, else `NotClosed`. Bytes
+  after the last frame are refused (`AfterTheLast`), however few. Second
+  statements: the three literal clauses of `frame`; and
+  `lemma_le1_a_file_in_values`, which reads a file of three frames by
+  the numbers of its bytes, and the same without its last frame and with
+  more behind it.
+- LE-2. The frame that is taken. `Take` exactly when the last frame has
+  not come and the head is there, of kind 1 or 2, with the number that
+  is next and a length from 16 to 1,048,576, and all of the frame is in
+  the file. The ticket says that length, and whether the kind was 2.
+  Second statements: the literal clauses, in the numbers of the format;
+  and `lemma_le1_a_file_in_values`.
+- LE-3. What is refused. With a whole head there, a kind that is
+  neither, a number that is not the next one, and a length outside the
+  bounds are refused, and of several the first in this order is named.
+  The head is judged before the frame's end: a wrong one is refused also
+  where the file ends inside the frame, and not called cut. The greatest
+  number of all is refused, since none could follow it, so numbers never
+  begin again. Second statements: the clauses for each reason; and
+  `lemma_le3_wrong_heads_in_values`, which alone fixes the order.
+- LE-4. What is cut. `CutShort` where bytes are left but fewer than a
+  head, or fewer than the frame whose head is right. Second statements:
+  the literal clause; and the relation
+  `lemma_le4_a_cut_is_never_refused`: where a frame would be taken, the
+  same file cut anywhere before is `NotClosed`, `CutShort` or taken as
+  before, and never refused or `Closed`.
+- LE-5. Over a whole file. Reading begins with number 0, and `opened`
+  goes on by one and closes the file exactly after the last frame. So
+  after any run of frames that were taken and opened, their numbers are
+  0, 1, 2 and so on without a gap, only the newest can be a last one,
+  the file reads as `Closed` exactly when it is, and nothing is taken
+  after it. A file whose every frame opens never reads as `Closed`
+  without a last frame. Second statements: the literal clauses of
+  `start` and `opened`; and the property is itself a relation over runs,
+  `lemma_le5_a_run_is_in_order_and_ends_once`.
+- LE-6. What a run does with its file. `log_file_step` writes exactly
+  where the setting wants a file, the key is there and a file is open;
+  begins one exactly where only the file is missing; closes an open one
+  exactly where the setting or the key is gone; holds the records in
+  memory exactly where the setting wants them and neither the key nor a
+  file is there; and else does nothing. Second statements: the five
+  literal clauses; `lemma_le6_each_step_in_values`, all eight cases; and
+  the relation `lemma_le6_asking_again_comes_to_rest`.
+- LE-7. A full file. `file_is_full` is true exactly from 8 MiB
+  (8,388,608 bytes) on. Second statements: the literal clause; and
+  `lemma_le8_limits_in_values`.
+- LE-8. Old files. `files_to_delete` is all but ten where there are
+  more, and none otherwise. Second statements: the two literal clauses;
+  and `lemma_le8_limits_in_values`, with the relation that nothing is
+  left to delete afterwards.
+- LE-9. Totality. No function has a precondition, none panics, and each
+  depends on its arguments alone.
+
+**Readings chosen**, where D635 and the format are silent or leave room:
+
+- **An end inside a head is a cut**, whatever its first bytes say, since
+  the core sees no head then.
+- **A file that ends in zero bytes is refused**, not cut: 37 of them are
+  a head of kind 0. Some file systems leave that after a crash. The
+  frames before it were read and opened by then.
+- **A frame with no records is taken**: its ciphertext is the tag alone.
+  A last frame may well be so.
+- **A head where fewer than 37 bytes are left, or none where there are
+  more**, is the shell's mistake or a file that shrank under it, and
+  reads as a cut. Neither ever leads to `Take`.
+- **`NotClosed` says nothing of why**: a kyubi that still runs, one that
+  stopped, and a file cut between two frames look alike.
+- **8 MiB are counted with the header and the heads**, and the file is
+  ended after the frame that reaches them, so one can grow to just over
+  9 MiB.
+- **The ten that are kept count the one just begun.**
+- **A file without a key is closed**, not left open until there is one
+  again. Its last frame takes the file's own key, which the shell still
+  holds.
+- **`Hold` has no limit here.** How many records wait in memory is the
+  shell's.
+
+**Not proved.** The header: its four letters, version and mode are
+compared by the shell, before the reader starts. That the bytes are read
+from where the last frame ended, and `left` is what follows; that a head
+is not believed before the seal opened, and that a ticket is dropped
+where it did not; what the seal covers, and that no nonce comes twice;
+that the reader's user is told of `NotClosed`, `CutShort` and a refusal;
+that frames are written with rising numbers and one last frame; that
+what is written passed the redactor; that the setting and the key are as
+the shell says; that the oldest files are the ones deleted, and only log
+files; and that two kyubis on the same data do not delete each other's.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -34085,6 +34497,9 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Folders and moves of the keys (ST-23 to ST-29) | `kyubi` | Not built: owed by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-29 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 18 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
+| The lock | `kyubi` | Not built: owed by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
+| Log files | `kyubi` | Not built: owed by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-9 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its eight inputs and random runs of the setting and the key; and the two limits on either side |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 

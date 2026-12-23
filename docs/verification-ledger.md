@@ -58061,3 +58061,166 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Folders, moves of the keys, log files and the lock, not verified
+
+- **Component and properties**: three pieces of the at-rest plan, in one
+  freeze. [20. Storage decisions](verification.md#20-storage-decisions),
+  the new ST-23 to ST-29
+  ([D633, D634](architecture.md#decision-records));
+  [136. The lock](verification.md#136-the-lock), LK-1 to LK-6, in the
+  new module `kyubi-core::lock`
+  ([D636](architecture.md#decision-records)); and
+  [137. Log files](verification.md#137-log-files), LE-1 to LE-9, in the
+  new module `kyubi-core::log_file`
+  ([D74, D635](architecture.md#decision-records)). Specified and frozen;
+  the new exec functions have stub bodies, but `LogReader::start` and
+  `FrameTicket::bytes`, whose bodies are the value they promise. ST-1 to
+  ST-22 are not touched. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: counted without blank and comment lines. `storage.rs` 1475
+  lines (940 before): seven new exec functions, eight specification
+  functions and nine lemmas. `log_file.rs` 435 lines: seven exec
+  functions, thirteen specification functions, two of them type
+  invariants, and seven lemmas. `lock.rs` 196 lines: two exec functions,
+  three specification functions and three lemmas.
+
+- **Effort**: one session. Verus ran in the container on the three
+  modules (`cargo verus focus -p kyubi-core` with `--verify-module` for
+  each, about 90 s): well formed, 134 verified and 20 errors. These are
+  the fourteen stubs, each failing its contract, and six lemmas whose
+  proofs are the prover's: `lemma_st23_folders_in_values`,
+  `lemma_st26_the_wait_never_falls`, `lemma_st27_modes_in_values`, the
+  two of ST-28 and `lemma_le5_a_run_is_in_order_and_ends_once`. The
+  whole crate's gate was not run. Clippy, rustdoc and
+  `scripts/verus-api-check.py` passed on `kyubi-core`, and the three
+  files are formatted with verusfmt 0.7.4.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: ST-23: the five literal clauses of
+  `folder_step`, `lemma_st23_at_most_one_mend` and
+  `lemma_st23_folders_in_values`. ST-24: the two of
+  `key_storage_at_start` and `lemma_st24_no_setting_shuts_anyone_out`.
+  ST-25: the clause of `forget_in_keyring` on when a key is kept, and
+  `lemma_st25_nothing_in_use_is_forgotten`. ST-26: the seven values in
+  `passphrase_wait_secs`, and `lemma_st26_the_wait_never_falls`. ST-27:
+  the three clauses of `mode_others`, and `lemma_st27_modes_in_values`.
+  ST-28: the two clauses of `acl_others`, `lemma_st28_lists_in_values`
+  and `lemma_st28_an_entry_never_closes_a_folder`. ST-29: the five
+  clauses of `key_move_admitted`, and `lemma_st29_there_and_back`. LE-1:
+  the clauses of `frame` on the end, and `lemma_le1_a_file_in_values`.
+  LE-2: the clauses on `Take`, and the same lemma. LE-3: the clauses for
+  each reason, and `lemma_le3_wrong_heads_in_values`, which alone fixes
+  the order and that a head is judged before the cut. LE-4: the clause
+  on `CutShort`, and `lemma_le4_a_cut_is_never_refused`. LE-5: the
+  clauses of `start` and `opened`, and itself a relation,
+  `lemma_le5_a_run_is_in_order_and_ends_once`. LE-6: the five clauses of
+  `log_file_step`, `lemma_le6_each_step_in_values` and
+  `lemma_le6_asking_again_comes_to_rest`. LE-7 and LE-8: the clauses,
+  and `lemma_le8_limits_in_values`. LK-1 to LK-3: the clauses of
+  `lock_answer`, and `lemma_lk3_answers_in_values`. LK-4: the clauses,
+  and `lemma_lk4_each_cause_reads_its_own_setting`. LK-5: the clauses of
+  `idle_wait_ms`, and `lemma_lk5_the_wait_ends_when_it_locks`. LE-9 and
+  LK-6 are the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. ST-23: (1) another user's folder is mended first (caught by
+  the literal clauses alone); (2) one that others can write to is
+  refused before it is mended; (3) one that they can still read is
+  refused after; (4) the system's own is refused. ST-24: (5) the keyring
+  wherever there is a registry, a `keys.enc` or not; (6) the setting
+  everywhere; (7) the keyring for a new installation too. ST-25: (8) a
+  key is deleted while the keyring is in use; (9) a key that differs is;
+  (10) the state key is from anywhere; (11) an account's key is only in
+  the system's place. ST-26: (12) the third wrong try waits (the literal
+  clauses alone); (13) the limit is 32. ST-27: (14) only the group's
+  write bit counts, or only everyone's; (15) search alone is nothing.
+  ST-28: (16) an entry of an unknown type lets nobody write; (17) a deny
+  entry does; (18) no list is `Read`; (19) `passes_on` is not looked at.
+  ST-29: (20) the same state key is refused; (21) another is written
+  over; (22) a move to a passphrase needs a keyring that opens; (23)
+  `AnothersKeys` before `NoKeyring`. LE-1: (24) an empty file is
+  `Closed`; (25) bytes after the last frame are passed over. LE-2: (26)
+  the length is without the tag; (27) the head is not counted in `left`;
+  (28) the longest length counts the head too; (29) a length below the
+  tag's is taken. LE-3: (30) a gap in the numbers is let through; (31)
+  the cut is judged before the head, and (32) the number before the kind
+  (each by `lemma_le3_wrong_heads_in_values` alone); (33) the greatest
+  number is taken. LE-5: (34) every frame closes the file; (35) numbers
+  begin at 1. LE-6: (36) an open file is written to without the key;
+  (37) or without the setting; (38) nothing is held without a key. LE-7:
+  (39) 8 MiB is 8,000,000; (40) only above it. LE-8: (41) ten beside the
+  one just begun. LK-1: (42) the fixture store locks. LK-2: (43) the
+  lack of a passphrase is told for whatever would lock; (44) asking
+  locks only with a setting on. LK-3: (45) 0 minutes lock at once; (46)
+  only after the minutes, not at them; (47) the setting is in seconds.
+  LK-4: (48) sleep always locks; (49) the system's lock reads the
+  setting for sleep. LK-5: (50) the whole time again instead of what is
+  left; (51) a wait for every store. Slips, the body alone: (52)
+  `mended` inverted; (53) the last entry not looked at; (54) `state_key`
+  inverted; (55) one value of the wait; (56) `keys_file` inverted; (57)
+  `Same` for `Different`; (58) a wrong bit of the mode; (59) the last
+  frame's kind; (60) the number not raised; (61) the two ends swapped;
+  (62) `Write` and `Begin` swapped; (63) the number kept for the number
+  deleted; (64) a full file inverted; (65) `None` when the time is over;
+  (66) the two settings crossed. The specifier tried each on a copy
+  outside the tree with bodies and proofs thrown away since: Verus
+  rejected every one, and each misreading but (1) and (12) by a lemma as
+  well as by the clauses, or by a lemma alone where that is said. That
+  is the specifier's own check and no independent one.
+
+- **Second check**: none yet: the rows "Folders and moves of the keys",
+  "The lock" and "Log files" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  for neither Verus role. The `TODO.md` item for them is still to be
+  opened; the specifier was not to touch that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D74, D392, D633 to
+  D636, [the plan](plans/on-device-data-security.md), sections 3 and 6,
+  Q159 and Q921, and against `read_acl` and `set_owner_only` of
+  `kyubi-platform` for what the shell can say of an entry. No caller is
+  written yet. In the copy outside the tree all of it verified with
+  straightforward bodies (177 verified, 0 errors), so the spec can be
+  met. Where it differs from what the session that builds the shell
+  asked for: an entry of an unknown type counts as one that lets others
+  write, since D633 speaks of any entry that does; `LogReader::frame`
+  takes the reader by value and its ticket gives it back, so that
+  nothing can be read after a frame that did not open; and the reader
+  begins with `start`. Found while specifying, for the owner or the
+  shell, and listed in section 20 under *Not proved*: a FAT drive on
+  Windows may be refused as another owner's; an installation under
+  `--data-root` whose keys are in the keyring loses the state key it
+  shares when the one in the system's place moves to a passphrase; and
+  D634 does not say what becomes of the sessions in the keyring. Not
+  audited (D89). Components 136 and 137 are on the high-stakes list, for
+  LK-1 and LE-1 to LE-6, as is 20; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the six lemmas, the
+  verus-prover's; reading and mending the folders, moving the keys, the
+  files, the seals, the clock and the lock itself, which are the
+  shell's; what the three sections list under *Not proved*.
+
+- **Notes**: until the proof lands every folder is refused, no key moves
+  and none is deleted, no log file is written or read, and nothing
+  locks. The new types have no `Debug` yet: `fmt.rs` takes it with the
+  shell's first use (D30).

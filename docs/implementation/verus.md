@@ -73,14 +73,15 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
-`command_search`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s.
+`message_text`, `command`, `database`, `room_sidebar`, `lock`,
+`log_file`, `image_packs`, `command_search`, plus `trusted`. The names
+for components 8 to 18 are **proposed**. A new decision gets its own
+module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -234,8 +235,9 @@ From
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
   `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
-  room's sidebar), `IP-` (image packs), `PA-` (the palette's order). The
-  ranges are in the [summary table](../verification.md#summary).
+  room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-` (image
+  packs), `PA-` (the palette's order). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1653,9 +1655,10 @@ that every other statement named. What that means in kyubi:
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
   acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  130 (encrypted databases: DB-1 to DB-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  130 (encrypted databases: DB-1 to DB-6) and 136 (the lock: LK-1) and
+  137 (log files: LE-1 to LE-6). A new component that decides what
+  leaves the machine, what is shown in clear, or what is kept secret
+  joins the list.
 
 ### Checking a spec by mutating it
 

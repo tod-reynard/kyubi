@@ -203,6 +203,10 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod lock;
+
+pub mod log_file;
+
 pub mod log_filter;
 
 pub mod log_order;
