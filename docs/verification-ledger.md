@@ -59098,3 +59098,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the shell supplies and does, listed in the section.
 
 - **Notes**: `quiet` has the clause that the body of `kept` needs.
+
+### 2026-12-23, Background tasks (what is kept), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17:
+  the contract of `kept` that the entry above left open. With it all of
+  the component is proved again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry above.
+- **Model and effort**: `claude-opus-5-6`, the session that writes the
+  shell, at a reasoning-effort setting of 8, and not the verus-prover:
+  the body took one more condition, `!quiet(kind, steps)`, and no proof.
+  The specifier's report had named that line. The frozen spec is
+  unchanged.
+- **Effort**: one attempt.
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  112 verified, 0 errors. The whole crate was not run again since the
+  merge of D436 and D620.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: missing, as in the entry above.

@@ -1388,7 +1388,7 @@ pub fn kept(kind: Kind, steps: usize, phase: Phase) -> (kept: bool)
 {
     // Unproved: the body from before `steps` was asked for. The prover writes
     // what it leaves out.
-    matches!(kind, Kind::People | Kind::Rooms) && match phase {
+    !quiet(kind, steps) && matches!(kind, Kind::People | Kind::Rooms) && match phase {
         Phase::Over(over) => matches!(over, Over::Cut),
         Phase::Running | Phase::Holding | Phase::Held | Phase::Ending => true,
     }

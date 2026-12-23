@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 63,
+  "protocol_version": 64,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2558,6 +2558,50 @@ expression: schema
             ]
           },
           {
+            "description": "The background tasks (D680): nobody and no room by name\n(protocol 64).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tasks"
+              },
+              "tasks": {
+                "description": "The tasks that are listed, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TaskSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position among the tasks and the steps that\nare listed.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "active": {
+                "description": "How many tasks go on.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "missed": {
+                "description": "How many ended with a part not done and were not looked at since.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "tasks",
+              "active",
+              "missed"
+            ]
+          },
+          {
             "description": "A source panel (`timeline::ViewSource`): which row of which room\nit shows and how the row was encrypted, never the row's JSON\n(protocol 22).",
             "type": "object",
             "properties": {
@@ -4841,6 +4885,91 @@ expression: schema
           "mention",
           "thread",
           "read"
+        ]
+      },
+      "TaskSnapshot": {
+        "description": "One background task.",
+        "type": "object",
+        "properties": {
+          "task": {
+            "description": "Its number: what `tasks::Select` and the other actions take.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "account": {
+            "description": "`acct:<n>`; none for a message that goes out through several.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,\n`cancelled` or `cut_off`.",
+            "type": "string"
+          },
+          "put_off": {
+            "description": "Whether it waits because the homeserver asked for a pause.",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "How many steps it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many were done.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_done": {
+            "description": "How many were refused or failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unclear": {
+            "description": "How many may be done, since no answer came.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_sent": {
+            "description": "How many were never sent.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "open": {
+            "description": "Whether its steps are listed.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "What it offers now: `pause`, `go_on`, `cancel` and `try_again`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "state",
+          "put_off",
+          "steps",
+          "done",
+          "not_done",
+          "unclear",
+          "not_sent",
+          "open",
+          "offers"
         ]
       },
       "LogRowSnapshot": {

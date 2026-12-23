@@ -5571,10 +5571,12 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-23) and on the high-stakes list. *Left:* the planned
       mutants of the ledger entries "Background tasks, not verified",
       "Sending to several rooms (a run that is held), not verified" and
-      "Background tasks (amended after its audit), not verified", by
-      neither Verus role; and the owner's reading of the top-level
-      statements. Done when each mutant is rejected or answered and the
-      ledger says that the owner has read the statements.
+      "Background tasks (amended after its audit), not verified" and
+      "Background tasks (what is kept, after a second audit), not
+      verified", by neither Verus role; and the owner's reading of the
+      top-level statements. Done when each mutant is rejected or
+      answered and the ledger says that the owner has read the
+      statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
       ([D681, D682](docs/architecture.md#decision-records)), by neither
@@ -9501,31 +9503,30 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       thumbnails (later auto-detection phases tracked separately once
       their spikes and candidate decisions close).
 
-- [ ] Unified background tasks view and rate-limited batch queue
-      ([plan](docs/plans/background-tasks-view.md),
-      [D11, D17, D25, D46](docs/architecture.md#decision-records)).
-      *Problem:* long-running work (uploads, downloads, backup upload,
-      key export/import, `ffmpeg` conversions, model downloads, poll
-      backfills, account removal, Tor bootstrap and bulk room actions)
-      has no single place to inspect progress, see HTTP 429
-      `retry_after_ms` countdowns, or pause, cancel and retry.
-      *Intended outcome:* a verified sans-IO `kyubi-core::tasks` state
-      machine with honest capability flags (`can_pause`, `can_cancel`,
-      `can_retry`), per-account concurrency/backoff isolation (D11), a
-      compact status-line summary, an ordinary dockable `Tasks` panel
-      (default bottom dock) with `ProgressBar` a11y nodes and coarse
-      live-region announcements, and a per-account batch runner with
-      `RequestConfig::retry_limit(1)` so server rate limits surface
-      visibly. Note from locked `matrix-sdk` 0.20.0 (2026-12-08):
-      uploads expose `TransmissionProgress` and backup sync exposes
-      `UploadState`, while `Media::get_media_content` buffers whole
-      responses (streaming byte downloads require a `kyubi-net`
-      `bytes_stream` path). *Done when:* `kyubi-core::tasks` is
-      verified, the status indicator and `Tasks` panel are wired to
-      uploads, backup upload, key export/import, account removal and Tor
-      bootstrap with named `tasks::*` actions, view/a11y tests and a
-      mock-server test of HTTP 429 countdown, pause and cancel on a
-      batch job.
+- [ ] The background tasks view: what is left
+      ([D680, D681, D682](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#background-tasks);
+      the [plan](docs/plans/background-tasks-view.md) is older). Built
+      2026-12-23 on its branch: the list, its button in the status bar,
+      and commands on people and rooms, a room's settings, broadcasts,
+      saved files and slow images in it, with pause, go on, cancel and
+      try again. *Left before it lands:* a walk through the running app
+      by mouse alone and by keyboard alone, the shell-reviewer's review,
+      and the end-to-end tests. *Left after that:*
+
+      - unfinished commands kept in the sealed session file and offered
+        again after a restart (D682); `kyubi-core::tasks::kept` and
+        `Work::cut_off` are proved and have no caller yet. Written each
+        time a request goes out, or a step that was sent is called never
+        sent after a crash;
+      - uploads, larger downloads, the upload of the key backup, key
+        export and import, account removal and the start of Tor. An
+        upload can tell how far it is; matrix-sdk 0.20.1 gives a
+        download only when all of it is there.
+
+      *Done when:* a command that a quit cut off is offered again at the
+      next start and sends nothing before the answer, with a test; and
+      each kind of work above is listed or has a reason not to be.
 
 - [ ] The navigator's room tree: the owner's readings and one decision
       ([verification.md, 41](docs/verification.md#41-room-tree),

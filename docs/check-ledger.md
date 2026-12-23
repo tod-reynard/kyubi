@@ -5936,3 +5936,48 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `no_frame_is_without_an_image` never ends, bug
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: the background tasks (D680), before they
+  landed.
+- **What failed**: the test draws a frame after each step the executor
+  takes, and there was always another step. Two shards of the run stood
+  still at full load.
+- **Cause**: each frame replaced the timer that waits for the list's
+  next change, and a new timer is a step. The app would only have made
+  one timer for each frame.
+- **Bug**: no number, since nothing had landed.
+- **Follow-up**: a frame leaves the wait for the same moment as it is.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `kyubi-ui`'s unit tests on commands that run in the background, bug
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: the background tasks (D681), before they
+  landed.
+- **What failed**: `rooms_are_changed` and
+  `the_end_of_a_run_leaves_the_palette_open`: a question on rooms stayed
+  after all of them were done. Three more tests asked for the old rules:
+  that a second command is refused, the list of views, and how several
+  rooms are joined; and a key sequence had no words.
+- **Cause**: the end of a run closed its question by the cancel, which
+  now ends the task instead.
+- **Bug**: no number, since nothing had landed.
+- **Follow-up**: the end closes the question by itself; the tests ask
+  for the new rules.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the background tasks, slip
+
+- **Check**: clippy with warnings denied, in the container and in
+  `check.yml` on the branch.
+- **Change under test**: the background tasks (D681).
+- **What failed**: eight warnings in `kyubi-matrix`, and in `kyubi-ui`
+  an `#[expect]` for a function that had lost the arguments it was
+  about.
+- **Cause**: `cargo check` alone was run before the push.
+- **Bug**: none.
+- **Follow-up**: all fixed; clippy passes on the crates changed.
+- **Model**: Claude Opus 5.6 in Claude Code.

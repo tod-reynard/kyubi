@@ -1019,10 +1019,6 @@ impl Workspace {
     }
 
     /// Asks what the act would do to each room of question `id`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the question's parts and gpui's two"
-    )]
     fn check_rooms(
         id: u64,
         account: usize,
