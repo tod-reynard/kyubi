@@ -1655,9 +1655,10 @@ that every other statement named. What that means in kyubi:
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
   acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  130 (encrypted databases: DB-1 to DB-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  130 (encrypted databases: DB-1 to DB-6) and 145 (animated pictures:
+  AM-10, when a file is fetched). A new component that decides what
+  leaves the machine, what is shown in clear, or what is kept secret
+  joins the list.
 
 ### Checking a spec by mutating it
 

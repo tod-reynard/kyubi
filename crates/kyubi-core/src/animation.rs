@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Animated pictures: whether one plays, holds the frame it shows or stands
 //! still, what a press of its badge does, which pictures are tried and which
-//! carry a badge, how long a frame lasts, and how many play at once (D750,
-//! D751).
+//! carry a badge or a button that pauses them, when a picture's file is
+//! fetched, how long a frame lasts, and how many play at once (D750, D751).
 //!
 //! Component 145 of [verification.md](../../../docs/verification.md),
-//! properties AM-1 to AM-9. Two of the functions speak of a [`Motion`] in two
-//! senses. [`motion`] says what a picture is to do. [`press`] and
-//! [`shows_badge`] are told what it does on the screen, which is less while
-//! its file has not come, or where the limits leave it no room.
+//! properties AM-1 to AM-11. The functions speak of a [`Motion`] in two
+//! senses. [`motion`] says what a picture is to do, and [`file_step`] is told
+//! that. [`press`], [`shows_badge`] and [`shows_pause`] are told what it does
+//! on the screen, which is less while its file has not come, or where the
+//! limits leave it no room.
+use crate::egress::{PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES};
 use vstd::prelude::*;
 
 verus! {
@@ -45,7 +47,8 @@ pub closed spec fn spec_wanted(facts: PlayFacts) -> bool {
 /// AM-1, AM-2. What a picture is to do: in the viewer by AM-1; elsewhere it
 /// holds its frame once pause was pressed, stands still unless it is wanted
 /// to move, and then plays while it is in sight and holds its frame while it
-/// is not.
+/// is not. In sight is on the screen, in an active window and not under the
+/// viewer.
 pub closed spec fn spec_motion(facts: PlayFacts) -> Motion {
     if facts.viewer {
         spec_in_viewer(facts.pressed, facts.reduced_motion)
@@ -53,7 +56,7 @@ pub closed spec fn spec_motion(facts: PlayFacts) -> Motion {
         Motion::Holds
     } else if !spec_wanted(facts) {
         Motion::Still
-    } else if facts.active && !facts.covered {
+    } else if facts.active && !facts.covered && facts.on_screen {
         Motion::Plays
     } else {
         Motion::Holds
@@ -67,23 +70,27 @@ pub closed spec fn spec_moving(now: Motion, ended: bool) -> bool {
 }
 
 /// AM-4. Whether playing a picture may be tried at all: what its file proved
-/// to be, or else, unless it is a JPEG, what its sender says, or else that it
-/// is a sticker or a custom emoji, or of a type that can move.
-pub closed spec fn spec_worth_trying(facts: MoveFacts) -> bool {
+/// to be; or else never a JPEG, and any other once play was pressed on it; or
+/// else what its sender says; or else that it is a sticker or a custom emoji,
+/// or of a type that can move.
+pub closed spec fn spec_worth_trying(facts: MoveFacts, pressed: bool) -> bool {
     match (facts.learned, facts.kind, facts.stated) {
         (Some(moves), _, _) => moves,
         (None, ImageKind::Jpeg, _) => false,
-        (None, _, Some(moves)) => moves,
-        (None, kind, None) => facts.small || match kind {
-            ImageKind::Gif | ImageKind::Apng | ImageKind::WebP => true,
-            ImageKind::Png | ImageKind::Jpeg | ImageKind::Other => false,
+        (None, _, Some(moves)) => pressed || moves,
+        (None, kind, None) => pressed || match facts.part {
+            PicturePart::Sticker | PicturePart::Emoji => true,
+            PicturePart::Image => match kind {
+                ImageKind::Gif | ImageKind::Apng | ImageKind::WebP => true,
+                ImageKind::Png | ImageKind::Jpeg | ImageKind::Other => false,
+            },
         },
     }
 }
 
-/// AM-5. Whether an image or a sticker is taken to move without having been
-/// tried: its file proved to, or its sender says so, in words or by a type
-/// made for moving pictures.
+/// AM-5. Whether a picture is taken to move without having been tried: its
+/// file proved to, or its sender says so, in words or by a type made for
+/// moving pictures.
 pub closed spec fn spec_said_to_move(facts: MoveFacts) -> bool {
     match facts.learned {
         Some(moves) => moves,
@@ -92,6 +99,12 @@ pub closed spec fn spec_said_to_move(facts: MoveFacts) -> bool {
             None => facts.kind is Gif || facts.kind is Apng,
         },
     }
+}
+
+/// AM-5. Whether a picture carries the badge: it is no custom emoji, it is
+/// taken to move, and it does not.
+pub closed spec fn spec_shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> bool {
+    !(facts.part is Emoji) && spec_said_to_move(facts) && !spec_moving(now, ended)
 }
 
 /// AM-6. How many milliseconds a frame lasts that its file gives `stated`.
@@ -122,17 +135,62 @@ pub closed spec fn spec_admitted(playing: int, held: int, width: int, height: in
     &&& held + spec_cost(width, height) <= 256 * 1024 * 1024
 }
 
-/// AM-8. The setting that holds for a picture: its room's, or else its
-/// account's, or else the default.
+/// AM-8. The setting that holds for a picture: in a room what was resolved
+/// for the room, and `never` while nothing was; elsewhere what was resolved
+/// for the account, or else the default.
 pub closed spec fn spec_animated_images(
+    in_room: bool,
     room: Option<AnimatedImages>,
     account: Option<AnimatedImages>,
 ) -> AnimatedImages {
-    match (room, account) {
-        (Some(chosen), _) => chosen,
-        (None, Some(chosen)) => chosen,
-        (None, None) => AnimatedImages::Hover,
+    match (in_room, room, account) {
+        (true, Some(chosen), _) => chosen,
+        (true, None, _) => AnimatedImages::Never,
+        (false, _, Some(chosen)) => chosen,
+        (false, _, None) => AnimatedImages::Hover,
     }
+}
+
+/// AM-10. Whether a declared or found size is over a limit. A size nobody
+/// knows is not.
+pub closed spec fn spec_over(size: Option<u64>, limit: u64) -> bool {
+    size is Some && size->0 > limit
+}
+
+/// AM-10. What is done about the file of a picture that is not at hand: the
+/// first that applies. Nothing unless the picture is to play, is worth trying
+/// and was pressed or looked at for a moment. No file over 64 MiB comes. An
+/// upload that lies in the account's own store is read there. What
+/// `media_loads` holds back, and what is over 8 MiB, waits for a press.
+/// Everything else is fetched.
+pub closed spec fn spec_file_step(facts: FileFacts) -> FileStep {
+    if !(facts.motion is Plays) || !facts.tried || !(facts.pressed || facts.rested) {
+        FileStep::Nothing
+    } else if spec_over(facts.size, PREVIEW_CLICK_BYTES) {
+        FileStep::TooLarge
+    } else if facts.local {
+        FileStep::Fetch
+    } else if !facts.loads {
+        if facts.pressed {
+            FileStep::Nothing
+        } else {
+            FileStep::WaitsForPress
+        }
+    } else if spec_over(facts.size, PREVIEW_AUTO_BYTES) && !facts.pressed {
+        FileStep::WaitsForPress
+    } else {
+        FileStep::Fetch
+    }
+}
+
+/// AM-11. Whether a picture has the button that pauses it: outside the
+/// viewer, on one that moves under the pointer, and would be wanted to move
+/// if neither the pointer nor the selection were on it.
+pub closed spec fn spec_shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> bool {
+    &&& !facts.viewer
+    &&& spec_moving(now, ended)
+    &&& facts.pointed
+    &&& spec_wanted(PlayFacts { pointed: false, selected: false, ..facts })
 }
 
 /// The setting `timeline.animated_images`.
@@ -165,6 +223,9 @@ pub struct PlayFacts {
     pub active: bool,
     /// It is under the media viewer.
     pub covered: bool,
+    /// Some of it is inside what its list shows. That its list lays it out,
+    /// ahead of the scrolling, is not enough. Not read in the viewer.
+    pub on_screen: bool,
     /// The system asks for less motion.
     pub reduced_motion: bool,
 }
@@ -178,6 +239,17 @@ pub enum Motion {
     Holds,
     /// It is its still picture, and starts anew when it plays next.
     Still,
+}
+
+/// What a picture is in kyubi's interface.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PicturePart {
+    /// The image of a message, or one in the attachment review.
+    Image,
+    /// A sticker.
+    Sticker,
+    /// A custom emoji, in a text, on a reaction, in the picker or a tooltip.
+    Emoji,
 }
 
 /// What the declared type of a picture says about its format.
@@ -204,10 +276,47 @@ pub struct MoveFacts {
     pub stated: Option<bool>,
     /// What its file proved to be, once it was read.
     pub learned: Option<bool>,
-    /// It is a sticker or a custom emoji.
-    pub small: bool,
+    /// Whether it is an image, a sticker or a custom emoji.
+    pub part: PicturePart,
     /// Its declared type.
     pub kind: ImageKind,
+}
+
+/// What decides whether a picture's file is fetched for playing it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FileFacts {
+    /// What [`motion`] says the picture is to do.
+    pub motion: Motion,
+    /// What [`worth_trying`] answers for it.
+    pub tried: bool,
+    /// The user pressed play on it: the last press was of play. Never the
+    /// pointer or the selection.
+    pub pressed: bool,
+    /// The pointer or the selection has rested on it for 150 milliseconds.
+    /// Always true where the setting is `always`.
+    pub rested: bool,
+    /// The size of the file: the larger of what its event declares and what
+    /// it was found to have, if anything is known of either.
+    pub size: Option<u64>,
+    /// What [`media_loads`](crate::egress::media_loads) answers for the file,
+    /// asked with `clicked` as `pressed` is here.
+    pub loads: bool,
+    /// It is an upload that is still in the account's own store, so that no
+    /// request is made for it.
+    pub local: bool,
+}
+
+/// What is done about the file of a picture that is not at hand.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileStep {
+    /// Nothing is asked for, and nothing is said.
+    Nothing,
+    /// The file is fetched, or read from the account's own store.
+    Fetch,
+    /// The file is not fetched until the user presses play.
+    WaitsForPress,
+    /// The file is too large to be fetched at all, pressed or not.
+    TooLarge,
 }
 
 /// AM-1, AM-2. What a picture is to do: play, hold the frame it shows or be
@@ -217,13 +326,13 @@ pub fn motion(facts: PlayFacts) -> (motion: Motion)
         motion == spec_motion(facts),
         // The same without its steps: each answer exactly when.
         motion is Plays <==> facts.pressed != Some(false) && (facts.pressed == Some(true)
-            || !facts.reduced_motion) && (facts.viewer || (facts.active && !facts.covered && (
-        facts.pressed == Some(true) || facts.setting is Always || (facts.setting is Hover && (
-        facts.pointed || facts.selected))))),
+            || !facts.reduced_motion) && (facts.viewer || (facts.active && !facts.covered
+            && facts.on_screen && (facts.pressed == Some(true) || facts.setting is Always || (
+        facts.setting is Hover && (facts.pointed || facts.selected))))),
         motion is Holds <==> facts.pressed == Some(false) || (!facts.viewer && (!facts.active
-            || facts.covered) && (facts.pressed == Some(true) || (!facts.reduced_motion && (
-        facts.setting is Always || (facts.setting is Hover && (facts.pointed
-            || facts.selected)))))),
+            || facts.covered || !facts.on_screen) && (facts.pressed == Some(true) || (
+        !facts.reduced_motion && (facts.setting is Always || (facts.setting is Hover && (
+        facts.pointed || facts.selected)))))),
         motion is Still <==> facts.pressed is None && (facts.reduced_motion || (!facts.viewer && (
         facts.setting is Never || (facts.setting is Hover && !facts.pointed && !facts.selected)))),
 {
@@ -233,8 +342,10 @@ pub fn motion(facts: PlayFacts) -> (motion: Motion)
 }
 
 /// AM-3. What a press of a picture's badge, key or button asks for: play
-/// (`true`) or pause (`false`). `now` is what it does on the screen, and
-/// `ended` says that it came to its last frame for good.
+/// (`true`) or pause (`false`). `now` is what it does on the screen. `ended`
+/// says that it came to its last frame for good: the decoder's own answer
+/// that every round the file asks for was shown, and nothing the shell counts
+/// or infers from a frame that is late.
 pub fn press(now: Motion, ended: bool) -> (play: bool)
     ensures
         play == !spec_moving(now, ended),
@@ -249,34 +360,39 @@ pub fn press(now: Motion, ended: bool) -> (play: bool)
     false
 }
 
-/// AM-4. Whether playing a picture may be tried at all, and its file fetched
-/// for that.
-pub fn worth_trying(facts: MoveFacts) -> (tried: bool)
+/// AM-4. Whether playing a picture may be tried at all. `pressed` says that
+/// the user pressed play on it, as in [`FileFacts`]. [`file_step`] is told the
+/// answer, and says whether the file is fetched for it.
+pub fn worth_trying(facts: MoveFacts, pressed: bool) -> (tried: bool)
     ensures
-        tried == spec_worth_trying(facts),
+        tried == spec_worth_trying(facts, pressed),
         // Case by case, the first that applies.
         facts.learned is Some ==> tried == facts.learned->0,
         facts.learned is None && facts.kind is Jpeg ==> !tried,
-        facts.learned is None && !(facts.kind is Jpeg) && facts.stated is Some ==> tried
+        facts.learned is None && !(facts.kind is Jpeg) && pressed ==> tried,
+        facts.learned is None && !(facts.kind is Jpeg) && !pressed && facts.stated is Some ==> tried
             == facts.stated->0,
-        facts.learned is None && !(facts.kind is Jpeg) && facts.stated is None ==> (tried
-            <==> facts.small || facts.kind is Gif || facts.kind is Apng || facts.kind is WebP),
+        facts.learned is None && !(facts.kind is Jpeg) && !pressed && facts.stated is None ==> (
+        tried <==> facts.part is Sticker || facts.part is Emoji || facts.kind is Gif
+            || facts.kind is Apng || facts.kind is WebP),
 {
     // The stub of the frozen spec: nothing is ever tried.
-    let _ = facts;
+    let _ = (facts, pressed);
     false
 }
 
-/// AM-5. Whether an image or a sticker carries the badge that says it can
-/// move. `now` and `ended` are as in [`press`]. Not to be asked of a custom
-/// emoji, which has no room for one.
+/// AM-5. Whether a picture carries the badge that says it can move: an image
+/// or a sticker may, and a custom emoji, which has no room for one, never
+/// does. `now` and `ended` are as in [`press`].
 pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool)
     ensures
-        badge == (spec_said_to_move(facts) && !spec_moving(now, ended)),
-        // Case by case: none while it moves, and else by what is known.
+        badge == spec_shows_badge(facts, now, ended),
+        // Case by case: none on an emoji or while it moves, and else by what
+        // is known.
+        facts.part is Emoji ==> !badge,
         now is Plays && !ended ==> !badge,
         facts.learned == Some(false) ==> !badge,
-        !(now is Plays) || ended ==> {
+        !(facts.part is Emoji) && (!(now is Plays) || ended) ==> {
             &&& facts.learned == Some(true) ==> badge
             &&& facts.learned is None && facts.stated == Some(true) ==> badge == !(
             facts.kind is Jpeg)
@@ -286,6 +402,78 @@ pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool)
         },
 {
     // The stub of the frozen spec: no badge at all.
+    let _ = (facts, now, ended);
+    false
+}
+
+/// AM-10. What is done about the file of a picture that is not at hand.
+///
+/// Nothing is fetched for a pointer alone where `media_loads` holds the file
+/// back, however long it rests there, nor for the selection or the setting
+/// `always`: that takes a press.
+/// The one file that comes without its leave is an upload of the account's
+/// own, which is read from its store and asks for nothing.
+pub fn file_step(facts: FileFacts) -> (step: FileStep)
+    ensures
+        step == spec_file_step(facts),
+        // Held back, and not pressed: not fetched, whatever else is so.
+        !facts.loads && !facts.pressed && !facts.local ==> !(step is Fetch),
+        // Each answer exactly when, in plain numbers.
+        step is Fetch <==> {
+            &&& facts.motion is Plays
+            &&& facts.tried
+            &&& facts.pressed || facts.rested
+            &&& facts.size is None || facts.size->0 <= 67_108_864
+            &&& facts.local || (facts.loads && (facts.pressed || facts.size is None || facts.size->0
+                <= 8_388_608))
+        },
+        step is TooLarge <==> {
+            &&& facts.motion is Plays
+            &&& facts.tried
+            &&& facts.pressed || facts.rested
+            &&& facts.size is Some
+            &&& facts.size->0 > 67_108_864
+        },
+        step is WaitsForPress <==> {
+            &&& facts.motion is Plays
+            &&& facts.tried
+            &&& facts.rested
+            &&& !facts.pressed
+            &&& !facts.local
+            &&& facts.size is None || facts.size->0 <= 67_108_864
+            &&& !facts.loads || (facts.size is Some && facts.size->0 > 8_388_608)
+        },
+        step is Nothing <==> {
+            ||| !(facts.motion is Plays)
+            ||| !facts.tried
+            ||| !facts.pressed && !facts.rested
+            ||| {
+                &&& facts.pressed
+                &&& !facts.loads
+                &&& !facts.local
+                &&& facts.size is None || facts.size->0 <= 67_108_864
+            }
+        },
+{
+    // The stub of the frozen spec: no file ever comes.
+    let _ = (facts, PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES);
+    FileStep::Nothing
+}
+
+/// AM-11. Whether a picture has the button that pauses it, outside the
+/// viewer: while it moves under the pointer and would go on without the
+/// pointer and the selection. `now` and `ended` are as in [`press`]. Not to be
+/// asked of a custom emoji, which has no room for a button: `facts` do not say
+/// what the picture is.
+pub fn shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> (shown: bool)
+    ensures
+        shown == spec_shows_pause(facts, now, ended),
+        // Without its steps.
+        shown <==> !facts.viewer && now is Plays && !ended && facts.pointed && (facts.pressed
+            == Some(true) || (facts.pressed is None && facts.setting is Always
+            && !facts.reduced_motion)),
+{
+    // The stub of the frozen spec: no button at all.
     let _ = (facts, now, ended);
     false
 }
@@ -308,7 +496,8 @@ pub fn frame_time(stated_ms: u32) -> (time: u32)
 }
 
 /// AM-7. The bytes an animation of `width` by `height` pixels is counted at
-/// while it plays, or `u64::MAX` where they are more than that.
+/// while it is open, or `u64::MAX` where they are more than that. Both sides
+/// are the file's own, read from its header, and never what its event says.
 pub fn cost(width: u32, height: u32) -> (bytes: u64)
     ensures
         spec_cost(width as int, height as int) <= u64::MAX ==> bytes == spec_cost(
@@ -326,8 +515,9 @@ pub fn cost(width: u32, height: u32) -> (bytes: u64)
 }
 
 /// AM-7. Whether one more animation, of `width` by `height` pixels, may play
-/// beside the `playing` that a window has, which hold `held` bytes by
-/// [`cost`].
+/// beside the `playing` that a window has open, which hold `held` bytes by
+/// [`cost`]. Both sides are the file's own, read from its header, and never
+/// what its event says, which its sender chose.
 pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
     ensures
         may == spec_admitted(playing as int, held as int, width as int, height as int),
@@ -348,25 +538,37 @@ pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
     false
 }
 
-/// AM-8. The setting that holds for a picture, from what its room and its
-/// account set; `None` where there is no room, or nothing was read there.
-pub fn animated_images(room: Option<AnimatedImages>, account: Option<AnimatedImages>) -> (chosen:
-    AnimatedImages)
+/// AM-8. The setting that holds for a picture. `in_room` says that it is drawn
+/// in a room's context, and not in the emoji picker or another place of an
+/// account alone. `room` and `account` are what the settings' resolver
+/// answered for the one and for the other: the room's answer already holds
+/// what its space, its account and its profile set, and the account's what its
+/// profile set. `None` says that there is no answer: not read yet, or not
+/// readable.
+///
+/// In a room without an answer nothing moves by itself, since the room may say
+/// `never`; the account's answer does not stand in for it.
+pub fn animated_images(
+    in_room: bool,
+    room: Option<AnimatedImages>,
+    account: Option<AnimatedImages>,
+) -> (chosen: AnimatedImages)
     ensures
-        chosen == spec_animated_images(room, account),
+        chosen == spec_animated_images(in_room, room, account),
         // Case by case.
-        room is Some ==> chosen == room->0,
-        room is None && account is Some ==> chosen == account->0,
-        room is None && account is None ==> chosen is Hover,
+        in_room && room is Some ==> chosen == room->0,
+        in_room && room is None ==> chosen is Never,
+        !in_room && account is Some ==> chosen == account->0,
+        !in_room && account is None ==> chosen is Hover,
 {
     // The stub of the frozen spec: the default, whatever is set.
-    let _ = (room, account);
+    let _ = (in_room, room, account);
     AnimatedImages::Hover
 }
 
 /// AM-1. The viewer hears what was pressed there and the system's wish for
 /// less motion, and nothing else: neither the setting nor the pointer, the
-/// selection, the window or what covers what.
+/// selection, the window, the list or what covers what.
 pub proof fn lemma_am1_the_viewer_asks_nothing_else(a: PlayFacts, b: PlayFacts)
     requires
         a.viewer,
@@ -390,16 +592,16 @@ pub proof fn lemma_am2_nothing_moves_unasked(facts: PlayFacts)
 {
 }
 
-/// AM-2. Out of sight, that is in a window that is not active or under the
-/// viewer, a picture that would play stops at its frame, and every other is
+/// AM-2. Out of sight, that is off the screen, in a window that is not active
+/// or under the viewer, a picture that would play stops at its frame, and every other is
 /// what it would be in sight.
 pub proof fn lemma_am2_out_of_sight_it_stops(facts: PlayFacts)
     requires
         !facts.viewer,
-        !facts.active || facts.covered,
+        !facts.active || facts.covered || !facts.on_screen,
     ensures
         ({
-            let seen = PlayFacts { active: true, covered: false, ..facts };
+            let seen = PlayFacts { active: true, covered: false, on_screen: true, ..facts };
             &&& !(spec_motion(facts) is Plays)
             &&& !(spec_motion(seen) is Plays) ==> spec_motion(facts) == spec_motion(seen)
             &&& spec_motion(seen) is Plays ==> spec_motion(facts) is Holds
@@ -413,6 +615,7 @@ pub proof fn lemma_am2_keys_and_pointer_alike(facts: PlayFacts, other: PlayFacts
     requires
         !facts.viewer && !other.viewer,
         facts.active == other.active && facts.covered == other.covered,
+        facts.on_screen == other.on_screen,
         facts.pressed == other.pressed,
     ensures
         facts.pressed is Some ==> spec_motion(facts) == spec_motion(other),
@@ -426,8 +629,8 @@ pub proof fn lemma_am2_keys_and_pointer_alike(facts: PlayFacts, other: PlayFacts
 /// AM-2. D750 in values, for a picture in a timeline with the default
 /// setting: it stands still; plays under the pointer; is its still picture
 /// again once the pointer left, not a held frame; plays while its message is
-/// selected; holds its frame when its window stops being active; and plays
-/// without the pointer once play was pressed.
+/// selected; holds its frame when its window stops being active or it leaves
+/// the screen; and plays without the pointer once play was pressed.
 pub proof fn lemma_am2_hover_in_values()
     ensures
         ({
@@ -439,6 +642,7 @@ pub proof fn lemma_am2_hover_in_values()
                 selected: false,
                 active: true,
                 covered: false,
+                on_screen: true,
                 reduced_motion: false,
             };
             let under = PlayFacts { pointed: true, ..idle };
@@ -447,6 +651,7 @@ pub proof fn lemma_am2_hover_in_values()
             &&& spec_motion(PlayFacts { selected: true, ..idle }) == Motion::Plays
             &&& spec_motion(PlayFacts { active: false, ..under }) == Motion::Holds
             &&& spec_motion(PlayFacts { covered: true, ..under }) == Motion::Holds
+            &&& spec_motion(PlayFacts { on_screen: false, ..under }) == Motion::Holds
             &&& spec_motion(PlayFacts { active: false, ..idle }) == Motion::Still
             &&& spec_motion(PlayFacts { reduced_motion: true, ..under }) == Motion::Still
             &&& spec_motion(PlayFacts { pressed: Some(true), ..idle }) == Motion::Plays
@@ -469,7 +674,7 @@ pub proof fn lemma_am3_a_press_turns_it(facts: PlayFacts)
             let now = spec_motion(facts);
             let pressed = PlayFacts { pressed: Some(!spec_moving(now, false)), ..facts };
             let again = PlayFacts { pressed: Some(!spec_moving(now, true)), ..facts };
-            let in_sight = facts.viewer || (facts.active && !facts.covered);
+            let in_sight = facts.viewer || (facts.active && !facts.covered && facts.on_screen);
             &&& now is Plays ==> spec_motion(pressed) is Holds
             &&& !(now is Plays) && in_sight ==> spec_motion(pressed) is Plays
             &&& now is Plays ==> spec_motion(again) is Plays
@@ -477,69 +682,99 @@ pub proof fn lemma_am3_a_press_turns_it(facts: PlayFacts)
 {
 }
 
-/// AM-4. The sentence of D751 in values, for a file that was never read: a
+/// AM-4. D751 in values, for a file that was never read. Without a press: a
 /// picture said to move, a GIF, an APNG and a WebP are tried, and any sticker
 /// or custom emoji; a PNG and a picture of another type only when said to
-/// move; a JPEG never; and none that is said to stand still.
+/// move; a JPEG never; and none that is said to stand still. A press tries
+/// each of them but the JPEG.
 pub proof fn lemma_am4_tried_in_values()
     ensures
         ({
             let image = |kind: ImageKind, stated: Option<bool>|
-                MoveFacts { stated, learned: None, small: false, kind };
+                MoveFacts { stated, learned: None, part: PicturePart::Image, kind };
             let sticker = |kind: ImageKind, stated: Option<bool>|
-                MoveFacts { stated, learned: None, small: true, kind };
-            &&& spec_worth_trying(image(ImageKind::Gif, None))
-            &&& spec_worth_trying(image(ImageKind::Apng, None))
-            &&& spec_worth_trying(image(ImageKind::WebP, None))
-            &&& !spec_worth_trying(image(ImageKind::Png, None))
-            &&& !spec_worth_trying(image(ImageKind::Other, None))
-            &&& !spec_worth_trying(image(ImageKind::Jpeg, None))
-            &&& spec_worth_trying(image(ImageKind::Png, Some(true)))
-            &&& spec_worth_trying(image(ImageKind::Other, Some(true)))
-            &&& !spec_worth_trying(image(ImageKind::Jpeg, Some(true)))
-            &&& !spec_worth_trying(image(ImageKind::WebP, Some(false)))
-            &&& !spec_worth_trying(image(ImageKind::Gif, Some(false)))
-            &&& spec_worth_trying(sticker(ImageKind::Png, None))
-            &&& spec_worth_trying(sticker(ImageKind::Other, None))
-            &&& !spec_worth_trying(sticker(ImageKind::Jpeg, None))
-            &&& !spec_worth_trying(sticker(ImageKind::Png, Some(false)))
+                MoveFacts { stated, learned: None, part: PicturePart::Sticker, kind };
+            let emoji = |kind: ImageKind, stated: Option<bool>|
+                MoveFacts { stated, learned: None, part: PicturePart::Emoji, kind };
+            &&& spec_worth_trying(image(ImageKind::Gif, None), false)
+            &&& spec_worth_trying(image(ImageKind::Apng, None), false)
+            &&& spec_worth_trying(image(ImageKind::WebP, None), false)
+            &&& !spec_worth_trying(image(ImageKind::Png, None), false)
+            &&& !spec_worth_trying(image(ImageKind::Other, None), false)
+            &&& !spec_worth_trying(image(ImageKind::Jpeg, None), false)
+            &&& spec_worth_trying(image(ImageKind::Png, Some(true)), false)
+            &&& spec_worth_trying(image(ImageKind::Other, Some(true)), false)
+            &&& !spec_worth_trying(image(ImageKind::Jpeg, Some(true)), false)
+            &&& !spec_worth_trying(image(ImageKind::WebP, Some(false)), false)
+            &&& !spec_worth_trying(image(ImageKind::Gif, Some(false)), false)
+            &&& spec_worth_trying(sticker(ImageKind::Png, None), false)
+            &&& spec_worth_trying(sticker(ImageKind::Other, None), false)
+            &&& !spec_worth_trying(sticker(ImageKind::Jpeg, None), false)
+            &&& !spec_worth_trying(sticker(ImageKind::Png, Some(false)), false)
+            &&& spec_worth_trying(emoji(ImageKind::Png, None), false)
+            &&& !spec_worth_trying(emoji(ImageKind::Png, Some(false)), false)
+            &&& spec_worth_trying(image(ImageKind::Png, None), true)
+            &&& spec_worth_trying(image(ImageKind::Other, None), true)
+            &&& spec_worth_trying(image(ImageKind::Gif, Some(false)), true)
+            &&& spec_worth_trying(sticker(ImageKind::Png, Some(false)), true)
+            &&& !spec_worth_trying(image(ImageKind::Jpeg, None), true)
+            &&& !spec_worth_trying(image(ImageKind::Jpeg, Some(true)), true)
+            &&& !spec_worth_trying(sticker(ImageKind::Jpeg, None), true)
         }),
 {
 }
 
-/// AM-4, AM-5. A badge never promises what a press cannot do: whatever is
-/// taken to move is worth trying. A file that was read decides both, whatever
-/// was said of it.
-pub proof fn lemma_am5_a_badge_can_be_pressed(facts: MoveFacts)
+/// AM-4, AM-5. Whatever carries a badge is worth trying, pressed or not, so a
+/// press of one is never lost on what is known of the picture. It may be lost
+/// on its size: the file may be over 64 MiB (AM-10), or its picture over the
+/// limits (AM-7), and the shell then says so. A press only ever adds to what
+/// is tried, and a file that was read decides alone, whatever was said of it
+/// and pressed on it.
+pub proof fn lemma_am5_a_badge_can_be_pressed(
+    facts: MoveFacts,
+    now: Motion,
+    ended: bool,
+    pressed: bool,
+)
     ensures
-        spec_said_to_move(facts) ==> spec_worth_trying(facts),
-        facts.learned is Some ==> spec_said_to_move(facts) == spec_worth_trying(facts)
-            && spec_worth_trying(facts) == facts.learned->0,
+        spec_shows_badge(facts, now, ended) ==> spec_worth_trying(facts, pressed),
+        spec_worth_trying(facts, false) ==> spec_worth_trying(facts, true),
+        facts.learned is Some ==> spec_worth_trying(facts, pressed) == facts.learned->0
+            && spec_said_to_move(facts) == facts.learned->0,
 {
 }
 
 /// AM-5. D750 in values: a GIF that nobody spoke of has the badge while it
 /// stands still, none while it plays, and has it again while it is paused and
 /// once it ended; a WebP and a PNG sticker that nobody spoke of have none
-/// until their file was read.
+/// until their file was read; a custom emoji has none even then.
 pub proof fn lemma_am5_badges_in_values()
     ensures
         ({
-            let gif = MoveFacts { stated: None, learned: None, small: false, kind: ImageKind::Gif };
+            let gif = MoveFacts {
+                stated: None,
+                learned: None,
+                part: PicturePart::Image,
+                kind: ImageKind::Gif,
+            };
             let webp = MoveFacts { kind: ImageKind::WebP, ..gif };
-            let sticker = MoveFacts { small: true, kind: ImageKind::Png, ..gif };
-            &&& spec_said_to_move(gif)
-            &&& !spec_moving(Motion::Still, false)
-            &&& spec_moving(Motion::Plays, false)
-            &&& !spec_moving(Motion::Holds, false)
-            &&& !spec_moving(Motion::Plays, true)
-            &&& !spec_said_to_move(webp)
-            &&& !spec_said_to_move(sticker)
-            &&& spec_said_to_move(MoveFacts { learned: Some(true), ..webp })
-            &&& spec_said_to_move(MoveFacts { learned: Some(true), ..sticker })
-            &&& spec_said_to_move(MoveFacts { stated: Some(true), ..webp })
-            &&& !spec_said_to_move(MoveFacts { learned: Some(false), ..gif })
-            &&& !spec_said_to_move(MoveFacts { stated: Some(false), ..gif })
+            let sticker = MoveFacts { part: PicturePart::Sticker, kind: ImageKind::Png, ..gif };
+            let emoji = MoveFacts { part: PicturePart::Emoji, ..gif };
+            let still = |facts: MoveFacts| spec_shows_badge(facts, Motion::Still, false);
+            &&& still(gif)
+            &&& !spec_shows_badge(gif, Motion::Plays, false)
+            &&& spec_shows_badge(gif, Motion::Holds, false)
+            &&& spec_shows_badge(gif, Motion::Plays, true)
+            &&& !still(webp)
+            &&& !still(sticker)
+            &&& still(MoveFacts { learned: Some(true), ..webp })
+            &&& still(MoveFacts { learned: Some(true), ..sticker })
+            &&& still(MoveFacts { stated: Some(true), ..webp })
+            &&& !still(MoveFacts { learned: Some(false), ..gif })
+            &&& !still(MoveFacts { stated: Some(false), ..gif })
+            &&& !still(emoji)
+            &&& !still(MoveFacts { learned: Some(true), ..emoji })
+            &&& !spec_shows_badge(emoji, Motion::Plays, true)
         }),
 {
 }
@@ -578,6 +813,199 @@ pub proof fn lemma_am7_limits_in_values()
         !spec_admitted(64, 768, 1, 1),
         !spec_admitted(0, 0, 0, 2160),
         !spec_admitted(0, 0, 3840, 0),
+{
+}
+
+/// AM-8. Until a room's settings were read, nothing moves in it that was not
+/// pressed, whatever its account says; and neither place hears the other's
+/// setting.
+pub proof fn lemma_am8_an_unread_room_moves_nothing(
+    facts: PlayFacts,
+    room: Option<AnimatedImages>,
+    account: Option<AnimatedImages>,
+    other: Option<AnimatedImages>,
+)
+    ensures
+        !facts.viewer && facts.pressed is None && facts.setting == spec_animated_images(
+            true,
+            None,
+            account,
+        ) ==> spec_motion(facts) is Still,
+        spec_animated_images(true, room, account) == spec_animated_images(true, room, other),
+        spec_animated_images(false, room, account) == spec_animated_images(false, other, account),
+{
+}
+
+/// AM-10. What the pointer or the selection alone may bring: a file that
+/// `media_loads` lets load without a click and that is not known to be over
+/// 8 MiB, once one of them rested on a picture that is to play and is worth
+/// trying; or an upload of the account's own.
+pub proof fn lemma_am10_a_pointer_alone_brings_little(facts: FileFacts)
+    requires
+        !facts.pressed,
+    ensures
+        spec_file_step(facts) is Fetch ==> facts.motion is Plays && facts.tried && facts.rested,
+        spec_file_step(facts) is Fetch && !facts.local ==> facts.loads && (facts.size is None
+            || facts.size->0 <= 8_388_608),
+        !facts.loads && !facts.local ==> spec_file_step(facts) == spec_file_step(
+            FileFacts { size: None, ..facts },
+        ) || spec_file_step(facts) is TooLarge,
+{
+}
+
+/// AM-10. What waits for a press is fetched after one that `media_loads`
+/// hears as a click, and nothing is where it says no to the click too. What
+/// is too large stays so, whatever is pressed and wherever it lies. A press
+/// waits for no press, and for no moment of rest.
+pub proof fn lemma_am10_a_press_answers(facts: FileFacts, loads: bool, local: bool)
+    ensures
+        ({
+            let after = FileFacts { pressed: true, loads, ..facts };
+            &&& spec_file_step(facts) is WaitsForPress && loads ==> spec_file_step(after) is Fetch
+            &&& spec_file_step(facts) is WaitsForPress && !loads ==> spec_file_step(
+                after,
+            ) is Nothing
+            &&& spec_file_step(facts) is TooLarge ==> spec_file_step(
+                FileFacts { local, ..after },
+            ) is TooLarge
+            &&& !(spec_file_step(after) is WaitsForPress)
+            &&& spec_file_step(after) == spec_file_step(FileFacts { rested: true, ..after })
+        }),
+{
+}
+
+/// AM-10. A file that may be fetched at one size may be at every smaller one
+/// and at one that nobody knows. So the shell may ask again once a file came,
+/// with the size it proved to have, and play only what would have been
+/// fetched at that size too.
+pub proof fn lemma_am10_a_smaller_file_comes_too(facts: FileFacts, less: u64)
+    requires
+        facts.size is Some,
+        less <= facts.size->0,
+        spec_file_step(facts) is Fetch,
+    ensures
+        spec_file_step(FileFacts { size: Some(less), ..facts }) is Fetch,
+        spec_file_step(FileFacts { size: None, ..facts }) is Fetch,
+{
+}
+
+/// AM-10. D751 in values, for a picture the pointer rests on: its file is
+/// fetched up to 8 MiB and where nobody knows its size, waits for a press
+/// above that and where `privacy.media.autoload` holds it back, and never
+/// comes over 64 MiB. Before the moment has passed nothing is asked for,
+/// unless play was pressed. An upload is read from the store up to 64 MiB.
+pub proof fn lemma_am10_fetches_in_values()
+    ensures
+        ({
+            let rests = FileFacts {
+                motion: Motion::Plays,
+                tried: true,
+                pressed: false,
+                rested: true,
+                size: Some(8_388_608),
+                loads: true,
+                local: false,
+            };
+            let pressed = FileFacts { pressed: true, rested: false, ..rests };
+            let of = |facts: FileFacts, size: u64|
+                spec_file_step(FileFacts { size: Some(size), ..facts });
+            &&& spec_file_step(rests) == FileStep::Fetch
+            &&& spec_file_step(FileFacts { size: None, ..rests }) == FileStep::Fetch
+            &&& of(rests, 8_388_609) == FileStep::WaitsForPress
+            &&& of(rests, 67_108_864) == FileStep::WaitsForPress
+            &&& of(rests, 67_108_865) == FileStep::TooLarge
+            &&& of(pressed, 8_388_609) == FileStep::Fetch
+            &&& of(pressed, 67_108_864) == FileStep::Fetch
+            &&& of(pressed, 67_108_865) == FileStep::TooLarge
+            &&& spec_file_step(FileFacts { size: None, ..pressed }) == FileStep::Fetch
+            &&& spec_file_step(FileFacts { loads: false, ..rests }) == FileStep::WaitsForPress
+            &&& spec_file_step(FileFacts { loads: false, size: None, ..rests })
+                == FileStep::WaitsForPress
+            &&& of(FileFacts { loads: false, ..rests }, 67_108_865) == FileStep::TooLarge
+            &&& spec_file_step(FileFacts { loads: false, ..pressed }) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { rested: false, ..rests }) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { tried: false, ..pressed }) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { motion: Motion::Still, ..rests }) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { motion: Motion::Holds, ..pressed }) == FileStep::Nothing
+            &&& of(FileFacts { local: true, loads: false, ..rests }, 67_108_864) == FileStep::Fetch
+            &&& of(FileFacts { local: true, loads: false, ..rests }, 67_108_865)
+                == FileStep::TooLarge
+            &&& spec_file_step(FileFacts { local: true, rested: false, ..rests })
+                == FileStep::Nothing
+        }),
+{
+}
+
+/// AM-11. The button is on what moves under the pointer and would go on once
+/// the pointer and the selection left it, and on nothing that would stop
+/// then. A press of it asks for a pause.
+pub proof fn lemma_am11_the_button_is_on_what_goes_on(facts: PlayFacts, now: Motion, ended: bool)
+    requires
+        !facts.viewer,
+    ensures
+        ({
+            let left = PlayFacts {
+                pointed: false,
+                selected: false,
+                active: true,
+                covered: false,
+                on_screen: true,
+                ..facts
+            };
+            &&& spec_shows_pause(facts, now, ended) ==> spec_motion(left) is Plays
+            &&& spec_moving(now, ended) && facts.pointed && !spec_shows_pause(facts, now, ended)
+                ==> !(spec_motion(left) is Plays)
+            &&& spec_shows_pause(facts, now, ended) ==> spec_moving(now, ended)
+        }),
+{
+}
+
+/// AM-5, AM-11. The button and the badge are never both on a picture.
+pub proof fn lemma_am11_never_beside_the_badge(
+    facts: PlayFacts,
+    moves: MoveFacts,
+    now: Motion,
+    ended: bool,
+)
+    ensures
+        !(spec_shows_pause(facts, now, ended) && spec_shows_badge(moves, now, ended)),
+{
+}
+
+/// AM-11. D750 in values, for a picture that plays under the pointer: with
+/// `hover` it has no button, with `always` it has one, and so it has under
+/// each setting once play was pressed; none without the pointer, none in the
+/// viewer, and none once it ended.
+pub proof fn lemma_am11_buttons_in_values()
+    ensures
+        ({
+            let hover = PlayFacts {
+                viewer: false,
+                setting: AnimatedImages::Hover,
+                pressed: None,
+                pointed: true,
+                selected: true,
+                active: true,
+                covered: false,
+                on_screen: true,
+                reduced_motion: false,
+            };
+            let always = PlayFacts { setting: AnimatedImages::Always, ..hover };
+            let pressed = PlayFacts { pressed: Some(true), ..hover };
+            let never = PlayFacts { setting: AnimatedImages::Never, ..pressed };
+            let shown = |facts: PlayFacts| spec_shows_pause(facts, Motion::Plays, false);
+            &&& !shown(hover)
+            &&& shown(always)
+            &&& shown(pressed)
+            &&& shown(never)
+            &&& shown(PlayFacts { reduced_motion: true, ..pressed })
+            &&& !shown(PlayFacts { pressed: Some(false), ..always })
+            &&& !shown(PlayFacts { pointed: false, ..always })
+            &&& !shown(PlayFacts { viewer: true, ..always })
+            &&& !spec_shows_pause(always, Motion::Plays, true)
+            &&& !spec_shows_pause(always, Motion::Still, false)
+            &&& !spec_shows_pause(pressed, Motion::Holds, false)
+        }),
 {
 }
 

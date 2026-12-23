@@ -58066,12 +58066,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [145. Animated pictures](verification.md#145-animated-pictures), a new
-  component, AM-1 to AM-9, in a new module, `kyubi-core::animation`
-  (`motion`, `press`, `worth_trying`, `shows_badge`, `frame_time`,
-  `cost`, `admitted`, `animated_images`, and the types they take), from
+  component, AM-1 to AM-11, in a new module, `kyubi-core::animation`
+  (`motion`, `press`, `worth_trying`, `shows_badge`, `file_step`,
+  `shows_pause`, `frame_time`, `cost`, `admitted`, `animated_images`,
+  and the types they take), from
   [D750 and D751](architecture.md#decision-records). Specified and
-  frozen with stub bodies, in the commit that adds this entry. Not
-  audited, not proved.
+  frozen with stub bodies as `6e0a9e62` (AM-1 to AM-9), audited, and
+  frozen again with the audit's findings in the commit that brings this
+  text, which replaces the first freeze: the proof is owed to the second
+  alone. Not proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -58079,22 +58082,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D750 and D751
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8; the agent definition names Opus 5.5 at `high`. No switch of
-  model; no subagent was started. Prover: not yet.
+  verus-specifier, two subagents of the session that wrote D750 and D751
+  (Claude Code harness, cloud container), one for each freeze, each at a
+  reasoning-effort setting of 8; the agent definition names Opus 5.5 at
+  `high`. The audit between them: Claude Fable 5.2, `high`, as the
+  verus-auditor. No switch of model; no subagent was started. Prover:
+  not yet.
 
-- **Size**: `animation.rs`, 605 lines, 426 without blank and comment
-  lines: three enums, two structs, ten closed specification functions,
-  twelve lemmas with empty bodies and eight exec functions, each a stub.
+- **Size**: `animation.rs`, 1,033 lines, 733 without blank and comment
+  lines: five enums, three structs, fourteen closed specification
+  functions, twenty lemmas with empty bodies and ten exec functions,
+  each a stub.
 
-- **Effort**: one session, one draft; Verus ran in the container, not on
-  CI. The module alone: 17 verified, 8 errors, 1.7 s. The gate on the
-  frozen text (the whole crate, `--no-cheating`): 8,128 verified, 8
-  errors, the postconditions of the eight stubs, 7 min 23 s with `vstd`
-  built first. The twelve lemmas, which speak of the specification
-  functions alone, went through with their empty bodies. Clippy with all
-  targets, rustdoc, verusfmt and the API scan are clean.
+- **Effort**: two sessions, one draft each; Verus ran in the container,
+  not on CI. The second freeze's module alone: 28 verified, 10 errors,
+  92 s. The gate on the frozen text (the whole crate, `--no-cheating`):
+  8,139 verified, 10 errors, the postconditions of the ten stubs, 7 min
+  41 s. The first freeze's gate gave 8,128 verified and 8 errors. The
+  twenty lemmas, which speak of the specification functions alone, went
+  through with their empty bodies. Clippy with all targets, rustdoc,
+  verusfmt and the API scan are clean.
 
 - **Exec bugs a failed proof exposed**: none. The bodies are not
   written.
@@ -58105,22 +58112,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_am2_nothing_moves_unasked`, `lemma_am2_out_of_sight_it_stops`,
   `lemma_am2_keys_and_pointer_alike` and `lemma_am2_hover_in_values`.
   AM-3: the last four clauses of `press`, and
-  `lemma_am3_a_press_turns_it`. AM-4: the last four clauses of
-  `worth_trying`, and `lemma_am4_tried_in_values`. AM-5: the last three
+  `lemma_am3_a_press_turns_it`. AM-4: the last five clauses of
+  `worth_trying`, and `lemma_am4_tried_in_values`. AM-5: the last four
   clauses of `shows_badge`, `lemma_am5_a_badge_can_be_pressed` and
   `lemma_am5_badges_in_values`. AM-6: the last five clauses of
   `frame_time`, and `lemma_am6_frame_times_in_values`. AM-7: the last
   two clauses of `cost`, the last three of `admitted`,
   `lemma_am7_limits_in_values` and `lemma_am7_fewer_refuse_nothing`.
-  AM-8: the last three clauses of `animated_images`. AM-9: the
-  signatures.
+  AM-8: the last four clauses of `animated_images`, and
+  `lemma_am8_an_unread_room_moves_nothing`. AM-9: the signatures. AM-10:
+  the last five clauses of `file_step`,
+  `lemma_am10_a_pointer_alone_brings_little`,
+  `lemma_am10_a_press_answers`, `lemma_am10_a_smaller_file_comes_too`
+  and `lemma_am10_fetches_in_values`. AM-11: the last clause of
+  `shows_pause`, `lemma_am11_the_button_is_on_what_goes_on`,
+  `lemma_am11_never_beside_the_badge` and
+  `lemma_am11_buttons_in_values`.
 
 - **Mutants**: planned for the independent mutation pass (D84). The
-  specifier ran each once, in a copy of the module outside the tree with
-  bodies written for that and not kept, which verified unchanged (28
-  verified): Verus refused all 45. Misreadings, applied to the body and
-  to the specification function its contract names together, with what
-  refused them beside or instead of the literal clauses:
+  specifier of the second freeze ran each once, in a copy of the module
+  outside the tree with bodies written for that and not kept, which
+  verified unchanged (43 verified): Verus refused all 80. Those of the
+  first freeze are among them, carried over to the new signatures.
+  Misreadings, applied to the body and to the specification function its
+  contract names together, with what refused them beside or instead of
+  the literal clauses:
   - (1) AM-1, the viewer obeys `never`:
     `lemma_am1_the_viewer_asks_nothing_else`;
   - (2) AM-1, the viewer plays although the system asks for less motion:
@@ -58174,21 +58190,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - (31) AM-7, one picture is counted and not three: the same;
   - (32) AM-7, three bytes a pixel: the same;
   - (33) AM-7, 256 million bytes: the literal clause on a refusal alone;
-  - (34) AM-8, the account's setting beats the room's: the literal
-    clause on the room alone;
+  - (34) AM-8, in a room the account's setting beats the room's:
+    `lemma_am8_an_unread_room_moves_nothing`;
   - (35) AM-8, `never` wins wherever it is set: the same;
-  - (36) AM-8, the default is `always`: the literal clause on it alone.
+  - (36) AM-8, the account's default is `always`: the literal clause on
+    it alone;
+  - (37) AM-8, an unread room follows its account: the lemma of (34);
+  - (38) AM-8, an unread room has the default: the same;
+  - (39) AM-2, a picture its list only lays out is in sight:
+    `lemma_am2_out_of_sight_it_stops`, `lemma_am2_hover_in_values`;
+  - (40) AM-1, the viewer hears `on_screen`: the lemma of (1);
+  - (41) AM-4, a press does not try what is said to stand still:
+    `lemma_am4_tried_in_values`;
+  - (42) AM-4, a press tries a JPEG: the same;
+  - (43) AM-4, a press tries what proved to stand still:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (44) AM-4, a sticker is tried as an image is:
+    `lemma_am4_tried_in_values`;
+  - (45) AM-5, a custom emoji that proved to move has a badge:
+    `lemma_am5_badges_in_values`;
+  - (46) AM-10, a pointer fetches what `media_loads` holds back:
+    `lemma_am10_a_pointer_alone_brings_little`,
+    `lemma_am10_fetches_in_values`;
+  - (47) AM-10, a press overrules `media_loads`:
+    `lemma_am10_a_press_answers`, `lemma_am10_fetches_in_values`;
+  - (48) AM-10, a refused press waits for a press: the same;
+  - (49) AM-10, an unknown size waits for a press:
+    `lemma_am10_a_smaller_file_comes_too`,
+    `lemma_am10_fetches_in_values`;
+  - (50) AM-10, a press lifts the limit of 64 MiB: the lemmas of (47);
+  - (51) AM-10, a press does not lift that of 8 MiB: the same;
+  - (52) AM-10, an upload has no limit: the same;
+  - (53) AM-10, an upload over 8 MiB waits for a press: the same;
+  - (54) AM-10, a passing pointer fetches: the lemmas of (46);
+  - (55) AM-10, a press waits for the 150 milliseconds too: the lemmas
+    of (47);
+  - (56) AM-10, a file is fetched for a picture out of sight: the lemmas
+    of (46);
+  - (57) AM-10, a file of 8 MiB waits: `lemma_am10_fetches_in_values`;
+  - (58) AM-11, the button is on whatever moves under the pointer:
+    `lemma_am11_the_button_is_on_what_goes_on`,
+    `lemma_am11_buttons_in_values`;
+  - (59) AM-11, it is on what the selection keeps going: the same;
+  - (60) AM-11, it is only on what was pressed: the same;
+  - (61) AM-11, it is there without the pointer:
+    `lemma_am11_buttons_in_values`;
+  - (62) AM-11, it is on a picture that ended:
+    `lemma_am11_never_beside_the_badge` and the lemmas of (58);
+  - (63) AM-11, it is in the viewer: `lemma_am11_buttons_in_values`;
+  - (64) AM-11, with `always` it is there whatever was pressed: the
+    lemmas of (58).
 
   Slips, the body alone, each refused in its function:
-  - (37) `motion` forgets `covered`;
-  - (38) `motion` asks for the pointer and the selection both;
-  - (39) `press` forgets `ended`;
-  - (40) `worth_trying` takes an APNG for a PNG;
-  - (41) `shows_badge` forgets what was learned;
-  - (42) `frame_time` lets 11 to 19 last what they say;
-  - (43) `cost` is 0 where a `u64` does not hold it;
-  - (44) `admitted` admits a picture without pixels;
-  - (45) `animated_images` forgets the account's.
+  - (65) `motion` forgets `covered`;
+  - (66) `motion` forgets `on_screen`;
+  - (67) `motion` asks for the pointer and the selection both;
+  - (68) `press` forgets `ended`;
+  - (69) `worth_trying` takes an APNG for a PNG;
+  - (70) `worth_trying` forgets the press;
+  - (71) `shows_badge` forgets what was learned;
+  - (72) `shows_badge` gives an emoji one;
+  - (73) `frame_time` lets 11 to 19 last what they say;
+  - (74) `cost` is 0 where a `u64` does not hold it;
+  - (75) `admitted` admits a picture without pixels;
+  - (76) `animated_images` forgets the account's;
+  - (77) `animated_images` reads the room's outside a room;
+  - (78) `file_step` forgets `tried`;
+  - (79) `file_step` takes 8 MiB for the limit of 64;
+  - (80) `shows_pause` forgets the wish for less motion.
 
 - **Second check**: the row "Animated pictures" of
   *Property tests in the shell*: not built. It is part of the `TODO.md`
@@ -58200,29 +58269,58 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none, and none is needed.
 
-- **Spec review**: checked by the specifier against D750 and D751,
-  sentence by sentence; the shape of the functions and most of the rules
-  are the session's that wrote them. The readings are listed in section
-  145. Three things differ from that session's plan, each because the
-  decisions ask for it. `shows_badge` is told `ended`, since a
-  picture at its last frame does not play. `ImageKind` has a
-  `Jpeg`, which D751 never tries, and which among other types would
-  have been tried once its event said that it moves. It has an
-  `Apng` too, so that the shell does not have to turn a type into a
-  statement of the event. The clause of `cost` for a sum past a
-  `u64` is the specifier's. Read for the assumptions: Matrix 1.18
-  on `is_animated`, and how `image` 0.25.10 gives a frame's delay.
-  The shell held nothing that decides any of this yet, so there was
-  no code to compare with. Not on the high-stakes list: when a file
-  is fetched is `media_loads`' to allow, and `worth_trying` only
-  takes away from that. The verus-auditor (D89) has not read it,
-  nor has the owner.
+- **Spec review**: the first freeze was checked by its specifier against
+  D750 and D751, sentence by sentence; the shape of the functions and
+  most of the rules are the session's that wrote them. The readings are
+  listed in section 145. Three things differed from that session's plan,
+  each because the decisions ask for it: `shows_badge` is told `ended`,
+  since a picture at its last frame does not play; `ImageKind` has a
+  `Jpeg`, which D751 never tries, and an `Apng`, so that the shell does
+  not have to turn a type into a statement of the event. Read for the
+  assumptions: Matrix 1.18 on `is_animated`, and how `image` 0.25.10
+  gives a frame's delay. The shell held nothing that decides any of this
+  yet, so there was no code to compare with.
+
+  The verus-auditor (D89; Claude Fable 5.2, `high`) read the first
+  freeze, `6e0a9e62`, before any proof. The specifier of the second had
+  its findings and what was decided on each from the session that
+  started both, not the auditor's report. All were accepted, those that
+  change the design in D750 and D751: (1) no function said when a file
+  is fetched, so the shell would have decided what is asked of the
+  homeserver: `file_step`, AM-10; (2) a room whose settings were not
+  read fell back to the account's or to `hover`, where the room may say
+  `never`: `in_room`, and both answers are the resolver's (AM-8); (3) a
+  picture that its list only lays out counted as in sight: `on_screen`
+  (AM-2); (4) nothing said whose width and height the limits count: the
+  file's own; (5) nor what `playing` and `held` count once a picture
+  left the screen, or for the viewer: D751 amended, and the caller's
+  list; (6) nor who says that a picture `ended`: the decoder; (7)
+  `shows_badge` was "not to be asked" of a custom emoji, and could not
+  tell: `PicturePart` in place of `small`, and an emoji has none (AM-5);
+  (8) a press on a picture wrongly said to stand still did nothing,
+  though the specification of Matrix has receivers not trust the flag:
+  `worth_trying` hears the press (AM-4), and the comment that a badge
+  never promises what a press cannot do was wrong, since a size limit
+  can refuse it; (9) with `always`, or after a press, nothing told the
+  mouse how to pause: `shows_pause`, AM-11.
+
+  The second specifier's own: `shows_pause` is not the plan's "pressed,
+  or `always`" but "would still be wanted without the pointer and the
+  selection", D750's words, which differ for the frame in which a paused
+  picture, or one the system just asked to stand still, still moves;
+  `shows_pause` cannot tell a custom emoji, so the caller must not ask;
+  the size after a download is asked about once more. Of `media_loads`
+  it read that a click loads every item (EG-24), so the refusal of a
+  press cannot occur today. The second freeze has not been audited. The
+  component is on the high-stakes list since then, for AM-10; the owner
+  has not read its clauses.
 
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: the bodies, the verus-prover's; what the shell
-  does with the answers (section 145, *Not proved*).
+  does with the answers (section 145, *The caller* and *Not proved*).
 
 - **Notes**: until the bodies are written no picture moves, none is
-  tried and none has a badge. Bodies with one `nonlinear_arith` fact
-  each in `cost` and `admitted` were enough in the specifier's copy.
+  tried or fetched and none has a badge or a button. Bodies with one
+  `nonlinear_arith` fact each in `cost` and `admitted` were enough in
+  the specifier's copy.

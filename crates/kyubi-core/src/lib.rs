@@ -111,8 +111,8 @@
 //! which commands it lists for what is typed, and in which order
 //! ([`command_search`]). For animated pictures: whether one plays, holds its
 //! frame or stands still, what a press of its badge does, which are tried and
-//! which carry a badge, how long a frame lasts, and how many play at once
-//! ([`animation`]).
+//! which carry a badge or a button that pauses them, when a picture's file is
+//! fetched, how long a frame lasts, and how many play at once ([`animation`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

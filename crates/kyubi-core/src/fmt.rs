@@ -8176,8 +8176,8 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// Animated pictures (AM-1 to AM-9): a setting, facts of yes and no, and a
-// declared type, which name nothing.
+// Animated pictures (AM-1 to AM-11): a setting, facts of yes and no, a
+// declared type and a size, which name nothing.
 debug_variants!(crate::animation::AnimatedImages {
     Always,
     Hover,
@@ -8187,6 +8187,17 @@ debug_variants!(crate::animation::Motion {
     Plays,
     Holds,
     Still
+});
+debug_variants!(crate::animation::PicturePart {
+    Image,
+    Sticker,
+    Emoji
+});
+debug_variants!(crate::animation::FileStep {
+    Nothing,
+    Fetch,
+    WaitsForPress,
+    TooLarge
 });
 debug_variants!(crate::animation::ImageKind {
     Gif,
@@ -8207,7 +8218,22 @@ impl fmt::Debug for crate::animation::PlayFacts {
             .field("selected", &self.selected)
             .field("active", &self.active)
             .field("covered", &self.covered)
+            .field("on_screen", &self.on_screen)
             .field("reduced_motion", &self.reduced_motion)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::animation::FileFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileFacts")
+            .field("motion", &self.motion)
+            .field("tried", &self.tried)
+            .field("pressed", &self.pressed)
+            .field("rested", &self.rested)
+            .field("size", &self.size)
+            .field("loads", &self.loads)
+            .field("local", &self.local)
             .finish()
     }
 }
@@ -8217,7 +8243,7 @@ impl fmt::Debug for crate::animation::MoveFacts {
         f.debug_struct("MoveFacts")
             .field("stated", &self.stated)
             .field("learned", &self.learned)
-            .field("small", &self.small)
+            .field("part", &self.part)
             .field("kind", &self.kind)
             .finish()
     }
