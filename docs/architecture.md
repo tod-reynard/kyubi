@@ -10055,3 +10055,75 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D630. The SDK's databases are encrypted page by page (accepted; the choices listed as proposed are proposed)
+
+matrix-sdk-sqlite encrypts values and leaves the rest of each database
+readable: when every message was sent, when media was last looked at,
+how many contacts, devices and rooms there are, how long each value is,
+and the custom values kyubi does not seal itself
+([the audit](plans/on-device-data-security.md#51-whether-audit-of-what-matrix-sdk-sqlite-0200-leaks-today)).
+The owner agreed on 2026-12-23 to encrypt the whole files, and that this
+means patching the SQLite library kyubi builds with.
+
+- **The cipher.** SQLite is compiled from
+  [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers)
+  2.8.0 (SQLite 3.54.1): every page of a database, its log and its
+  rollback journal is sealed with ChaCha20-Poly1305, with a random nonce
+  at each write. It needs no OpenSSL.
+- **The patch.** `[patch.crates-io]` replaces `libsqlite3-sys` 0.39.1 in
+  the root workspace by `crates/libsqlite3-sys`, a copy whose build
+  script compiles the amalgamation that the `sqlite3mc-src` crate ships
+  byte for byte as released (its SHA-256 was compared with the release's
+  archive on 2026-12-23). `tor/` keeps its own SQLite (D5). matrix-sdk
+  is not patched.
+- **Temporary data stays in memory** (`SQLITE_TEMP_STORE=3`), and what
+  is deleted is overwritten (`SQLITE_SECURE_DELETE`).
+- **The key** of an account's four databases is derived from its store
+  key with BLAKE3 under a label of its own, and used as it is, with no
+  passphrase stretching. Nothing new is stored in the keyring or in
+  `keys.enc`.
+- **matrix-sdk's own encryption of values stays on** *(proposed)*. It
+  costs little, and a database whose pages were ever left unencrypted
+  then still holds no message in clear.
+- **A connection gets its key as it is opened**, in a function SQLite
+  calls for every new connection in the process
+  (`sqlite3_auto_extension`). It asks the core. A database inside an
+  account's directories for which no key is known does not open, so a
+  mistake cannot write one unencrypted without being noticed.
+- **Existing databases are moved once**, when their account starts, each
+  by itself and before matrix-sdk opens it. The database is copied into
+  a new encrypted file beside it, the copy is read back and compared
+  with the original, and only then renamed over it. Until the rename the
+  old database is whole and is the one used, and from then on the new
+  one, whatever moment kyubi or the machine stops at. The original must
+  be open nowhere else, by another kyubi for example, and must have
+  nothing left in its log. A copy left over from an interrupted move is
+  never used; the next move starts again.
+- **A database that could not be moved is used as it is** *(proposed)*,
+  for example because the disk is full or another kyubi has it open, and
+  the next start tries again. It is no worse protected than before,
+  while a refusal would keep the user from their account. The log says
+  so.
+- **There is no setting to turn it off** *(proposed; the plan had one)*:
+  nobody gains by a less private database, and turning it off would need
+  a second move, back to files that tell more.
+
+What stays visible: the number of accounts, and each file's size and
+time of change. An encrypted database cannot be opened by an older
+kyubi.
+
+Reason: encrypting pages closes every such leak at once, those a later
+matrix-sdk adds included. A fork of matrix-sdk-sqlite, a file system
+layer of kyubi's own and SQLCipher with OpenSSL were weighed in
+[the plan](plans/on-device-data-security.md#52-comparison-of-technical-approaches)
+and rejected.
+
+### D631. `kyubi-sqlite` gives databases their keys, and may use `unsafe` for it (accepted; details of D630)
+
+The calls into SQLite that `rusqlite` does not wrap safely, registering
+the function for new connections and handing over a raw key, are
+`unsafe`. They live in one small crate, `kyubi-sqlite`, together with
+the move of existing databases. D35 puts unsafe *operating-system* calls
+into `kyubi-platform`; these are none, and `kyubi-platform`, which small
+tools link too, would otherwise bring SQLite with it.

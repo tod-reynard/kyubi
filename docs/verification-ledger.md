@@ -57280,3 +57280,184 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a later one; every earlier send is no later than its account's held
   one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
   from that of TM-18 without the queue.
+
+### 2026-12-23, Encrypted databases, not verified
+
+- **Component and properties**:
+  [130. Encrypted databases](verification.md#130-encrypted-databases),
+  DB-1 to DB-7, in the new module `kyubi-core::database`, for
+  [D630 and D631](architecture.md#decision-records). Specified, frozen
+  as `c1010776`, audited, frozen again as `4209626c` with the audit's
+  findings, audited again, and frozen a third time with those of the
+  second; the four exec functions have stub bodies. Not proved: all
+  seven, though seven of the eight lemmas verify as they stand.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, for the first freeze and, as two more subagents of the same
+  session, for the revision after each audit. No switch of model; no
+  subagent was started.
+
+- **Size**: counted without blank and comment lines, `database.rs` has
+  788 lines: eleven types, one of them a permit with a type invariant,
+  and four ghost types, four exec functions with stub bodies, twenty-one
+  specification functions, two of them the permit's, and eight lemmas
+  with empty bodies.
+
+- **Effort**: three sessions, the freeze and its two revisions. Verus
+  ran in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module database`, about
+  100 s; the file alone with the `verus` binary, 2 s): well formed, 18
+  verified and 5 errors, the four stubs, each failing its mirror clause
+  and a literal one, and `lemma_db6_the_name_never_loses_the_database`,
+  whose induction is the prover's. The whole crate's gate was not run.
+  Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`. verusfmt is not installed there, so the layout is by
+  hand and may change once.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DB-1: the three literal clauses of `first_step`
+  and `lemma_db1_each_file_in_values`. DB-2: the clause of `end_of_move`
+  on `Replace`, `lemma_db3_each_reason_in_values` and
+  `lemma_db6_the_name_never_loses_the_database`. DB-3: the clause on the
+  reason named and `lemma_db3_each_reason_in_values`, which alone fixes
+  the order. DB-4: the three literal clauses of `open_after_move`,
+  `lemma_db4_each_end_in_values`,
+  `lemma_db5_an_account_opens_as_answered` and the lemmas of DB-6. DB-5:
+  the four literal clauses of `connection_step`,
+  `lemma_db5_each_connection_in_values`,
+  `lemma_db5_a_place_that_cannot_be_told` and
+  `lemma_db5_an_account_opens_as_answered`. DB-6: itself a relation,
+  with `lemma_db6_a_move_in_values`. DB-7 is the signatures, which have
+  no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84), for the
+  revised spec. Misreadings, applied to the specification function and
+  the body together. DB-1: (1) a file that could not be read is moved;
+  (2) a copy left over is not looked at, or not where the file is empty,
+  or not where it cannot be read; (3) a copy left over keeps a database
+  from being opened that is there, or from being moved: each by the
+  literal clauses, the values and
+  `lemma_db5_an_account_opens_as_answered`. DB-2: (4) a log or journal
+  that cannot be looked at counts as nothing; (5) only the log is looked
+  at, or only the journal; (6) each of the other six facts left out in
+  turn, that the removal of the log is on the disk among them; (7) a
+  copy is encrypted as long as it does not begin with the plain header,
+  so that a missing or an unreadable one passes: each of (4) to (7) by
+  the clause on `Replace`, the values and DB-6's lemma over runs; (8) an
+  empty log stands in the way: the clause on `Replace` and the values.
+  DB-3: (9) a difference is named before a copy that is not intact; (10)
+  the copy is judged before the log's removal: the values alone. DB-4:
+  (11) a copy that has the name is opened whether the directory was
+  flushed or not; (12) the original that is still there is opened only
+  where it was flushed, or only where it was not; (13) one that could
+  not be moved is opened with the key, so that the account does not
+  start; (14) a name that holds nothing is opened with the key, or one
+  that cannot be read is: each by the literal clauses, the values and
+  `lemma_db5_an_account_opens_as_answered`, (11) to (13) by DB-6 too.
+  DB-5: (15) a place that cannot be told is left alone; (16) with
+  nothing registered a database is opened without a key, by all or by
+  the move's own connection; (17) every connection opens a database that
+  is being moved; (18) the move's own opens it even without bytes, and
+  so creates one that is not encrypted; (19) the move's own connection
+  opens what is registered with the key; (20) what is registered without
+  a key is opened so without bytes too; (21) or by a move's own
+  connection; (22) or is made anew with the key without bytes: each by
+  the literal clauses and the values or, for (15), the lemma on the
+  place. Slips, the body alone: (23) the log's state looked at twice and
+  the journal's never; (24) `flushed` inverted; (25) `has_bytes` not
+  looked at for a database being moved; (26) `beside_flushed` not looked
+  at; (27) the permit issued for other facts than those asked about;
+  (28) a copy left over not looked at for a file that cannot be read.
+  The specifier tried each on a copy outside the tree, with bodies and a
+  one-line induction thrown away since: Verus rejected each, and
+  rejected each again with every exec function's literal clauses taken
+  out, the misreadings by the lemmas alone. That is the specifier's own
+  check and no independent one.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of encrypted
+  databases", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D630, D631, section
+  5 of [the plan](plans/on-device-data-security.md) where D630 does not
+  replace it, matrix-sdk-sqlite 0.20.1's `Manager::create` and
+  `close_connection`, and SQLite 3.54.1's `openDatabase`, `winOpen`,
+  `sqlite3WalClose` and `sqlite3AutoLoadExtensions`. In the copy outside
+  the tree all of it verified with straightforward bodies and a one-line
+  induction for DB-6 (23 verified, 0 errors), so the spec can be met.
+  Each stub fails its contract. What the reading of SQLite found is
+  under *Not proved* and *The caller*: on Windows the original cannot be
+  renamed over while its connection is open, a log beside the copy would
+  be left behind by the rename, and the original's log is deleted
+  without a flush of the directory.
+
+  The verus-auditor (D89; Claude Fable 5.2, `high`) read the first
+  freeze, `c1010776`, before any proof; the specifier of the revision
+  had its findings and what was decided on each from the session that
+  started both, not the auditor's report. It found no wrong rule and
+  five gaps, answered in the second freeze: (1) nothing asked whether
+  the log's removal is on the disk, so a power cut could bring back a
+  deleted log, to be replayed into the copy: accepted, `beside_flushed`
+  with its own reason, and in the model a stopped machine brings back
+  what was not flushed; (2) nothing tied the rename to the answer:
+  accepted, `ReplacePermit`; (3) the shell decided whether a path is an
+  account's, and what to do where it cannot tell: accepted in part, the
+  matching stays the shell's, since it needs the file system, and
+  `Place::Unknown` is the core's to judge, as inside; (4) a connection
+  could create a database without a key where the file had gone or was
+  empty, since the core was told neither whether it has bytes nor that
+  it is being moved: accepted, `has_bytes`, which the shell can ask
+  without opening the file, and `Registered`, of which `Moving` lets in
+  the move's own connection alone; (5) after a move, or beside a copy
+  left over, a name that holds nothing was opened, and a new, empty
+  database would have hidden the loss: accepted, `DoNotOpen` and
+  `NotAtAll`. The auditor (D89; Claude Fable 5.2, `high`) read the
+  second freeze, `4209626c`, too, and again the specifier had the
+  findings and what was decided on each from the session, not the
+  report. It found no rule wrong on its own inputs, and five gaps, all
+  accepted and answered in the third freeze: (1) a rename counted as on
+  the disk at once, while a power cut could undo it, lose what the
+  account had written to the new database, and leave that one's log to
+  be played into the original: accepted, `open_after_move` hears
+  `flushed` in place of `replaced` and opens the copy only where it is
+  so, and in the model a rename stays undecided until the directory is
+  flushed, and nothing of the account's opens the database until then;
+  (2) `beside_flushed` meant less on Windows, where the shell flushed no
+  directory: accepted, in the shell, which flushes it there too and
+  passes `false` where that fails, so nothing in the contract changed;
+  (3) a file that cannot be read was opened beside a copy left over, and
+  after a move: accepted, `DoNotOpen` and `NotAtAll`; (4) a plain
+  database that vanished during the run was made anew: accepted,
+  `Refuse`; (5) `spec_facts_hold` asked that `copy_seen` be what the
+  copy begins with, so that a check that was not made took the run out
+  of the theorem: accepted, an implication for `Other` alone. What
+  becomes of an account whose database is not opened is
+  [Q920](open-questions.md#for-the-user). Found while revising, and left
+  to the shell, under *The caller*: a sync that succeeds after one that
+  failed proves nothing, and the flush at a start has to come after the
+  file was seen. The third freeze has not been audited. The component is
+  on the high-stakes list, for DB-1 to DB-6 since the revision; the
+  owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and DB-6's induction, the
+  verus-prover's; reading the files, copying, comparing, flushing,
+  renaming and the key, which are `kyubi-sqlite`'s; what section 130
+  lists under *Not proved*.
+
+- **Notes**: until the proof lands no database is moved, no copy
+  replaces an original and every new connection is refused.
