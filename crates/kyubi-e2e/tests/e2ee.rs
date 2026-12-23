@@ -50,6 +50,7 @@ use kyubi_matrix::account::{
 };
 use kyubi_matrix::key_pool::KeyPool;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
+use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::verification::{SasVerification, Verification, VerificationRequest};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
@@ -656,6 +657,26 @@ async fn announce_devices(fixture: &Fixture, user: &User) {
     .await;
 }
 
+/// The device of `user`'s that is not the peer's own, once the peer knows it.
+async fn other_device(peer: &Peer, user: &User) -> Device {
+    let own = peer.client().device_id().expect("a device").to_owned();
+    let other = std::sync::Mutex::new(None);
+    peer_until(peer, "the user's other device", async || {
+        let devices = peer
+            .client()
+            .encryption()
+            .get_user_devices(&user.user_id)
+            .await
+            .expect("the device list");
+        let found = devices.devices().find(|d| d.device_id() != own);
+        let seen = found.is_some();
+        *other.lock().unwrap() = found;
+        seen
+    })
+    .await;
+    other.into_inner().unwrap().expect("the other device")
+}
+
 /// Whether the peer's store, as last synced, holds `user`'s identity as
 /// verified: its own user-signing signature over that user's master key,
 /// which it holds once its homeserver serves the signature back.
@@ -757,26 +778,7 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     let peer = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
         .await
         .expect("the peer device logs in");
-    let own = peer.client().device_id().expect("a device").to_owned();
-    let kyubi_device = std::sync::Mutex::new(None);
-    peer_until(
-        &peer,
-        "kyubi's device in the peer's device list",
-        async || {
-            let devices = peer
-                .client()
-                .encryption()
-                .get_user_devices(&user.user_id)
-                .await
-                .expect("the device list");
-            let found = devices.devices().find(|d| d.device_id() != own);
-            let seen = found.is_some();
-            *kyubi_device.lock().unwrap() = found;
-            seen
-        },
-    )
-    .await;
-    let device = kyubi_device.into_inner().unwrap().expect("kyubi's device");
+    let device = other_device(&peer, &user).await;
     let mut request = device
         .request_verification()
         .await
@@ -1195,12 +1197,7 @@ async fn a_ready_that_comes_before_its_key_is_read_again() {
             .iter()
             .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Ready))
     };
-    relay.fail_holding(
-        Fault::LateOnce,
-        "POST",
-        "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync",
-        "\"conn_id\":\"encryption\"",
-    );
+    relay.fail_holding(Fault::LateOnce, "POST", SYNC, "\"conn_id\":\"encryption\"");
     // The sync that waits now ends on its own, after 30 seconds at most.
     tokio::time::timeout(STEP, async {
         while !relay.late() {
@@ -1362,12 +1359,7 @@ async fn a_request_that_comes_before_its_key_is_shown() {
     kyubi.until("its end", |a| cancelled(a) == 1).await;
     peer_until(&peer, "its end at the peer", async || first.is_cancelled()).await;
 
-    relay.fail_holding(
-        Fault::LateOnce,
-        "POST",
-        "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync",
-        "\"conn_id\":\"encryption\"",
-    );
+    relay.fail_holding(Fault::LateOnce, "POST", SYNC, "\"conn_id\":\"encryption\"");
     tokio::time::timeout(STEP, async {
         while !relay.late() {
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1999,6 +1991,9 @@ async fn a_reset_gives_a_new_identity_and_deletes_nothing_before_it() {
 /// The path matrix-sdk asks for users' keys at.
 const KEYS_QUERY: &str = "/_matrix/client/v3/keys/query";
 
+/// The path both of an account's syncs go to.
+const SYNC: &str = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
+
 /// The path it uploads signatures of devices and identities at.
 const SIGNATURES: &str = "/_matrix/client/v3/keys/signatures/upload";
 
@@ -2021,6 +2016,57 @@ async fn login_unsigned(relay: &Relay, user: &User, name: &str) -> Account {
     .expect("an answer names both devices");
     relay.relay_all();
     account
+}
+
+/// A device whose keys reach the homeserver after an account that starts has
+/// asked for its user's keys, and before its first sync is answered, is in
+/// neither answer (B457). The account asks once more after it came online
+/// (D396, IR-25), so that device can ask to verify it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_device_added_while_an_account_starts_is_known() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let user = new_user(&fixture, "between").await;
+    relay.fail(Fault::Detain, "POST", SYNC);
+    let mut kyubi = Account::login(relay.url(), &user, "between", BackupDownload::Once).await;
+    // The account asks beside its first sync; the count stands still once
+    // all it asks for then has been asked.
+    let asked = tokio::time::timeout(STEP, async {
+        let mut before = 0;
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let now = relay.count("POST", KEYS_QUERY);
+            if now > 0 && now == before {
+                return now;
+            }
+            before = now;
+        }
+    })
+    .await
+    .expect("the account asks for its user's keys");
+
+    let peer = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
+        .await
+        .expect("the other device logs in");
+    let device = other_device(&peer, &user).await;
+    assert_eq!(
+        relay.count("POST", KEYS_QUERY),
+        asked,
+        "the account has not asked since the other device came"
+    );
+    relay.relay_all();
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let _request = device
+        .request_verification()
+        .await
+        .expect("the other device asks to verify the account's");
+    assert!(
+        kyubi.was_asked().await,
+        "the account knows the device that asks"
+    );
 }
 
 /// A device that has read as verified turns unverified when an answer to an
@@ -2114,6 +2160,8 @@ async fn a_reset_ends_the_request_for_the_own_keys() {
         first.ask(|done| Command::EnableRecovery { done }).await;
     let key = key.expect("recovery is set up");
     let mut second = login_unsigned(&relay, &user, "beside-2").await;
+    // Past the question of its start (D396), which is not the one meant here.
+    tokio::time::sleep(Duration::from_secs(8)).await;
     relay.fail(Fault::Refuse, "POST", SIGNATURES);
     let _failed = second
         .recover(&key)
@@ -2145,6 +2193,16 @@ async fn a_reset_ends_the_request_for_the_own_keys() {
     let renewed: Result<RecoveryKey, CryptoError> =
         second.ask(|done| Command::RenewRecoveryKey { done }).await;
     let _key = renewed.expect("the account still holds its private keys");
+    // Sync rested for the reset, so the account is online anew: the question
+    // that was dropped is asked again (D396).
+    let before = relay.count("POST", KEYS_QUERY);
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while relay.count("POST", KEYS_QUERY) == before {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the account asks after the reset");
 }
 
 /// A reset whose steps fail after the server took the new keys (IR-6,

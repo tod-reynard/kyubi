@@ -54,6 +54,8 @@ impl super::Actor {
         };
         let stepped = self.state.bridge_reported(NetworkPolicy::Tor, report);
         if stepped.next == AccountState::Starting && !self.start_waits() {
+            // The gate may have shut on a request for the own user's keys.
+            self.asking.sync_resumes();
             self.sync.start().await;
         }
     }

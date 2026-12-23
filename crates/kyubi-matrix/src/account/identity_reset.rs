@@ -595,13 +595,7 @@ async fn own_device(client: &Client) -> Result<Device, CryptoError> {
 /// unsigned, and asks once more, since a signature that was uploaded is in
 /// neither the store nor that reading.
 pub(super) async fn ask_and_sign(client: &Client) -> Result<(), CryptoError> {
-    let user = client.user_id().ok_or(CryptoError::NoSession)?;
-    let encryption = client.encryption();
-    let ask = async || {
-        let answer = encryption.request_user_identity(user).await;
-        answer.map_err(CryptoError::at("identity query"))
-    };
-    ask().await?;
+    ask_own_user(client).await?;
     let device = own_device(client).await?;
     if device.is_cross_signed_by_owner() {
         return Ok(());
@@ -611,7 +605,16 @@ pub(super) async fn ask_and_sign(client: &Client) -> Result<(), CryptoError> {
         .await
         .map_err(CryptoError::at("device signature"))?;
     // The device is signed, whether or not this is answered.
-    let _seen = ask().await;
+    let _seen = ask_own_user(client).await;
+    Ok(())
+}
+
+/// Asks the homeserver for the account's own user's keys, which has the store
+/// hold every device the user has by then, and signs nothing.
+pub(super) async fn ask_own_user(client: &Client) -> Result<(), CryptoError> {
+    let user = client.user_id().ok_or(CryptoError::NoSession)?;
+    let answer = client.encryption().request_user_identity(user).await;
+    answer.map_err(CryptoError::at("identity query"))?;
     Ok(())
 }
 

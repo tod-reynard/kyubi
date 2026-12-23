@@ -22,7 +22,7 @@ use futures_util::StreamExt as _;
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{E2EE, RoomSubscription};
 use matrix_sdk::ruma::{RoomId, UInt};
 use matrix_sdk::{Client, SlidingSync};
-use matrix_sdk_ui::sync_service::SyncService;
+use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -79,6 +79,12 @@ impl AccountSync {
         self.service.start().await;
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.runs.send_replace(true);
+    }
+
+    /// Whether the service has ended or failed since it last started, or was
+    /// never started.
+    pub(super) fn is_down(&self) -> bool {
+        !matches!(self.service.state().get(), State::Running)
     }
 
     /// Sends the encryption requests the SDK holds back, such as the replies

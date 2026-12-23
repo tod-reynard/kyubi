@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Asking for the account's own keys again when its device reads as
-//! unverified although it could have signed itself (D393, bug B336;
+//! Asking for the account's own keys again: when its device reads as
+//! unverified although it could have signed itself (D393, bug B336), and once
+//! after it came online, for a device of the user's that was added while it
+//! did (D396, bug B457;
 //! [accounts-and-crypto.md](../../../../../docs/accounts-and-crypto.md#encryption)).
 //!
 //! `kyubi_core::identity_reset::own_keys_step` decides whether the account
@@ -17,7 +19,11 @@
 //!    request that is out has ended when the reset asks the server.
 //! 3. The account is online again at the first answer of a run, when its
 //!    state came back to `Syncing` (GT-13, the signal that refreshes the
-//!    server's facts), and at the first answer after sync rested for a reset.
+//!    server's facts), and at the first answer after sync started again,
+//!    because it had failed, rested for a reset or waited for Tor.
+//! 4. The timer's end counts only while the account syncs or would by itself
+//!    again (SY-5): a signed-out account sends nothing more (AS-2), and any
+//!    other is online again before it syncs, which begins a new wait.
 
 use std::pin::Pin;
 use std::time::Duration;
@@ -49,8 +55,8 @@ pub(super) struct Asking {
     /// The number of the last request, by which the answer of one that was
     /// dropped is told from the next one's.
     last: u64,
-    /// Whether sync has started, or started again after it rested for a
-    /// reset, and nothing has answered it yet.
+    /// Whether sync has started, or started again, and nothing has answered
+    /// it yet.
     unanswered: bool,
 }
 
@@ -66,7 +72,8 @@ impl Asking {
         }
     }
 
-    /// Notes that sync starts again after a rest.
+    /// Notes that sync starts again after a failure, a rest or a wait for
+    /// Tor.
     pub(super) const fn sync_resumes(&mut self) {
         self.unanswered = true;
     }
@@ -106,16 +113,24 @@ impl super::Actor {
                     u64::from(ms),
                 ))));
             }
-            Some(OwnKeysAction::Ask) => self.ask_own_keys(),
+            Some(OwnKeysAction::Ask { may_sign }) => self.ask_own_keys(may_sign),
             Some(OwnKeysAction::DropRequest) => self.asking.drop_request().await,
+        }
+    }
+
+    /// The timer has ended. An account that may not sync asks nothing.
+    pub(super) async fn own_keys_wait_over(&mut self) {
+        self.asking.timer = None;
+        if kyubi_core::sync_restart::restart_due(self.state.get()) {
+            self.own_keys(OwnKeysInput::WaitOver).await;
         }
     }
 
     /// Asks the homeserver for the account's own user's keys on a task of
     /// its own, which hands back [`Incoming::OwnKeysAnswered`] however the
-    /// request ended. A device that the server has without a signature is
-    /// signed, as recovering it should have.
-    fn ask_own_keys(&mut self) {
+    /// request ended. With `may_sign`, a device that the server has without a
+    /// signature is signed, as recovering it should have.
+    fn ask_own_keys(&mut self, may_sign: bool) {
         self.asking.last += 1;
         let number = self.asking.last;
         tracing::info!(name: log_events::ACCOUNT_OWN_KEYS_ASKED, number);
@@ -124,7 +139,12 @@ impl super::Actor {
         let busy = self.busy.raise();
         let request = async move {
             // What it changed is read afterwards, from the store.
-            if identity_reset::ask_and_sign(&client).await.is_err() {
+            let asked = if may_sign {
+                identity_reset::ask_and_sign(&client).await
+            } else {
+                identity_reset::ask_own_user(&client).await
+            };
+            if asked.is_err() {
                 tracing::warn!(
                     name: log_events::ACCOUNT_COMMAND_FAILED,
                     command = "ask_own_keys"
@@ -150,7 +170,7 @@ impl super::Actor {
     }
 
     /// Reads one forwarded sync signal: the first answer of a run, and the
-    /// first after sync rested for a reset, bring the account online.
+    /// first after sync started again, bring the account online.
     pub(super) async fn own_keys_first_answer(&mut self, signal: SyncSignal) {
         if let SyncSignal::List(list) = signal
             && kyubi_core::sync_restart::responded(list)

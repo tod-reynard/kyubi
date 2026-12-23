@@ -36,9 +36,9 @@
 //! to be stopped. The waits are the same for every account and start from the
 //! account's own readings and returns, so nothing is sent for several accounts
 //! at once (D11).
-use super::Stage;
 #[cfg(verus_only)]
 use super::spec_running;
+use super::{Stage, is_running};
 use vstd::prelude::*;
 
 verus! {
@@ -423,10 +423,48 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts) -
         r.0.owed <==> input is Online || state.owed && !(state.work is Waiting && input is WaitOver
             && facts.reset is Idle),
 {
-    // A stub until the verus-prover writes the body: nothing changes.
-    let _ = input;
-    let _ = facts;
-    (state, None)
+    let resetting = is_running(facts.reset);
+    let online = matches!(input, OwnKeysInput::Online);
+    let owed = state.owed || online;
+    let asked = if owed || matches!(facts.device, OwnDevice::Verified) {
+        0
+    } else {
+        state.asked
+    };
+    if matches!(state.work, OwnKeysWork::Asking) && !matches!(input, OwnKeysInput::Answered) {
+        return if resetting {
+            (OwnKeys { asked, owed, work: OwnKeysWork::Nothing }, Some(OwnKeysAction::DropRequest))
+        } else {
+            (OwnKeys { asked, owed, work: OwnKeysWork::Asking }, None)
+        };
+    }
+    let unverified = matches!(facts.device, OwnDevice::Unverified);
+    let holds_key = matches!(facts.holds_key, Some(true));
+    let may_sign = unverified && holds_key;
+    let wanted = !resetting && (owed || may_sign && asked < MOST_ASKS);
+    let waiting = matches!(state.work, OwnKeysWork::Waiting);
+    if !wanted {
+        (OwnKeys { asked, owed, work: OwnKeysWork::Nothing }, None)
+    } else if waiting && matches!(input, OwnKeysInput::WaitOver) {
+        let asked = if may_sign {
+            asked + 1
+        } else {
+            asked
+        };
+        (
+            OwnKeys { asked, owed: false, work: OwnKeysWork::Asking },
+            Some(OwnKeysAction::Ask { may_sign }),
+        )
+    } else if waiting && !online {
+        (OwnKeys { asked, owed, work: OwnKeysWork::Waiting }, None)
+    } else {
+        let ms = if asked == 0 {
+            FIRST_WAIT_MS
+        } else {
+            SECOND_WAIT_MS
+        };
+        (OwnKeys { asked, owed, work: OwnKeysWork::Waiting }, Some(OwnKeysAction::Wait { ms }))
+    }
 }
 
 /// IR-20, IR-21, IR-22, IR-26. D393 in values: a device that was recovered and
@@ -715,6 +753,9 @@ pub proof fn lemma_ir21_each_request_follows_its_wait(
     ensures
         exists|i: int| #[trigger] spec_waited_since(inputs, i, j),
 {
+    hide(spec_own_run);
+    let i = lemma_a_wait_began(inputs, j);
+    assert(spec_waited_since(inputs, i, j));
 }
 
 /// IR-22. Over any run of inputs from the start, a stretch in which no reading
@@ -739,6 +780,12 @@ pub proof fn lemma_ir22_two_requests_until_verified_or_online(
                 && inputs[n].1.holds_key == Some(true)) ==> spec_asks_from(inputs, from, false)
             == 0,
 {
+    lemma_asks_are_counted(inputs, from);
+    if forall|n: int|
+        from <= n < inputs.len() ==> (#[trigger] inputs[n]).1.device is Unverified
+            && inputs[n].1.holds_key == Some(true) {
+        lemma_a_stale_device_may_always_sign(inputs, from);
+    }
 }
 
 /// IR-22, IR-25. Coming back online is a reading that forgets the requests
@@ -834,6 +881,8 @@ pub proof fn lemma_ir25_owed_from_a_return_to_the_next_request(
         spec_own_run(inputs).owed <==> exists|m: int| #[trigger]
             spec_unasked_since(inputs, m, inputs.len() as int),
 {
+    assert(inputs.take(inputs.len() as int) =~= inputs);
+    lemma_owed_is_unasked(inputs, inputs.len() as int);
 }
 
 /// IR-25. Each return of the connection is asked for, whatever the device reads
@@ -882,6 +931,7 @@ pub proof fn lemma_ir25_one_question_for_each_return(
         spec_asks_from(inputs, from, false) <= 1,
         from == 0 ==> spec_asks_from(inputs, from, false) == 0,
 {
+    lemma_a_question_uses_up_the_return(inputs, from);
 }
 
 /// IR-24. One request at a time: over any run of inputs from the start,
@@ -903,6 +953,13 @@ pub proof fn lemma_ir24_one_request_at_a_time(
     }
 }
 
+/// The state before a run's first input.
+proof fn lemma_own_run_start(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>)
+    ensures
+        spec_own_run(inputs.take(0)) == spec_own_start(),
+{
+}
+
 /// The state after one input more of a run.
 proof fn lemma_own_run_step(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int)
     requires
@@ -915,6 +972,136 @@ proof fn lemma_own_run_step(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int)
         ).0,
 {
     assert(inputs.take(k + 1).drop_last() =~= inputs.take(k));
+}
+
+/// For IR-25: what is owed before input `k` of a run, said in the inputs and
+/// the actions alone.
+proof fn lemma_owed_is_unasked(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int)
+    requires
+        0 <= k <= inputs.len(),
+    ensures
+        spec_own_run(inputs.take(k)).owed <==> exists|m: int| #[trigger]
+            spec_unasked_since(inputs, m, k),
+    decreases k,
+{
+    // As in `lemma_a_wait_began`.
+    hide(spec_own_run);
+    if k == 0 {
+        lemma_own_run_start(inputs);
+    } else {
+        lemma_own_run_step(inputs, k - 1);
+        lemma_owed_is_unasked(inputs, k - 1);
+        if inputs[k - 1].0 is Online {
+            assert(spec_unasked_since(inputs, k - 1, k));
+        } else if spec_own_run(inputs.take(k)).owed {
+            let m = choose|m: int| #[trigger] spec_unasked_since(inputs, m, k - 1);
+            assert(spec_unasked_since(inputs, m, k));
+        } else if exists|m: int| #[trigger] spec_unasked_since(inputs, m, k) {
+            let m = choose|m: int| #[trigger] spec_unasked_since(inputs, m, k);
+            assert(spec_unasked_since(inputs, m, k - 1));
+            assert(!(spec_own_action_at(inputs, k - 1) matches Some(OwnKeysAction::Ask { .. })));
+        }
+    }
+}
+
+/// For IR-21: whether input `i` of a run began a wait that still goes on before
+/// input `k`, and for what: with a request owed, it is one of 5 s for a return
+/// at `i` or before it; else every reading since then spoke for the request.
+spec fn spec_waits_since(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, i: int, k: int) -> bool {
+    &&& 0 <= i < k <= inputs.len()
+    &&& spec_own_action_at(inputs, i) == Some(OwnKeysAction::Wait { ms: 5_000 })
+        || spec_own_action_at(inputs, i) == Some(OwnKeysAction::Wait { ms: 30_000 })
+    &&& forall|n: int|
+        i < n < k ==> !((#[trigger] inputs[n]).0 is WaitOver) && !(inputs[n].0 is Online)
+            && spec_own_action_at(inputs, n) is None
+    &&& forall|n: int| i <= n < k ==> (#[trigger] inputs[n]).1.reset is Idle
+    &&& if spec_own_run(inputs.take(k)).owed {
+        spec_own_action_at(inputs, i) == Some(OwnKeysAction::Wait { ms: 5_000 }) && exists|m: int|
+            m <= i && #[trigger] spec_unasked_since(inputs, m, k)
+    } else {
+        forall|n: int|
+            i <= n < k ==> (#[trigger] inputs[n]).1.device is Unverified && inputs[n].1.holds_key
+                == Some(true)
+    }
+}
+
+/// For IR-21: a state that waits has an input that began the wait.
+proof fn lemma_a_wait_began(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int) -> (i: int)
+    requires
+        0 <= k <= inputs.len(),
+        spec_own_run(inputs.take(k)).work is Waiting,
+    ensures
+        spec_waits_since(inputs, i, k),
+    decreases k,
+{
+    // An unfolded run names the input before it, which triggers the
+    // quantifiers of `spec_waits_since`, which name the run before that.
+    hide(spec_own_run);
+    if k == 0 {
+        lemma_own_run_start(inputs);
+        0
+    } else {
+        lemma_own_run_step(inputs, k - 1);
+        lemma_owed_is_unasked(inputs, k);
+        if spec_own_run(inputs.take(k - 1)).work is Waiting && !(inputs[k - 1].0 is Online) {
+            lemma_a_wait_began(inputs, k - 1)
+        } else {
+            k - 1
+        }
+    }
+}
+
+/// For IR-22: the count of the state is at most two after any run, and at least
+/// the requests of the stretch, since nothing in it sets the count to 0: it is
+/// 0 already while a request is owed.
+proof fn lemma_asks_are_counted(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, from: int)
+    requires
+        0 <= from,
+        forall|n: int|
+            from <= n < inputs.len() ==> !((#[trigger] inputs[n]).1.device is Verified) && !(
+            inputs[n].0 is Online),
+    ensures
+        spec_asks_from(inputs, from, true) <= spec_own_run(inputs).asked <= 2,
+        spec_own_run(inputs).owed ==> spec_own_run(inputs).asked == 0,
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_asks_are_counted(inputs.drop_last(), from);
+    }
+}
+
+/// For IR-22: no request of a stretch is one after which the account may not
+/// sign, if every reading in it is of an unverified device with the key held.
+proof fn lemma_a_stale_device_may_always_sign(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, from: int)
+    requires
+        0 <= from,
+        forall|n: int|
+            from <= n < inputs.len() ==> (#[trigger] inputs[n]).1.device is Unverified
+                && inputs[n].1.holds_key == Some(true),
+    ensures
+        spec_asks_from(inputs, from, false) == 0,
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_a_stale_device_may_always_sign(inputs.drop_last(), from);
+    }
+}
+
+/// For IR-25: in a stretch with no return, a request after which the account
+/// may not sign uses up what was owed before it, and nothing owes another.
+proof fn lemma_a_question_uses_up_the_return(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, from: int)
+    requires
+        0 <= from,
+        forall|n: int| from <= n < inputs.len() ==> !((#[trigger] inputs[n]).0 is Online),
+    ensures
+        spec_asks_from(inputs, from, false) <= 1,
+        spec_own_run(inputs).owed ==> spec_asks_from(inputs, from, false) == 0,
+        from == 0 ==> !spec_own_run(inputs).owed && spec_asks_from(inputs, from, false) == 0,
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_a_question_uses_up_the_return(inputs.drop_last(), from);
+    }
 }
 
 /// For IR-24: a request is out as long as no input ended it.

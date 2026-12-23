@@ -61,6 +61,10 @@ pub enum Fault {
     /// it was given, once [`Relay::relay_all`] or another fault has ended
     /// this one. The others go through.
     LateOnce,
+    /// Keeps each of them back, and forwards it once [`Relay::relay_all`] or
+    /// another fault has ended this one: the homeserver answers with what it
+    /// has by then.
+    Detain,
 }
 
 /// The requests a fault is for.
@@ -329,6 +333,13 @@ async fn forward(
             .filter(|(_, which)| which.is(line, &request))
             .map(|(fault, _)| *fault)
             .filter(|fault| *fault != Fault::LateOnce || !shared.late.swap(true, Ordering::SeqCst));
+        if fault == Some(Fault::Detain) {
+            shared.lasts(Fault::Detain).await;
+            if to_server.write_all(&request).await.is_err() {
+                break;
+            }
+            continue;
+        }
         if let Some(fault @ (Fault::Keep | Fault::Repeat | Fault::LateOnce)) = fault {
             let answer = if fault == Fault::Repeat {
                 shared.kept()
@@ -340,7 +351,7 @@ async fn forward(
             }
             match (fault, &answer) {
                 (Fault::Keep, Some(answer)) => shared.keep(answer),
-                (Fault::LateOnce, Some(_)) => shared.held_back().await,
+                (Fault::LateOnce, Some(_)) => shared.lasts(Fault::LateOnce).await,
                 _ => {}
             }
             let Some(answer) = answer else { break };
@@ -376,12 +387,12 @@ async fn forward(
 }
 
 impl Shared {
-    /// Waits until [`Fault::LateOnce`] has ended.
-    async fn held_back(&self) {
+    /// Waits until `fault` has ended.
+    async fn lasts(&self, fault: Fault) {
         let holds = || {
             let rule = self.rule.lock();
             let rule = rule.unwrap_or_else(std::sync::PoisonError::into_inner);
-            matches!(*rule, Some((Fault::LateOnce, _)))
+            matches!(*rule, Some((set, _)) if set == fault)
         };
         while holds() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
