@@ -57910,6 +57910,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `lemma_hex_name_reads_back`, 0.33 to 0.40 million, and AT-42's
     values, 0.30 to 0.32 million. Every other is below 0.35 million, and
     no function has a resource limit of its own.
+  - Under seed 7 one function outside this entry failed: `clear_hidden`
+    (WR-1 and WR-2,
+    [component 96](verification.md#96-what-a-re-encoded-picture-is-written-with)),
+    whose loop ran out of its resource limit at 31 million units. Under
+    seven other seeds it took 1.6 to 3.1 million. It fails the same way,
+    with the same count, on the frozen commit, and passes in the gate,
+    which sets no seed. This entry leaves it as it is.
+  - The gate, `check-verus` on `9b2b037d` (run 51406998180), with
+    `--no-cheating` and `--check-toolchain`: `kyubi-core` 8,115
+    verified, 0 errors, and the erasure build passed.
+    `scripts/verus-api-check.py`, in the container: 0 findings in 710
+    files.
   - Clippy with warnings denied and rustdoc passed on the crate in the
     container, and verusfmt 0.7.4 on CI changed nothing.
 
