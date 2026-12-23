@@ -5629,7 +5629,7 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] The tests of previews of rooms not joined (RV-1 to RV-11,
+- [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
       component 143;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read

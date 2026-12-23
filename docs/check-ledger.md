@@ -5902,3 +5902,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `a matches Some(x) ==> p(x) ==> q(x)`, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-23, the second frozen spec of previews of rooms not joined, slip
+
+- **Check**: the type check of Verus, by `on-ci.yml` on a text not yet
+  committed (CI run 51382317305).
+- **Change under test**: the second freeze of `room_preview.rs`
+  (component 143), after its audit.
+- **What failed**: "this field is present in multiple variants, cannot
+  use -> syntax", for `step->joined` in one lemma.
+- **Cause**: both variants of `Step` have a field `joined`. A `match`
+  reads it; `->Acts_joined` would read that of one variant.
+- **Bug**: none.
+- **Follow-up**: a `match`, in this entry's commit.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

@@ -8176,51 +8176,98 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// Previews of rooms not joined (RV-1 to RV-11): names of requests and
-// answers, flags, counts, places, and the shell's own numbers for events and
-// people.
+// Previews of rooms not joined (RV-1 to RV-13): names of requests, acts and
+// answers, flags, counts, places, and the shell's own numbers for previews,
+// events and people.
 debug_variants!(crate::room_preview::Request {
     Summary,
     Newest,
     Older
 });
-debug_variants!(crate::room_preview::Ask {
-    Opened,
-    Refreshed,
-    SummaryCame,
-    OlderWanted,
-    PageCame
+debug_variants!(crate::room_preview::Act {
+    Open,
+    Reload,
+    Older
 });
 
-impl fmt::Debug for crate::room_preview::Held {
+impl fmt::Debug for crate::room_preview::Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Held")
-            .field("joined", &self.joined)
-            .field("busy", &self.busy)
-            .field("readable", &self.readable)
-            .field("events", &self.events)
-            .field("more", &self.more)
-            .field("found", &self.found)
-            .field("asked", &self.asked)
-            .finish()
+        match self {
+            Self::Summary { open } => f.debug_struct("Summary").field("open", open).finish(),
+            Self::Page { events, rows, more } => f
+                .debug_struct("Page")
+                .field("events", events)
+                .field("rows", rows)
+                .field("more", more)
+                .finish(),
+            Self::Refused => f.write_str("Refused"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+debug_variants!(crate::room_preview::SummaryNow {
+    Waiting,
+    Refused,
+    Failed,
+    Closed,
+    Open
+});
+
+impl fmt::Debug for crate::room_preview::MessagesNow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Waiting => f.write_str("Waiting"),
+            Self::NotGiven => f.write_str("NotGiven"),
+            Self::Failed => f.write_str("Failed"),
+            Self::Held { events, rows, more } => f
+                .debug_struct("Held")
+                .field("events", events)
+                .field("rows", rows)
+                .field("more", more)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::room_preview::Preview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Preview")
+            .field("under_way", &self.under_way())
+            .field("page_room", &self.page_room())
+            .field("older_left", &self.older_left())
+            .finish_non_exhaustive()
     }
 }
 
 impl fmt::Debug for crate::room_preview::PreviewPermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PreviewPermit")
+            .field("preview", &self.preview())
             .field("request", &self.request())
             .field("limit", &self.limit())
             .finish()
     }
 }
 
+debug_variants!(crate::room_preview::Class {
+    Text,
+    Sticker,
+    Poll,
+    Encrypted,
+    Other
+});
+
 impl fmt::Debug for crate::room_preview::Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Message => f.write_str("Message"),
+            Self::Message { class } => f.debug_struct("Message").field("class", class).finish(),
             Self::Deleted => f.write_str("Deleted"),
-            Self::Edit { of } => f.debug_struct("Edit").field("of", of).finish(),
+            Self::Edit { of, class } => f
+                .debug_struct("Edit")
+                .field("of", of)
+                .field("class", class)
+                .finish(),
             Self::Other => f.write_str("Other"),
         }
     }
@@ -8246,31 +8293,10 @@ impl fmt::Debug for crate::room_preview::Drawn {
     }
 }
 
-debug_variants!(crate::room_preview::SummaryNow {
-    Waiting,
-    Failed,
-    Closed,
-    Open
-});
-
-impl fmt::Debug for crate::room_preview::MessagesNow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Waiting => f.write_str("Waiting"),
-            Self::Refused => f.write_str("Refused"),
-            Self::Failed => f.write_str("Failed"),
-            Self::Loaded { drawn, more } => f
-                .debug_struct("Loaded")
-                .field("drawn", drawn)
-                .field("more", more)
-                .finish(),
-        }
-    }
-}
-
 debug_variants!(crate::room_preview::Says {
     Joined,
     Loading,
+    NoSuchRoom,
     SummaryFailed,
     MembersOnly,
     NotGiven,
