@@ -29,12 +29,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::{App, Context, Entity, InteractiveElement, Window};
+use gpui::{App, Context, Entity, InteractiveElement, ScrollHandle, Window};
 use gpui_base::input::InputState;
 use kyubi_core::membership::{LeaveNotice, Offers, offers};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::membership::{
-    ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
+    ChangeMembership, InCommon, Invitation, MembershipAsk, MembershipChange, MembershipError,
     membership_reply,
 };
 use kyubi_matrix::account::rows::{Membership, RoomKey};
@@ -165,12 +165,29 @@ impl Leaving {
     }
 }
 
+/// A read of an invitation that is out. What changes meanwhile is read once
+/// more after its answer: with a read for each change, a busy account would
+/// pile them up.
+#[derive(Clone, Copy)]
+struct Read {
+    number: u64,
+    again: bool,
+}
+
 /// What the window keeps of invitations and of rooms being left.
 #[derive(Default)]
 pub(super) struct MembershipUi {
     /// The invitations of the rooms panels show, as last read; `None` while
     /// one is being read, or where it could not be.
     invitations: HashMap<AccountRoom, Option<Invitation>>,
+    /// The one read of each of them that is out.
+    reads: HashMap<AccountRoom, Read>,
+    /// How many reads went out. It never starts again, so an answer to a
+    /// page that was closed is not taken for one to the page opened since.
+    read_count: u64,
+    /// Where the page of each panel that shows one is scrolled to, by the
+    /// panel's `PanelId`: one that goes on to another room starts at the top.
+    scrolls: HashMap<(u64, AccountRoom), ScrollHandle>,
     /// The asks sent and not answered.
     pending: HashMap<AccountRoom, MembershipAsk>,
     /// Rooms a panel shows whose timeline waits for the account to join.
@@ -195,6 +212,12 @@ impl MembershipUi {
         self.invitations.get(&at)?.as_ref()
     }
 
+    /// The scroll position of the page of `at` in panel `panel`, once the
+    /// panel was reconciled.
+    pub(super) fn scroll_of(&self, panel: u64, at: AccountRoom) -> Option<&ScrollHandle> {
+        self.scrolls.get(&(panel, at))
+    }
+
     /// The leave question drawn in panel `panel`.
     pub(super) fn question(&self, panel: u64) -> Option<&Leaving> {
         self.leaving.as_ref().filter(|q| q.panel == panel)
@@ -208,7 +231,9 @@ impl MembershipUi {
     /// Forgets the removed account `account`.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.invitations.retain(|(a, _), _| *a != account);
+        self.reads.retain(|(a, _), _| *a != account);
         self.waiting.retain(|(a, _)| *a != account);
+        self.scrolls.retain(|(_, (a, _)), _| *a != account);
         if self.leaving.as_ref().is_some_and(|q| q.at.0 == account) {
             self.leaving = None;
         }
@@ -235,8 +260,18 @@ pub struct InvitationSnap {
     pub space: bool,
     /// Whether the page names who sent it.
     pub inviter: bool,
-    /// How many characters their reason has.
+    /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// Whether the account has verified them, by `Verified::name`; none until
+    /// the invitation was read.
+    pub verified: Option<&'static str>,
+    /// Whether the invitation says that the room is encrypted.
+    pub encrypted: bool,
+    /// How many rooms the account shares with them, as far as this device
+    /// knows, and the keys of those listed.
+    pub rooms: (usize, Vec<u64>),
+    /// The same for spaces.
+    pub spaces: (usize, Vec<u64>),
     /// `accept`, `decline` or `withdraw` while that is out.
     pub sending: Option<&'static str>,
 }
@@ -254,6 +289,11 @@ pub struct LeavingSnap {
     pub warnings: Vec<&'static str>,
     /// How many characters the reason has.
     pub reason_chars: usize,
+}
+
+/// How many there are, and which are listed.
+fn keys(common: &InCommon) -> (usize, Vec<u64>) {
+    (common.all, common.listed.iter().map(|r| r.room.0).collect())
 }
 
 /// What a sent ask's outcome says in the window bar.
@@ -332,6 +372,8 @@ impl Workspace {
         for room in joined {
             self.membership.waiting.remove(&(account, room));
             self.ask_timeline(account, room, cx);
+            // Before, only the members the invitation names were known.
+            self.reread_open_list(account, room, cx);
         }
     }
 
@@ -347,15 +389,16 @@ impl Workspace {
         {
             self.membership.leaving = None;
         }
-        let shown: HashSet<AccountRoom> = self
+        let timelines: Vec<(u64, AccountRoom)> = self
             .layout
             .panels()
             .into_iter()
             .filter_map(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
+                PanelKind::Timeline(account, room) => Some((panel.raw(), (account, room))),
                 _ => None,
             })
             .collect();
+        let shown: HashSet<AccountRoom> = timelines.iter().map(|(_, at)| *at).collect();
         // Also one whose timeline was asked for before the account's list
         // said that it has yet to join, as a restore does.
         self.membership.waiting = shown
@@ -366,6 +409,16 @@ impl Workspace {
                     || self.not_joined_yet(*account, *room)
             })
             .collect();
+        let pages: HashSet<(u64, AccountRoom)> = timelines
+            .into_iter()
+            .filter(|(_, at)| self.membership.waiting.contains(at))
+            .collect();
+        self.membership
+            .scrolls
+            .retain(|page, _| pages.contains(page));
+        for page in pages {
+            self.membership.scrolls.entry(page).or_default();
+        }
         let invited: Vec<AccountRoom> = shown
             .into_iter()
             .filter(|(account, room)| self.offers_for(*account, *room).accept)
@@ -373,6 +426,7 @@ impl Workspace {
         self.membership
             .invitations
             .retain(|at, _| invited.contains(at));
+        self.membership.reads.retain(|at, _| invited.contains(at));
         for at in invited {
             if !self.membership.invitations.contains_key(&at) {
                 self.read_invitation(at, cx);
@@ -396,11 +450,15 @@ impl Workspace {
         }
     }
 
-    /// Reads the invitation to `at` from its account's store. What was read
-    /// before stands until the answer comes.
+    /// Reads the invitation to `at` from its account's store, one read at a
+    /// time. What was read before stands until the answer comes.
     fn read_invitation(&mut self, at: AccountRoom, cx: &mut Context<'_, Self>) {
         let (account, room) = at;
         self.membership.invitations.entry(at).or_insert(None);
+        if let Some(out) = self.membership.reads.get_mut(&at) {
+            out.again = true;
+            return;
+        }
         let (done, answer) = space_reply();
         let Some(model) = self.accounts.get(account) else {
             return;
@@ -412,17 +470,49 @@ impl Workspace {
         {
             return;
         }
+        self.membership.read_count += 1;
+        let number = self.membership.read_count;
+        let read = Read {
+            number,
+            again: false,
+        };
+        self.membership.reads.insert(at, read);
         cx.spawn(async move |this, cx| {
             let read = answer.await.ok().flatten();
             let _updated = this.update(cx, |this, cx| {
-                if let Some(kept) = this.membership.invitations.get_mut(&at) {
-                    *kept = read;
-                    this.data_revision += 1;
-                    cx.notify();
-                }
+                this.invitation_read(at, number, read, cx);
             });
         })
         .detach();
+    }
+
+    /// Takes the answer to read `number` of the invitation to `at`, unless
+    /// its page was closed since, and reads it again if something changed
+    /// meanwhile.
+    fn invitation_read(
+        &mut self,
+        at: AccountRoom,
+        number: u64,
+        read: Option<Invitation>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(out) = self.membership.reads.get(&at).copied() else {
+            return;
+        };
+        if out.number != number {
+            return;
+        }
+        self.membership.reads.remove(&at);
+        if let Some(kept) = self.membership.invitations.get_mut(&at)
+            && *kept != read
+        {
+            *kept = read;
+            self.data_revision += 1;
+            cx.notify();
+        }
+        if out.again {
+            self.read_invitation(at, cx);
+        }
     }
 
     /// The room the actions are about: the focused timeline's, or the
@@ -517,6 +607,11 @@ impl Workspace {
             state,
             reason: reason_field(&base, "", window, cx),
         });
+        // On an invitation's page it stands at the end, which a long page
+        // may have out of sight.
+        if let Some(page) = self.membership.scroll_of(panel, at) {
+            page.scroll_to_bottom();
+        }
         // The question takes the keys from the composer, the filter or the
         // member list.
         self.activate_sidebar(panel, false);
@@ -764,8 +859,12 @@ impl Workspace {
             space: read.is_some_and(|i| i.space),
             inviter: read.is_some(),
             reason_chars: read
-                .and_then(|i| i.reason.as_deref())
-                .map_or(0, |reason| reason.chars().count()),
+                .and_then(|i| i.reason.as_ref())
+                .map_or(0, |reason| reason.text.chars().count()),
+            verified: read.map(|i| i.verified.name()),
+            encrypted: read.is_some_and(|i| i.encrypted),
+            rooms: read.map_or_default(|i| keys(&i.rooms)),
+            spaces: read.map_or_default(|i| keys(&i.spaces)),
             sending: self
                 .membership
                 .sent((account, room))

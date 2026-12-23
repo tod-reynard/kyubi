@@ -19,7 +19,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use futures_util::StreamExt as _;
+use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::key_verification::{self, FlowStep, RequestPhase, SasPhase};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
@@ -676,6 +676,22 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
                 None => false,
             },
         };
+    }
+}
+
+/// Tells the UI each time somebody's cross-signing identity, or what the
+/// account's store says of its verification, changed, until the UI stops
+/// listening. Many at once are told once.
+pub async fn watch_identities(client: Client, events: mpsc::UnboundedSender<AccountEvent>) {
+    let Ok(changes) = client.encryption().user_identities_stream().await else {
+        return;
+    };
+    let mut changes = std::pin::pin!(changes);
+    while changes.next().await.is_some() {
+        while changes.next().now_or_never().flatten().is_some() {}
+        if events.send(AccountEvent::Identities).is_err() {
+            return;
+        }
     }
 }
 

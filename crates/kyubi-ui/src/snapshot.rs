@@ -1112,7 +1112,7 @@ pub struct EntrySnap {
     /// a request to join.
     pub membership: &'static str,
     /// The line under the name, where the rows show the latest message
-    /// (D175).
+    /// (D175) and who sent it (D452).
     pub latest: Option<String>,
 }
 

@@ -948,7 +948,7 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "navigator.rows": {
-      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
       "enum": [
         "compact",
@@ -956,14 +956,14 @@ expression: s
       ],
       "enumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "markdownEnumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "title": "Room rows",
-      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "default": "compact",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -1041,6 +1041,39 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": true
+      }
+    },
+    "network.key_exchange": {
+      "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "type": "string",
+      "enum": [
+        "post-quantum",
+        "classical"
+      ],
+      "enumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "markdownEnumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "title": "Key exchange of connections",
+      "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "default": "post-quantum",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy",
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "post-quantum",
+          "classical"
+        ]
       }
     },
     "network.require_tor": {
@@ -3291,7 +3324,7 @@ expression: s
       "type": "object",
       "properties": {
         "rows": {
-          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
           "enum": [
             "compact",
@@ -3299,14 +3332,14 @@ expression: s
           ],
           "enumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "markdownEnumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "title": "Room rows",
-          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "default": "compact",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -3390,6 +3423,39 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "key_exchange": {
+          "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "type": "string",
+          "enum": [
+            "post-quantum",
+            "classical"
+          ],
+          "enumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "markdownEnumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "title": "Key exchange of connections",
+          "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "default": "post-quantum",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy",
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "post-quantum",
+              "classical"
+            ]
           }
         },
         "require_tor": {

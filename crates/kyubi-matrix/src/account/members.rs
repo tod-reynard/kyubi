@@ -695,9 +695,10 @@ async fn read_members(
     how: Read,
 ) -> MembersOutcome {
     let own = client.user_id().map(ToOwned::to_owned);
-    let members = match how {
-        Read::Full => sdk_room.members(listed()).await,
-        Read::Store => sdk_room.members_no_sync(listed()).await,
+    let members = if matches!(how, Read::Full) && !super::membership::yet_to_join(sdk_room) {
+        sdk_room.members(listed()).await
+    } else {
+        sdk_room.members_no_sync(listed()).await
     }
     .map_err(|e| MembersError::Request(Box::new(e)))?;
     let levels = sdk_room.power_levels_or_default().await;
@@ -735,7 +736,7 @@ pub async fn mentionable(
 ) -> Option<Mentionable> {
     let sdk_room = client.get_room(&keys.room_id(room)?)?;
     let present = RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN;
-    let members = if full {
+    let members = if full && !super::membership::yet_to_join(&sdk_room) {
         sdk_room.members(present).await
     } else {
         sdk_room.members_no_sync(present).await

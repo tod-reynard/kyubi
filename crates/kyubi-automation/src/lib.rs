@@ -32,11 +32,11 @@ use kyubi_automation_proto::{
     CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
     DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
-    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
     PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
     RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
     Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
@@ -860,10 +860,21 @@ async fn answer(
             // one now; otherwise the PNG can lag the snapshot by an edit.
             let image = cx.update(|cx| rasterize(pixels, window, cx));
             match image {
-                Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
-                    Ok(()) => Response::Done,
-                    Err(e) => error(ErrorCode::Failed, &format!("could not write the PNG: {e}")),
-                },
+                Ok(Ok(image)) => {
+                    let mut png = std::io::Cursor::new(Vec::new());
+                    let written = image
+                        .write_to(&mut png, image::ImageFormat::Png)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            std::fs::write(&path, png.get_ref()).map_err(|e| e.to_string())
+                        });
+                    match written {
+                        Ok(()) => Response::Done,
+                        Err(e) => {
+                            error(ErrorCode::Failed, &format!("could not write the PNG: {e}"))
+                        }
+                    }
+                }
                 Ok(Err(e)) => error(ErrorCode::Failed, &format!("render_to_image failed: {e}")),
                 Err(_) => error(ErrorCode::Failed, "the window is gone"),
             }
@@ -1385,6 +1396,13 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
+fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+    InCommonSnapshot {
+        all: *all,
+        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+    }
+}
+
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
@@ -1516,6 +1534,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    verified: i.verified.map(str::to_owned),
+                    encrypted: i.encrypted,
+                    rooms: common_snapshot(&i.rooms),
+                    spaces: common_snapshot(&i.spaces),
                     sending: i.sending.map(str::to_owned),
                 })
             }),

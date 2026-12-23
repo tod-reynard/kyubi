@@ -57,6 +57,8 @@ mod focused;
 mod held_by;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../latest_names.rs"]
+mod latest_names;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -69,6 +71,8 @@ mod matrix_to;
 mod matrix_uri;
 #[path = "../media.rs"]
 mod media;
+#[path = "../media_on_disk.rs"]
+mod media_on_disk;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]

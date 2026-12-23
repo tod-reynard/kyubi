@@ -1636,6 +1636,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,
@@ -1720,6 +1721,7 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,

@@ -260,6 +260,62 @@ fn a_thread_keeps_its_reply(cx: &mut TestAppContext) {
     cx.update(|_, cx| assert!(workspace.read(cx).thread_send_confirming(panel.raw())));
 }
 
+/// What a reaction to a thread's message asks waits with its thread in a
+/// workspace that was replaced (D614). An answer that comes while the thread
+/// is not shown asks nothing and says that the reaction was not sent.
+#[gpui::test]
+fn a_waiting_reaction_goes_with_its_thread(cx: &mut TestAppContext) {
+    let rooms = Rooms::new(AcctId::new_random());
+    let (workspace, cx) = started(cx, vec![Arc::clone(&rooms)]);
+    open(&workspace, 0, 1, cx);
+    let from = focused(&workspace, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let panel = thread_panel(&workspace, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        let at = ws.messages_at(panel).expect("a thread");
+        let row = super::view_tests::message_row(2, false);
+        ws.react_at(at, "+".to_owned(), &row, window, cx);
+    });
+    cx.run_until_parked();
+    let answer = |cx: &mut VisualTestContext| {
+        let sent = rooms.take(|c| matches!(c, Command::React { .. }));
+        let Some(Command::React { done, .. }) = sent else {
+            panic!("a reaction is on its way");
+        };
+        done.send(Err(SendError::ConfirmSend))
+            .expect("it is waited for");
+        cx.run_until_parked();
+    };
+    let asks = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).thread_send_confirming(panel.raw()))
+    };
+    answer(cx);
+    assert!(asks(cx));
+
+    open(&workspace, 0, 1, cx);
+    run(cx, actions::ResetLayout);
+    assert!(!asks(cx), "the thread is not shown");
+    open_named(cx, "previous");
+    assert_eq!(thread_panel(&workspace, cx), panel);
+    assert!(asks(cx));
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.activate_panel(panel.raw(), window, cx);
+    });
+    cx.dispatch_action(crate::accounts::send_as::Confirm);
+    cx.run_until_parked();
+    assert!(!asks(cx));
+    open(&workspace, 0, 1, cx);
+    run(cx, actions::ResetLayout);
+    answer(cx);
+    assert_eq!(says(&workspace, cx), super::send_as::PANEL_GONE);
+    open_named(cx, "previous");
+    assert!(!asks(cx));
+}
+
 /// A question, and an answer that would ask one, stay with the panel they are
 /// about: a layout that opens shows none of them.
 #[gpui::test]

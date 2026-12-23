@@ -1544,6 +1544,16 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as the device knows.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InCommonSnapshot {
+    /// How many there are.
+    pub all: usize,
+    /// `room:<k>`: those the page lists, in its order.
+    pub listed: Vec<String>,
+}
+
 /// The page of a room the account is not in, without who invited it or
 /// what they wrote.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -1556,8 +1566,17 @@ pub struct InvitationSnapshot {
     pub space: bool,
     /// Whether the page names who sent it.
     pub inviter: bool,
-    /// How many characters their reason has.
+    /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// Whether the account has verified them: `yes`, `no`, `changed` or
+    /// `unknown`; none until the invitation was read.
+    pub verified: Option<String>,
+    /// Whether the invitation says that the room is encrypted.
+    pub encrypted: bool,
+    /// The rooms the account shares with them.
+    pub rooms: InCommonSnapshot,
+    /// The spaces the account shares with them.
+    pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
 }
@@ -1994,8 +2013,8 @@ pub struct EntrySnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub membership: Option<String>,
     /// The line under the name while the rows are `preview`, or a length
-    /// marker: the room's latest message, and `You: ` before the account's
-    /// own (protocol 36).
+    /// marker: the room's latest message (protocol 36), and before it its
+    /// sender, where the line names them (D452).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
 }

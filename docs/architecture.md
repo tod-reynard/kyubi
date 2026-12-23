@@ -132,7 +132,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS) |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
@@ -248,7 +248,10 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/settings.enc the account's own settings; sealed (D620)
   accounts/<acct-id>/{rooms,settings}.enc.rejected-N ones that failed to load and the user discarded
   accounts/<acct-id>/settings.lock held while settings.enc is changed; empty
-  keys.enc                       passphrase-wrapped keys, where no keyring exists
+  keys.enc                       passphrase-wrapped keys, where the user chose one or no keyring exists
+  keys.enc.old                   the same after a move to the keyring, for a week (D634)
+  keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
+  keyring-id                     random id of this installation's keyring entry (D634)
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -885,7 +888,7 @@ message metadata. Names and shapes are safe to read, values are not.
 Separating the two lets an agent work alone on most problems and ask
 before it reads anything private.
 
-### D23. Nothing on the wire names kyubi (accepted)
+### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23)
 
 Supersedes D7. The owner chose, on 2026-11-29, to be as
 unfingerprintable as possible (Q69): anything that names kyubi to a
@@ -916,8 +919,9 @@ matrix-rust-sdk clients wherever the protocol allows.
 - **TLS and HTTP.** Kyubi keeps the TLS and HTTP behaviour matrix-sdk's
   default feature set produces: the same rustls configuration, the same
   `Accept-Encoding`, and no post-quantum or cipher changes of its own.
-  This answers Q105. CI asserts the headers and a ClientHello
-  fingerprint against golden values.
+  This answers Q105. (The key exchange is D720's since 2026-12-23.) CI
+  asserts the headers and a ClientHello fingerprint against golden
+  values.
 - **Protocol surface.** By default kyubi sends no kyubi-specific event
   types, account-data types or unstable identifiers. Features that need
   one, such as settings sync with its namespaced account data (Q18), are
@@ -1667,7 +1671,7 @@ process in the attachment path. A second parser, independent of the one
 that reads video, keeps one parser's blind spot from hiding a leak in
 both.
 
-### D52. ffmpeg reads HEIC and AVIF from a private temporary file (accepted)
+### D52. ffmpeg reads HEIC and AVIF from a private temporary file (superseded by D637)
 
 Decided on 2026-12-03 from Q126's test, superseding D51's stdin clause;
 the rest of D51 stands. ffmpeg cannot decode a tiled HEIF image from a
@@ -6931,6 +6935,61 @@ asked about, or never end (B220).
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
 
+### D282. An invitation says what this device knows of its sender (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for an invitation to show what helps to
+judge who sent it. Its page named the sender and their reason, and
+nothing said whether the two had ever met.
+
+- **What the page shows**, beside what D280 lists: whether the user has
+  verified the sender, or did before the sender's identity changed; the
+  rooms and the spaces the account shares with them; and whether the
+  room is encrypted. Kyubi states these and gives no verdict of its own.
+- **All of it is on this device already**: in the invitation's own state
+  events and in the account's store. Showing an invitation sends no
+  request for it, since one could tell the sender's server that somebody
+  looks at the invitation. The pictures alone may be fetched, and keep
+  to the media rules, as D280 says. The members of a room the account
+  has yet to join are never asked for either, though the SDK would where
+  the invitation says that the room's history can be read (B224). What
+  is shown is read again when the account's rooms change or somebody's
+  identity does.
+- **The sender's profile is one press away** ("Show profile", `u`). It
+  opens the person panel (D440, D441), and that is the user's own press,
+  so the panel may ask the homeserver.
+- **What is not known is said as such.** The store knows only the
+  members the account has met, so where it knows of no shared room the
+  page says that this device knows of none, never that there is none,
+  and that opening the profile asks the server. That is common: a server
+  sends only the members who spoke lately, until a room's member list is
+  read. An invitation that does not mention encryption says so, and does
+  not say that the room is not encrypted: servers should send that event
+  along, and need not.
+- **A room anybody can join proves little**, since a stranger can join
+  it for this very purpose. So a public room is marked "Anyone can
+  join", and the rooms that take only people somebody let in (`invite`,
+  `private`, `knock`) come first, so a list that is cut keeps them. A
+  room that takes the members of another one comes with the public ones,
+  since the other may take anybody, and so does a room whose rule the
+  account does not know; neither is marked. Five rooms and five spaces
+  are listed, with how many there are in all (**proposed**).
+- **What the sender wrote is not trusted.** Names, topic and reason are
+  drawn as plain text and cut: a name at 100 characters and one line, a
+  topic and a reason at 500 characters and 8 lines, and a reason in a
+  list at 120 characters and one line (**proposed**). The sender's user
+  ID and the room's address are never cut, and the ID stands on the page
+  whatever they call themselves.
+- **One account** looks: the invited one. Rooms shared with the
+  profile's other accounts come with D442's list.
+
+The core cuts the texts and picks the rooms
+([verification.md §95](verification.md#95-joining-and-leaving-a-room),
+JL-8 to JL-10).
+
+Reason: an invitation is the one thing a stranger can put before the
+user unasked, and everything on it is theirs to write. What the account
+itself knows of the sender is not.
+
 ### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the unbuilt parts of the design to be
@@ -7169,7 +7228,8 @@ The owner asked for quick ways to reply and react from the viewer
   fetches a failed image again.
 - **Not there:** a profile picture has no message, an event panel has no
   composer, and a thread panel's messages take no reactions anywhere
-  yet, so each lacks what it cannot do.
+  yet, so each lacks what it cannot do. (Since D614 a thread panel's
+  messages take reactions.)
 
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
@@ -9576,6 +9636,53 @@ encrypted, do not line up from row to row.
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
 
+### D452. The line under a room's name says who wrote it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the preview rows of the navigator
+(`navigator.rows` = `preview`, [D175](#decision-records)) to show who
+sent the latest message, and for the account's own messages to show the
+account's own display name, as others see it. This record amends D175,
+whose line began the account's own messages with "You:" and named no
+other sender.
+
+- **A message has its sender before it**, "name: message". Where it has
+  no text the line says what it is: "name: Image", "name: Sticker",
+  "name: Poll" and the poll's question.
+- **Every room alike.** The other person of a direct room is named too,
+  although the row has their name already (the owner, 2026-12-23): a
+  line that names nobody there would leave open who wrote it.
+- **An emote begins with the name**, "name waves", in every room, so the
+  name is there exactly once. So does what is told of a person: "name
+  joined" for the account, "name asks to join". An invitation still says
+  only that (**proposed**).
+- **The account's own name** is its display name in that room, which may
+  differ from room to room. The line never says "You".
+- **Names come from the account's own store.** Each time the SDK's room
+  list reports a room, the sender's profile in that room is read from
+  the store, and no server is asked. The SDK reports a room after every
+  sync that brings something for it and after its member list is read
+  whole, both once the store has the new profiles (matrix-sdk-base
+  0.20.1, `save_and_apply`), so a name that becomes known or changes
+  shows by itself.
+- **Without a display name** the line shows the local part of the user
+  ID, in the monospace face and escaped as other identifiers are
+  ([D124, D130](#decision-records)). Labels, the screen reader's text
+  and snapshots say "A sender without a display name" instead (D92).
+- **Little room** (**proposed**). The name takes at most two fifths of
+  the line and is cut with an ellipsis there, so the message has the
+  larger part however long the name. In a list so narrow that little of
+  the message would be left, the name goes first.
+- **Two people with one name** in a room are not told apart on this
+  line, which has no room for it (**proposed**). The room itself shows
+  the user ID beside the name (D123).
+- **The inbox** shows a room's latest message by the same rule.
+- **The core decides** who is named and where the name stands
+  (`kyubi_core::room_order::latest_names`, RO-9,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. In a room of many, a message without its
+sender says little.
+
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
@@ -10947,6 +11054,37 @@ room's threads one by one is what the list is for.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
 
+### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a thread view that is polished and can
+be used with the mouse. Its messages showed no reactions and took none.
+This supersedes the part of D303's last point that says so.
+
+- **What is the same.** The reactions stand under a message, a press on
+  one joins it or takes it back, pointing at one says who sent it, and
+  `g +` shows the same in a card, as `g e` shows the message's emoji
+  (D514). `+` opens the emoji picker, `1` to `9` toggle a reaction by
+  its place, and the `kyubi` preset's `l`, `h` and `d` are the quick
+  ones. The media viewer reacts to a thread's image as to a room's.
+- **The buttons beside a message** come when it is pointed at or
+  selected, as in the room. A thread's are the thumb and, on an image,
+  *Save* (proposed): what is written in the panel answers the thread,
+  and the menu has the rest.
+- **`r` stays "write in the thread"** there, where the room's timeline
+  has the emoji picker on it in the `kyubi` preset (proposed): the
+  thread's key came first, and `+` picks in both.
+- **The reaction goes through the thread's own timeline**, so it is
+  looked up among the thread's messages and never among the room's, and
+  where the account is only read there, it is refused as a thread's
+  message is.
+- **The panel's one question** covers it: before a reaction to a message
+  that another account's keys decrypted (D46), and where
+  `composer.confirm_send` asks. A reaction that comes while another send
+  waits is refused, and that send stays (D70).
+
+Reason: someone who reads a thread expects its messages to behave as
+those of the room it hangs in.
+
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that nothing on the disk say in plain text
@@ -11152,6 +11290,248 @@ the move of existing databases. D35 puts unsafe *operating-system* calls
 into `kyubi-platform`; these are none, and `kyubi-platform`, which small
 tools link too, would otherwise bring SQLite with it.
 
+### D632. Kyubi's processes keep their memory to themselves (accepted; details of the at-rest plan)
+
+In a release build `kyubi` and `kyubi-tor` ask the operating system, as
+the first thing they do, to leave no copy of their memory on the disk
+and to keep the user's other programs out of it
+(`kyubi_platform::harden_process`). A development build does not, so
+that a debugger reaches it. What was granted is logged; nothing that was
+refused stops a start.
+
+- **Windows.** The process's access list lets the user's other programs
+  wait for it, see that it runs and end it, and nothing more. SYSTEM and
+  Administrators keep full access. An entry for `OWNER RIGHTS` with
+  `READ_CONTROL` alone takes back the owner's right to rewrite the list.
+  KeePassXC gives itself nearly the same list by default (its
+  `Bootstrap::createWindowsDACL`, read 2026-12-23). No Windows Error
+  Reporting report is made for either program, and one made all the same
+  leaves the heap out. A library from another machine, or one that a
+  low-integrity program wrote, is not loaded.
+- **Not on Windows:** the policies that keep every foreign library out
+  (extension points, signed images, no generated code). They stop screen
+  readers that load a library into the program they read, input methods
+  and graphics drivers.
+- **Linux.** No core dump: the limit is one byte, since the kernel
+  ignores a limit of zero where a program such as systemd-coredump takes
+  the dumps and gives up a dump whose limit is one (`fs/coredump.c`,
+  read at v6.12). The limit passes to the programs Kyubi starts.
+- **`kyubi-tor` alone is not dumpable on Linux.** The plan wanted it for
+  `kyubi` too. The desktop portal opens `/proc/<pid>/root` of its caller
+  to tell a sandboxed program from others and refuses the call where it
+  cannot (`open_flatpak_info`, xdg-desktop-portal 1.20.3), and nobody
+  may open that of a process that is not dumpable (tried on Linux 6.18,
+  2026-12-23). Kyubi would lose its file dialogs and the system's dark
+  mode. For `kyubi` it is Yama's `ptrace_scope`, where the system sets
+  it, that keeps other programs out.
+- **macOS.** No core dump, and no debugger may attach.
+- **`kyubi-tor` uses `kyubi-platform`** by path. It is the one crate
+  both workspaces share; it depends on no other kyubi crate, so
+  [D5](#decision-records) stands.
+
+Reason: every other measure at rest ends where a crash report or another
+program of the same user can read the keys from memory.
+
+### D633. The data folders are the user's alone, and kyubi mends them (accepted; answers Q159; details of the at-rest plan)
+
+At its start, before it opens anything in them but the empty file of the
+lock on `<data>` (D790), kyubi looks at `<config>`, `<data>` and
+`<cache>`: whose they are, and what others may do there. The core
+decides (`folder_step`, ST-23).
+
+- **Kyubi mends before it complains.** Until now the folders were made
+  with the system's defaults, so on most machines the check of
+  [privacy-and-security.md](privacy-and-security.md#file-permissions)
+  would have refused every existing installation. A folder that others
+  can reach is first made the user's alone, and looked at again.
+- **A folder of another user is refused** (D825), and so is one that
+  others can still write to after that: they could replace what kyubi
+  reads. The user, SYSTEM or root, and Administrators count as the
+  user's own side.
+- **A folder that others can still only read is used**, and the log says
+  so.
+- **A drive that keeps no rights is used as it is**, such as a stick
+  formatted as FAT, and the log says that too. Whoever has the stick can
+  read and change what is on it, `<config>` with its network settings
+  included, so it is as safe as the pocket it is in. Kyubi knows such a
+  drive on Windows by what the volume says of itself, and elsewhere by a
+  change of the mode that reports success and changes nothing; a
+  question that fails counts as a drive that keeps rights.
+- **On Windows the entries must pass on to new files**, and an entry for
+  anyone else that lets them write counts as writing.
+
+### D634. The passphrase can be chosen, changed and given up (accepted; details of D14 and D392)
+
+- **It is done, not set.** "Protect Kyubi with a passphrase", "Change
+  the passphrase" and "Keep the keys in the system's keyring" are
+  actions. `privacy.at_rest.key_storage` says only what an installation
+  without accounts begins with; one that has accounts goes by where its
+  keys are, whatever the setting says (ST-24), so that editing it never
+  shuts anyone out.
+- **The keys stay the same keys.** The state key and the store keys move
+  as they are. No database and no file is encrypted again, and a move
+  cut short leaves one place that is complete.
+- **To a passphrase.** The accounts end. Each session is sealed into its
+  account's `session.enc`; then `keys.enc` is written in one step, and
+  from there on it counts (ST-19). Kyubi starts again and asks for the
+  passphrase. Only once it has opened the keys does kyubi delete them
+  from the keyring, each one only where it is the same there and
+  `keys.enc` holds it on the disk at that moment (ST-25).
+- **To the keyring.** The keys are written there and read back; then
+  `keys.enc` is renamed to `keys.enc.old`, and from there on the keyring
+  counts. Each session moves to the keyring as its account next saves it
+  (ST-9); until then `session.enc` opens with the account's key as
+  before. Some keyrings forget at the end of a session
+  ([Q690](open-questions.md#for-the-user)), which no reading back shows.
+  So the old file stays for a week, and longer while the keyring does
+  not hold the key that opens the list of accounts and one for each
+  account on it (ST-30). What the old file itself holds cannot be asked
+  without its passphrase. If a start finds it, and accounts, and a
+  keyring that opens and does not hold their state key, it is put back
+  and the passphrase asked for.
+  **A keyring that does not open changes nothing**: accounts that were
+  added since the move have their keys in the keyring alone, so going
+  back to the file for one bad start would shut them out. The window
+  says what is wrong, and that renaming the file by hand is the way back
+  if the keyring is gone for good. The file is no more than the disk
+  held all the time. The move is refused where the keyring holds another
+  state key.
+- **After a second move to a passphrase** the first one's file may open
+  with a passphrase that was given up. It goes at the first start in
+  which the new `keys.enc` has opened and holds every key on the disk,
+  however old it is, and every start asks. One that stays because a key
+  is missing is not written over by a later move.
+- **A question without an answer is no answer.** A keyring that fails,
+  or a file that cannot be read, never counts as "the key is not there":
+  copies in the keyring are owed on until it has said of each key that
+  it is gone or another's, and a start that cannot tell whose the shared
+  state key is stops. Before a copy is deleted the disk is told to keep
+  the name of the file that stands for it, so that a power cut does not
+  take both.
+- **A command that only reads changes none of this.** `kyubi logs` may
+  run beside the app: it takes no key over and moves no file.
+- **Each installation has a state key of its own in the keyring.** Until
+  now one under `--data-root` shared the entry `app/state-key` with the
+  one in the system's place, so that deleting it for one shut the other
+  out. An installation under `--data-root` now keeps its key under
+  `app/state-key-<id>`, the random id in `<data>/keyring-id`; at its
+  first start with this it takes the shared key over. One that is not
+  started before the other moves to a passphrase still loses its list of
+  accounts.
+- **Key files.** A passphrase can be joined by files that must be there
+  too: up to the first MiB of each, hashed, the hashes sorted and given
+  to Argon2id as its secret input. `keys.enc` does not say whether there
+  are any, and the window's text after a failure names both.
+- **Wrong tries wait.** From the fourth in a row on, 1, 2, 4, 8, 16 and
+  then 30 seconds (ST-26). It slows a person at the keyboard, not a copy
+  of the file: Argon2id does that.
+- **A forgotten passphrase** cannot be recovered. "Start over" in the
+  window moves the locked accounts into a folder of their own beside the
+  data and begins anew. Nothing is deleted, so a passphrase remembered
+  later still opens them by hand; the window names the folder.
+- **Every move happens at a start.** The keys move while no account runs
+  and no database is open. So each of the actions ends kyubi in order
+  and starts it again with `--start-again <why>`, and the window that
+  comes before the main one asks what it needs. The new process waits
+  for the old one to be gone: its standard input is a pipe that only the
+  old one holds. The option is kyubi's own and is not listed.
+
+### D635. Log files are one encrypted stream a run (accepted; details of D74)
+
+- **One file for each run**, `<cache>/logs/<start in UTC>.kylog`, and
+  not one for each account as D74's design had it: an outline is read in
+  the order things happened, across accounts, and each record names its
+  account's `acct-id`. A file for each account would also tell how many
+  there are.
+- **The format is `KYL1`**
+  ([the plan, 6.1](plans/on-device-data-security.md#61-on-disk-log-format-kyl1-framed-aead-stream)):
+  a header, then frames, each sealed for itself and numbered, and a last
+  one that says that the file was closed. A file cut short is read up to
+  the cut. Anything else that does not fit is refused (LE, component
+  137).
+- **What a file is, the core says from its first bytes:** a log of this
+  version, one kyubi does not know, or plain text.
+- **Records from before the keys are open** wait in memory and are
+  written once they are. Without the key nothing is written.
+- **A development build on a made-up root** writes plain lines, as D74
+  has it for the harness, unless its keys come from a real store.
+- **Writing.** A thread of its own writes what came in, about every
+  second. A file ends at 8 MiB and another begins; the newest ten are
+  kept.
+- **Reading.** `kyubi logs <file>` opens the keys as kyubi does: from
+  the keyring without a question, or with the passphrase, asked for on
+  the terminal without showing it or read from the file descriptor
+  `--passphrase-fd` names, never from an argument. `kyubi logs` without
+  a file lists the files there are. Plain JSON lines are still read.
+- **Any command that needs the keys opens them the same way**
+  (`authenticate`), `kyubi config` among them.
+
+### D636. A lock ends the process, and needs a passphrase (accepted; details of the at-rest plan)
+
+- **Locking is quitting and starting again at the passphrase window.**
+  The windows close at once, the accounts end in order, and the process
+  ends with everything it had in memory; a new one asks for the
+  passphrase and, once it has it, puts the windows back as at any start.
+  Wiping a running client instead would mean every buffer of matrix-sdk,
+  SQLite, GPUI and the graphics driver, which kyubi cannot reach.
+- **Without a passphrase there is no lock.** The keyring would open
+  again without a question, so a lock would only look like one. The
+  action says so and offers to set a passphrase.
+- **What locks** is the core's answer (LK, component 136): the action
+  `app::Lock`; and, each by a setting, no key, click or pointer movement
+  in a kyubi window for `privacy.at_rest.auto_lock_minutes`; the
+  system's own lock (`privacy.at_rest.lock_on_screen_lock`); and the
+  machine going to sleep (`privacy.at_rest.lock_on_sleep`).
+- **A locked kyubi receives nothing:** no messages and no notifications.
+  So only sleep locks by default, where nothing arrives anyway; the
+  other two are off until chosen
+  ([Q921](open-questions.md#for-the-user)).
+- **Sleep does not wait for long.** Windows gives a program about two
+  seconds. Where the accounts take longer to end, the rest happens after
+  the machine wakes, and a hibernation file may hold what was in memory.
+- **What each system reports.** Windows: the session's lock
+  (`WM_WTSSESSION_CHANGE`) and the suspend (`PBT_APMSUSPEND`). macOS:
+  the screen's lock (`com.apple.screenIsLocked`, which Apple does not
+  document) and `NSWorkspaceWillSleepNotification`. Linux and FreeBSD:
+  logind's `Lock` for the session and `PrepareForSleep`, the second held
+  back with a delay lock until kyubi is gone. A desktop that locks its
+  screen without telling logind goes unnoticed. The event
+  `session.watch` says what kyubi hears of.
+- **The window can be gone for some seconds.** With several profiles the
+  accounts take their ordinary time to end (D134), up to ten seconds,
+  before the passphrase window comes.
+
+### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52)
+
+The owner asked on 2026-12-23 that nothing of a picture or a preview be
+on disk unencrypted
+([kyubi's own caches](privacy-and-security.md#kyubis-own-caches)).
+
+- **ffmpeg reads a HEIC or AVIF picture from its standard input**, as
+  D51 had it, with `-protocol_whitelist pipe`. It cannot read a tiled
+  HEIC that way
+  ([Q126](open-questions.md#settled-by-a-test-or-prototype)), so the
+  pictures of an iPhone fail there and are offered as plain files, as
+  they are without ffmpeg. No build gave the step an ffmpeg so far, so
+  nobody loses anything. A decoder kyubi brings itself can take them
+  from memory; it comes with playing videos.
+- **What arrives is kept in one place**, matrix-sdk's media store, whose
+  values and pages are both encrypted (D630). Kyubi keeps no other cache
+  of pictures, gives none to the system, and does not call matrix-sdk's
+  `get_media_file`, which writes the decrypted file to a temporary
+  directory: `clippy.toml` refuses it.
+- **Every place that writes a file is known by name.** `kyubi-e2e`'s
+  `inventory` lists the source files that write files, with what each
+  writes, and fails on one that is not listed. `kyubi-matrix`'s
+  `media_on_disk` has an account receive a picture in every format kyubi
+  shows, in a row, in the viewer, as an avatar and to be saved, and then
+  searches its folders and the temporary directory for the file and its
+  pixels.
+- **What the user saves is in the clear**, where they chose (D300).
+
+Reason: a temporary file is only deleted, not wiped, and is found again
+on a disk that is taken out.
+
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 
 The owner reported on 2026-12-23 that the composer draws the system's
@@ -11331,6 +11711,72 @@ the selected setting's section only.
 Where a heading lies against the line is pixel geometry and stays in the
 shell (EX-1).
 
+### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that TLS prefer post-quantum key exchange
+by default instead of only offering it, and then that it be a setting.
+This amends D23, which had kept the order of matrix-sdk's default
+feature set and answered [Q105](open-questions.md#for-the-user) with no.
+The rest of D23 stands.
+
+- **What went on before.** With rustls 0.23.46 kyubi listed
+  X25519MLKEM768 last and sent a key share for X25519 alone. A server
+  that takes the first share it can use, as rustls's own did, then
+  settled on X25519 although both sides knew the hybrid (tested
+  2026-12-23).
+- **The default is rustls's own, from 0.23.49** (**proposed**):
+  X25519MLKEM768, P-384, X25519, P-256, with key shares for the first
+  two. Upstream moved while this was built. 0.23.48 (2026-12-03) puts
+  the hybrid first whatever features are on, and P-384 before the
+  256-bit curves; 0.23.49 (2026-12-11) sends the second share for P-384
+  (both read in the published source).
+- **P-384 before X25519** (**proposed**). Mozilla
+  [announced the same order for Firefox](https://blog.mozilla.org/en/mozilla/post-quantum-transition/)
+  on 2026-12-03, after this month's warnings about weaknesses in some
+  classical public-key cryptography, whose details are not public. It
+  costs no round trip with a server that has P-384, since its share is
+  sent, and one more with a server that has only X25519. Another order
+  of kyubi's own would stand out and gain nothing.
+- **`network.key_exchange`**, `post-quantum` by default, or `classical`,
+  which is the same without the hybrid (**proposed**). `classical` is
+  there for a network device that cannot take the longer first message.
+  So the hybrid is not even listed: a server that prefers it would ask
+  for its share, and the second message would be the long one (seen
+  against OpenSSL 3.5.9 on 2026-12-23, when `classical` still listed it
+  last as rustls 0.23.46 did). A profile or an account may set it
+  (D145), and a login into a profile takes the profile's from its first
+  request.
+- **On every route**: `direct`, `proxy`, `tor-external` and `tor`, for
+  everything kyubi asks a server, since one function builds every
+  client. The Tor helper's own connections to relays are arti's and stay
+  as they are.
+- **No server is lost by default.** The default offers what kyubi
+  offered before, TLS 1.2 included, so a server without the hybrid
+  connects with a classical group. `classical` loses only a server that
+  takes nothing but the hybrid.
+- **Never a silent second try with less.** Whoever can break the first
+  connection could force it. A connection that fails for its longer
+  first message fails like any other, and the setting's text names the
+  way out.
+
+The cost is to blending in. The homeserver, and whoever watches the
+connection, can tell from the first message which rustls an app has and
+which order it uses. With the default kyubi looks like matrix-rust-sdk
+apps with rustls 0.23.49, and not yet like the many with an older one:
+the lockfile of matrix-sdk 0.20.1 has 0.23.46, that of its `main` branch
+0.23.48 (both read 2026-12-23). That difference shrinks as they update.
+`classical` looks like no other app known to kyubi. An account whose
+value differs from the other accounts' can be told from them by it.
+
+This is about the connection to the server alone. Matrix's end-to-end
+encryption has no post-quantum key exchange yet, and nothing in the
+interface or the documents may suggest that messages have it.
+
+Reason: traffic recorded today can be read once its key exchange is
+broken, so waiting costs what is sent meanwhile. The hybrid is at least
+as strong as X25519 alone. Blending in with old versions is worth less
+than that.
+
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
 The owner asked on 2026-12-23 for one place for all that waits on
@@ -11389,6 +11835,41 @@ where its address still fits what the consensus lists, so a relay that
 moved gets a new connection. A directory request may take 60 s without
 an answer, where it was 10 s. These are arti's own defaults, which kyubi
 does not change, so that it looks like other clients on arti.
+
+### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that a tab moved out of the bottom dock
+returns to it when the tab is closed. Until then it was closed, and the
+dock was without it until it was opened again.
+
+- **Which views.** Each view that opens in the bottom dock belongs
+  there: the log (D108) and the inbox (D430), and any that follow them.
+  A view of another kind closes as before, also when it has been in a
+  dock (**proposed**): a room dragged through a dock is still closed
+  with one press.
+- **When.** Closing such a panel anywhere but in its dock moves it back,
+  by the X, a middle click, the menu, a key, or an action that closes
+  its group, the group's other tabs or the other groups. In its dock,
+  `panel::Close` closes it as D160 has it, so two closes remove it.
+- **By kind, not by history** (**proposed**). Whether the panel was ever
+  in the dock is not kept. So it holds after a restart, in a saved
+  layout, and for a log opened in the centre from a new tab.
+- **Quietly** (**proposed**). The tab comes after the dock's front tab,
+  which stays in front. A dock that is hidden stays hidden, also when
+  the panel had been its only tab, and the status line then says where
+  the panel went. The focus goes where a close would have left it.
+- **No second one.** While another panel shows the same view, the panel
+  closes.
+- **Not in the closed list.** Nothing was closed, so
+  `workspace::ReopenClosed` brings back what was closed before it.
+- **Where the rule lives.** `kyubi-core::layout` answers which panels go
+  back ([component 148](verification.md#148-where-a-closed-panel-goes));
+  the shell asks before it closes anything, and moves them with the
+  layout's own edits.
+
+Reason: the owner's request. The dock is the place these views are
+looked for, and closing a tab in the centre says that it is in the way
+there, not that the view is to be gone.
 
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 

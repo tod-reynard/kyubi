@@ -204,6 +204,7 @@ impl Account {
             ipv4_only: false,
             require_tor: false,
             detect_environment: true,
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             backup_download: how.backup,
             receive_from: how.receive_from,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -293,6 +294,7 @@ impl Account {
             | AccountEvent::DatabaseShut
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
+            | AccountEvent::Identities
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
@@ -2341,6 +2343,7 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: Reason::given("for the plans"),
+            own: None,
             done,
         })
         .await;
@@ -2366,7 +2369,10 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    assert_eq!(why.as_deref(), Some("for the plans"));
+    assert_eq!(
+        why.as_ref().map(|why| why.text.as_str()),
+        Some("for the plans")
+    );
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
     // The join imports the history keys only if the inviter's to-device
@@ -2413,6 +2419,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2494,6 +2501,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(c.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2553,6 +2561,7 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2848,6 +2857,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::React {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,
@@ -3161,6 +3171,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
             room: at_s,
             user: Invitee(a.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;

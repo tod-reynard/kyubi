@@ -663,8 +663,8 @@ pub enum RoomRows {
     /// The room's picture and name, on one line.
     #[default]
     Compact,
-    /// A larger picture, the name, and under it the room's latest message,
-    /// cut to fit.
+    /// A larger picture, the name, and under it the room's latest message
+    /// and who sent it, cut to fit.
     Preview,
 }
 
@@ -680,8 +680,9 @@ pub struct Navigator {
     #[setting(max_scope = "space", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
     pub sort: RoomSort,
     /// # Room rows
-    /// What each row of the list shows. The latest message is read from
-    /// this computer; showing it asks no server for anything.
+    /// What each row of the list shows. The latest message and its
+    /// sender's name are read from this computer; showing them asks no
+    /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
 }
@@ -903,6 +904,73 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+}
+
+/// Where Kyubi keeps the keys of what it stores on this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStorage {
+    /// In the system's keyring, which opens when you log in. Where there is
+    /// none, a passphrase.
+    #[default]
+    Keyring,
+    /// Behind a passphrase, which Kyubi asks for each time it starts.
+    Passphrase,
+}
+
+/// # On this computer
+/// How Kyubi keeps what it stores here from others who use or find this
+/// computer.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.at_rest", order = 645)]
+pub struct AtRest {
+    /// # Keep the keys
+    /// Where a new installation keeps its keys: in the system's keyring, or
+    /// behind a passphrase. Where there are accounts already, this changes
+    /// nothing; "Protect with a passphrase" and "Keep the keys in the
+    /// system's keyring" in the command palette move their keys.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
+    pub key_storage: KeyStorage,
+    /// # Lock after
+    /// Lock Kyubi after this many minutes without a key, a click or a
+    /// pointer movement in one of its windows. 0 is never. A locked Kyubi
+    /// receives no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "idle", "timeout", "passphrase"])]
+    pub auto_lock_minutes: u32,
+    /// # Lock with the screen
+    /// Lock Kyubi when the system locks its screen. A locked Kyubi receives
+    /// no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "screen", "passphrase"])]
+    pub lock_on_screen_lock: bool,
+    /// # Lock before sleep
+    /// Lock Kyubi when the computer goes to sleep, so that no key stays in
+    /// its memory meanwhile. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "sleep", "suspend", "hibernate", "passphrase"])]
+    pub lock_on_sleep: bool,
+}
+
+impl Default for AtRest {
+    fn default() -> Self {
+        Self {
+            key_storage: KeyStorage::Keyring,
+            auto_lock_minutes: 0,
+            lock_on_screen_lock: false,
+            lock_on_sleep: true,
+        }
+    }
+}
+
+/// # Log files
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.logs", order = 650)]
+pub struct Logs {
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
 }
 
 /// When media and avatars load without a click. Variants are listed from the
@@ -1480,6 +1548,21 @@ pub enum DefaultPolicy {
     Proxy,
 }
 
+/// How a TLS connection agrees on its key. Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyExchange {
+    /// Post-quantum with every server that supports it, and one of the older
+    /// methods with the others.
+    #[default]
+    PostQuantum,
+    /// Never post-quantum. A connection then starts with a shorter message.
+    Classical,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1497,6 +1580,17 @@ pub struct Network {
     /// with. On Tails and Whonix the form starts with the system's own Tor.
     #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
     pub default_policy: DefaultPolicy,
+
+    /// # Key exchange of connections
+    /// How the encrypted connection to a homeserver agrees on its key.
+    /// Post-quantum keeps traffic that someone records today safe from
+    /// computers that break the older methods later. Choose classical only if
+    /// a server cannot be reached otherwise, because an old device on the way
+    /// cannot take the longer first message. A login uses a new value at
+    /// once. This is about the connection only: the end-to-end encryption of
+    /// messages stays as it is.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy", "security"], keywords = ["post-quantum", "quantum", "tls", "ml-kem", "kyber", "fingerprint", "https", "encryption"])]
+    pub key_exchange: KeyExchange,
 }
 
 /// # Direct connections

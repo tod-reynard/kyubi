@@ -67,6 +67,7 @@ fn inventory_collects_every_first_setting() {
         "key_pool.enabled",
         "network.require_tor",
         "network.direct.ipv4_only",
+        "network.key_exchange",
         "network.tor.detect_environment",
         "notifications.enabled",
         "notifications.content",
@@ -170,6 +171,8 @@ fn defaults_are_the_documented_ones() {
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
         ("network.default_policy", json!("direct")),
+        // D720.
+        ("network.key_exchange", json!("post-quantum")),
         ("network.tor.detect_environment", json!(true)),
         ("network.tor.bridges", json!([])),
         ("notifications.enabled", json!(true)),
@@ -221,6 +224,11 @@ fn documented_scopes_and_merge_kinds() {
         "network.tor.detect_environment",
         "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.at_rest.key_storage",
+        "privacy.at_rest.auto_lock_minutes",
+        "privacy.at_rest.lock_on_screen_lock",
+        "privacy.at_rest.lock_on_sleep",
+        "privacy.logs.to_file",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);
@@ -238,6 +246,7 @@ fn documented_scopes_and_merge_kinds() {
         assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
     assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
+    assert_eq!(meta("network.key_exchange").max_scope, Scope::Account);
     // D134: a profile or one account turns the delays on.
     assert_eq!(
         meta("privacy.timing.within_profile").max_scope,

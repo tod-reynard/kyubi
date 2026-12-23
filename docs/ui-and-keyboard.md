@@ -244,6 +244,12 @@ flowchart LR
   tab bar ends in a button that hides the dock. One of its panels is
   closed by name (`panel::Close { panel }`): from its tab's
   [menu](#context-menus) or by a middle click on the tab.
+- **A view that belongs in a dock goes back there**
+  ([D780](architecture.md#decision-records)). The log and the inbox
+  belong in the bottom dock. Closed anywhere else, by any key, button or
+  menu that closes tabs, they go back to it in place of closing. The
+  dock stays shown or hidden as it was, with the same tab in front; when
+  it is hidden, the status line says where the view went.
 - **Zoom** makes one tab group fill the window and hides every other
   group, docks included, until unzoom. Focus stays on the zoomed group:
   an edit that focuses any other group clears the zoom first
@@ -1854,26 +1860,61 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 ### The passphrase window
 
-*Built, 2026-12-23 ([D392](architecture.md#decision-records)).* On a
-system without a keyring a small window of its own comes before the main
-one (`kyubi-ui`'s `unlock.rs`). There is no workspace yet, so it is no
-panel and has no palette. It has three forms, by the core's answer
-(ST-20):
+*Built, 2026-12-23 ([D392, D634](architecture.md#decision-records)).* A
+small window of its own, before the main one, wherever kyubi's keys are
+behind a passphrase or are about to be (`kyubi-ui`'s `unlock.rs`). There
+is no workspace yet, so it is no panel and has no palette. Its forms:
 
 - **Enter your passphrase**, where there is a `keys.enc`: one masked
-  field.
-- **Choose a passphrase**, at the first start: what it is for, that a
-  lost one cannot be recovered, and two masked fields.
+  field, and "I lost my passphrase…" (`unlock::StartOver`), which asks
+  before it puts the locked accounts into a folder of their own.
+- **Choose a passphrase**, at the first start on a system without a
+  keyring (ST-20): what it is for, that a lost one cannot be recovered,
+  and two masked fields.
+- **Protect Kyubi with a passphrase**: the same for an installation
+  whose keys are in the keyring. Once they are in the file it asks for
+  the new passphrase once more, and only when that opened the file are
+  the keys deleted from the keyring.
+- **Change the passphrase**: the old one, and the new one twice.
+- **Keep the keys in the system's keyring**: the passphrase, one last
+  time.
 - **Kyubi cannot open your accounts**, where the accounts are sealed
   under a keyring that did not open: no field, and that nothing was
   changed. Kyubi ends with a failure's exit code once it is closed.
 
-Focus starts in the first field. `enter` in a field (`unlock::Submit`)
-does what the first button does, `tab` goes through fields and buttons,
+Each form that takes a passphrase lists the key files joined to it, by
+their number, with a button to add some and one to forget them. The
+three that move keys can be called off with "Back", which leaves
+everything as it was.
+
+Focus starts in the first field. `enter` in a field, or in a form
+without one (`unlock::Submit`), does what the first button does, `tab`
+goes through fields and buttons, `escape` goes back (`unlock::Back`),
 and `ctrl-q` (`cmd-q`) or the Quit button quits (`unlock::Quit`), as
-closing the window does. A passphrase that will not do, or does not open
-the keys, is said in an `Alert` under the fields, which are then empty
-again. The fields publish no value.
+closing the window does. `secondary-o` adds key files and `alt-o`
+forgets them; with `shift` they do so for the new passphrase; `alt-l` is
+the lost passphrase. A passphrase that will not do, or does not open the
+keys, is said in an `Alert` under the fields, which are then empty
+again. From the fourth wrong one in a row the button waits, up to 30
+seconds, and says so. The fields publish no value.
+
+### Locking
+
+*Built, 2026-12-23 ([D636](architecture.md#decision-records)).*
+`secondary-shift-k`, `space k l`, the palette and the account manager's
+"Lock Kyubi" (`app::Lock`) lock kyubi: its windows close, the accounts
+end, and the [passphrase window](#the-passphrase-window) comes back,
+which says why it is there. Opened again, kyubi has the windows and tabs
+it had. It locks by itself as the settings under `privacy.at_rest` say:
+before the computer sleeps, with the system's screen, or after a time
+without a key, click or pointer movement.
+
+A lock needs a passphrase. Without one the account manager and the
+palette offer "Protect Kyubi with a passphrase" (`passphrase::Set`) in
+its place, and with one "Change the passphrase" (`passphrase::Change`)
+and "Stop asking for the passphrase" (`passphrase::UseKeyring`), which
+moves the keys back to the system's keyring. Each of them starts kyubi
+again, since the keys move while no account runs.
 
 ### The inbox
 
@@ -1890,7 +1931,8 @@ puts it away again.
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
   read. Where none of its messages is held, as after a restart, the line
-  also shows the room's latest message.
+  also shows the room's latest message, with its sender as the navigator
+  names them (D452).
 - **A message** under it is one line: the sender's name, "In a thread"
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
@@ -2168,6 +2210,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
+| `secondary-shift-k`, `space k l` | `app::Lock`: lock Kyubi ([Locking](#locking)) | the sequence: yes |
+| `space k s` / `k c` / `k r` | `passphrase::Set` / `Change` / `UseKeyring`: protect Kyubi with a passphrase, change it, or keep the keys in the system's keyring | yes |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | `app::ZoomIn` / `app::ZoomOut` / `app::ResetZoom`: draw everything larger / smaller / at its usual size, in every preset (built 2026-12-21; [Interface zoom](#interface-zoom)) | |
 | `secondary-q` | `app::Quit` | |
 
@@ -2349,6 +2393,9 @@ rooms are a tree.
   counted once, or a dot where there is no number and one of the rooms
   has a dot (D501, built 2026-12-23).
 - **Folds** are the user's, per account, and last until kyubi quits.
+- **Who wrote a room's latest message** stands before it, in a direct
+  room too. The name takes at most two fifths of the line, and a list
+  too narrow for both shows the message alone (D452, built 2026-12-23).
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, the best match first
   (D551, KT-23 to KT-27).
@@ -2447,6 +2494,22 @@ a reason…" opens a question with a field for it
 invitation that is taken back, or answered from another device, leaves a
 page that says so.
 
+Since 2026-12-23 the page also says
+**what this device knows of the sender**
+([D282](architecture.md#decision-records)): whether the account has
+verified them, or had before their identity changed; whether the
+invitation says that the room is encrypted; and the rooms and spaces the
+account shares with them, up to five of each, with how many there are. A
+room anybody can join is marked "Anyone can join" and comes after those
+that take only people somebody let in. Where the device knows of nothing
+in common it says that, and that opening the profile asks the server.
+None of this asks a server for anything, and it is read again when the
+account's rooms or somebody's identity change. Names, topic and reason
+are cut; the sender's user ID and the room's address never are. The
+sender's name and "Show profile" open their [profile](#profile), which
+may ask the homeserver. A page longer than its panel scrolls, by wheel
+and by key.
+
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
 (at any time, while it is in another room that lets it in, by asking, or
@@ -2470,6 +2533,8 @@ when a space is left goes to each room left with it.
 | `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
 | `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
 | `space i shift-d` | the page, the navigator | the same | yes |
+| `u`, `shift-u` | the invitation's page | show the sender's [profile](#profile) as a tab / in a split of its own | yes |
+| `j`, `k`, `g g`, `shift-g`; `down`, `up`, `home`, `end` | the invitation's page | scroll it | yes |
 | `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
 | `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
 | `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
@@ -2485,7 +2550,9 @@ says so. The palette offers each action where it would do something, and
 the room's [menu](#context-menus) lists them. A snapshot gives the page
 as `invitation` and the question as `leaving`, with the names of its
 warnings; of the inviter's name and reason, which other people wrote, it
-says only that there is one and how long it is.
+says only that there is one and how long it is. Of what the device knows
+it gives the verification, the encryption, how many rooms and spaces are
+shared, and the keys of those listed.
 
 #### SpaceBrowser
 
@@ -2579,6 +2646,8 @@ stops the accounts it rules out as soon as it is on, that turning it off
 waits for a restart. On an account's tab a module whose gate is closed
 for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
+
+`network.key_exchange` has the same note as `network.direct.ipv4_only`.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2950,9 +3019,10 @@ asks the same way (2026-12-05): its `AlertDialog` is
 `kyubi.panel.thread.<p>.send_confirm`, the keys are bound in
 `ThreadPanel && send_confirming && !Input`, its draft stays until the
 reply is queued, and its snapshot's `send_as` names `thread_reply`. A
-reply the actor refuses because the thread's root is one the key pool
-shows from another account's keys (KS-24), from a thread panel opened
-other than from the root's row, waits behind the same dialog
+reaction to a thread's message waits there too, as `react` (2026-12-23,
+D614). A reply the actor refuses because the thread's root is one the
+key pool shows from another account's keys (KS-24), from a thread panel
+opened other than from the root's row, waits behind the same dialog
 (2026-12-13): its text names the account whose keys decrypted the root
 and the one replying (D46), `send_as::Confirm` sends that reply again
 confirmed, the next reply asks again, and the snapshot's `send_as` names
@@ -3140,6 +3210,7 @@ hosted by `kyubi-ui`.
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
 | `.` | the menu of the selected message | yes |
+| `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
 | `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
@@ -3748,6 +3819,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
+| `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
@@ -5195,14 +5267,17 @@ people who sent it ([D267](architecture.md#decision-records)); `g +`
 (`timeline::ShowReactions`) shows the same of every reaction to the
 selected message, in a card between the rows and the composer. Both name
 the emoji and give its short codes above the people
-([D514](architecture.md#decision-records)).
+([D514](architecture.md#decision-records)). A thread panel's messages
+have both, and the card of a message's emoji (`g e`) too (built
+2026-12-23, [D614](architecture.md#decision-records)).
 
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
   as "👍 3: you, Mika and Ren". The card is
-  `kyubi.panel.timeline.<p>.reacted`, a `Group`, with a `List` of the
-  same labels.
+  `kyubi.panel.timeline.<p>.reacted`, in a thread panel
+  `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
+  labels.
 - While the card is open the panel's key context has `reactions_open`,
   and the rows keep their keys.
 
@@ -6556,8 +6631,10 @@ above, with the gaps listed below. The roles in use:
   (`event::SelectRow { row }`). The spaces and threads modules' actions
   carry no arguments, so the selects of their views are the host's. Each
   selects what its view lists, as `j` and `k` move the selection, and
-  refuses in the status line what it does not list; a space browser's
-  row is not selected while the leave question waits. The drift test's
+  refuses in the status line what it does not list (since 2026-12-23 a
+  timeline or thread panel then has no message selected, so that what
+  follows never acts on the one selected before); a space browser's row
+  is not selected while the leave question waits. The drift test's
   exception lines name the relative moves the keyboard reaches the same
   selection through for the members view, the pinned list and the event
   panel (`event::SelectNextRow` and `SelectPrevRow`, since 2026-12-13):

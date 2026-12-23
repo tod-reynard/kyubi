@@ -63,8 +63,8 @@ use super::room_settings::RoomSettingsLookups;
 use super::runtime::Runtimes;
 use super::tor_service::{AccountTor, TorService};
 use super::{
-    AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, SendTo,
-    Threading, Versions,
+    AccountDirs, BackupDownload, BuildError, ClientSpec, KeyExchange, LoginError, ReceiveFrom,
+    SendTo, Threading, Versions,
 };
 use crate::key_pool::KeyPool;
 use crate::log_events;
@@ -90,6 +90,9 @@ pub struct ClientSettings {
     /// `network.direct.ipv4_only` (D43): the core then binds a `direct`
     /// client to IPv4 (EG-15).
     pub ipv4_only: bool,
+    /// `network.key_exchange` (D720): the key exchange the client's TLS
+    /// handshakes offer first.
+    pub key_exchange: KeyExchange,
     /// `encryption.backup_download`.
     pub backup_download: BackupDownload,
     /// `encryption.receive_from`: the client's trust requirement, and the
@@ -109,6 +112,7 @@ impl Default for ClientSettings {
         Self {
             require_tor: true,
             ipv4_only: true,
+            key_exchange: KeyExchange::default(),
             backup_download: BackupDownload::default(),
             receive_from: ReceiveFrom::default(),
             send_to: SendTo::default(),
@@ -1346,6 +1350,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         ipv4_only: settings.ipv4_only,
         require_tor: settings.require_tor,
         detect_environment: shared.detect_environment,
+        key_exchange: settings.key_exchange,
         backup_download: settings.backup_download,
         receive_from: settings.receive_from,
         send_to: settings.send_to,

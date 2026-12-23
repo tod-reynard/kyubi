@@ -75,6 +75,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// The panels whose messages take a reaction (D614).
+const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -123,6 +125,16 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
         name,
         group: MESSAGE,
         when: IN_TIMELINE,
+        entry: Entry::OnMessage((title, "")),
+    }
+}
+
+/// An action on the selected message of a timeline or a thread panel.
+const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+    Row {
+        name,
+        group: MESSAGE,
+        when: REACTABLE,
         entry: Entry::OnMessage((title, "")),
     }
 }
@@ -364,6 +376,34 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the menu of what is selected",
         "context right click",
     ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::Lock",
+        "Lock Kyubi until the passphrase is entered",
+        "password secure away",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Set",
+        "Protect Kyubi with a passphrase",
+        "password lock encryption keys keyring key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Change",
+        "Change the passphrase",
+        "password lock key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::UseKeyring",
+        "Keep the keys in the system's keyring",
+        "password remove passphrase keychain",
+    ),
     found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
     one(
@@ -422,7 +462,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_message("timeline::PickReaction", "React to the selected message"),
+    on_reactable("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -432,7 +472,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(
         MESSAGE,
-        IN_TIMELINE,
+        REACTABLE,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
@@ -555,11 +595,11 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),

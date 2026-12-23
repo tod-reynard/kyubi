@@ -622,8 +622,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       proofs, which the lists wait for, and the live session.
       *Left for later:*
 
-      - the sender's name before another person's latest message, which
-        also ends that a message beginning with "You:" reads as one's own;
+      - two people with one name in a room told apart on the line under
+        the room's name, which names the sender since 2026-12-23
+        ([D452](docs/architecture.md#decision-records)), if the owner
+        misses it there;
       - a room created while a space is browsed put in that space, under
         the core's `space_add_permit`;
       - the homeserver's public directory in the create or join dialog;
@@ -1281,7 +1283,19 @@ What M6 built is under Done. What is left of the rules in
       in none, direct or not. The test of RL-17 there expects only
       `room_facts`' own answer for such a space, since the proof
       (2026-12-22). Done when the tests exist, fail on the frozen spec's
-      stubs and pass on the proved bodies.
+      stubs and pass on the proved bodies. Since 2026-12-23 also JL-8 to
+      JL-10, from [D282](docs/architecture.md#decision-records): texts
+      of each kind at, below and above each limit, in characters and in
+      lines, with characters of more than one byte; and lists of rooms
+      of every join rule, the sender in them or not, of none to more
+      than five of each kind, against a plain filter and sort.
+
+- [ ] What an invitation's page still leaves out
+      ([D282](docs/architecture.md#decision-records)): the rooms the
+      sender shares with the profile's other accounts, once the profile
+      view has them (D442), each marked with its account; and the same
+      facts in short in the inbox's list of invitations, with their
+      answers. Done when both use the page's own functions.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -2419,24 +2433,6 @@ What M6 built is under Done. What is left of the rules in
     `accounts.marker_color` are removed, Q191 is moot, and nothing of
     the marker position is left.
 
-- [ ] The Unix startup check of file modes (from "The
-      privacy-and-security batch", now under Done).
-      `kyubi_core::storage::mode_acceptable` and `mode_refusals` are
-      verified
-      ([verification.md §20](docs/verification.md#20-storage-decisions),
-      ST-11 and ST-12) and nothing calls them. On Unix, at startup, the
-      shell is to read `st_mode` of `<config>`, `<data>`, `<cache>` and
-      each store's directory, ask `mode_acceptable`, refuse to open the
-      store when it answers no and say why from `mode_refusals`,
-      comparing no bit itself
-      ([File permissions](docs/privacy-and-security.md#file-permissions)).
-      It also refuses an owner who is neither the user kyubi runs as nor
-      root (the owner, 2026-12-23,
-      [D825](docs/architecture.md#decision-records)), which changes
-      ST-11 and ST-12. Done when the check runs at startup on Unix and a
-      test shows a store whose directory others can read refused with
-      the core's reasons.
-
 - [ ] Previews and media ask the core first (from "The
       privacy-and-security batch", now under Done).
       `kyubi_core::egress`'s `preview_requested` and `media_loads` are
@@ -3131,6 +3127,19 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of folders, moves of the keys, the lock and log files
+      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
+      136 and 137;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core`'s `storage`, `lock` and
+      `log_file` (D77), written from
+      [D633 to D636](docs/architecture.md#decision-records) and the
+      prose of the properties. What they cover is in the three rows
+      "Folders and moves of the keys", "The lock" and "Log files". Done
+      when all three stand in `kyubi`, fail on the frozen spec's stub
+      bodies, and pass on the proved ones.
+
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification
@@ -3149,6 +3158,25 @@ What M6 built is under Done. What is left of the rules in
       Intended outcome: the badge a tab has (`Workspace::with_account`),
       with the account's name still in a tooltip. Done when a view test
       finds the badge on the room's avatar.
+
+- [ ] The property test of where a closed panel goes, component 148
+      (HM-1 to HM-6;
+      [verification.md §148](docs/verification.md#148-where-a-closed-panel-goes),
+      [D780](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The view tests in
+      `workspace/home_tests.rs` hold D780's cases, not random layouts.
+      Left: random runs of the shell's edits, with each answer of
+      `Layout::close_plan` against D780's sentences, written by neither
+      Verus role (D77), and the mutants the ledger entry "Where a closed
+      panel goes, not verified" plans. Done when both have run with each
+      survivor fixed or explained.
+
+- [ ] One layout edit for a panel that goes back to its dock
+      ([D780](docs/architecture.md#decision-records)). The shell moves
+      it with several of the layout's edits, so the undo stack gets
+      several entries for one close. No action undoes a layout edit yet.
+      Done when an action does and one undo takes such a close back.
 
 - [ ] A dock that is empty and stored as shown takes room from the right
       dock (found 2026-12-23 while D491's specification was read). LT-23
@@ -4866,6 +4894,25 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
+- [ ] Post-quantum cryptography beyond the homeserver connection
+      ([D720](docs/architecture.md#decision-records)). *Problem:*
+      connections prefer X25519MLKEM768 since 2026-12-23, and the rest
+      does not. (a) Matrix's end-to-end encryption agrees on keys with
+      X25519; the spec's survey is
+      [matrix-spec#2491](https://github.com/matrix-org/matrix-spec/issues/2491)
+      and Olm's part
+      [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
+      (both opened 2026-12-04). Kyubi follows matrix-sdk there. (b)
+      `tor/` keeps rustls 0.23.46: it prefers the hybrid already, but a
+      newer one sends a P-384 share instead of an X25519 one, which
+      changes how the helper looks to relays and to whoever watches the
+      line, so it moves with arti. (c) *Proposal:* a third value of
+      `network.key_exchange` that refuses a server without the hybrid.
+      Done when each has its decision, (a) with a matrix-sdk release
+      that has it, (b) with an arti release that takes a newer rustls,
+      and (c) only with a message that says why the server was refused:
+      today a failed handshake looks like a server out of reach.
+
 - [ ] Decide what a mention in a message to several rooms does. Q407's
       answer and [D132](docs/architecture.md#decision-records) keep
       mentions and `@room` as mentions in every room; D410, proposed
@@ -5355,65 +5402,46 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       <file>` tests pin exact `file:line:col: severity[code]: message`
       quickfix output and exit codes.
 
-- [ ] On-device data security: hardened keyrings, first-class passphrase
-      mode, optional auto-lock, memory protection, full SQLite DB
-      encryption, and encrypted opt-in logs + hardened in-memory logs
+- [ ] On-device data security, what is left
       ([plan](docs/plans/on-device-data-security.md),
-      [privacy-and-security.md](docs/privacy-and-security.md#at-rest),
-      [D14, D22, D25, D32, D35, D74](docs/architecture.md#decision-records)).
-      *Built 2026-12-23:* the encryption of the SQLite databases (D630,
-      D631, component 130). Of it, two things are left: less memory
-      while matrix-sdk compacts a large media database, which SQLite now
-      does in memory; and `on_connect` in matrix-sdk-sqlite and a
-      SQLite3MultipleCiphers feature in `libsqlite3-sys`, offered
-      upstream, which would replace the vendored crate (upstream wait
-      `sdk-sqlite-page-key`). The rest is open. *Problem:* Windows
-      Credential Manager and unsandboxed Linux Secret Service do not
-      isolate keys per app; macOS uses the legacy Login Keychain instead
-      of Data Protection Keychain; the passphrase is asked for only
-      where no keyring opens (D392, 2026-12-23), so it cannot be chosen,
-      changed or moved to or from a keyring, has no key files, no pause
-      after wrong tries and no way to start afresh once it is forgotten
-      but deleting the data by hand; there is no lock or auto-lock;
-      process dump/attach hardening (`PR_SET_DUMPABLE`, WER no-heap,
-      process DACL) and locked secret buffers are unwired;
-      `privacy.logs.to_file` is unbuilt and must write encrypted logs
-      rather than plain JSON Lines (D74), while `Redactor.key` and
-      pre-redaction scratch buffers in `crates/kyubi/src/logs.rs` are
-      not locked or zeroized; and locked `matrix-sdk-sqlite` 0.20.0
-      value-level encryption leaves plaintext millisecond event
-      timestamps (`events.timestamp`), media access times
-      (`media.last_access`), thread subscription statuses, row counts,
-      value sizes and unencrypted `set_custom_value` rows on disk
-      without `PRAGMA secure_delete = ON`. *Intended outcome:* upgrade
-      macOS signed bundles to Data Protection Keychain (`protected`),
-      move Linux to `oo7` 0.7.3 (Secret Portal isolation in
-      Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
-      first-class passphrase mode (`KYK1` `<data>/keys.enc`, RFC 9106
-      Argon2id, optional keyfiles, zero-re-encrypt rotation and
-      `keyring <-> passphrase` migration); write opt-in `<cache>/logs/`
-      as framed `KYL1` XChaCha20-Poly1305 streams keyed from `StateKey`,
-      authenticate `kyubi logs <file>` through the active key storage
-      while keeping dev-only `kyubi-ctl` unencrypted unless testing log
-      encryption, and lock/zeroize `Redactor.key`, pre-redaction scratch
-      buffers and `LogRing` (D74); add optional auto-lock proved in
-      `kyubi-core::lock` (`LK-1`..`LK-8`) with OS sleep/screen-lock
-      hooks and clean `Client::pause().await` + actor/key/`LogRing`
-      teardown; wire per-platform process hardening
-      (`kyubi-platform::harden_process`, including Windows
-      `OWNER RIGHTS` `S-1-3-4` process DACL after a UI Automation spike)
-      and `SecretBuf` (`mlock`/`VirtualLock`, `MADV_DONTDUMP`,
-      `MADV_WIPEONFORK`, opt-in `memfd_secret`); and adopt
-      SQLite3MultipleCiphers (`sqlite3mc-src`, ChaCha20-Poly1305,
-      `SQLITE_TEMP_STORE=3`, `SQLITE_DEFAULT_SECURE_DELETE=1`, zero
-      OpenSSL) via upstream `on_connect`/`bundled-sqlite3mc` or an
-      audited fail-closed `sqlite3_auto_extension` bridge. *Done when:*
-      Phase 0–4 spikes pass (Windows `S-1-3-4` DACL vs GPUI/NVDA, `oo7`
-      parity, `sqlite3mc` WAL/migration benchmark), `kyubi-core::lock`
-      and extended `kyubi-core::storage` (`ST-18`..`ST-23`) proofs pass
-      in Verus, and T1a/e2e tests verify passphrase unlock/migration,
-      encrypted `KYL1` logs + authenticated `kyubi logs`, cryptographic
-      lock teardown, and opaque SQLite files on disk.
+      [D630 to D637](docs/architecture.md#decision-records)).
+      *Built 2026-12-23:* encrypted databases, hardened processes, a
+      passphrase that can be chosen, changed and given up, the lock,
+      encrypted log files with `kyubi logs`, the check of the data
+      folders, and received media kept off the disk. Left:
+
+      - **Keyrings.** Windows Credential Manager and Secret Service
+        outside a sandbox let every program of the user read the keys;
+        macOS uses the login keychain. The plan's upgrades: the Data
+        Protection Keychain, which needs a signed and provisioned
+        `.app`; `oo7` for Flatpak and Snap, which kyubi is not packaged
+        as; on Windows a key in the TPM with a question to the user.
+      - **Keys in locked memory** (`mlock`, `VirtualLock`,
+        `MADV_DONTDUMP`), so that they are not swapped out.
+      - **A saved file under a permit** of the core (D637): given for
+        what the user chose to save, and only for bytes whose hash was
+        checked.
+      - Less memory while matrix-sdk compacts a large media database,
+        which SQLite now does in memory; and `on_connect` in
+        matrix-sdk-sqlite and a SQLite3MultipleCiphers feature in
+        `libsqlite3-sys`, offered upstream, which would replace the
+        vendored crate (upstream wait `sdk-sqlite-page-key`).
+      - The lock and sleep reports of Windows and macOS looked at on
+        such a machine; and whether a screen reader reaches a kyubi
+        whose access list keeps other programs out, on Windows.
+
+      - A button for the way back to an old key file, where the keyring
+        is gone for good; the window only says which file to rename
+        (D634).
+
+      Done when each is built or ruled out.
+
+- [ ] On macOS, quitting ends the accounts in order. *Found 2026-12-23*
+      in GPUI's source and not looked at on a Mac: its quit ends the
+      process before `run` returns, so `Manager::end` in `kyubi`'s
+      `main.rs`, which waits for writes that have begun, never runs
+      there. An on-quit hook has 200 ms. Done when the accounts end
+      there as elsewhere, seen on macOS.
 
 - [ ] Images in the timeline, at least as previews (the owner,
       2026-12-18). *Previews built 2026-12-22*
@@ -5787,6 +5815,33 @@ to a verified rule begins with the verus-specifier.
       server shows a clicked preview arriving after more than 60
       seconds.
 
+- [ ] Ideas from the research of 2026-12-22, none of them accepted
+  ([record](docs/research/2026-12-22-new-ideas.md), which has the
+  evidence and a rough size for each). *Problem:* nineteen features that
+  fit kyubi were found and not yet planned; the owner has not chosen
+  among those left. *Built since:* read-only rooms (D350), the paste
+  check between accounts (D351), timed mutes and quiet hours (D340,
+  D341) and "Did this notify?" (D342); the inbox (D430, D431) covers
+  most of the catch-up queue. *Left, in the record's order:*
+  - reminders and saved messages, sealed on this machine;
+  - a number of its own for a room, which never moves;
+  - tracking parameters stripped from links before they are sent;
+  - selecting rooms in the navigator, to mute, move or leave them at
+    once (slash commands do part of it, D461);
+  - a conversation saved to a file;
+  - an edited message's versions compared;
+  - a watch panel, one stream of several rooms;
+  - names hidden while the screen is shared;
+  - long messages folded;
+  - private names for people, and a warning at a look-alike;
+  - several actions on one key;
+  - a jump to a date;
+  - an alert at a room's next message, or when it falls silent;
+  - marks on the scroll bar.
+
+  *Done when:* each has an item of its own because the owner wants it,
+  or is noted here as turned down.
+
 ## Done
 
 - [x] Ask before one of the user's accounts reaches another (2026-12-23,
@@ -5872,6 +5927,24 @@ to a verified rule begins with the verus-specifier.
       `kyubi_core::navigator::follow_selection` and its five lemmas.
       Evidence: `kyubi-core` verifies with 0 errors; the ledger entry
       "Selection moves (after the rows change), verified".
+
+- [x] The Unix startup check of file modes. *Done 2026-12-23* by the
+      check of the data folders
+      ([D633](docs/architecture.md#decision-records), ST-23), on Unix
+      and on Windows. At a start kyubi looks at `<config>`, `<data>` and
+      `<cache>`, closes what others may reach, and refuses a folder of
+      another user ([D825](docs/architecture.md#decision-records)) or
+      one that others can still write to. The folders in them are not
+      looked at one by one, since nobody else gets through a closed one.
+      Tested: `kyubi`'s `folders` tests, on Linux and Windows.
+
+- [x] Connections prefer post-quantum key exchange (2026-12-23,
+      [D720](docs/architecture.md#decision-records)).
+      `network.key_exchange`, `post-quantum` by default or `classical`,
+      per profile and account. Evidence: `kyubi-net`'s `tls::tests`
+      (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
+      and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
+      `direct`, `proxy` and `tor-external` clients.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
@@ -6977,6 +7050,18 @@ to a verified rule begins with the verus-specifier.
       `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
+
+- [x] An invitation says what this device knows of its sender
+      ([D282](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-23: the page says whether the account has verified
+      the sender, whether the room is encrypted and which rooms and
+      spaces are shared, cuts what the sender wrote, asks no server, and
+      opens the profile on `u` or a click. The core cuts and picks (JL-8
+      to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
+      items: the independent tests of component 95, and other accounts
+      and the inbox.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

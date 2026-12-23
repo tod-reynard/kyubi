@@ -274,7 +274,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const COMPLETING: &str = "(Composer && completing) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "Timeline && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
@@ -312,6 +312,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
+        // Locking, and the passphrase that makes it possible (D636).
+        all("secondary-shift-k", actions::Lock, "Workspace"),
+        vim("space k l", actions::Lock, WS),
+        vim("space k s", crate::at_rest::actions::Set, WS),
+        vim("space k c", crate::at_rest::actions::Change, WS),
+        vim("space k r", crate::at_rest::actions::UseKeyring, WS),
         all("secondary-=", actions::ZoomIn, "Workspace"),
         all("secondary-+", actions::ZoomIn, "Workspace"),
         all("secondary--", actions::ZoomOut, "Workspace"),
@@ -675,8 +681,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
         bare("g +", accounts::ShowReactions, TL),
+        bare("g +", accounts::ShowReactions, THREAD_ROW),
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
+        bare("g e", accounts::ShowEmoji, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -693,6 +701,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("end", source::ScrollToBottom, SOURCE),
         bare("g r", accounts::SelectThreadRoot::default(), TL),
         bare("+", accounts::PickReaction, ROW),
+        bare("+", accounts::PickReaction, THREAD_ROW),
         all("enter", accounts::pooled_row::Continue, CONFIRM),
         bare("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         all("escape", accounts::pooled_row::Cancel, CONFIRM),
@@ -785,12 +794,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
-    rows.extend(
-        DIGITS
-            .into_iter()
-            .zip(1..)
-            .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, ROW)),
-    );
+    for row in [ROW, THREAD_ROW] {
+        rows.extend(
+            DIGITS
+                .into_iter()
+                .zip(1..)
+                .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, row)),
+        );
+    }
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).
     rows.push(bare(
@@ -912,11 +923,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ]);
     }
     // The person view (ui-and-keyboard.md, Person): `u` opens it from a
-    // message and from a member, wherever either is shown.
+    // message, from a member and from the sender of an invitation.
     {
         use crate::workspace::person_actions as person;
-        const FROM: &str = "(Timeline || ThreadPanel && !send_confirming || EventPanel || Members && !chat_asking) \
-             && !Input";
+        const FROM: &str = "(Timeline || Invitation || ThreadPanel && !send_confirming || EventPanel \
+             || Members && !chat_asking) && !Input";
         const PERSON: &str = "Person && !Input && !chat_asking";
         const ASKING: &str = "Person && chat_asking && !Input";
         rows.extend([
@@ -1058,7 +1069,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::unlock::actions::Submit,
                 "UnlockPassphrase > Input",
             ),
+            // A form with no field: enter presses its main button.
+            all("enter", crate::unlock::actions::Submit, "Unlock && plain"),
             all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
+            all("escape", crate::unlock::actions::Back, "Unlock"),
+            all("secondary-o", crate::unlock::actions::AddKeyFile, "Unlock"),
+            all("alt-o", crate::unlock::actions::ForgetKeyFiles, "Unlock"),
+            all(
+                "secondary-shift-o",
+                crate::unlock::actions::AddNewKeyFile,
+                "Unlock",
+            ),
+            all(
+                "alt-shift-o",
+                crate::unlock::actions::ForgetNewKeyFiles,
+                "Unlock",
+            ),
+            all("alt-l", crate::unlock::actions::StartOver, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
@@ -1134,6 +1161,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-backspace", room::DeclineInvitation, PAGE),
             bare("shift-d", room::DeclineWithReason, PAGE),
             all("secondary-shift-backspace", room::DeclineWithReason, PAGE),
+            bare("j", source::ScrollDown, PAGE),
+            all("down", source::ScrollDown, PAGE),
+            bare("k", source::ScrollUp, PAGE),
+            all("up", source::ScrollUp, PAGE),
+            bare("g g", source::ScrollToTop, PAGE),
+            all("home", source::ScrollToTop, PAGE),
+            bare("shift-g", source::ScrollToBottom, PAGE),
+            all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
             vim("space i s", room::LeaveSpace, NAV),
@@ -1746,7 +1781,7 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
         kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for row in [ROW, VIEWER] {
+    for row in [ROW, THREAD_ROW, VIEWER] {
         rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
             let action = accounts::React {
                 key: quick.reaction.to_owned(),

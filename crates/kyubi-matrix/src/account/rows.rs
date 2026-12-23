@@ -19,9 +19,11 @@
 //! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 //! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use eyeball_im::VectorDiff;
+use futures_util::{StreamExt as _, stream};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
@@ -818,6 +820,11 @@ impl Person {
         }
     }
 
+    /// Their user ID: text to draw only (D92).
+    pub fn user_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.name)
+    }
+
     /// Their display name, for a label: `None` where `name` is their user
     /// ID, which no label carries (D92, D25).
     pub fn display_name(&self) -> Option<&str> {
@@ -1053,6 +1060,9 @@ struct KeysInner {
     /// Per room: the key of the row that last stood for an event in the
     /// room's live timeline ([`Keys::carry`]).
     live: HashMap<(RoomKey, OwnedEventId), RowKey>,
+    /// Per room: the key of the row that stands for an event in its thread's
+    /// timeline, however often that is built ([`Keys::row`]).
+    threaded: HashMap<(RoomKey, OwnedEventId), RowKey>,
     next: u64,
 }
 
@@ -1242,18 +1252,43 @@ impl Keys {
         }
     }
 
-    /// The key of a timeline item's unique ID in `room`'s timeline, made on
-    /// first sight. `generation` counts the times the room's timeline was
-    /// built: a rebuilt timeline numbers its items from 0 again, so its
-    /// rows get keys of their own rather than the keys of other events.
-    pub(crate) fn row(&self, room: RoomKey, generation: u64, unique: &str) -> RowKey {
+    /// The key of `item` in the timeline of `room` that `generation` names,
+    /// made on first sight. A timeline that is built again has another
+    /// generation, since it numbers its items from 0 again: a key of the
+    /// one before never names another event.
+    ///
+    /// In a thread's timeline an event keeps its key when the timeline is
+    /// built again, so that a row the UI holds is still the same message.
+    pub(crate) fn row(&self, room: RoomKey, generation: u64, item: &TimelineItem) -> RowKey {
+        let event = item.as_event().and_then(EventTimelineItem::event_id);
+        self.row_named(room, generation, &item.unique_id().0, event)
+    }
+
+    /// [`Self::row`] of the item with the unique ID `unique`, which shows
+    /// `event`, if the server knows it already.
+    fn row_named(
+        &self,
+        room: RoomKey,
+        generation: u64,
+        unique: &str,
+        event: Option<&EventId>,
+    ) -> RowKey {
         let mut inner = self.inner.lock().unwrap();
         let id = (room, generation, unique.to_owned());
-        if let Some(key) = inner.rows.get(&id) {
-            return *key;
+        let event = event
+            .filter(|_| super::threads::is_thread(generation))
+            .map(|event| (room, event.to_owned()));
+        let known = inner.rows.get(&id).copied();
+        let before = event.as_ref().and_then(|e| inner.threaded.get(e).copied());
+        let key = known.or(before).unwrap_or_else(|| RowKey(inner.fresh()));
+        if known.is_none() {
+            inner.rows.insert(id, key);
         }
-        let key = RowKey(inner.fresh());
-        inner.rows.insert(id, key);
+        // An event that was on its way when its row was first seen has a
+        // name only now.
+        if let Some(event) = event.filter(|_| before != Some(key)) {
+            inner.threaded.insert(event, key);
+        }
         key
     }
 
@@ -1293,9 +1328,40 @@ pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Optio
     }
 }
 
-/// Converts a room-list item. A direct room with one other person and no
-/// avatar of its own has theirs, as its name is theirs.
-pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
+/// How many rooms' latest messages are named at once: each reads the store
+/// a few times.
+const NAMED_AT_ONCE: usize = 16;
+
+/// Converts changes of a room list, in order. The names of those who sent
+/// the rooms' latest messages are read from the account's store first
+/// (D452), and nothing is asked of the homeserver.
+pub(super) async fn entries(
+    keys: &Keys,
+    diffs: Vec<VectorDiff<RoomListItem>>,
+) -> Vec<VectorDiff<RoomEntry>> {
+    let mut items = Vec::new();
+    for diff in &diffs {
+        diff.clone().map(|item| items.push(item));
+    }
+    let mut named: VecDeque<Option<Latest>> = stream::iter(items)
+        .map(|item| {
+            let keys = keys.clone();
+            async move { latest(&keys, &item).await }
+        })
+        .buffered(NAMED_AT_ONCE)
+        .collect()
+        .await;
+    // The same changes are gone through in the same order as above.
+    diffs
+        .into_iter()
+        .map(|diff| diff.map(|item| entry(keys, &item, named.pop_front().flatten())))
+        .collect()
+}
+
+/// Converts a room-list item, with its `latest` message. A direct room with
+/// one other person and no avatar of its own has theirs, as its name is
+/// theirs.
+fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
@@ -1321,7 +1387,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
         direct_with: direct_with(item),
-        latest: latest(item),
+        latest,
     }
 }
 
@@ -1726,7 +1792,7 @@ pub fn row(
     item: &Arc<TimelineItem>,
     pool: Option<PoolEntry>,
 ) -> TimelineRow {
-    let key = keys.row(room, generation, &item.unique_id().0);
+    let key = keys.row(room, generation, item);
     let Some(event) = item.as_event() else {
         return TimelineRow {
             key,
@@ -1976,8 +2042,8 @@ mod tests {
         let event = owned_event_id!("$one:example.org");
         let other = owned_event_id!("$two:example.org");
         let (room, elsewhere) = (RoomKey(1), RoomKey(2));
-        let first = keys.row(room, 0, "item-0");
-        let rebuilt = keys.row(room, 1, "item-0");
+        let first = keys.row_named(room, 0, "item-0", Some(&event));
+        let rebuilt = keys.row_named(room, 1, "item-0", Some(&event));
         assert_ne!(
             first, rebuilt,
             "a new generation's item has a key of its own"
@@ -1988,5 +2054,34 @@ mod tests {
         assert_eq!(keys.carry(room, &event, rebuilt), None, "once");
         assert_eq!(keys.carry(elsewhere, &event, first), None, "another room");
         assert_eq!(keys.carry(room, &other, first), None, "another event");
+    }
+
+    /// B614: an event of a thread keeps its row's key when the thread's
+    /// timeline is built again and numbers its items anew, also one that was
+    /// on its way when its row was first seen. No other row has that key.
+    #[test]
+    fn a_thread_s_event_keeps_its_key() {
+        let keys = Keys::default();
+        let room = RoomKey(1);
+        let root = owned_event_id!("$root:example.org");
+        let one = owned_event_id!("$one:example.org");
+        let two = owned_event_id!("$two:example.org");
+        let build = |n| super::super::threads::generation(n);
+        let row = |n, unique, event: Option<&super::EventId>| {
+            keys.row_named(room, build(n), unique, event)
+        };
+        let first = row(1, "0", Some(&root));
+        let day = row(1, "1", None);
+        let earlier = row(1, "2", Some(&one));
+        let sending = row(1, "3", None);
+        assert_eq!(row(1, "3", Some(&two)), sending, "it has arrived");
+
+        assert_eq!(row(2, "0", Some(&root)), first);
+        assert_eq!(row(2, "1", Some(&one)), earlier);
+        assert_eq!(row(2, "2", Some(&two)), sending);
+        assert_eq!(row(2, "2", Some(&two)), sending, "asked again");
+        assert_ne!(row(2, "3", None), day);
+        let live = keys.row_named(room, 0, "0", Some(&root));
+        assert_ne!(live, first, "the room's own row is another");
     }
 }

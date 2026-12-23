@@ -130,8 +130,7 @@ use super::spaces::{
 };
 use super::threads::ThreadKeys;
 use super::threads::{
-    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads,
-    next_generic,
+    Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
 use super::tor_service::AccountTor;
 use super::typing::Typists;
@@ -507,8 +506,10 @@ pub enum Command {
     React {
         /// The panel's account, and the user's confirmation.
         send_as: SendAs,
-        /// The room; its timeline must be open.
+        /// The room; its timeline must be open, or the thread's.
         room: RoomKey,
+        /// The thread, for a row of a thread's timeline (D614).
+        thread: Option<ThreadKey>,
         /// The row reacted to.
         row: RowKey,
         /// The context of the panel the row was selected in.
@@ -1085,6 +1086,9 @@ pub enum AccountEvent {
     Backup(BackupStatus),
     /// Whether this device is verified by the account's identity changed.
     Device(DeviceStatus),
+    /// Somebody's identity, or whether the account has verified them, changed:
+    /// what a window says of it is read again.
+    Identities,
     /// An invite failed and was not sent: the history share or the invite
     /// request failed (matrix-sdk 0.20 reports both as one error). It waits
     /// for [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`];
@@ -1875,15 +1879,11 @@ pub async fn start_prepared(
             let mut stream = std::pin::pin!(stream);
             while let Some(diffs) = stream.next().await {
                 let mut activity = Vec::new();
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| {
-                        diff.map(|item| {
-                            activity.push(rows::activity(&list_keys, &item));
-                            rows::entry(&list_keys, &item)
-                        })
-                    })
-                    .collect();
+                for diff in &diffs {
+                    diff.clone()
+                        .map(|item| activity.push(rows::activity(&list_keys, &item)));
+                }
+                let diffs = rows::entries(&list_keys, diffs).await;
                 let _sent = list_events.send(AccountEvent::Activity(activity));
                 if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
                     break;
@@ -1985,6 +1985,9 @@ pub async fn start_prepared(
     // requests between devices, and in-room requests from other users.
     tasks.push(tokio::spawn(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
+    ));
+    tasks.push(tokio::spawn(
+        crypto::watch_identities(client.clone(), events.clone()).instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
@@ -2500,10 +2503,7 @@ async fn browse_tabs(
         tokio::select! {
             diffs = stream.next() => {
                 let Some(diffs) = diffs else { break };
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| diff.map(|item| rows::entry(&keys, &item)))
-                    .collect();
+                let diffs = rows::entries(&keys, diffs).await;
                 if events.send(AccountEvent::TabRooms { tab, diffs }).is_err() {
                     break;
                 }
@@ -2770,7 +2770,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     (None, Some(row)) => {
                         let action = RowAction::Sticker(sticker);
                         actor
-                            .check_and_act(send_as, room, row, target, action, confirmed)
+                            .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
                     }
                     (None, None) => actor.sticker(send_as, room, target, sticker).await,
@@ -2945,13 +2945,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 let action = RowAction::Reply(body);
                 let result = actor
-                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
                 send_as,
                 room,
+                thread,
                 row,
                 target,
                 key,
@@ -2960,8 +2961,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => {
                 let _busy = actor.busy.raise();
                 let action = RowAction::React(key);
+                let place = edits::Place { room, thread, row };
                 let result = actor
-                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .check_and_act(send_as, place, target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
@@ -3174,10 +3176,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                         // thread's open timeline, in its own key space.
                         let room = command.room();
                         let timeline = match command.thread() {
-                            Some(thread) => actor
-                                .threads
-                                .open_timeline(room, thread)
-                                .map(|open| (open, threads::row_generation(thread))),
+                            Some(thread) => actor.threads.open_timeline(room, thread),
                             None => actor
                                 .timelines
                                 .get(&room)
@@ -3368,7 +3367,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .command(
                         command,
                         |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline)),
-                        |room, thread| threads.open_timeline(room, thread),
+                        |room, thread| threads.open_timeline(room, thread).map(|(open, _)| open),
                     )
                     .await;
             }
@@ -3411,11 +3410,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::MarkRead(command) => actor.mark_read(command),
-            Command::ReadInvitation { room, done } => {
-                let _busy = actor.busy.raise();
-                let read = room_membership::invitation(&actor.client, &actor.keys, room).await;
-                let _answered = done.send(read);
-            }
+            Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(actor.read_key_loss().await);
@@ -3437,6 +3432,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
 
 /// How long a stopping actor lets the waits of broadcasts finish.
 const STOP_WAITS: Duration = Duration::from_millis(250);
+
+/// How long a stopping actor waits for its databases to close.
+const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
@@ -3515,11 +3513,16 @@ async fn serve(mut actor: Actor) {
     // What a stopped actor's state is called is the core's (AS-6): a
     // signed-out account stays signed out.
     let _stepped = actor.state.stopped();
+    // Every connection of the databases closes here, in order, so that
+    // SQLite writes its log back and removes it, and the keys and pages it
+    // held go with them. One that does not close in time closes with the
+    // runtime.
+    let _closed = tokio::time::timeout(STOP_STORES, actor.client.pause()).await;
     // The client and everything else the actor holds go before a `Stop`
-    // is answered, so a removal's deletions come after them. The SQLite
-    // connections themselves close on a background thread
-    // (deadpool-sync 0.2.0's `SyncWrapper::drop`), which the deletions
-    // wait out (`super::removal`).
+    // is answered, so a removal's deletions come after them. A connection
+    // still open closes on a background thread (deadpool-sync 0.2.0's
+    // `SyncWrapper::drop`), which the deletions wait out
+    // (`super::removal`).
     let commands = std::mem::replace(&mut actor.commands, Commands::none());
     drop(actor);
     // Answers them, those that came while the actor was ending too, or
@@ -3628,6 +3631,15 @@ pub fn prepare_reply() -> (
     oneshot::Receiver<PrepareOutcome>,
 ) {
     oneshot::channel()
+}
+
+/// Row `row` of the room's own timeline.
+const fn in_room(room: RoomKey, row: RowKey) -> edits::Place {
+    edits::Place {
+        room,
+        thread: None,
+        row,
+    }
 }
 
 /// What the user does with a row, as the actor carries it out.
@@ -3909,6 +3921,22 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::ReadInvitation`], on a task of its own: it asks the store
+    /// for the sender's membership of every joined room.
+    fn read_invitation(&mut self, room: RoomKey, done: oneshot::Sender<Option<Invitation>>) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let _answered = done.send(room_membership::invitation(&client, &keys, room).await);
                 drop(busy);
             }
             .in_current_span(),
@@ -4394,8 +4422,7 @@ impl Actor {
         // An invitation has no timeline to open (D280). A window whose list
         // is not here yet may ask for one, and asks again once the account
         // has joined.
-        let offered = kyubi_core::membership::offers(Some(membership(sdk_room.state())));
-        if offered.accept || offered.withdraw {
+        if room_membership::yet_to_join(&sdk_room) {
             return;
         }
         // Every option explicit (skill gotcha 10): live focus, hiding thread
@@ -4546,7 +4573,7 @@ impl Actor {
                     .items()
                     .await
                     .iter()
-                    .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+                    .find(|i| keys.row(room, generation, i) == row)
                     .and_then(|i| {
                         i.as_event()
                             .and_then(|e| e.event_id().map(ToOwned::to_owned))
@@ -4601,10 +4628,7 @@ impl Actor {
                         .timelines
                         .get(&room)
                         .map(|open| (Arc::clone(&open.timeline), open.generation)),
-                    Shown::Thread(thread) => self
-                        .threads
-                        .open_timeline(room, thread)
-                        .map(|timeline| (timeline, threads::row_generation(thread))),
+                    Shown::Thread(thread) => self.threads.open_timeline(room, thread),
                     Shown::Event(focus) => self.focused.open_timeline(focus),
                 };
                 let Some((timeline, generation)) = open else {
@@ -4951,20 +4975,6 @@ impl Actor {
         kyubi_core::key_pool::needs_confirmation(action, provenance)
     }
 
-    /// The event `row` of the room's open timeline shows.
-    async fn event_of_row(
-        &self,
-        open: &OpenTimeline,
-        room: RoomKey,
-        row: RowKey,
-    ) -> Option<EventTimelineItem> {
-        let items = open.timeline.items().await;
-        items
-            .iter()
-            .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
-            .and_then(|i| i.as_event().cloned())
-    }
-
     /// Checks and carries out an action on a row. The key pool's question
     /// comes before the send-as check, so that nobody is asked to confirm
     /// the account of a send that is then refused, and no session counts
@@ -4975,15 +4985,13 @@ impl Actor {
     async fn check_and_act(
         &mut self,
         send_as: SendAs,
-        room: RoomKey,
-        row: RowKey,
+        place: edits::Place,
         relation: Target,
         action: RowAction,
         confirmed: bool,
     ) -> Result<(), SendError> {
         if !confirmed
-            && let Some(open) = self.timelines.get(&room)
-            && let Some(item) = self.event_of_row(open, room, row).await
+            && let Ok((_, item)) = self.message_at(place.room, place).await
             && self.pool_asks(&item, &action)
         {
             return Err(SendError::NeedsConfirmation);
@@ -4994,32 +5002,29 @@ impl Actor {
                 &self.client,
                 &self.keys,
                 send_as,
-                room,
-                LookupFor::Room,
+                place.room,
+                LookupFor::of(place.thread.as_ref()),
                 Some(relation),
             )
             .await?;
-        self.act_on_row(permit, row, action, confirmed).await
+        self.act_on_row(permit, place, action, confirmed).await
     }
 
-    /// Replies to or reacts to a row of the room `permit` names, under the
-    /// send-as check's permit, taken by value (SA-7). Whether that needs
+    /// Replies to or reacts to the row at `place`, in the room `permit`
+    /// names, under the send-as check's permit, taken by value (SA-7).
+    /// Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
     /// with the row's provenance from the core's `row_provenance` (KS-33);
     /// an unconfirmed action that needs it is refused.
     async fn act_on_row(
         &self,
         permit: SendPermit,
-        row: RowKey,
+        place: edits::Place,
         action: RowAction,
         confirmed: bool,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let item = self
-            .event_of_row(open, room, row)
-            .await
-            .ok_or(SendError::NoSuchRow)?;
+        let (timeline, item) = self.message_at(room, place).await?;
         if self.pool_asks(&item, &action) && !confirmed {
             return Err(SendError::NeedsConfirmation);
         }
@@ -5027,7 +5032,7 @@ impl Actor {
             RowAction::Reply(body) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
                 let message = self.outgoing(room, LookupFor::Room, &body).await?;
-                open.timeline
+                timeline
                     .send_reply(message, event)
                     .await
                     .map(|_handle| ())
@@ -5035,38 +5040,36 @@ impl Actor {
             }
             RowAction::Sticker(mut sticker) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let relation = answering(open.timeline.room(), event).await;
+                let relation = answering(timeline.room(), event).await;
                 sticker.relates_to = relation.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                open.timeline
+                timeline
                     .send((*sticker).into())
                     .await
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
-            RowAction::React(key) => self.press_reaction(open, (room, row), &key).await,
+            RowAction::React(key) => self.press_reaction(&timeline, &item, &key).await,
         }
     }
 
-    /// Carries out a press on the reaction `key` to `row` of `open`: sends
-    /// the plain key, or takes back each of the account's reactions that mean
+    /// Carries out a press on the reaction `key` to `item`, a message of
+    /// `timeline`: sends the plain key, or takes back each of the account's reactions that mean
     /// the same (D513).
     async fn press_reaction(
         &self,
-        open: &OpenTimeline,
-        (room, row): (RoomKey, RowKey),
+        timeline: &Timeline,
+        item: &EventTimelineItem,
         key: &str,
     ) -> Result<(), SendError> {
         // The SDK can only toggle a reaction, and would send one that is gone,
         // so what the account sent is read with nothing awaited but the
         // timeline until each toggle has looked too.
-        let item = self.event_of_row(open, room, row).await;
-        let item = item.ok_or(SendError::NoSuchRow)?;
         let target = item.identifier();
         let toggle = async |key: &str| {
-            let toggled = open.timeline.toggle_reaction(&target, key).await;
+            let toggled = timeline.toggle_reaction(&target, key).await;
             toggled.map_err(|e| SendError::Queue(Box::new(e)))
         };
-        let taken = Reacted::to(&item, self.client.user_id()).taken_back(key);
+        let taken = Reacted::to(item, self.client.user_id()).taken_back(key);
         if taken.is_empty() {
             return toggle(reactions::plain(key)).await.map(|_added| ());
         }
@@ -5217,7 +5220,7 @@ impl Actor {
                         .find(|item| {
                             item.as_event().and_then(|e| e.event_id()) == Some(reply.event())
                         })
-                        .map(|item| self.keys.row(room, open.generation, &item.unique_id().0)),
+                        .map(|item| self.keys.row(room, open.generation, item)),
                     None => None,
                 };
                 let _gone = done.send(row);
@@ -5287,18 +5290,16 @@ impl Actor {
                 let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
                 (Arc::clone(&open.timeline), open.generation)
             }
-            Some(thread) => (
-                self.threads
-                    .open_timeline(room, thread)
-                    .ok_or(SendError::NotOpen)?,
-                threads::row_generation(thread),
-            ),
+            Some(thread) => self
+                .threads
+                .open_timeline(room, thread)
+                .ok_or(SendError::NotOpen)?,
         };
         let item = timeline
             .items()
             .await
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == place.row)
+            .find(|i| self.keys.row(room, generation, i) == place.row)
             .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
         Ok((timeline, item))

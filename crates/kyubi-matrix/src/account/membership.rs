@@ -3,13 +3,16 @@
 
 //! Accepting and declining an invitation, leaving a room and withdrawing a
 //! request to join, through one account
-//! ([D280, D281](../../../../docs/architecture.md#decision-records);
+//! ([D280 to D282](../../../../docs/architecture.md#decision-records);
 //! inventory rows 50 and 51).
 //!
 //! Every ask goes through the core's `kyubi_core::membership::step` with
 //! the membership the client holds at that moment, so an ask from a button
 //! drawn before a sync came in is refused (JL-1 to JL-6). What the leave
 //! question warns of is the core's too (JL-7).
+//!
+//! [`invitation`] reads what this device knows of an invitation and its
+//! sender, and asks no server for any of it (D282).
 //!
 //! A room is left with `leave` alone, which takes the core's permit. The
 //! SDK's `Room::leave` also leaves every earlier version of the room the
@@ -22,21 +25,23 @@
 use std::time::Duration;
 
 use kyubi_core::membership::{
-    Ask, JoinRule as Rule, LeaveNotice, LeavePermit, LeaveWay, Others, Refusal, Step, leave_notice,
-    step,
+    self as core, Ask, JoinRule as Rule, LeaveNotice, LeavePermit, LeaveWay, Met, Others, Refusal,
+    Step, Words, leave_notice, step,
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
-use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::api::client::membership::leave_room;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::room::JoinRule;
+use matrix_sdk::ruma::{RoomId, UserId};
 use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
 use tokio::sync::oneshot;
 
-use super::rows::{Keys, Person, RoomKey};
+use super::avatars::Face;
+use super::person::{self, CutText, Verified};
+use super::rows::{self, Keys, Person, RoomKey};
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -219,21 +224,57 @@ pub fn membership_reply() -> (
     oneshot::channel()
 }
 
-/// An invitation as the account's store holds it.
+/// A room or a space the account shares with the sender of an invitation.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommonRoom {
+    /// The room.
+    pub room: RoomKey,
+    /// Its display name as the SDK computed it.
+    pub name: String,
+    /// Its avatar and colour seed.
+    pub face: Face,
+    /// Whether anybody can join it, so that being in it says little.
+    pub public: bool,
+}
+
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as this device knows.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct InCommon {
+    /// Those an invitation lists, in the core's order (JL-9).
+    pub listed: Vec<CommonRoom>,
+    /// How many there are, listed or not (JL-10).
+    pub all: usize,
+}
+
+/// An invitation as the account's store holds it, with what the store knows
+/// of its sender.
 /// Text another person wrote: it is in no log, and a snapshot redacts it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Invitation {
-    /// Who sent it.
+    /// Who sent it. Their name is cut (JL-8), their user ID is not.
     pub inviter: Person,
+    /// Whether the account has verified them.
+    pub verified: Verified,
     /// The reason they gave, if they gave one.
-    pub reason: Option<String>,
+    pub reason: Option<CutText>,
+    /// The start of the reason, on one line, for a list of invitations.
+    pub listed_reason: Option<CutText>,
     /// Whether the room is a space.
     pub space: bool,
     /// Whether the inviter marked the room as a direct chat.
     pub direct: bool,
+    /// Whether the invitation says that the room is encrypted. One that does
+    /// not say so may still be to an encrypted room: a server should send
+    /// that event along with an invitation, and need not.
+    pub encrypted: bool,
     /// How many members the homeserver says have joined; `None` where it
     /// said none.
     pub members: Option<u64>,
+    /// The rooms the account shares with the sender.
+    pub rooms: InCommon,
+    /// The spaces the account shares with the sender.
+    pub spaces: InCommon,
 }
 
 impl std::fmt::Debug for Invitation {
@@ -249,32 +290,136 @@ fn room_of(client: &Client, keys: &Keys, key: RoomKey) -> Option<Room> {
     keys.room_id(key).and_then(|id| client.get_room(&id))
 }
 
+/// Whether the account is invited to `room` or asked to join it. Nothing of
+/// such a room is asked of a server but on the user's own press (D282). The
+/// SDK's `Room::members` would ask for the members of one whose invitation
+/// says that its history can be read.
+pub(super) fn yet_to_join(room: &Room) -> bool {
+    let offered = core::offers(Some(super::actor::membership(room.state())));
+    offered.accept || offered.withdraw
+}
+
+/// `text`, which somebody else wrote, as an invitation shows it: cut where
+/// the core cuts it (JL-8).
+#[must_use]
+pub fn shown(text: &str, words: Words) -> CutText {
+    let one_line = match words {
+        Words::Name | Words::ListedReason => ' ',
+        Words::Topic | Words::Reason => '\n',
+    };
+    let text = person::breaks(text, one_line);
+    let chars: Vec<char> = text.trim().chars().collect();
+    let shown = core::words_cut(&chars, words);
+    CutText {
+        text: chars.iter().take(shown).collect(),
+        cut: shown < chars.len(),
+    }
+}
+
+/// A name as [`shown`], with a mark where it was cut; `None` for one that is
+/// blank.
+#[must_use]
+pub fn shown_name(name: &str) -> Option<String> {
+    let CutText { mut text, cut } = shown(name, Words::Name);
+    if cut {
+        text.push('…');
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 /// Reads the invitation to `room`, from the store alone. `None` where the
 /// account is not invited to the room, or its invitation cannot be read.
 pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<Invitation> {
     let sdk_room = room_of(client, keys, room)?;
     let details = sdk_room.invite_details().await.ok()?;
     let inviter = details.inviter.as_ref();
+    let reason = details
+        .invitee
+        .event()
+        .reason()
+        .filter(|reason| !reason.trim().is_empty());
+    let (rooms, spaces) = in_common(client, keys, &details.inviter_id).await;
+    let identity = client
+        .encryption()
+        .get_user_identity(&details.inviter_id)
+        .await
+        .ok()
+        .flatten();
     Some(Invitation {
         inviter: Person::new(
             keys,
             &details.inviter_id,
             inviter
                 .and_then(|member| member.display_name())
-                .map(ToOwned::to_owned),
+                .and_then(shown_name),
             inviter.and_then(|member| member.avatar_url()),
         ),
-        reason: details
-            .invitee
-            .event()
-            .reason()
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty())
-            .map(ToOwned::to_owned),
+        verified: person::verified(identity.as_ref()),
+        reason: reason.map(|reason| shown(reason, Words::Reason)),
+        listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),
         direct: sdk_room.is_direct().await.unwrap_or(false),
+        // Not `encryption_state`: for an invitation that is unknown even
+        // where its stripped state has the event (matrix-sdk-base 0.20.1,
+        // `RoomInfo::handle_stripped_state_event`).
+        encrypted: sdk_room.encryption_settings().is_some(),
         members: Some(sdk_room.joined_members_count()).filter(|count| *count != 0),
+        rooms,
+        spaces,
     })
+}
+
+/// The rooms and the spaces the account has joined and that its store has
+/// `user` in: the member events it has met, which are not all there are.
+async fn in_common(client: &Client, keys: &Keys, user: &UserId) -> (InCommon, InCommon) {
+    let mut joined: Vec<(String, Room)> = client
+        .joined_rooms()
+        .into_iter()
+        .map(|room| {
+            let name = room
+                .cached_display_name()
+                .map_or_else(String::new, |name| name.to_string());
+            (name, room)
+        })
+        .collect();
+    joined.sort_by_cached_key(|(name, room)| (name.to_lowercase(), room.room_id().to_owned()));
+    let (spaces, rooms): (Vec<_>, Vec<_>) =
+        joined.into_iter().partition(|(_, room)| room.is_space());
+    (
+        common_of(keys, user, &rooms).await,
+        common_of(keys, user, &spaces).await,
+    )
+}
+
+/// Those of `rooms` that `user` is in too, as an invitation lists them.
+async fn common_of(keys: &Keys, user: &UserId, rooms: &[(String, Room)]) -> InCommon {
+    let mut met = Vec::with_capacity(rooms.len());
+    for (_, room) in rooms {
+        met.push(Met {
+            here: person::joined(room, user).await,
+            rule: rule(room.join_rule().as_ref()),
+        });
+    }
+    let common = core::common(&met);
+    InCommon {
+        listed: common
+            .shown
+            .into_iter()
+            .filter_map(|at| rooms.get(at))
+            .map(|(name, room)| {
+                let avatar = room.avatar_url().or_else(|| {
+                    rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
+                });
+                CommonRoom {
+                    room: keys.room(room.room_id()),
+                    name: shown_name(name).unwrap_or_default(),
+                    face: keys.room_face(room.room_id(), avatar.as_deref()),
+                    public: matches!(room.join_rule(), Some(JoinRule::Public)),
+                }
+            })
+            .collect(),
+        all: common.all,
+    }
 }
 
 /// Joins `room`, by its ID, which is how an invitation is accepted: the SDK

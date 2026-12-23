@@ -21,16 +21,20 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+mod harden;
 mod instance;
 mod received;
+mod session;
 #[cfg(unix)]
 mod unix;
 mod wake;
 #[cfg(windows)]
 mod windows;
 
+pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
 pub use received::{InternetMark, Writes, write_received};
+pub use session::{SessionEvent, SessionSink, SessionWatch, SleepHold, watch_session};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 
 /// Restricts `dir` to its owner, so that nothing created inside it is
@@ -76,6 +80,22 @@ pub fn flush_names(dir: &Path) -> io::Result<bool> {
         File::open(dir)?.sync_all()?;
         Ok(true)
     }
+}
+
+/// Makes `dir` with everything above it, unless it is there, and closes it to
+/// other users from the start ([`set_owner_only`]). A drive that keeps no
+/// rights may refuse that; the folder is there all the same, and the check of
+/// kyubi's folders at the next start says what it found (D633).
+///
+/// # Errors
+///
+/// When it cannot be looked for or made.
+pub fn make_private_dir(dir: &Path) -> io::Result<()> {
+    if !dir.try_exists()? {
+        std::fs::create_dir_all(dir)?;
+        let _tried = set_owner_only(dir);
+    }
+    Ok(())
 }
 
 /// Who an access-control entry names.
@@ -130,6 +150,55 @@ pub struct AclFacts {
     pub aces: Vec<AceFact>,
 }
 
+/// Whose a folder is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// The user this process runs as.
+    CurrentUser,
+    /// Root, or `NT AUTHORITY\SYSTEM` or `BUILTIN\Administrators`.
+    System,
+    /// Anyone else.
+    Other,
+}
+
+/// Who may use a folder, as the system keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rights {
+    /// Unix mode bits.
+    Mode(u32),
+    /// A Windows access list.
+    Acl(AclFacts),
+}
+
+/// A folder's owner and rights, as plain data for the core's check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderFacts {
+    /// Whose it is.
+    pub owner: Owner,
+    /// Who may use it.
+    pub rights: Rights,
+    /// Whether its volume says that it keeps access rights at all; FAT does
+    /// not. Always so on Unix, where nothing says it. So too where the
+    /// question fails.
+    pub volume_keeps_rights: bool,
+}
+
+/// Reads whose `dir` is and who may use it.
+///
+/// # Errors
+///
+/// When the folder is not there or its security cannot be read.
+pub fn folder_facts(dir: &Path) -> io::Result<FolderFacts> {
+    #[cfg(windows)]
+    {
+        windows::folder_facts(dir)
+    }
+    #[cfg(unix)]
+    {
+        unix::folder_facts(dir)
+    }
+}
+
 /// Reads the discretionary ACL of `path` (Windows only).
 ///
 /// # Errors
@@ -138,6 +207,17 @@ pub struct AclFacts {
 #[cfg(windows)]
 pub fn read_acl(path: &Path) -> io::Result<AclFacts> {
     windows::read_acl(path)
+}
+
+/// Reads the discretionary ACL of this process (Windows only), as
+/// [`harden_process`] leaves it.
+///
+/// # Errors
+///
+/// When the security information cannot be read.
+#[cfg(windows)]
+pub fn read_process_acl() -> io::Result<AclFacts> {
+    windows::read_process_acl()
 }
 
 /// The machine's host name, as the operating system reports it: on

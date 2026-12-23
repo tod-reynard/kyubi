@@ -164,7 +164,7 @@ Versions as read on 2026-11-28 for
 | Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio`, and one for each running account | the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)), a runtime for each account proposed ([D233](../architecture.md#decision-records)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
 | Matrix | matrix-sdk and matrix-sdk-ui 0.20.1 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
 | HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
-| TLS | rustls with aws-lc-rs, exactly as matrix-sdk's defaults leave it | decided for the root workspace by [D23](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
+| TLS | rustls with aws-lc-rs, as matrix-sdk's defaults leave it but for the key exchange (`network.key_exchange`, in `kyubi-net`'s `tls.rs`) | decided for the root workspace by [D23](../architecture.md#decision-records) and [D720](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
 | Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
 | Logging | tracing 0.1.44; kyubi's own JSON Lines layer that redacts through `kyubi-core` before serializing; never tracing-subscriber's `json` feature | proposed, [D22](../architecture.md#decision-records) |
 | Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; `FakeAccount` behind `AccountHandle`; matrix-sdk's `MatrixMockServer` | the `AccountHandle` boundary is decided; the rest proposed ([Testing](#testing)) |
@@ -717,10 +717,11 @@ Each sanctioned function carries
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close, and
+  the runtime while the stopped account's SQLite connections close;
   (2026-12-23) between two tries of the lock of sealed settings in
-  `kyubi_matrix::storage::account_settings`, for two seconds at most.
-  Not network sites.
+  `kyubi_matrix::storage::account_settings`, for two seconds at most;
+  and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
+  system waiting for a program before it sleeps. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -739,6 +740,18 @@ on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or
 outgoing socket in any other file, and on an egress inventory row whose
 code path does not exist
 ([privacy-and-security.md](../privacy-and-security.md#rows-with-a-code-path)).
+
+### Files kyubi writes
+
+Nothing of received media is on disk in the clear but what the user
+saves ([D637](../architecture.md#decision-records)). So the same test
+lists every source file outside the tests that makes or writes a file
+(`WRITERS`), with what it writes, and fails on one that is not listed. A
+new writer goes there in the same change, and a reviewer reads its
+reason. Not listed but refused by `clippy.toml`: matrix-sdk's
+`Media::get_media_file`, which writes the decrypted file to a temporary
+directory. What a dependency writes by itself no list shows; the test
+`media_on_disk` of `kyubi-matrix` looks for that on the disk.
 
 A canary outside `kyubi-net` calls `reqwest::Client::new()` and CI
 asserts clippy rejects it

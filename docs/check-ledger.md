@@ -6011,19 +6011,153 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, `no_question_goes_to_another_panel` hears of no other layout, slip
+### 2026-12-23, the lock's chord takes a character of some keyboards, slip
 
-- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
-- **Change under test**: late answers open nothing where the user has
-  gone elsewhere (B801).
-- **What failed**: the status line said nothing of the layout that was
-  opened while a link was asked about.
-- **Cause**: the new rule for what opens a room was also put before the
-  questions a link leads to, which wait in their panel and move no
-  focus.
-- **Bug**: never landed, so it has no number.
-- **Follow-up**: questions go by the rule they had, in this entry's
-  commit.
+- **Check**:
+  `keymap::tests::no_kyubi_chord_needs_altgr_or_takes_its_characters`,
+  in a cloud container.
+- **Change under test**: the lock (D636), first on `secondary-alt-l`.
+- **What failed**: Windows sends AltGr as ctrl and alt, so the chord
+  takes a character of a Polish keyboard.
+- **Cause**: as said; the chord was chosen without a look at the rule.
+- **Bug**: none.
+- **Follow-up**: the lock is `secondary-shift-k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_refused_start_leaves_the_root_as_it_was`, bug
+
+- **Check**: `kyubi`'s `start_rules_tests`, in a cloud container.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a start that the harness gate refuses had made the
+  folders already.
+- **Cause**: the folders were made before the gate was asked.
+- **Bug**: B636.
+- **Follow-up**: they are made after it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the list of log events and two snapshots, slip
+
+- **Check**: `log_events::declared_events_match_the_pinned_list`,
+  `every_event_call_site_is_as_declared` and `kyubi-settings`' schema
+  snapshots, in a cloud container.
+- **Change under test**: the events and settings of D632 to D636.
+- **What failed**: the new events and settings were not on the lists,
+  and one event was written with another field name than declared.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the lists were updated and the field was renamed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, four booleans in one function, wrong check
+
+- **Check**: clippy's `fn_params_excessive_bools` on `kyubi-core`, in a
+  cloud container.
+- **Change under test**: ST-27 and ST-30.
+- **What failed**: the functions take four and more facts of the disk.
+- **Cause**: the lint asks for a type where the arguments are
+  independent facts that the specification names one by one.
+- **Bug**: none.
+- **Follow-up**: `#[expect]` with that reason.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, a sleeping test that is no sanctioned site, slip
+
+- **Check**: `every_lint_exception_is_a_sanctioned_site` of
+  `kyubi-e2e`'s `inventory`, in a cloud container.
+- **Change under test**: the test of the sleep notice on Windows (D636).
+- **What failed**: its `thread::sleep` was not on the list.
+- **Cause**: the list was not updated with it.
+- **Bug**: none.
+- **Follow-up**: it is on the list and in rust.md.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_folder_that_is_not_there_is_no_reason_to_stop`, bug
+
+- **Check**: `kyubi`'s `folders` tests, on Windows on CI.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a missing folder was an error and not a missing one.
+- **Cause**: the errors of Windows calls had lost their kind.
+- **Bug**: B886.
+- **Follow-up**: `win_err` unwraps the system's number.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `tor/Cargo.lock` out of date, slip
+
+- **Check**: clippy of the `tor/` workspace in `check.yml`.
+- **Change under test**: new dependencies of `kyubi-platform`.
+- **What failed**: `--locked`, since only the root's lockfile had them.
+- **Cause**: the `tor/` workspace uses that crate too and was not run.
+- **Bug**: none.
+- **Follow-up**: the lockfile was updated.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `lemma_st30_an_old_file_keeps_the_accounts`, wrong check
+
+- **Check**: Verus on `kyubi-core::storage`, in a cloud container.
+- **Change under test**: ST-30 with a keyring that gives no answer.
+- **What failed**: a clause that holds.
+- **Cause**: the solver does not split an `Option<bool>` by itself.
+- **Bug**: none.
+- **Follow-up**: one assertion in the proof.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, a run of one Verus module stops at vstd's warnings, environment
+
+- **Check**: `cargo verus focus` on `room_order`, through `on-ci.yml`.
+- **Change under test**: who a latest message is named after (D452).
+- **What failed**: a warning in a dependency, which the workflow turns
+  into an error; no proof was at fault.
+- **Cause**: the command lacked `CARGO_BUILD_WARNINGS=warn`, which
+  `just verus` sets, while `on-ci.yml` sets `deny`.
+- **Bug**: none.
+- **Follow-up**: run again with it, passed.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, tests of the sender in the navigator's rows, wrong tests
+
+- **Check**: `latest_names` of `kyubi-matrix`, and the view test
+  `a_long_sender_leaves_the_message_the_larger_part`.
+- **Change under test**: the sender before a room's latest message
+  (D452).
+- **What failed**: "no request for a name" counted the account's own
+  profile, asked at every start; and the view test's bounds for a name's
+  width were wrong in the narrowest list, first for a short name, then
+  by half a pixel of rounding. A third test expected the name in a
+  person's leave event, where matrix-sdk keeps the last one before it.
+- **Cause**: the tests, not the code.
+- **Bug**: none.
+- **Follow-up**: the filter leaves the account's own profile out. The
+  look at the narrowest list also changed the design: there the message
+  now has the line alone.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, two branch checks of D720, merge and lint
+
+- **Check**: `check.yml` on the branch, twice.
+- **Change under test**: post-quantum key exchange first (D720).
+- **What failed**: first, a test of the encrypted databases and two of
+  the restore did not build: they came with a merge and lacked the new
+  field `key_exchange`. Then clippy's `unwrap_in_result`, on a test
+  helper that returned a `Result` and used `expect`.
+- **Cause**: pushed before the merged tree was built, and before clippy
+  had run on a rewritten test.
+- **Bug**: none.
+- **Follow-up**: the field added; the helper gives the refusal beside
+  what it saw.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `stickers_and_custom_emoji_reach_the_rows` times out, once
+
+- **Check**: `kyubi-matrix`'s tests, in a cloud container with four
+  cores, beside three other test programs.
+- **Change under test**: D720, which this test does not reach: its
+  server speaks plain HTTP.
+- **What failed**: "the events come: Elapsed(())". Alone it passed five
+  times of five, in 1.6 s to 4.6 s.
+- **Cause**: the test asks for packs before the account is connected, as
+  another thread found the same day.
+- **Bug**: none.
+- **Follow-up**: the fix lands with that thread's work.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
@@ -6112,16 +6246,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, clippy on the navigator's view tests, slip
+### 2026-12-23, `actor_timelines::a_stopped_account_keeps_a_broadcasts_message`, wrong check
 
-- **Check**: clippy with warnings denied, in `check.yml` on the branch.
-- **Change under test**: the navigator's selection that follows its room
-  (D791).
-- **What failed**: six `unused_qualifications`: the tests began to
-  import `px`, and older ones beside them still wrote `gpui::px`.
-- **Cause**: clippy had run on the crate before the last test came in.
+- **Check**: `kyubi-matrix`'s integration tests, in the whole suite run
+  in a cloud container before a landing.
+- **Change under test**: a stopping account closes its databases (D632).
+- **What failed**: the test's last look at the send queue, with "store
+  closed".
+- **Cause**: the test asked the stopped account's client for the queue.
+  The message was still stored. The change had been checked with the
+  storage tests only.
 - **Bug**: none.
-- **Follow-up**: none.
+- **Follow-up**: the test opens the databases again and finds the
+  message.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `image_packs::a_room_s_packs_are_listed_the_nearest_first` under load, open
+
+- **Check**: the same run.
+- **Change under test**: D630 to D637, which touch nothing the test
+  uses.
+- **What failed**: "the events come: Elapsed", as in the entry on
+  `rooms_that_share_packs_share_the_request` above.
+- **Cause**: the test asks for packs before the account is connected.
+  Without other load its six tests passed three times in a row.
+- **Bug**: none known.
+- **Follow-up**: the repair of these tests is a landing of its own.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, the accessibility contract on a list with tick boxes, slip
@@ -6158,19 +6308,15 @@ Backfilled on 2026-12-19 (issue 2).
   in this entry's commit; 72 of 72 runs passed under the same load.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-23, clippy on the frozen spec of an invite between own accounts, slip
+### 2026-12-23, `media_on_disk.rs` after a merge, slip
 
-- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
-  warnings denied, in a cloud container, while the bodies were written.
-- **Change under test**: the spec frozen in `a64e0c82` (KV-23 to KV-25).
-- **What failed**: `unnameable_types` on `ReachModel`, the public ghost
-  type of `ReachQuestion`'s view, which its private module's parent did
-  not export.
-- **Cause**: the spec was checked with Verus and `cargo check`, and not
-  with clippy, before it was frozen.
+- **Check**: clippy of the workspace in a cloud container, on the merge
+  with the run ahead (D580).
+- **Change under test**: the test that receives known pictures (D637).
+- **What failed**: `SentFile` had two new fields.
+- **Cause**: both sides merged without a conflict.
 - **Bug**: none.
-- **Follow-up**: `key_verification.rs` exports it with the module's
-  other types, in this entry's commit.
+- **Follow-up**: the test names them.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
@@ -6206,4 +6352,89 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the check passes over a fill with the bounds of the
   border's own element; `paint.rs` has a test of this shape.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `no_question_goes_to_another_panel` hears of no other layout, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: late answers open nothing where the user has
+  gone elsewhere (B801).
+- **What failed**: the status line said nothing of the layout that was
+  opened while a link was asked about.
+- **Cause**: the new rule for what opens a room was also put before the
+  questions a link leads to, which wait in their panel and move no
+  focus.
+- **Bug**: never landed, so it has no number.
+- **Follow-up**: questions go by the rule they had, in this entry's
+  commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, two new tests of a view that goes back to its dock, wrong test
+
+- **Check**: `a_view_goes_back_however_it_is_closed` and
+  `a_views_group_closes_without_it`, new view tests, on their first run.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: after the close, the focus and the groups left were
+  those of the centre's other group.
+- **Cause**: the tests' setup. Opening the log for the first time makes
+  its panel in the centre's other group before it goes to the dock, so
+  that group had the focus last, and the log came out there.
+- **Bug**: none.
+- **Follow-up**: the setup names the group the log is to be moved to.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the dock a view belongs in does not compile with a new view, design
+
+- **Check**: the build of `kyubi-ui`'s tests, on this branch merged with
+  the features about to land before it.
+- **Change under test**: a closed panel goes back to the dock its view
+  belongs in (D780).
+- **What failed**: `ViewKind::home` matched every view, and the privacy
+  dashboard's was new.
+- **Cause**: two branches, a match over every case on one and a new case
+  on the other. The merge of the text had no conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `home` names only the views that belong in a dock, so
+  features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_long_source_scrolls_by_key` expects the old refusal, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container, after the
+  tests of the changed modules had passed.
+- **Change under test**: the scroll keys work on an invitation's page
+  too (D282), so the refusal elsewhere names it.
+- **What failed**: the test compares the whole sentence of the refusal.
+- **Cause**: the sentence was changed without a search for its text.
+- **Bug**: none.
+- **Follow-up**: the test expects the new sentence, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the navigator's view tests, slip
+
+- **Check**: clippy with warnings denied, in `check.yml` on the branch.
+- **Change under test**: the navigator's selection that follows its room
+  (D791).
+- **What failed**: six `unused_qualifications`: the tests began to
+  import `px`, and older ones beside them still wrote `gpui::px`.
+- **Cause**: clippy had run on the crate before the last test came in.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the frozen spec of an invite between own accounts, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
+  warnings denied, in a cloud container, while the bodies were written.
+- **Change under test**: the spec frozen in `a64e0c82` (KV-23 to KV-25).
+- **What failed**: `unnameable_types` on `ReachModel`, the public ghost
+  type of `ReachQuestion`'s view, which its private module's parent did
+  not export.
+- **Cause**: the spec was checked with Verus and `cargo check`, and not
+  with clippy, before it was frozen.
+- **Bug**: none.
+- **Follow-up**: `key_verification.rs` exports it with the module's
+  other types, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.

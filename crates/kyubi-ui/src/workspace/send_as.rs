@@ -281,6 +281,7 @@ impl Workspace {
             } => Command::React {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 key,
