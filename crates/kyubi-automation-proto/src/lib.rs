@@ -721,6 +721,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -904,6 +907,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -2347,6 +2353,15 @@ pub struct EmojiPickerSnapshot {
     pub category: Option<String>,
     /// The selected emoji, or `:name:` of the selected picture.
     pub selected: Option<String>,
+}
+
+/// The mode of a composer with Vim's keys (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VimSnapshot {
+    /// `insert`, `normal`, `visual`, `visual_line` or `replace`.
+    pub mode: String,
+    /// The keys pressed of a command that is not complete.
+    pub pending: String,
 }
 
 /// The slash command a composer holds (protocol 60).

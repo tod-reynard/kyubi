@@ -200,7 +200,25 @@ pub(super) fn workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
-    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::VimLike)
+    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Kyubi)
+}
+
+/// As [`workspace_of`], with Vim's keys laid over the preset, whose `space`
+/// sequences reach what the test is about.
+pub(super) fn vim_workspace_of(
+    cx: &mut TestAppContext,
+    handles: Vec<Arc<dyn AccountHandle>>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let keys = kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard);
+    workspace_in(cx, handles, keys)
+}
+
+/// As [`vim_workspace_of`], with one account.
+pub(super) fn vim_workspace(
+    cx: &mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    vim_workspace_of(cx, vec![handle])
 }
 
 /// A workspace in a test window, with keymap preset `preset` bound and an
@@ -208,7 +226,7 @@ pub(super) fn workspace_of(
 pub(super) fn workspace_in(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
-    preset: kyubi_settings::groups::KeymapPreset,
+    preset: impl Into<kyubi_settings::groups::Keymap>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -2070,6 +2088,9 @@ mod broadcast;
 mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
+
+/// Vim's modes in the composers (`view_tests/vim.rs`).
+mod vim;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

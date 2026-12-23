@@ -8654,24 +8654,6 @@ impl fmt::Debug for crate::reactions::Press {
     }
 }
 
-// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
-// nothing.
-debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
-debug_variants!(crate::room_sidebar::SidebarPlace {
-    Beside,
-    Over,
-    Hidden
-});
-
-impl fmt::Debug for crate::room_sidebar::RoomSidebar {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RoomSidebar")
-            .field("list", &self.list)
-            .field("keys", &self.keys)
-            .finish()
-    }
-}
-
 // Vim keys (VI-1 to VI-22). A key, a find, a piece and a cell can hold a
 // character of the draft, so none is written; places, counts, the names of
 // registers and of brackets are.
@@ -9006,5 +8988,23 @@ impl fmt::Debug for crate::vim::Change {
 impl fmt::Debug for crate::vim::Done {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Done").finish_non_exhaustive()
+    }
+}
+
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
+// nothing.
+debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
+debug_variants!(crate::room_sidebar::SidebarPlace {
+    Beside,
+    Over,
+    Hidden
+});
+
+impl fmt::Debug for crate::room_sidebar::RoomSidebar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSidebar")
+            .field("list", &self.list)
+            .field("keys", &self.keys)
+            .finish()
     }
 }

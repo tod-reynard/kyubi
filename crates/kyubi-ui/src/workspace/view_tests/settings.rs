@@ -12,7 +12,7 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px, size,
 };
 use kyubi_core::layout::PanelId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -44,7 +44,7 @@ fn load(dir: &Path) -> Settings {
 /// configuration's directory.
 fn editor(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, PathBuf, &mut VisualTestContext) {
     let name = std::thread::current().name().map(str::to_owned);
     let name = name.unwrap_or_default().replace(':', "-");
@@ -156,7 +156,7 @@ fn in_view(cx: &mut VisualTestContext, key: &str) -> bool {
 /// settings past the panel's edge could not be reached).
 #[gpui::test]
 fn every_setting_is_scrolled_into_view(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let all: Vec<&str> = shown(&workspace, cx).rows.iter().map(|r| r.key).collect();
     assert!(all.len() > 50, "the registry is linked: {}", all.len());
     assert_eq!(shown(&workspace, cx).total, all.len());
@@ -184,7 +184,7 @@ fn every_setting_is_scrolled_into_view(cx: &mut TestAppContext) {
 /// goes to its first setting.
 #[gpui::test]
 fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let first = shown(&workspace, cx).rows[0].section;
     keys(cx, "}");
     let now = shown(&workspace, cx);
@@ -293,7 +293,7 @@ fn the_list_of_sections_follows_the_wheel(cx: &mut TestAppContext) {
 /// a step among the settings goes back to the selected one.
 #[gpui::test]
 fn a_section_gone_to_is_marked_until_a_scroll(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let all = sections(&workspace, cx);
     for section in all.iter().rev() {
         cx.dispatch_action(SelectSection {
@@ -388,7 +388,7 @@ fn the_list_of_sections_follows_the_scroll_bar(cx: &mut TestAppContext) {
 /// to them, and `escape` shows them all with the found one still selected.
 #[gpui::test]
 fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     keys(cx, "/");
     // Keys that mean something among the rows are text here.
     cx.simulate_input("typing");
@@ -427,7 +427,7 @@ fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
 /// and `x` puts it back.
 #[gpui::test]
 fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "timeline.show_membership_events";
     select(cx, key);
     let before = shown(&workspace, cx).row(key).value.clone();
@@ -461,7 +461,7 @@ fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
 /// press; a press outside it or `escape` leaves the setting alone.
 #[gpui::test]
 fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "composer.send_key";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "choice");
@@ -503,7 +503,7 @@ fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
 /// takes out; `enter` types the set as words.
 #[gpui::test]
 fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "notifications.quiet_whole_days";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "set");
@@ -528,7 +528,7 @@ fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
 /// again when its panel does.
 #[gpui::test]
 fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "privacy.attachments.jpeg_quality";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "number");
@@ -566,7 +566,7 @@ fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
 /// in the shared file, and is never refused (D145).
 #[gpui::test]
 fn a_shared_setting_is_set_from_the_profiles_tab(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "log.filter";
     assert_eq!(
         shown(&workspace, cx).row(key).set_in.as_deref(),

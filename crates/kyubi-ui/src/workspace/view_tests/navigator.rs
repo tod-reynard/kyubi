@@ -25,7 +25,7 @@ use kyubi_settings::store::{Options, Settings};
 
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
-use super::{members_two, workspace, workspace_of};
+use super::{members_two, vim_workspace as workspace, vim_workspace_of as workspace_of};
 use crate::accounts::navigator as nav;
 use crate::snapshot::ModelSnap;
 

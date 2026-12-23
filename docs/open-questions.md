@@ -65,7 +65,9 @@ document in brackets at the end of an entry is the one that raised it.
   the default, or a chord-only "standard" preset, with the other opt-in?
   The design recommends the vim-like preset. [ui-and-keyboard.md]
   *Answered by the user, 2026-11-29:* the vim-like preset is the
-  default; `standard` is opt-in. Recorded as D28.
+  default; `standard` is opt-in. Recorded as D28. *Since then:* `kyubi`
+  is the default (D101, 2026-12-17), and Vim keys over a preset replace
+  `vim-like` (D560, 2026-12-23).
 
 - **Q18. Namespace for kyubi's own Matrix identifiers.** The
   settings-sync account-data type and its secret-storage name need a
@@ -301,6 +303,8 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-<letter>` chord each, and leaves the rest to the
   palette. Recorded as D50; the chords are listed in
   [ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
+  *Since 2026-12-23* the `space` sequences belong to the Vim keys
+  (D560).
 
 - **Q103. Hiding from screen capture by default on Windows.** Windows
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`

@@ -21,7 +21,7 @@ use kyubi_matrix::account::rows::{
     FileKind, Reaction, RoomKey, RowFile, RowImage, RowKey, RowPool, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
@@ -164,12 +164,11 @@ impl Shown<'_> {
         self.settle();
     }
 
-    /// Has the keys of preset `kyubi`, not the vim-like ones the tests start
-    /// with.
-    fn kyubi_keys(&mut self) {
+    /// Has Vim's keys over the preset.
+    fn vim_keys(&mut self) {
         self.cx.update(|_, cx| {
             cx.clear_key_bindings();
-            crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
+            crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Kyubi));
         });
     }
 
@@ -649,7 +648,7 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
     shown.keys("escape");
     assert!(shown.viewer().is_some(), "the keys are the viewer's again");
     // Its own keys still work.
-    shown.keys("l");
+    shown.keys("right");
     assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));
 
     shown.run(crate::accounts::FocusComposer);
@@ -798,7 +797,6 @@ fn a_click_while_it_loads_keeps_the_viewer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_viewer_answers_the_message_it_shows(cx: &mut TestAppContext) {
     let mut shown = shown(cx, 3);
-    shown.kyubi_keys();
     shown.keys("o right");
     assert_eq!(shown.answering(), (Some(3), None));
     shown.keys("enter");
@@ -818,15 +816,16 @@ fn the_viewer_answers_the_message_it_shows(cx: &mut TestAppContext) {
     assert!(shown.writes());
 }
 
-/// The vim-like preset answers with its own keys, and steps with `h` and `l`.
+/// Vim's keys answer with their own, and step with `h` and `l`.
 #[gpui::test]
-fn the_viewer_has_the_vim_like_keys(cx: &mut TestAppContext) {
+fn the_viewer_has_vims_keys(cx: &mut TestAppContext) {
     let mut shown = shown(cx, 3);
-    shown.keys("o l shift-r");
+    shown.vim_keys();
+    shown.keys("o l r");
     assert!(shown.cx.debug_bounds("emoji-picker").is_some());
     shown.keys("enter");
     assert_eq!(shown.reacted().first().map(|sent| sent.0), Some(7));
-    shown.keys("h r");
+    shown.keys("h shift-r");
     assert_eq!(shown.viewer(), None);
     assert_eq!(shown.answering(), (Some(3), Some(3)));
 }
@@ -837,7 +836,6 @@ fn the_viewer_has_the_vim_like_keys(cx: &mut TestAppContext) {
 fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
     let sent = |row: u64, key: &str| vec![(row, key.to_owned(), false)];
     let mut shown = shown(cx, 3);
-    shown.kyubi_keys();
     shown.keys("o right");
     for (keys, reaction) in [
         ("l", "\u{1f44d}"),
@@ -876,7 +874,6 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
 fn the_viewer_picks_a_reaction(cx: &mut TestAppContext) {
     let picks = |shown: &mut Shown<'_>| shown.cx.debug_bounds("emoji-picker").is_some();
     let mut shown = shown(cx, 3);
-    shown.kyubi_keys();
     shown.keys("o right r");
     assert!(picks(&mut shown));
     // Every one of these is a key of the viewer.
@@ -930,7 +927,6 @@ fn a_question_about_a_reaction_closes_the_viewer(cx: &mut TestAppContext) {
             shield: Shield::None,
         });
     });
-    shown.kyubi_keys();
     shown.keys("o right l");
     assert_eq!(shown.viewer(), None);
     assert_eq!(shown.reacted(), []);

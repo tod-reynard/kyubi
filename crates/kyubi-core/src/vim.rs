@@ -25,7 +25,11 @@
 //! (`spec_after`).
 //!
 //! The text is a draft or a message: nothing here is written to a log.
+mod carry;
 mod cases;
+mod edits;
+mod keys;
+mod marks;
 mod props;
 
 use vstd::prelude::*;
@@ -2494,8 +2498,7 @@ pub fn press(p: Pending, mode: Mode, k: Key) -> (r: Press)
             || c.act == Act::Put { before: true } && k == Key::Char(c.register->0)
             && c.register is Some)),
 {
-    let _ = (p, mode, k);
-    Press::NotMine
+    keys::press(p, mode, k)
 }
 
 /// What a command does to the text `t`, whose caret and selection are at
@@ -2525,8 +2528,7 @@ pub fn apply(
         read_only ==> !(r.then is Undo) && !(r.then is Redo) && !(r.then is Repeat) && !(
         r.then is Send),
 {
-    let _ = (t, c, last, reg, reg_lines, read_only);
-    Outcome { edit: None, yank: None, place, then: Then::Nothing }
+    carry::apply(t, place, c, last, reg, reg_lines, read_only)
 }
 
 /// The place for the caret and the selection that the shell found in the
@@ -2552,8 +2554,33 @@ pub fn adopt(t: &[Cell], place: Place, from: usize, to: usize, back: bool) -> (r
             }
         },
 {
-    let _ = (t, from, to, back);
-    place
+    let b = if to < t.len() {
+        to
+    } else {
+        t.len()
+    };
+    let a = if from < b {
+        from
+    } else {
+        b
+    };
+    match place.mode {
+        Mode::Insert | Mode::Replace => {
+            let caret = if back {
+                a
+            } else {
+                b
+            };
+            Place { mode: place.mode, caret, anchor: caret, goal: None }
+        },
+        _ => if a == b {
+            edits::normal(marks::rest(t, a))
+        } else if back {
+            Place { mode: Mode::Visual, caret: a, anchor: b - 1, goal: None }
+        } else {
+            Place { mode: Mode::Visual, caret: b - 1, anchor: a, goal: None }
+        },
+    }
 }
 
 /// What is selected at a place, to be drawn and copied.
@@ -2566,8 +2593,12 @@ pub fn selection(t: &[Cell], place: Place) -> (r: Span)
         r.lines <==> place.mode == Mode::VisualLine,
         place.mode != Mode::Visual && place.mode != Mode::VisualLine ==> r.from == r.to,
 {
-    let _ = (t, place);
-    Span { from: 0, to: 0, lines: false }
+    let caret = marks::within(t, place.caret);
+    let anchor = marks::within(t, place.anchor);
+    match place.mode {
+        Mode::Visual | Mode::VisualLine => marks::selected(t, place.mode, anchor, caret),
+        _ => Span { from: caret, to: caret, lines: false },
+    }
 }
 
 /// Where the text is kept that a command yanked or removed: what
@@ -2595,8 +2626,20 @@ pub fn stores(c: Command) -> (r: Stores)
         !(c.act is Put) ==> (r.unnamed <==> c.register != Some('_')),
         r.named matches Some(name) ==> c.register == Some(name) && !(c.act is Put),
 {
-    let _ = c;
-    Stores { named: None, zero: false, unnamed: false, clipboard: false }
+    let yank = match c.act {
+        Act::Put { .. } => {
+            return Stores { named: None, zero: false, unnamed: true, clipboard: false };
+        },
+        Act::Operate(Operator::Yank, _) => true,
+        _ => false,
+    };
+    match c.register {
+        None | Some('"') => Stores { named: None, zero: yank, unnamed: true, clipboard: yank },
+        Some('_') => Stores { named: None, zero: false, unnamed: false, clipboard: false },
+        Some('+' | '*') => Stores { named: None, zero: false, unnamed: true, clipboard: true },
+        Some('0') => Stores { named: None, zero: true, unnamed: true, clipboard: false },
+        Some(name) => Stores { named: Some(name), zero: false, unnamed: true, clipboard: false },
+    }
 }
 
 /// Where a put reads, by the register that was named; `newer` if the
@@ -2612,8 +2655,17 @@ pub fn source(register: Option<char>, newer: bool) -> (r: Source)
         r is Nothing <==> register == Some('_'),
         r matches Source::Named(c) ==> register == Some(c),
 {
-    let _ = (register, newer);
-    Source::Nothing
+    match register {
+        None => if newer {
+            Source::Clipboard
+        } else {
+            Source::Unnamed
+        },
+        Some('"') => Source::Unnamed,
+        Some('_') => Source::Nothing,
+        Some('+' | '*') => Source::Clipboard,
+        Some(name) => Source::Named(name),
+    }
 }
 
 /// What `.` does once `c` was carried out at `place` in `t`, the text before
@@ -2629,8 +2681,7 @@ pub fn again(t: &[Cell], place: Place, c: Command) -> (r: Again)
         place.mode == Mode::Insert && c.act is Put ==> r is Keep,
         r matches Again::Do(d) ==> d == c || (d.count matches Some(n) && 1 <= n <= COUNT_MAX),
 {
-    let _ = (t, place, c);
-    Again::Keep
+    carry::again(t, place, c)
 }
 
 /// The command `.` carries out, with the count it was given itself.
@@ -2646,8 +2697,10 @@ pub fn repeated(c: Command, count: Option<u32>) -> (r: Command)
             c.count
         },
 {
-    let _ = count;
-    c
+    match count {
+        None => c,
+        Some(_) => Command { count, ..c },
+    }
 }
 
 /// How many cells were typed at `at`, if typing there is all that parts
@@ -2661,8 +2714,31 @@ pub fn typed(before: &[Cell], after: &[Cell], at: usize) -> (r: Option<usize>)
         r matches Some(n) ==> after@.len() == before@.len() + n,
         r is Some ==> at <= before@.len(),
 {
-    let _ = (before, after, at);
-    None
+    if at > before.len() || after.len() < before.len() {
+        return None;
+    }
+    let n = after.len() - before.len();
+    let mut i: usize = 0;
+    while i < before.len()
+        invariant
+            at <= before@.len(),
+            n == after.len() - before.len(),
+            i <= before@.len(),
+            forall|k: int| 0 <= k < at && k < i ==> (#[trigger] before@[k]).ch == after@[k].ch,
+            forall|k: int| at <= k < i ==> (#[trigger] before@[k]).ch == after@[k + n].ch,
+        decreases before@.len() - i,
+    {
+        let there = if i < at {
+            i
+        } else {
+            i + n
+        };
+        if before[i].ch != after[there].ch {
+            return None;
+        }
+        i += 1;
+    }
+    Some(n)
 }
 
 /// The steps once one more was made, and whether the oldest is to be
@@ -2676,7 +2752,11 @@ pub fn step_made(s: Steps) -> (r: (Steps, bool))
         s.back < STEPS_MAX ==> r.0.back == s.back + 1 && !r.1,
         s.back >= STEPS_MAX ==> r.0.back == STEPS_MAX && r.1,
 {
-    (s, false)
+    if s.back < STEPS_MAX {
+        (Steps { back: s.back + 1, ahead: 0 }, false)
+    } else {
+        (Steps { back: STEPS_MAX, ahead: 0 }, true)
+    }
 }
 
 /// The steps once one was taken back; none if there is none to take back.
@@ -2688,8 +2768,11 @@ pub fn step_back(s: Steps) -> (r: Option<Steps>)
         r matches Some(n) ==> n.back == s.back - 1 && n.ahead == s.ahead + 1,
         r matches Some(n) ==> n.back + n.ahead == s.back + s.ahead,
 {
-    let _ = s;
-    None
+    if s.back > 0 && s.ahead < STEPS_MAX {
+        Some(Steps { back: s.back - 1, ahead: s.ahead + 1 })
+    } else {
+        None
+    }
 }
 
 /// The steps once one was done again; none if there is none.
@@ -2701,8 +2784,11 @@ pub fn step_ahead(s: Steps) -> (r: Option<Steps>)
         r matches Some(n) ==> n.back == s.back + 1 && n.ahead == s.ahead - 1,
         r matches Some(n) ==> n.back + n.ahead == s.back + s.ahead,
 {
-    let _ = s;
-    None
+    if s.ahead > 0 && s.back < STEPS_MAX {
+        Some(Steps { back: s.back + 1, ahead: s.ahead - 1 })
+    } else {
+        None
+    }
 }
 
 /// The count of a list once the digit `d` was pressed.
@@ -2721,8 +2807,11 @@ pub fn list_count(count: Option<u32>, d: u32) -> (r: Option<u32>)
         count matches Some(n) ==> n <= 999 && d <= 9 ==> r == Some((n * 10 + d) as u32),
         count matches Some(n) ==> n >= 1_000 && d <= 9 ==> r == Some(COUNT_MAX),
 {
-    let _ = d;
-    count
+    if d > 9 || d == 0 && count.is_none() {
+        count
+    } else {
+        Some(keys::digit(count, d))
+    }
 }
 
 /// How often a key that moves in a list is carried out.
@@ -2736,8 +2825,14 @@ pub fn list_repeats(count: Option<u32>) -> (r: u32)
         count matches Some(n) ==> (1 <= n <= REPEATS_MAX ==> r == n) && (n > REPEATS_MAX ==> r
             == REPEATS_MAX),
 {
-    let _ = count;
-    1
+    match count {
+        None | Some(0) => 1,
+        Some(n) => if n < REPEATS_MAX {
+            n
+        } else {
+            REPEATS_MAX
+        },
+    }
 }
 
 } // verus!

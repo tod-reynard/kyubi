@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
+    InteractiveElement as _, IntoElement as _, KeyContext, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState, TextareaState};
@@ -514,6 +514,7 @@ impl Workspace {
         // An edit keeps the panel, as a draft does (D99).
         self.keep_preview(panel, cx);
         self.focus_composer_at(at, window, cx);
+        self.vim_writes(at.panel, window, cx);
         self.status = None;
         self.data_revision += 1;
         cx.notify();
@@ -920,20 +921,23 @@ impl Workspace {
     }
 
     /// The key context of `composer`, panel `panel`'s: `empty` while `up`
-    /// there edits the latest message.
+    /// there edits the latest message, `completing` while the menu is open,
+    /// and what Vim's modes add.
     pub(super) fn composer_context(
         &self,
         panel: u64,
         composer: &Entity<TextareaState>,
         cx: &App,
-    ) -> &'static str {
+    ) -> KeyContext {
+        let mut context = KeyContext::default();
+        context.add("Composer");
         if self.completion.open_in(panel).is_some() {
-            "Composer completing"
+            context.add("completing");
         } else if composer.read(cx).value().is_empty() && !self.is_editing(panel) {
-            "Composer empty"
-        } else {
-            "Composer"
+            context.add("empty");
         }
+        self.vim_context(composer, &mut context);
+        context
     }
 
     /// Forgets the edits and deletions of panels that are gone or show
