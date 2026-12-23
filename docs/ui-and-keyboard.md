@@ -2830,7 +2830,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -4097,13 +4097,15 @@ and `shift-f` outside text.
   link or spoiler records the bounds of its first run of text. A test
   (`a11y.rs`) fails on a click handler outside `Pressable` that it does
   not list. Only what the last frame drew registers, so a virtualized
-  list's hidden rows do not. A group's label stands at its middle, a
-  line high, so that the group's extent does not join the rows beside it
-  into one row of reading order. The bounds are rounded to integer
-  pixels before they leave `kyubi-ui`. The snapshot names each target by
-  its `accessibility_id`, `kyubi.group.<index.generation>` for a group
-  (automation protocol 31). Not yet targets: the other text fields, and
-  what an overlay covers is still labelled
+  list's hidden rows do not. Over the [media viewer](#media-viewer) only
+  what it shows itself is labelled (2026-12-23). A group's label stands
+  at its middle, a line high, so that the group's extent does not join
+  the rows beside it into one row of reading order. The bounds are
+  rounded to integer pixels before they leave `kyubi-ui`. The snapshot
+  names each target by its `accessibility_id`,
+  `kyubi.group.<index.generation>` for a group (automation protocol 31).
+  Not yet targets: the other text fields, and what an overlay covers is
+  still labelled
   ([TODO.md](../TODO.md#planned-features-and-exploratory-plans), "Hint
   mode in the shell").
 - **Labels.** Drawn from `keyboard.hint_alphabet` (default
@@ -4915,9 +4917,14 @@ timeline, a thread panel and an event panel.
 
 - **What a message shows.** A message with a file other than an image
   shows a card: a symbol, the file's name, its declared size and *Save*.
-  An image shows its preview, with *Save* among the message's buttons
-  and in its menu. The name and the size are the sender's words and
-  decide nothing.
+  The card of a text file has its first ten lines under that,
+  highlighted, and how many follow
+  ([D570](architecture.md#decision-records)). They load as an image's
+  preview does, by `privacy.media.autoload`, where the event names a
+  size of at most 256 KiB. A click on the card, `o` and *Open file* in
+  the menu open it in the [media viewer](#media-viewer). An image shows
+  its preview, with *Save* among the message's buttons and in its menu.
+  The name and the size are the sender's words and decide nothing.
 - **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
   in the menu and in the palette, and the same in the media viewer). The
   account's actor fetches the file whole and decrypts it. Then the
@@ -5039,8 +5046,10 @@ say.
 
 ### Media viewer
 
-*Built for images (2026-12-22,
-[D301](architecture.md#decision-records)).* `media::Open` on a message
+*Built for images (2026-12-22, [D301](architecture.md#decision-records))
+and for text files (2026-12-23,
+[D570, D571](architecture.md#decision-records);
+[Text files](#text-files-in-the-viewer)).* `media::Open` on a message
 with an image, by a click on its preview, `o`, or `enter` in the
 vim-like and standard presets, covers the window with the image. It is
 an overlay: no tab opens, nothing under it moves, and the focus goes
@@ -5048,7 +5057,7 @@ back to the panel it came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left` / `right`, and `h` / `l` in the vim-like preset | the image before / after it among those the panel has loaded; at either end it stays |
+| `left` / `right`, and `h` / `l` in the vim-like preset | the image or text file before / after it among those the panel has loaded; at either end it stays |
 | `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
 | `r` (`kyubi`), `shift-r` (vim-like) | pick a reaction to it (`timeline::PickReaction`) |
 | `l` / `h` / `d` (`kyubi`) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
@@ -5087,8 +5096,11 @@ closes the viewer.
   it is stand at the top, a caption at the bottom.
 - **When it closes by itself:** its message is deleted, its account is
   removed, the palette opens, or something it covers takes the focus. A
-  message that only left the loaded rows is still shown. Hint mode and a
-  menu's key are refused while it is open.
+  message that only left the loaded rows is still shown. A menu's key is
+  refused while it is open.
+- **Hint mode** labels the viewer's own buttons, a document's links and
+  the question about a link, and nothing under the viewer. It is refused
+  while the emoji picker is open over it.
 - **Which scale comes next** and what a message opens are the core's
   ([verification.md §97](verification.md#97-received-files)). Where the
   image is drawn is pixel geometry (`kyubi-ui`
@@ -5099,10 +5111,51 @@ closes the viewer.
   `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
   `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
   image's state, the scale and which of how many it is (automation
-  protocol 40).
+  protocol 40). For a text file `text` says whether it is shown as
+  `text`, `document` or `source`, and `line` is the first line in sight;
+  a row's `rich.text` is the state of its card (automation protocol 62).
+  None holds a word of the file.
 
-Not built: videos, sounds and animations, a room's media apart from its
-messages, and a strip of thumbnails.
+#### Text files in the viewer
+
+*Built 2026-12-23 ([D570, D571](architecture.md#decision-records);
+`kyubi-ui` `workspace/text_page.rs`,
+`workspace/rich_rows/document.rs`).* A text file fills the window's
+width, with its lines numbered, wrapped and highlighted by the file's
+name. A Markdown file opens rendered, in a column of 760 design pixels,
+and *Show the source* goes to its text and back.
+
+| Keys (a text file in the viewer) | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | three lines on / back |
+| `pagedown` / `pageup`, `ctrl-d` / `ctrl-u` | a page / half a page on / back |
+| `g g`, `home` / `shift-g`, `end` | the beginning / the end |
+| `y`, `secondary-shift-c` in the `standard` preset | copy the whole file (`media_viewer::CopyText`) |
+| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document (`media_viewer::ToggleSource`) |
+
+The other keys are the viewer's, but those of the zoom.
+
+- **Selecting.** A drag selects, and `secondary-c` copies the file's own
+  characters, without the numbers and the breaks at the window's width.
+- **What cannot be seen is named:** `[U+202E]`, in the colour of an
+  error, stands for a control character, one that turns the direction of
+  the text and one without a width. A copy of the file or its source
+  holds the character. A document names them too, in the colour of its
+  text.
+- **Links** of a document do what a message's do, with the same question
+  before a browser opens, drawn over the viewer. A link to a room closes
+  the viewer first. A relative link is text. Nothing is fetched for a
+  document: an image is its description.
+- **What it says instead of a file:** that it is loading, that it is not
+  text, that it is over 4 MiB, or that fetching it failed, with *Save*
+  in reach. A document cut short, and a Markdown file shown as its
+  source for its size, its depth or its HTML, has a line that says so.
+
+Not built: a search in the file, text in other encodings than UTF-8 and
+UTF-16, and selecting by key.
+
+Not built for the viewer as a whole: videos, sounds and animations, a
+room's media apart from its messages, and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 

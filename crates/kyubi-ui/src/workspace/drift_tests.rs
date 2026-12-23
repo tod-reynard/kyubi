@@ -63,6 +63,8 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "absolute select",
         &["timeline::SelectNextRow", "timeline::SelectPrevRow"],
     ),
+    // A press on a link of the document, which hint mode presses too.
+    ("media_viewer::OpenLink", "a link's press", &["hint::Start"]),
     (
         "navigator::Select",
         "absolute select",

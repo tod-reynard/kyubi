@@ -17,6 +17,10 @@
 
 use libfuzzer_sys::fuzz_target;
 
+#[expect(
+    dead_code,
+    reason = "a Markdown file's bounds are fuzzed with received messages"
+)]
 #[path = "../../crates/kyubi-matrix/src/html.rs"]
 mod html;
 #[path = "../../crates/kyubi-matrix/src/markdown.rs"]

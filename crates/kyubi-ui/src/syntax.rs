@@ -13,6 +13,9 @@
 //! Reading a code block is library work over a wire format (EX-3, EX-5)
 //! and decides nothing: the text drawn is the text the sanitizer kept.
 //!
+//! A text file is read the same way by its name (D570), as far as the core's
+//! `line_highlighted` goes and for [`FILE_TIME`] at most.
+//!
 //! JSON is written out here from a parsed value, indented as `serde_json`'s
 //! pretty printer indents it, with each token's class beside it, so the
 //! source panel needs no second parse to colour it.
@@ -20,7 +23,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
+use kyubi_core::text_file::line_highlighted;
 use serde_json::Value;
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
@@ -51,6 +56,9 @@ static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_new
 /// plain: syntect is regex-driven, and a message's text is the sender's.
 pub const MAX_HIGHLIGHTED: usize = 32 * 1024;
 
+/// How long the highlighting of one file may take. What follows is plain.
+pub const FILE_TIME: Duration = Duration::from_secs(2);
+
 /// The syntax a code block's language names, by name or file extension, in
 /// any ASCII case, with the common short names spelled out.
 fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
@@ -80,16 +88,58 @@ fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
         .filter(|syntax| syntax.name != "Plain Text")
 }
 
+/// The syntax of a file by its name: by the whole of it, as `Makefile` has
+/// one, or by its extension.
+fn file_syntax(name: &str) -> Option<&'static SyntaxReference> {
+    let whole = SYNTAXES.find_syntax_by_extension(name);
+    let extension = || find_syntax(name.rsplit_once('.')?.1);
+    whole
+        .or_else(extension)
+        .filter(|syntax| syntax.name != "Plain Text")
+}
+
 /// The classes of the stretches of `code` in `language`, in order and not
 /// overlapping, or nothing when the language is not known or the block is
-/// larger than [`MAX_HIGHLIGHTED`]. Text no class names is left out.
-pub fn highlight(language: &str, code: &str) -> Vec<(Range<usize>, Syntax)> {
+/// larger than [`MAX_HIGHLIGHTED`]. Text no class names is left out, and so
+/// is what is left at `until`, for the blocks of a file (D571).
+pub fn highlight(
+    language: &str,
+    code: &str,
+    until: Option<Instant>,
+) -> Vec<(Range<usize>, Syntax)> {
     if code.len() > MAX_HIGHLIGHTED {
         return Vec::new();
     }
-    let Some(syntax) = find_syntax(language) else {
-        return Vec::new();
-    };
+    find_syntax(language).map_or_else(Vec::new, |syntax| {
+        classes(syntax, code, |before, line| {
+            in_time(until).then(|| line_highlighted(before, line))
+        })
+    })
+}
+
+/// The classes of the stretches of the file `text`, whose name is `name`, as
+/// [`highlight`] gives them: of the lines the core says, until the time is up.
+pub fn highlight_file(name: &str, text: &str, until: Instant) -> Vec<(Range<usize>, Syntax)> {
+    file_syntax(name).map_or_else(Vec::new, |syntax| {
+        classes(syntax, text, |before, line| {
+            in_time(Some(until)).then(|| line_highlighted(before, line))
+        })
+    })
+}
+
+/// Whether it is not `until` yet.
+fn in_time(until: Option<Instant>) -> bool {
+    until.is_none_or(|until| Instant::now() < until)
+}
+
+/// The classes of the stretches of `code` in `syntax`. `reads` says of each
+/// line, by the bytes before it and its own, whether it is read; with none,
+/// neither it nor any after it is.
+fn classes(
+    syntax: &SyntaxReference,
+    code: &str,
+    reads: impl Fn(usize, usize) -> Option<bool>,
+) -> Vec<(Range<usize>, Syntax)> {
     let syntaxes = &*SYNTAXES;
     let mut state = ParseState::new(syntax);
     let mut scopes = ScopeStack::new();
@@ -117,8 +167,11 @@ pub fn highlight(language: &str, code: &str) -> Vec<(Range<usize>, Syntax)> {
     };
     let mut offset = 0;
     for line in LinesWithEndings::from(code) {
+        let Some(read) = reads(offset, line.len()) else {
+            break;
+        };
         // A line syntect gives up on keeps the scopes it started with.
-        if let Ok(operations) = state.parse_line(line, syntaxes) {
+        if read && let Ok(operations) = state.parse_line(line, syntaxes) {
             let mut at = 0;
             for (index, operation) in operations {
                 let index = index.min(line.len());
@@ -269,7 +322,13 @@ pub fn pretty_json(value: &Value) -> (String, Vec<(Range<usize>, Syntax)>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Syntax, highlight, pretty_json};
+    use std::time::Instant;
+
+    use super::{FILE_TIME, Syntax, highlight_file, pretty_json};
+
+    fn highlight(language: &str, code: &str) -> Vec<(std::ops::Range<usize>, Syntax)> {
+        super::highlight(language, code, None)
+    }
 
     fn classes(language: &str, code: &str) -> Vec<(String, Syntax)> {
         highlight(language, code)
@@ -316,6 +375,35 @@ mod tests {
     fn a_block_too_large_stays_plain() {
         let code = "let x = 1;\n".repeat(super::MAX_HIGHLIGHTED / 8);
         assert_eq!(highlight("rust", &code).len(), 0);
+    }
+
+    #[test]
+    fn a_file_is_highlighted_by_its_name() {
+        let until = Instant::now() + 10 * FILE_TIME;
+        for (name, text) in [
+            ("fox.rs", "fn main() {}\n"),
+            ("FOX.RS", "fn main() {}\n"),
+            ("a.b.py", "def f(): return 1\n"),
+            ("Makefile", "all:\n\techo \"fox\"\n"),
+            ("notes.md", "# Fox\n"),
+        ] {
+            assert_ne!(highlight_file(name, text, until), [], "{name}");
+        }
+        for name in ["fox.txt", "fox", "", "."] {
+            assert_eq!(highlight_file(name, "fn main() {}\n", until), [], "{name}");
+        }
+    }
+
+    /// A line too long is left plain and the ones after it are not, and
+    /// nothing is read once the time is up.
+    #[test]
+    fn a_files_long_lines_and_the_rest_after_its_time_stay_plain() {
+        let until = Instant::now() + 10 * FILE_TIME;
+        let long = format!("let x = \"{}\";\n", "y".repeat(3000));
+        let text = format!("{long}let y = 1;\n");
+        let classes = highlight_file("fox.rs", &text, until);
+        assert_eq!(classes.first().map(|(r, _)| r.start), Some(long.len()));
+        assert_eq!(highlight_file("fox.rs", &text, Instant::now()), []);
     }
 
     #[test]

@@ -69,11 +69,11 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 11: B6, B80, B127, B212, B215, B220, B302, B320, B321, B611, B614 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 16: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 18: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 4: B24, B25, B26, B551 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 18: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550, B583, B585, B586 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 20: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550, B571, B572, B583, B585, B586 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 7: B58, B81, B211, B407, B474, B475, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 2: B65, B800 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -8293,6 +8293,83 @@ found is answered under I or V, which would have come before it.
   `people_stand_by_fit_and_then_by_who_wrote_last` and
   `rooms_stand_by_fit_and_then_by_the_last_message`.
 - **Fixed by**: D551 (KT-23 to KT-27) and this entry's commit.
+
+### B570. 2026-12-23, one HTML tag in a Markdown file holds a thread up for 44 seconds
+
+- **Found by**: a hostile file among the change's own tests, before it
+  landed (check ledger, 2026-12-23, "hostile Markdown files").
+- **Where**: `kyubi-matrix::markdown_file`, unverified shell, in what it
+  counted for `markdown_view`, which is verified.
+- **What goes wrong**: the bound on raw HTML counted tags. html5ever
+  compares each attribute of a tag with all before it, so one tag with
+  52,000 attributes was one piece and took 44 s.
+- **Since**: the function's first version, the same day.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over Markdown up to 256 KiB with a
+  bound on the time of one input. It does not exist; the fuzzers judge
+  no panic, round trips and limits.
+- **Regression test**: `markdown_file`'s test of hostile files, which
+  bounds the time of each.
+- **Fixed by**: this entry's commit: a tag with more than 100 spaces,
+  slashes and quotes counts as that many pieces.
+
+### B571. 2026-12-23, the images of a Markdown file leave no trace
+
+- **Found by**: an agent looking at a document in the running app,
+  before it landed.
+- **Where**: `kyubi-ui`'s `rich_rows::document`, unverified shell.
+- **What goes wrong**: the sanitizer keeps an image whose address is a
+  homeserver's and drops any other with its description, as a message
+  needs. A file's images are all elsewhere, so none was mentioned,
+  though D571 says that an image shows its description.
+- **Since**: the module's first version, the same day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they gone through D571
+  sentence by sentence.
+- **Regression test**:
+  `rich_rows::document::tests::a_document_is_drawn_in_bounded_parts`.
+- **Fixed by**: this entry's commit.
+
+### B572. 2026-12-23, a Markdown file of one paragraph stops the window for seconds
+
+- **Found by**: an agent timing hostile files in the running app, before
+  it landed: 3.5 s for 255 kB in a development build.
+- **Where**: `kyubi-ui`'s `rich_rows::document`, unverified shell.
+- **What goes wrong**: the list draws only the blocks in sight, but a
+  block is laid out whole on the window's thread, and one block can be
+  the whole file.
+- **Since**: the module's first version, the same day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they bounded the size of what
+  one item of the list draws. The view tests draw hostile files, but
+  with a text system that measures nothing.
+- **Regression test**:
+  `rich_rows::document::tests::a_document_is_drawn_in_bounded_parts`.
+- **Fixed by**: this entry's commit: a paragraph over 8 KiB and a block
+  of code over 32 KiB are drawn in parts. A single link or table cell of
+  that size is still one part.
+
+### B573. 2026-12-23, markup in quoted values leads the bounds of a Markdown file astray
+
+- **Found by**: the `shell-reviewer`, before it landed.
+- **Where**: `kyubi-matrix::markdown_file` and `kyubi-ui`'s
+  `rich_rows::document`, unverified shell.
+- **What goes wrong**: the count of a file's HTML reads every `<`. An
+  end tag inside a quoted value closes nothing for html5ever and made
+  the depth too small. A `<` inside a value began the count of a tag's
+  parts anew, so B570's fix was walked round. And a table was one item
+  of the list however many cells it had, up to about 30,000.
+- **Since**: the first versions of both, the same day.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over Markdown with a bound on time
+  and memory, as for B570. It does not exist.
+- **Regression test**:
+  `html::tests::a_bound_changes_nothing_or_gives_up`, the new files in
+  `markdown_file::tests::hostile_files_are_read_in_time` and
+  `rich_rows::document::tests::a_long_table_is_drawn_in_parts`.
+- **Fixed by**: this entry's commit: the parser is stopped by the nodes
+  it has made and by the time, whatever the count said, and a table is
+  drawn in parts.
 
 ### B580. 2026-12-23, a small picture somebody sends can take gigabytes and end kyubi
 

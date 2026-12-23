@@ -16,8 +16,9 @@
 //! The lemmas say what the rows are without it: that they tile the text
 //! (TF-13), that each fits (TF-14), where one ends within its line (TF-15)
 //! and which line it is of (TF-16). Together these leave one answer.
+use super::{CharShown, char_shown, joiner, selector};
 #[cfg(verus_only)]
-use super::{CharShown, spec_char_shown, spec_joiner, spec_selector};
+use super::{spec_char_shown, spec_joiner, spec_selector};
 use vstd::prelude::*;
 
 verus! {
@@ -328,6 +329,453 @@ proof fn lemma_tf17_each_row_goes_on(
     }
 }
 
+/// What a row takes only grows with its characters.
+proof fn lemma_column_grows(text: Seq<char>, from: int, to: int, further: int)
+    requires
+        to <= further,
+    ensures
+        0 <= spec_column(text, from, to) <= spec_column(text, from, further),
+    decreases further - from,
+{
+    if further > from {
+        let column = spec_column(text, from, further - 1);
+        lemma_column_grows(
+            text,
+            from,
+            if to < further {
+                to
+            } else {
+                to - 1
+            },
+            further - 1,
+        );
+        lemma_tf14_a_character_takes_cells(
+            column,
+            column,
+            text[further - 1],
+            spec_before(text, further - 1),
+        );
+    }
+}
+
+/// TF-15. What a row reaches, from any place on up to which its characters are
+/// known to fit: no line end, no more than the window but for one character, and
+/// as far as that lets it.
+proof fn lemma_reach(text: Seq<char>, from: int, at: int, window: int)
+    requires
+        0 <= from <= at <= text.len(),
+        forall|i: int| from <= i < at ==> !spec_ends_line(#[trigger] text[i]),
+        spec_column(text, from, at) <= window || at <= from + 1,
+    ensures
+        ({
+            let reach = spec_reach(text, from, at, spec_column(text, from, at), window);
+            &&& at <= reach <= text.len()
+            &&& forall|i: int| from <= i < reach ==> !spec_ends_line(#[trigger] text[i])
+            &&& spec_column(text, from, reach) <= window || reach <= from + 1
+            &&& reach < text.len() && !spec_ends_line(text[reach]) ==> {
+                &&& from < reach
+                &&& spec_column(text, from, reach + 1) > window
+            }
+        }),
+    decreases text.len() - at,
+{
+    if at < text.len() && !spec_ends_line(text[at]) {
+        if !(at > from && spec_column(text, from, at + 1) > window) {
+            lemma_reach(text, from, at + 1, window);
+        }
+    }
+}
+
+/// TF-15. The place after the last space or tab: one stands before it, or it is
+/// the beginning, and none stands behind it.
+proof fn lemma_after_blank(text: Seq<char>, from: int, to: int)
+    requires
+        from <= to,
+    ensures
+        ({
+            let after = spec_after_blank(text, from, to);
+            &&& from <= after <= to
+            &&& after == from || spec_blank(text[after - 1])
+            &&& forall|i: int| after <= i < to ==> !spec_blank(#[trigger] text[i])
+        }),
+    decreases to - from,
+{
+    if to > from && !spec_blank(text[to - 1]) {
+        lemma_after_blank(text, from, to - 1);
+    }
+}
+
+/// How far the row reaches that begins at a place.
+spec fn spec_reached(text: Seq<char>, from: int, window: int) -> int {
+    spec_reach(text, from, from, 0, window)
+}
+
+/// Whether the characters from `from` up to `to` fit in a row.
+spec fn spec_fits(text: Seq<char>, from: int, to: int, window: int) -> bool {
+    spec_column(text, from, to) <= window || to <= from + 1
+}
+
+/// TF-13 to TF-15. What one row is, by the place it begins at.
+proof fn lemma_row(text: Seq<char>, from: int, window: int)
+    requires
+        0 <= from < text.len(),
+        1 <= window,
+    ensures
+        ({
+            let to = spec_row_end(text, from, window);
+            let reach = spec_reached(text, from, window);
+            &&& from <= to <= text.len()
+            &&& to == from ==> spec_ends_line(text[from])
+            &&& forall|i: int| from <= i < to ==> !spec_ends_line(#[trigger] text[i])
+            &&& spec_fits(text, from, to, window) || spec_blank(text[to - 1]) && spec_fits(
+                text,
+                from,
+                to - 1,
+                window,
+            )
+            &&& from <= reach <= text.len()
+            &&& forall|i: int| from <= i < reach ==> !spec_ends_line(#[trigger] text[i])
+            &&& spec_fits(text, from, reach, window)
+            &&& if reach == text.len() || spec_ends_line(text[reach]) {
+                to == reach
+            } else {
+                &&& from < reach
+                &&& spec_column(text, from, reach + 1) > window
+                &&& if spec_blank(text[reach]) {
+                    to == reach + 1
+                } else {
+                    &&& from < to <= reach
+                    &&& forall|i: int| to <= i < reach ==> !spec_blank(#[trigger] text[i])
+                    &&& spec_blank(text[to - 1]) || to == reach && forall|i: int|
+                        from <= i < reach ==> !spec_blank(#[trigger] text[i])
+                }
+            }
+        }),
+{
+    let reach = spec_reached(text, from, window);
+    lemma_reach(text, from, from, window);
+    lemma_after_blank(text, from, reach);
+    lemma_column_grows(text, from, spec_after_blank(text, from, reach), reach);
+}
+
+/// TF-16. Between line ends none is counted.
+proof fn lemma_lines_over_a_row(text: Seq<char>, from: int, to: int)
+    requires
+        0 <= from <= to <= text.len(),
+        forall|i: int| from <= i < to ==> !spec_ends_line(#[trigger] text[i]),
+    ensures
+        spec_lines_before(text, to) == spec_lines_before(text, from),
+    decreases to - from,
+{
+    if from < to {
+        lemma_lines_over_a_row(text, from, to - 1);
+    }
+}
+
+/// TF-16. No more line ends than characters.
+proof fn lemma_lines_before_is_bounded(text: Seq<char>, at: int)
+    requires
+        0 <= at,
+    ensures
+        0 <= spec_lines_before(text, at) <= at,
+    decreases at,
+{
+    if at > 0 {
+        lemma_lines_before_is_bounded(text, at - 1);
+    }
+}
+
+/// TF-16. Whether a row may begin at a place with that number and that mark: the
+/// line ends before it are counted, and it is not inside of one.
+spec fn spec_begins(text: Seq<char>, at: int, line: int, first: bool) -> bool {
+    &&& line == 1 + spec_lines_before(text, at)
+    &&& first <==> at == 0 || spec_ends_line(text[at - 1])
+    &&& !(at > 0 && at < text.len() && text[at - 1] == '\r' && text[at] == '\n')
+}
+
+/// TF-16. Where a row or a line end stops, the next row may begin.
+proof fn lemma_the_next_begins(text: Seq<char>, from: int, line: int, first: bool, window: int)
+    requires
+        0 <= from < text.len(),
+        1 <= window,
+        spec_begins(text, from, line, first),
+    ensures
+        ({
+            let to = spec_row_end(text, from, window);
+            let end = spec_line_end(text, to);
+            &&& from < to + end <= text.len()
+            &&& 0 <= end
+            &&& spec_begins(
+                text,
+                to + end,
+                if end > 0 {
+                    line + 1
+                } else {
+                    line
+                },
+                end > 0,
+            )
+        }),
+{
+    let to = spec_row_end(text, from, window);
+    lemma_row(text, from, window);
+    lemma_lines_over_a_row(text, from, to);
+    if spec_line_end(text, to) == 2 {
+        assert(spec_lines_before(text, to + 2) == spec_lines_before(text, to + 1) + 1);
+    }
+}
+
+/// TF-13, TF-16. What the rows from a place on are: each is the row of where it
+/// begins, each begins where the one before it stops, and the last stops at the
+/// end.
+proof fn lemma_rows(text: Seq<char>, at: int, line: int, first: bool, window: int)
+    requires
+        0 <= at <= text.len(),
+        1 <= window,
+        spec_begins(text, at, line, first),
+    ensures
+        ({
+            let rows = spec_rows_from(text, at, line, first, window);
+            &&& rows.len() == 0 <==> at == text.len()
+            &&& rows.len() <= text.len() - at
+            &&& rows.len() > 0 ==> {
+                let to = rows.last().to;
+                &&& rows[0] == RowModel { from: at, to: rows[0].to, line, first }
+                &&& to + spec_line_end(text, to) == text.len()
+            }
+            &&& forall|k: int|
+                0 <= k < rows.len() ==> {
+                    let row = #[trigger] rows[k];
+                    &&& at <= row.from < text.len()
+                    &&& row.to == spec_row_end(text, row.from, window)
+                    &&& spec_begins(text, row.from, row.line, row.first)
+                }
+            &&& forall|j: int, k: int|
+                #![trigger rows[j], rows[k]]
+                0 <= j < rows.len() && k == j + 1 && k < rows.len() ==> {
+                    let to = rows[j].to;
+                    &&& rows[k].from == to + spec_line_end(text, to)
+                    &&& rows[k].first <==> spec_line_end(text, to) > 0
+                }
+        }),
+    decreases text.len() - at,
+{
+    if at < text.len() {
+        let to = spec_row_end(text, at, window);
+        let end = spec_line_end(text, to);
+        let next = if end > 0 {
+            line + 1
+        } else {
+            line
+        };
+        lemma_the_next_begins(text, at, line, first, window);
+        lemma_rows(text, to + end, next, end > 0, window);
+        let rows = spec_rows_from(text, at, line, first, window);
+        let rest = spec_rows_from(text, to + end, next, end > 0, window);
+        assert(rows == seq![RowModel { from: at, to, line, first }] + rest);
+        assert forall|j: int, k: int|
+            #![trigger rows[j], rows[k]]
+            0 <= j < rows.len() && k == j + 1 && k < rows.len() implies {
+            let to = rows[j].to;
+            &&& rows[k].from == to + spec_line_end(text, to)
+            &&& rows[k].first <==> spec_line_end(text, to) > 0
+        } by {
+            assert(rows[k] == rest[k - 1]);
+            if j > 0 {
+                assert(rows[j] == rest[j - 1]);
+            }
+        }
+    }
+}
+
+/// TF-13. The place among the rows of the row that a character is in.
+proof fn lemma_the_row_of(
+    text: Seq<char>,
+    at: int,
+    line: int,
+    first: bool,
+    window: int,
+    i: int,
+) -> (k: int)
+    requires
+        0 <= at <= i < text.len(),
+        1 <= window,
+        !spec_ends_line(text[i]),
+    ensures
+        ({
+            let rows = spec_rows_from(text, at, line, first, window);
+            0 <= k < rows.len() && rows[k].from <= i < rows[k].to
+        }),
+    decreases text.len() - at,
+{
+    let to = spec_row_end(text, at, window);
+    let end = spec_line_end(text, to);
+    lemma_row(text, at, window);
+    if i < to {
+        0
+    } else {
+        let next = if end > 0 {
+            line + 1
+        } else {
+            line
+        };
+        let k = lemma_the_row_of(text, to + end, next, end > 0, window, i);
+        k + 1
+    }
+}
+
+/// TF-13. Rows that follow each other stand in order.
+proof fn lemma_rows_in_order(rows: Seq<RowModel>, j: int, k: int)
+    requires
+        0 <= j < k < rows.len(),
+        forall|k: int| 0 <= k < rows.len() ==> (#[trigger] rows[k]).from <= rows[k].to,
+        forall|j: int, k: int|
+            #![trigger rows[j], rows[k]]
+            0 <= j < rows.len() && k == j + 1 && k < rows.len() ==> rows[j].to <= rows[k].from,
+    ensures
+        rows[j].to <= rows[k].from,
+    decreases k - j,
+{
+    if j < k - 1 {
+        lemma_rows_in_order(rows, j, k - 1);
+    }
+}
+
+/// Whether a character ends a line (TF-13).
+fn ends_line(c: char) -> (r: bool)
+    ensures
+        r == spec_ends_line(c),
+{
+    c == '\n' || c == '\r'
+}
+
+/// Whether a row may end after a character (TF-15).
+fn blank(c: char) -> (r: bool)
+    ensures
+        r == spec_blank(c),
+{
+    c == ' ' || c == '\t'
+}
+
+/// How many characters the line end at a place has (TF-13).
+fn line_end(text: &[char], at: usize) -> (end: usize)
+    requires
+        at <= text@.len(),
+    ensures
+        end == spec_line_end(text@, at as int),
+        at + end <= text@.len(),
+{
+    let rest = text.len() - at;
+    if rest == 0 {
+        0
+    } else if text[at] == '\n' {
+        1
+    } else if text[at] == '\r' {
+        if rest > 1 && text[at + 1] == '\n' {
+            2
+        } else {
+            1
+        }
+    } else {
+        0
+    }
+}
+
+/// Whether a character takes two cells (TF-14).
+fn wide(c: char) -> (r: bool)
+    ensures
+        r == spec_wide(c),
+{
+    matches!(
+        c as u32,
+        0x0900..=0x115F | 0x231A..=0x231B | 0x2329..=0x232A | 0x23E9..=0x23EC | 0x23F0 | 0x23F3
+            | 0x25FD..=0x25FE | 0x2600..=0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
+            | 0x2E80..=0x303E | 0x3041..=0xA4CF | 0xA960..=0xA97F | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF | 0xFDFD | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6
+            | 0x1F000..=0x1FAFF | 0x20000..=0x3FFFD
+    )
+}
+
+/// How many cells a character takes at a column of its row (TF-14).
+fn cells_of(column: usize, c: char, before: Option<char>) -> (cells: usize)
+    ensures
+        column + cells == spec_next_column(column as int, c, before),
+        cells <= 9,
+{
+    match char_shown(c, before) {
+        CharShown::Tab => 4 - column % 4,
+        CharShown::Named => if c as u32 <= 0xFFFF {
+            8
+        } else {
+            9
+        },
+        CharShown::Itself => if joiner(c) || selector(c) {
+            0
+        } else if wide(c) {
+            2
+        } else {
+            1
+        },
+    }
+}
+
+/// Where a row that begins at `from` ends (TF-15). It reads the row, and what
+/// it reaches past the last space or tab in it, once.
+fn row_end(text: &[char], from: usize, window: usize) -> (to: usize)
+    requires
+        from <= text@.len(),
+    ensures
+        to == spec_row_end(text@, from as int, window as int),
+        from <= to <= text@.len(),
+{
+    let mut at = from;
+    let mut column: usize = 0;
+    // The place after the last space or tab, and `from` before there is one.
+    let mut after = from;
+    let mut before = if from > 0 && !ends_line(text[from - 1]) {
+        Some(text[from - 1])
+    } else {
+        None
+    };
+    while at < text.len() && !ends_line(text[at])
+        invariant
+            from <= at <= text@.len(),
+            at == from ==> column == 0,
+            at > from + 1 ==> column <= window,
+            column <= 9 || column <= window,
+            before == spec_before(text@, at as int),
+            after == spec_after_blank(text@, from as int, at as int),
+            from <= after <= at,
+            spec_reach(text@, from as int, at as int, column as int, window as int) == spec_reach(
+                text@,
+                from as int,
+                from as int,
+                0,
+                window as int,
+            ),
+        decreases text@.len() - at,
+    {
+        let c = text[at];
+        let cells = cells_of(column, c, before);
+        if at > from && (column > window || cells > window - column) {
+            return if blank(c) {
+                at + 1
+            } else if after == from {
+                at
+            } else {
+                after
+            };
+        }
+        column += cells;
+        at += 1;
+        if blank(c) {
+            after = at;
+        }
+        before = Some(c);
+    }
+    at
+}
+
 /// Gives the rows a text is drawn in, in a window `cells` cells wide; none
 /// counts as one.
 ///
@@ -362,10 +810,62 @@ pub fn text_rows(text: &[char], cells: usize) -> (rows: Vec<TextRow>)
         rows@.len() <= text@.len(),
         rows@.len() == 0 <==> text@.len() == 0,
 {
-    // A stub (D71): the verus-prover writes the body. It draws nothing.
-    let _ = text;
-    let _ = cells;
-    Vec::new()
+    let window = if cells == 0 {
+        1
+    } else {
+        cells
+    };
+    let mut rows: Vec<TextRow> = Vec::new();
+    let mut at: usize = 0;
+    let mut line: usize = 1;
+    let mut first = true;
+    proof {
+        assert(rows@.map_values(|row: TextRow| row@) + spec_text_rows(text@, cells as int)
+            =~= spec_text_rows(text@, cells as int));
+    }
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            window == spec_window(cells as int),
+            at < text.len() ==> 1 <= line <= at + 1,
+            rows@.len() <= at,
+            rows@.len() == 0 <==> at == 0,
+            forall|k: int|
+                0 <= k < rows@.len() ==> (#[trigger] rows@[k]).from <= rows@[k].to <= text@.len(),
+            rows@.map_values(|row: TextRow| row@) + spec_rows_from(
+                text@,
+                at as int,
+                line as int,
+                first,
+                window as int,
+            ) == spec_text_rows(text@, cells as int),
+        decreases text@.len() - at,
+    {
+        let to = row_end(text, at, window);
+        let row = TextRow { from: at, to, line, first };
+        let end = line_end(text, to);
+        proof {
+            lemma_row(text@, at as int, window as int);
+            let rest = if end > 0 {
+                spec_rows_from(text@, to + end, line + 1, true, window as int)
+            } else {
+                spec_rows_from(text@, to as int, line as int, false, window as int)
+            };
+            assert(rows@.push(row).map_values(|row: TextRow| row@) + rest =~= rows@.map_values(
+                |row: TextRow| row@,
+            ) + (seq![row@] + rest));
+        }
+        rows.push(row);
+        at = to + end;
+        first = end > 0;
+        if first && at < text.len() {
+            line += 1;
+        }
+    }
+    proof {
+        assert(rows@.map_values(|row: TextRow| row@) =~= spec_text_rows(text@, cells as int));
+    }
+    rows
 }
 
 /// TF-13. The rows tile the text. The first begins at its beginning; each
@@ -415,6 +915,25 @@ pub proof fn lemma_tf13_the_rows_tile_the_text(text: Seq<char>, cells: int)
                 }
         }),
 {
+    let window = spec_window(cells);
+    let rows = spec_text_rows(text, cells);
+    lemma_rows(text, 0, 1, true, window);
+    assert forall|k: int| 0 <= k < rows.len() implies {
+        let row = #[trigger] rows[k];
+        &&& 0 <= row.from <= row.to <= text.len()
+        &&& row.from == row.to ==> {
+            &&& row.first
+            &&& row.from < text.len()
+            &&& text[row.from] == '\n' || text[row.from] == '\r'
+        }
+        &&& forall|i: int| row.from <= i < row.to ==> #[trigger] text[i] != '\n' && text[i] != '\r'
+    } by {
+        lemma_row(text, rows[k].from, window);
+        if k > 0 {
+            // The line end at which an empty row begins would follow this one.
+            assert(rows[k - 1].from < text.len());
+        }
+    }
 }
 
 /// TF-13. Every character is in one row, but those that end a line, which are
@@ -431,6 +950,24 @@ pub proof fn lemma_tf13_every_character_is_in_one_row(text: Seq<char>, cells: in
                 0 <= j < k < rows.len() ==> (#[trigger] rows[j]).to <= (#[trigger] rows[k]).from
         }),
 {
+    let window = spec_window(cells);
+    let rows = spec_text_rows(text, cells);
+    lemma_rows(text, 0, 1, true, window);
+    if spec_ends_line(text[i]) {
+        assert forall|k: int| 0 <= k < rows.len() implies !((#[trigger] rows[k]).from <= i
+            < rows[k].to) by {
+            lemma_row(text, rows[k].from, window);
+        }
+    } else {
+        let k = lemma_the_row_of(text, 0, 1, true, window, i);
+    }
+    assert forall|k: int| 0 <= k < rows.len() implies (#[trigger] rows[k]).from <= rows[k].to by {
+        lemma_row(text, rows[k].from, window);
+    }
+    assert forall|j: int, k: int| 0 <= j < k < rows.len() implies (#[trigger] rows[j]).to <= (
+    #[trigger] rows[k]).from by {
+        lemma_rows_in_order(rows, j, k);
+    }
 }
 
 /// TF-14. A row fits in the window or holds one character, or does so without
@@ -447,6 +984,8 @@ pub proof fn lemma_tf14_a_row_fits(text: Seq<char>, cells: int, k: int)
             ||| (text[row.to - 1] == ' ' || text[row.to - 1] == '\t') && fits(row.to - 1)
         }),
 {
+    lemma_rows(text, 0, 1, true, spec_window(cells));
+    lemma_row(text, spec_text_rows(text, cells)[k].from, spec_window(cells));
 }
 
 /// TF-14. What a character takes: at most nine cells, a tab at most four, and
@@ -508,6 +1047,7 @@ pub proof fn lemma_tf14_a_name_takes_its_length(column: int, c: char, before: Op
         spec_char_shown(c, before) is Named ==> spec_next_column(column, c, before) == column
             + super::spec_char_name(c).len(),
 {
+    crate::id_escape::lemma_escape_length(c);
 }
 
 /// TF-14 in values: letters, tabs at each column up to a stop, names of four
@@ -604,6 +1144,15 @@ pub proof fn lemma_tf15_a_row_ends_where_it_must(text: Seq<char>, cells: int, k:
                 }
         }),
 {
+    let window = spec_window(cells);
+    let row = spec_text_rows(text, cells)[k];
+    lemma_rows(text, 0, 1, true, window);
+    lemma_row(text, row.from, window);
+    if row.to < text.len() && !spec_ends_line(text[row.to]) {
+        let reach = spec_reached(text, row.from, window);
+        assert(row.from < reach < text.len());
+        assert(spec_fits(text, row.from, reach, window));
+    }
 }
 
 /// TF-15. A line that fits is one row: a row reaches the end of its line
@@ -628,6 +1177,17 @@ pub proof fn lemma_tf15_a_line_that_fits_is_one_row(text: Seq<char>, cells: int,
             }
         }),
 {
+    let window = spec_window(cells);
+    let from = spec_text_rows(text, cells)[k].from;
+    lemma_rows(text, 0, 1, true, window);
+    lemma_row(text, from, window);
+    let reach = spec_reached(text, from, window);
+    if reach < end {
+        // What does not fit stays too long, however much more is taken.
+        if reach + 1 < end {
+            lemma_column_grows(text, from, reach + 1, end - 1);
+        }
+    }
 }
 
 /// TF-16. A row's line is one more than the line ends before the row, and the
@@ -645,6 +1205,489 @@ pub proof fn lemma_tf16_the_lines_are_counted(text: Seq<char>, cells: int, k: in
             &&& 1 <= row.line <= text.len()
         }),
 {
+    lemma_rows(text, 0, 1, true, spec_window(cells));
+    lemma_lines_before_is_bounded(text, spec_text_rows(text, cells)[k].from);
+}
+
+/// A row in values.
+spec fn spec_row(from: int, to: int, line: int, first: bool) -> RowModel {
+    RowModel { from, to, line, first }
+}
+
+/// TF-13 to TF-16 in values, part 1 of 6: line ends of each kind and empty lines.
+proof fn lemma_rows_in_values_1()
+    ensures
+        spec_text_rows(Seq::empty(), 10) == Seq::<RowModel>::empty(),
+        spec_text_rows(seq!['\n'], 10) == seq![spec_row(0, 0, 1, true)],
+        spec_text_rows(seq!['a', '\n'], 10) == seq![spec_row(0, 1, 1, true)],
+        spec_text_rows(seq!['a', '\n', '\n', 'b'], 10) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(2, 2, 2, true),
+            spec_row(3, 4, 3, true),
+        ],
+        spec_text_rows(seq!['a', '\r', '\n', 'b', '\r', 'c'], 10) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(3, 4, 2, true),
+            spec_row(5, 6, 3, true),
+        ],
+        spec_text_rows(seq!['\n', '\r'], 10) == seq![
+            spec_row(0, 0, 1, true),
+            spec_row(1, 1, 2, true),
+        ],
+{
+    assert(spec_text_rows(Seq::empty(), 10) =~= Seq::<RowModel>::empty());
+    let text = seq!['\n'];
+    assert(spec_row_end(text, 0, 10) == 0) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 10) =~= seq![spec_row(0, 0, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+    let text = seq!['a', '\n'];
+    assert(spec_row_end(text, 0, 10) == 1) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 10) =~= seq![spec_row(0, 1, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+    let text = seq!['a', '\n', '\n', 'b'];
+    assert(spec_row_end(text, 0, 10) == 1) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 2, 10) == 2) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 3, 10) == 4) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 10) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(2, 2, 2, true),
+        spec_row(3, 4, 3, true),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['a', '\r', '\n', 'b', '\r', 'c'];
+    assert(spec_row_end(text, 0, 10) == 1) by {
+        reveal_with_fuel(spec_reach, 6);
+        reveal_with_fuel(spec_after_blank, 6);
+    }
+    assert(spec_row_end(text, 3, 10) == 4) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 5, 10) == 6) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 10) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(3, 4, 2, true),
+        spec_row(5, 6, 3, true),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['\n', '\r'];
+    assert(spec_row_end(text, 0, 10) == 0) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_row_end(text, 1, 10) == 1) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 10) =~= seq![spec_row(0, 0, 1, true), spec_row(1, 1, 2, true)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+}
+
+/// TF-13 to TF-16 in values, part 2 of 6: breaks after a space, and a space past the edge.
+proof fn lemma_rows_in_values_2()
+    ensures
+        spec_text_rows(seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'], 6) == seq![
+            spec_row(0, 6, 1, true),
+            spec_row(6, 8, 1, false),
+        ],
+        spec_text_rows(seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'], 5) == seq![
+            spec_row(0, 6, 1, true),
+            spec_row(6, 8, 1, false),
+        ],
+        spec_text_rows(seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'], 4) == seq![
+            spec_row(0, 3, 1, true),
+            spec_row(3, 6, 1, false),
+            spec_row(6, 8, 1, false),
+        ],
+        spec_text_rows(seq!['a', 'b', 'c', 'd', 'e', ' ', 'f', 'g', 'h', 'i', 'j'], 5) == seq![
+            spec_row(0, 6, 1, true),
+            spec_row(6, 11, 1, false),
+        ],
+{
+    let text = seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'];
+    assert(spec_row_end(text, 0, 6) == 6) by {
+        reveal_with_fuel(spec_reach, 10);
+        reveal_with_fuel(spec_after_blank, 10);
+    }
+    assert(spec_row_end(text, 6, 6) == 8) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 6) =~= seq![spec_row(0, 6, 1, true), spec_row(6, 8, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'];
+    assert(spec_row_end(text, 0, 5) == 6) by {
+        reveal_with_fuel(spec_reach, 10);
+        reveal_with_fuel(spec_after_blank, 10);
+    }
+    assert(spec_row_end(text, 6, 5) == 8) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 5) =~= seq![spec_row(0, 6, 1, true), spec_row(6, 8, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', 'b', ' ', 'c', 'd', ' ', 'e', 'f'];
+    assert(spec_row_end(text, 0, 4) == 3) by {
+        reveal_with_fuel(spec_reach, 8);
+        reveal_with_fuel(spec_after_blank, 8);
+    }
+    assert(spec_row_end(text, 3, 4) == 6) by {
+        reveal_with_fuel(spec_reach, 7);
+        reveal_with_fuel(spec_after_blank, 7);
+    }
+    assert(spec_row_end(text, 6, 4) == 8) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 4) =~= seq![
+        spec_row(0, 3, 1, true),
+        spec_row(3, 6, 1, false),
+        spec_row(6, 8, 1, false),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['a', 'b', 'c', 'd', 'e', ' ', 'f', 'g', 'h', 'i', 'j'];
+    assert(spec_row_end(text, 0, 5) == 6) by {
+        reveal_with_fuel(spec_reach, 13);
+        reveal_with_fuel(spec_after_blank, 13);
+    }
+    assert(spec_row_end(text, 6, 5) == 11) by {
+        reveal_with_fuel(spec_reach, 7);
+        reveal_with_fuel(spec_after_blank, 7);
+    }
+    assert(spec_text_rows(text, 5) =~= seq![spec_row(0, 6, 1, true), spec_row(6, 11, 1, false)])
+        by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+}
+
+/// TF-13 to TF-16 in values, part 3 of 6: a space before a line end, a tab, and a line that just fits.
+proof fn lemma_rows_in_values_3()
+    ensures
+        spec_text_rows(seq!['a', 'b', ' ', ' ', 'c'], 2) == seq![
+            spec_row(0, 3, 1, true),
+            spec_row(3, 5, 1, false),
+        ],
+        spec_text_rows(seq!['a', 'b', ' ', '\n', 'c'], 2) == seq![
+            spec_row(0, 3, 1, true),
+            spec_row(4, 5, 2, true),
+        ],
+        spec_text_rows(seq!['a', 'b', '\t', 'c'], 2) == seq![
+            spec_row(0, 3, 1, true),
+            spec_row(3, 4, 1, false),
+        ],
+{
+    let text = seq!['a', 'b', ' ', ' ', 'c'];
+    assert(spec_row_end(text, 0, 2) == 3) by {
+        reveal_with_fuel(spec_reach, 7);
+        reveal_with_fuel(spec_after_blank, 7);
+    }
+    assert(spec_row_end(text, 3, 2) == 5) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![spec_row(0, 3, 1, true), spec_row(3, 5, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', 'b', ' ', '\n', 'c'];
+    assert(spec_row_end(text, 0, 2) == 3) by {
+        reveal_with_fuel(spec_reach, 7);
+        reveal_with_fuel(spec_after_blank, 7);
+    }
+    assert(spec_row_end(text, 4, 2) == 5) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![spec_row(0, 3, 1, true), spec_row(4, 5, 2, true)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', 'b', '\t', 'c'];
+    assert(spec_row_end(text, 0, 2) == 3) by {
+        reveal_with_fuel(spec_reach, 6);
+        reveal_with_fuel(spec_after_blank, 6);
+    }
+    assert(spec_row_end(text, 3, 2) == 4) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![spec_row(0, 3, 1, true), spec_row(3, 4, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+}
+
+/// TF-13 to TF-16 in values, part 4 of 6: words that are longer than the window, and tabs.
+proof fn lemma_rows_in_values_4()
+    ensures
+        spec_text_rows(seq!['a', ' ', 'b', '\n', 'c'], 3) == seq![
+            spec_row(0, 3, 1, true),
+            spec_row(4, 5, 2, true),
+        ],
+        spec_text_rows(seq!['a', 'b', 'c', 'd', 'e'], 2) == seq![
+            spec_row(0, 2, 1, true),
+            spec_row(2, 4, 1, false),
+            spec_row(4, 5, 1, false),
+        ],
+        spec_text_rows(seq![' ', 'a', 'b', 'c'], 2) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 3, 1, false),
+            spec_row(3, 4, 1, false),
+        ],
+        spec_text_rows(seq!['\t', 'a', 'b'], 5) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 3, 1, false),
+        ],
+        spec_text_rows(seq!['a', '\t', 'b'], 5) == seq![spec_row(0, 3, 1, true)],
+        spec_text_rows(seq!['\u{6f22}', '\u{5b57}'], 3) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 2, 1, false),
+        ],
+{
+    let text = seq!['a', ' ', 'b', '\n', 'c'];
+    assert(spec_row_end(text, 0, 3) == 3) by {
+        reveal_with_fuel(spec_reach, 7);
+        reveal_with_fuel(spec_after_blank, 7);
+    }
+    assert(spec_row_end(text, 4, 3) == 5) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 3) =~= seq![spec_row(0, 3, 1, true), spec_row(4, 5, 2, true)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', 'b', 'c', 'd', 'e'];
+    assert(spec_row_end(text, 0, 2) == 2) by {
+        reveal_with_fuel(spec_reach, 6);
+        reveal_with_fuel(spec_after_blank, 6);
+    }
+    assert(spec_row_end(text, 2, 2) == 4) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 4, 2) == 5) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![
+        spec_row(0, 2, 1, true),
+        spec_row(2, 4, 1, false),
+        spec_row(4, 5, 1, false),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq![' ', 'a', 'b', 'c'];
+    assert(spec_row_end(text, 0, 2) == 1) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 1, 2) == 3) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 3, 2) == 4) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(1, 3, 1, false),
+        spec_row(3, 4, 1, false),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['\t', 'a', 'b'];
+    assert(spec_row_end(text, 0, 5) == 1) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 1, 5) == 3) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 5) =~= seq![spec_row(0, 1, 1, true), spec_row(1, 3, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['a', '\t', 'b'];
+    assert(spec_row_end(text, 0, 5) == 3) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_text_rows(text, 5) =~= seq![spec_row(0, 3, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+    let text = seq!['\u{6f22}', '\u{5b57}'];
+    assert(spec_row_end(text, 0, 3) == 1) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 1, 3) == 2) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 3) =~= seq![spec_row(0, 1, 1, true), spec_row(1, 2, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+}
+
+/// TF-13 to TF-16 in values, part 5 of 6: wide characters, and a named one.
+proof fn lemma_rows_in_values_5()
+    ensures
+        spec_text_rows(seq!['\u{6f22}', '\u{5b57}'], 4) == seq![spec_row(0, 2, 1, true)],
+        spec_text_rows(seq!['\u{202e}', 'a'], 8) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 2, 1, false),
+        ],
+        spec_text_rows(seq!['\u{202e}', 'a'], 9) == seq![spec_row(0, 2, 1, true)],
+        spec_text_rows(seq!['\u{6cc}', '\u{200c}', '\u{62e}'], 2) == seq![spec_row(0, 3, 1, true)],
+{
+    let text = seq!['\u{6f22}', '\u{5b57}'];
+    assert(spec_row_end(text, 0, 4) == 2) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 4) =~= seq![spec_row(0, 2, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+    let text = seq!['\u{202e}', 'a'];
+    assert(spec_row_end(text, 0, 8) == 1) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 1, 8) == 2) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 8) =~= seq![spec_row(0, 1, 1, true), spec_row(1, 2, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['\u{202e}', 'a'];
+    assert(spec_row_end(text, 0, 9) == 2) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_text_rows(text, 9) =~= seq![spec_row(0, 2, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+    let text = seq!['\u{6cc}', '\u{200c}', '\u{62e}'];
+    assert(spec_row_end(text, 0, 2) == 3) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_text_rows(text, 2) =~= seq![spec_row(0, 3, 1, true)]) by {
+        reveal_with_fuel(spec_rows_from, 2);
+    }
+}
+
+/// TF-13 to TF-16 in values, part 6 of 6: joiners and selectors, and no width.
+proof fn lemma_rows_in_values_6()
+    ensures
+        spec_text_rows(seq!['a', '\u{200c}', 'b'], 9) == seq![
+            spec_row(0, 2, 1, true),
+            spec_row(2, 3, 1, false),
+        ],
+        spec_text_rows(seq!['\u{6f22}', '\u{e0100}', 'a', 'b'], 1) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 3, 1, false),
+            spec_row(3, 4, 1, false),
+        ],
+        spec_text_rows(seq!['\u{6cc}', '\n', '\u{200c}', 'a'], 8) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(2, 3, 2, true),
+            spec_row(3, 4, 2, false),
+        ],
+        spec_text_rows(seq!['a', 'b'], 0) == seq![
+            spec_row(0, 1, 1, true),
+            spec_row(1, 2, 1, false),
+        ],
+{
+    let text = seq!['a', '\u{200c}', 'b'];
+    assert(spec_row_end(text, 0, 9) == 2) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 2, 9) == 3) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 9) =~= seq![spec_row(0, 2, 1, true), spec_row(2, 3, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
+    let text = seq!['\u{6f22}', '\u{e0100}', 'a', 'b'];
+    assert(spec_row_end(text, 0, 1) == 1) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 1, 1) == 3) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 3, 1) == 4) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 1) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(1, 3, 1, false),
+        spec_row(3, 4, 1, false),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['\u{6cc}', '\n', '\u{200c}', 'a'];
+    assert(spec_row_end(text, 0, 8) == 1) by {
+        reveal_with_fuel(spec_reach, 5);
+        reveal_with_fuel(spec_after_blank, 5);
+    }
+    assert(spec_row_end(text, 2, 8) == 3) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 3, 8) == 4) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 8) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(2, 3, 2, true),
+        spec_row(3, 4, 2, false),
+    ]) by {
+        reveal_with_fuel(spec_rows_from, 4);
+    }
+    let text = seq!['a', 'b'];
+    assert(spec_row_end(text, 0, 1) == 1) by {
+        reveal_with_fuel(spec_reach, 4);
+        reveal_with_fuel(spec_after_blank, 4);
+    }
+    assert(spec_row_end(text, 1, 1) == 2) by {
+        reveal_with_fuel(spec_reach, 3);
+        reveal_with_fuel(spec_after_blank, 3);
+    }
+    assert(spec_text_rows(text, 0) =~= seq![spec_row(0, 1, 1, true), spec_row(1, 2, 1, false)]) by {
+        reveal_with_fuel(spec_rows_from, 3);
+    }
 }
 
 /// TF-13 to TF-16 in values: line ends of each kind, empty lines, breaks after
@@ -759,6 +1802,12 @@ pub proof fn lemma_tf13_rows_in_values()
             &&& spec_text_rows(seq!['a', 'b'], 0) == seq![row(0, 1, 1, true), row(1, 2, 1, false)]
         }),
 {
+    lemma_rows_in_values_1();
+    lemma_rows_in_values_2();
+    lemma_rows_in_values_3();
+    lemma_rows_in_values_4();
+    lemma_rows_in_values_5();
+    lemma_rows_in_values_6();
 }
 
 /// TF-18. How many lines the card in the timeline shows. A proposed value
@@ -807,6 +1856,226 @@ pub closed spec fn spec_text_card(text: Seq<char>) -> Seq<RowModel> {
     spec_card_from(text, 0, 1)
 }
 
+/// TF-18. Where a line stops: at the first line end, or at the text's end.
+proof fn lemma_line_stop(text: Seq<char>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        ({
+            let stop = spec_line_stop(text, at);
+            &&& at <= stop <= text.len()
+            &&& forall|i: int| at <= i < stop ==> !spec_ends_line(#[trigger] text[i])
+            &&& stop < text.len() ==> spec_ends_line(text[stop])
+        }),
+    decreases text.len() - at,
+{
+    if at < text.len() && !spec_ends_line(text[at]) {
+        lemma_line_stop(text, at + 1);
+    }
+}
+
+/// TF-18. A line stops nowhere else.
+proof fn lemma_line_stop_is(text: Seq<char>, at: int, stop: int)
+    requires
+        0 <= at <= stop <= text.len(),
+        forall|i: int| at <= i < stop ==> !spec_ends_line(#[trigger] text[i]),
+    ensures
+        spec_line_stop(text, at) == spec_line_stop(text, stop),
+        stop == text.len() || spec_ends_line(text[stop]) ==> spec_line_stop(text, at) == stop,
+    decreases stop - at,
+{
+    if at < stop {
+        lemma_line_stop_is(text, at + 1, stop);
+    }
+}
+
+/// TF-18. What the card's rows from a place on are.
+proof fn lemma_card(text: Seq<char>, at: int, line: int)
+    requires
+        0 <= at <= text.len(),
+        1 <= line <= CARD_LINES + 1,
+    ensures
+        ({
+            let card = spec_card_from(text, at, line);
+            &&& card.len() <= CARD_LINES + 1 - line
+            &&& card.len() == 0 <==> at == text.len() || line > CARD_LINES
+            &&& forall|k: int|
+                0 <= k < card.len() ==> {
+                    let row = #[trigger] card[k];
+                    &&& at <= row.from <= row.to <= text.len()
+                    &&& row.to - row.from <= CARD_CHARS
+                }
+        }),
+    decreases CARD_LINES + 1 - line,
+{
+    if at < text.len() && line <= CARD_LINES {
+        let stop = spec_line_stop(text, at);
+        lemma_line_stop(text, at);
+        lemma_card(text, stop + spec_line_end(text, stop), line + 1);
+    }
+}
+
+/// TF-18. In a window that every line fits a row reaches where its line stops.
+proof fn lemma_reach_in_a_wide_window(text: Seq<char>, from: int, at: int, column: int, window: int)
+    requires
+        0 <= from <= at <= text.len(),
+        0 <= column,
+        column + 9 * (text.len() - at) <= window,
+    ensures
+        spec_reach(text, from, at, column, window) == spec_line_stop(text, at),
+    decreases text.len() - at,
+{
+    if at < text.len() && !spec_ends_line(text[at]) {
+        let before = spec_before(text, at);
+        lemma_reach_in_a_wide_window(
+            text,
+            from,
+            at + 1,
+            spec_next_column(column, text[at], before),
+            window,
+        );
+    }
+}
+
+/// TF-18. The card's rows from a line's beginning on, beside the rows of a window
+/// that every line fits.
+proof fn lemma_card_beside_rows(text: Seq<char>, at: int, line: int, window: int)
+    requires
+        0 <= at <= text.len(),
+        1 <= line <= CARD_LINES + 1,
+        9 * text.len() <= window,
+        1 <= window,
+    ensures
+        ({
+            let card = spec_card_from(text, at, line);
+            let rows = spec_rows_from(text, at, line, true, window);
+            &&& card.len() == if rows.len() < CARD_LINES + 1 - line {
+                rows.len() as int
+            } else {
+                CARD_LINES + 1 - line
+            }
+            &&& forall|k: int|
+                0 <= k < card.len() ==> {
+                    let row = #[trigger] card[k];
+                    &&& row.from == rows[k].from
+                    &&& row.to == if rows[k].to - rows[k].from > CARD_CHARS {
+                        rows[k].from + CARD_CHARS
+                    } else {
+                        rows[k].to
+                    }
+                    &&& row.line == line + k && rows[k].line == line + k
+                    &&& row.first && rows[k].first
+                }
+        }),
+    decreases CARD_LINES + 1 - line,
+{
+    if at < text.len() && line <= CARD_LINES {
+        let stop = spec_line_stop(text, at);
+        let next = stop + spec_line_end(text, stop);
+        lemma_line_stop(text, at);
+        lemma_reach_in_a_wide_window(text, at, at, 0, window);
+        assert(spec_row_end(text, at, window) == stop);
+        if stop == text.len() {
+            assert(spec_rows_from(text, stop, line, false, window) =~= spec_rows_from(
+                text,
+                next,
+                line + 1,
+                true,
+                window,
+            ));
+        }
+        lemma_card_beside_rows(text, next, line + 1, window);
+        let card = spec_card_from(text, at, line);
+        let rows = spec_rows_from(text, at, line, true, window);
+        let more = spec_card_from(text, next, line + 1);
+        let rest = spec_rows_from(text, next, line + 1, true, window);
+        assert(rows =~= seq![RowModel { from: at, to: stop, line, first: true }] + rest);
+        assert(card.len() == 1 + more.len());
+        assert forall|k: int| 0 <= k < card.len() implies {
+            let row = #[trigger] card[k];
+            &&& row.from == rows[k].from
+            &&& row.to == if rows[k].to - rows[k].from > CARD_CHARS {
+                rows[k].from + CARD_CHARS
+            } else {
+                rows[k].to
+            }
+            &&& row.line == line + k && rows[k].line == line + k
+            &&& row.first && rows[k].first
+        } by {
+            if k > 0 {
+                assert(card[k] == more[k - 1]);
+                assert(rows[k] == rest[k - 1]);
+            }
+        }
+    }
+}
+
+/// TF-18. Two texts that are the same up to the character after the last row
+/// have the same rows, from a place on where a line begins in both.
+proof fn lemma_card_of_the_same_beginning(one: Seq<char>, other: Seq<char>, at: int, line: int)
+    requires
+        0 <= at <= one.len(),
+        1 <= line <= CARD_LINES,
+        spec_card_from(one, at, line).len() == CARD_LINES + 1 - line,
+        spec_card_from(one, at, line).last().to < one.len(),
+        spec_card_from(one, at, line).last().to < other.len(),
+        forall|i: int|
+            0 <= i <= spec_card_from(one, at, line).last().to ==> #[trigger] one[i] == other[i],
+    ensures
+        spec_card_from(other, at, line) == spec_card_from(one, at, line),
+    decreases CARD_LINES + 1 - line,
+{
+    let last = spec_card_from(one, at, line).last().to;
+    let stop = spec_line_stop(one, at);
+    let next = stop + spec_line_end(one, stop);
+    let rest = spec_card_from(one, next, line + 1);
+    lemma_line_stop(one, at);
+    lemma_card(one, next, line + 1);
+    assert forall|i: int| at <= i < stop && i <= last implies !spec_ends_line(
+        #[trigger] other[i],
+    ) by {
+        assert(one[i] == other[i]);
+    }
+    reveal_with_fuel(spec_card_from, 2);
+    if line < CARD_LINES {
+        lemma_line_stop_is(other, at, stop);
+        lemma_card_of_the_same_beginning(one, other, next, line + 1);
+    } else if stop - at > CARD_CHARS {
+        lemma_line_stop_is(other, at, last + 1);
+        lemma_line_stop(other, last + 1);
+    } else {
+        lemma_line_stop_is(other, at, last);
+    }
+}
+
+/// The first place from `from` on that holds a line end, or `until` where none
+/// does before it (TF-18).
+fn line_stop(text: &[char], from: usize, until: usize) -> (stop: usize)
+    requires
+        from <= until <= text@.len(),
+    ensures
+        from <= stop <= until,
+        stop == if spec_line_stop(text@, from as int) < until {
+            spec_line_stop(text@, from as int)
+        } else {
+            until as int
+        },
+{
+    let mut at = from;
+    while at < until && !ends_line(text[at])
+        invariant
+            from <= at <= until <= text@.len(),
+            spec_line_stop(text@, from as int) == spec_line_stop(text@, at as int),
+        decreases until - at,
+    {
+        at += 1;
+    }
+    proof {
+        lemma_line_stop(text@, at as int);
+    }
+    at
+}
+
 /// Gives the rows of a text's card in the timeline, which are not wrapped: the
 /// shell cuts each at the card's edge.
 ///
@@ -831,9 +2100,67 @@ pub fn text_card(text: &[char]) -> (rows: Vec<TextRow>)
                 &&& row.line == k + 1
             },
 {
-    // A stub (D71): the verus-prover writes the body. It draws nothing.
-    let _ = text;
-    Vec::new()
+    let mut rows: Vec<TextRow> = Vec::new();
+    let mut at: usize = 0;
+    let mut line: usize = 1;
+    proof {
+        assert(rows@.map_values(|row: TextRow| row@) + spec_text_card(text@) =~= spec_text_card(
+            text@,
+        ));
+    }
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            1 <= line <= CARD_LINES + 1,
+            at < text@.len() ==> line <= CARD_LINES,
+            rows@.len() == line - 1,
+            rows@.len() == 0 <==> at == 0,
+            forall|k: int|
+                0 <= k < rows@.len() ==> {
+                    let row = #[trigger] rows@[k];
+                    &&& row.from <= row.to <= text@.len()
+                    &&& row.to - row.from <= 200
+                    &&& row.first
+                    &&& row.line == k + 1
+                },
+            rows@.map_values(|row: TextRow| row@) + spec_card_from(text@, at as int, line as int)
+                == spec_text_card(text@),
+        decreases text@.len() - at,
+    {
+        let until = if text.len() - at > CARD_CHARS {
+            at + CARD_CHARS
+        } else {
+            text.len()
+        };
+        let to = line_stop(text, at, until);
+        let row = TextRow { from: at, to, line, first: true };
+        proof {
+            let stop = spec_line_stop(text@, at as int);
+            let rest = spec_card_from(text@, stop + spec_line_end(text@, stop), line + 1);
+            lemma_line_stop(text@, at as int);
+            lemma_line_stop_is(text@, at as int, to as int);
+            assert(rows@.push(row).map_values(|row: TextRow| row@) + rest =~= rows@.map_values(
+                |row: TextRow| row@,
+            ) + (seq![row@] + rest));
+            if line == CARD_LINES {
+                assert(rows@.push(row).map_values(|row: TextRow| row@) + rest =~= rows@.push(
+                    row,
+                ).map_values(|row: TextRow| row@));
+            }
+        }
+        rows.push(row);
+        if line == CARD_LINES {
+            // The rest of this line is not looked at.
+            return rows;
+        }
+        let stop = line_stop(text, to, text.len());
+        at = stop + line_end(text, stop);
+        line += 1;
+    }
+    proof {
+        assert(rows@.map_values(|row: TextRow| row@) =~= spec_text_card(text@));
+    }
+    rows
 }
 
 /// TF-18. The card's rows are the first of the rows in a window that every line
@@ -865,6 +2192,9 @@ pub proof fn lemma_tf18_the_card_is_the_first_lines(text: Seq<char>, cells: int)
                 }
         }),
 {
+    if text.len() > 0 {
+        lemma_card_beside_rows(text, 0, 1, cells);
+    }
 }
 
 /// TF-18. What stands after the card's tenth row does not count: another text
@@ -878,6 +2208,7 @@ pub proof fn lemma_tf18_the_rest_does_not_count(one: Seq<char>, other: Seq<char>
     ensures
         spec_text_card(other) == spec_text_card(one),
 {
+    lemma_card_of_the_same_beginning(one, other, 0, 1);
 }
 
 /// TF-18 in values: no text, line ends of each kind, a line of 200 characters
@@ -901,6 +2232,26 @@ pub proof fn lemma_tf18_the_card_in_values()
             )
         }),
 {
+    let run = |count: nat| Seq::new(count, |i: int| 'a');
+    let cut = run(201) + seq!['\n', 'b'];
+    reveal_with_fuel(spec_line_stop, 3);
+    reveal_with_fuel(spec_card_from, 4);
+    assert(spec_text_card(Seq::empty()) =~= Seq::<RowModel>::empty());
+    assert(spec_text_card(seq!['a', '\r', '\n', '\n', 'b', '\n']) =~= seq![
+        spec_row(0, 1, 1, true),
+        spec_row(3, 3, 2, true),
+        spec_row(4, 5, 3, true),
+    ]);
+    lemma_line_stop_is(run(200), 0, 200);
+    assert(spec_text_card(run(200)) =~= seq![spec_row(0, 200, 1, true)]);
+    lemma_line_stop_is(cut, 0, 201);
+    assert(spec_text_card(cut) =~= seq![spec_row(0, 200, 1, true), spec_row(202, 203, 2, true)]);
+    assert(spec_text_card(Seq::new(11, |i: int| '\n')) =~= Seq::new(
+        10,
+        |i: int| spec_row(i, i, i + 1, true),
+    )) by {
+        reveal_with_fuel(spec_card_from, 11);
+    }
 }
 
 } // verus!

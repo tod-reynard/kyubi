@@ -12,6 +12,8 @@
 
 #![no_main]
 
+use std::time::{Duration, Instant};
+
 use kyubi_core::rich_text::{HtmlToken, Limits, Rgb, RichToken, Theme, sanitize};
 use libfuzzer_sys::fuzz_target;
 
@@ -23,6 +25,14 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let tokens = html::tokens(text);
+    // Read in pieces and within bounds, as a Markdown file is (D571), it is
+    // the same.
+    let until = Instant::now() + Duration::from_secs(60);
+    let pieces = html::tokens_within(text, usize::MAX, until).expect("within the bounds");
+    assert!(
+        format!("{pieces:?}") == format!("{tokens:?}"),
+        "a piece's end changes what is read"
+    );
     let mut depth = 0usize;
     for token in &tokens {
         match token {

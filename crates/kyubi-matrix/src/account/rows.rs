@@ -27,6 +27,7 @@ pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
+use kyubi_core::text_file::{TextClaim, text_claim};
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
@@ -649,6 +650,9 @@ pub struct RowFile {
     pub bytes: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
+    /// Whether it claims to be text, by the core's `text_claim`: nothing but
+    /// a file (`m.file`) does. Its bytes decide whether it is (D570).
+    pub text: TextClaim,
 }
 
 impl std::fmt::Debug for RowFile {
@@ -1087,8 +1091,11 @@ struct KeysInner {
     /// The messages seen to hold each file.
     file_events: HashMap<FileKey, HashSet<OwnedEventId>>,
     /// By everything the event says of the file, as `previews` is.
-    files: HashMap<String, FileKey>,
+    /// The mark says whether the file claims to be text (`Keys::text_file`).
+    files: HashMap<(String, bool), FileKey>,
     sent_files: HashMap<FileKey, Arc<SentFile>>,
+    /// The files that claim to be text.
+    text_files: HashSet<FileKey>,
     /// The events of list entries that were opened on their own.
     opened: HashMap<RowKey, OwnedEventId>,
     /// The account's own devices, as its homeserver lists them.
@@ -1253,7 +1260,18 @@ impl Keys {
 
     /// The key of a message's `file`, made on first sight.
     pub fn file(&self, file: SentFile) -> FileKey {
-        let named = file.named();
+        self.file_as(file, false)
+    }
+
+    /// [`Self::file`] for a file that claims to be text, by the core's
+    /// `text_claim` of the name and the type its sender gives it: only such
+    /// a file is read as text (D570).
+    pub fn text_file(&self, file: SentFile) -> FileKey {
+        self.file_as(file, true)
+    }
+
+    fn file_as(&self, file: SentFile, text: bool) -> FileKey {
+        let named = (file.named(), text);
         let mut inner = self.inner.lock().unwrap();
         if let Some(key) = inner.files.get(&named) {
             return *key;
@@ -1261,7 +1279,15 @@ impl Keys {
         let key = FileKey(inner.fresh());
         inner.files.insert(named, key);
         inner.sent_files.insert(key, Arc::new(file));
+        if text {
+            inner.text_files.insert(key);
+        }
         key
+    }
+
+    /// Whether `key` is that of a file that claims to be text.
+    pub(crate) fn claims_text(&self, key: FileKey) -> bool {
+        self.inner.lock().unwrap().text_files.contains(&key)
     }
 
     /// The file a key names, if it was made here.
@@ -1724,6 +1750,7 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             name: Arc::from(content.body.as_str()),
             bytes,
             captioned: false,
+            text: TextClaim::Nothing,
         });
     }
     let message = event.content().as_message()?;
@@ -1775,14 +1802,27 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
         _ => return None,
     };
     let bytes = bytes.map(u64::from);
-    let key = keys.file(SentFile {
+    let text = match message.msgtype() {
+        MessageType::File(content) => {
+            let declared = content.info.as_deref();
+            let declared = declared.and_then(|info| info.mimetype.as_deref());
+            text_claim(name, declared.unwrap_or_default())
+        }
+        _ => TextClaim::Nothing,
+    };
+    let sent = SentFile {
         source: source.clone(),
         name: name.to_owned(),
         bytes,
         pending: event.is_local_echo() && unsent(source),
         own: event.is_own(),
         picture: super::downloads::declares_picture(kind, mime),
-    });
+    };
+    let key = if text == TextClaim::Nothing {
+        keys.file(sent)
+    } else {
+        keys.text_file(sent)
+    };
     if let Some(event) = event.event_id() {
         keys.holds(event, key);
     }
@@ -1792,6 +1832,7 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
         name: Arc::from(name),
         bytes,
         captioned,
+        text,
     })
 }
 

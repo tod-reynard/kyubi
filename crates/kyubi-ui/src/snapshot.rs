@@ -53,15 +53,21 @@ pub struct ViewerSnap {
     /// The row the image is in, by its interned key; none for the picture of
     /// a person view.
     pub row: Option<u64>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`.
     pub image: &'static str,
+    /// What a text file is shown as: `text`, or for a Markdown file
+    /// `document` or `source`; none for an image, and until it is there.
+    pub text: Option<&'static str>,
+    /// The number of the line at the top of a text file; none while a
+    /// document is shown.
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -1175,6 +1181,10 @@ pub struct RichSnap {
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).
     pub file: Option<&'static str>,
+    /// What the card of a file that claims to be text shows of it: `loading`,
+    /// `shown`, `not_loaded`, `held`, `too_large`, `not_text` or `failed`;
+    /// none for any other row (D570).
+    pub text: Option<&'static str>,
     /// What the message's file gives away, by kind (D580); none for a row
     /// without a file that was sent.
     pub metadata: Option<MetadataSnap>,

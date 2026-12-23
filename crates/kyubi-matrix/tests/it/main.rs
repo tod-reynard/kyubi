@@ -159,6 +159,8 @@ mod spaces;
 mod storage;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
+#[path = "../texts.rs"]
+mod texts;
 #[path = "../threads.rs"]
 mod threads;
 #[path = "../timeline.rs"]

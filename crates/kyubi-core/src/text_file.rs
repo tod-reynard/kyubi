@@ -187,9 +187,26 @@ pub fn text_fetch(file: &SentText) -> (answer: TextFetch)
             &&& (file.size is None || 262_144 < file.size->0 <= 4_194_304)
         },
 {
-    // A stub (D71): the verus-prover writes the body. It fetches nothing.
-    let _ = file;
-    TextFetch::NotText
+    if !file.claimed || file.refused {
+        TextFetch::NotText
+    } else if file.pending {
+        TextFetch::Stored
+    } else {
+        match file.size {
+            Some(bytes) => if bytes > TEXT_VIEW_BYTES {
+                TextFetch::TooLarge
+            } else if text_kept(bytes, file.opened) {
+                TextFetch::Fetch
+            } else {
+                TextFetch::NotLoaded
+            },
+            None => if file.opened {
+                TextFetch::Fetch
+            } else {
+                TextFetch::NotLoaded
+            },
+        }
+    }
 }
 
 /// Says whether a body of `body` measured bytes is accepted, whether it was
@@ -206,10 +223,11 @@ pub fn text_kept(body: u64, opened: bool) -> (kept: bool)
         opened ==> (kept <==> body <= 4_194_304),
         !opened ==> (kept <==> body <= 262_144),
 {
-    // A stub (D71): the verus-prover writes the body. It accepts nothing.
-    let _ = body;
-    let _ = opened;
-    false
+    if opened {
+        body <= TEXT_VIEW_BYTES
+    } else {
+        body <= TEXT_PREVIEW_BYTES
+    }
 }
 
 /// TF-5, TF-6. Nothing else matters to a file that claims nothing or proved to
@@ -395,9 +413,15 @@ pub fn text_code(bytes: &[u8]) -> (r: (TextCode, usize))
         // What a caller cuts the bytes by.
         r.1 <= bytes@.len(),
 {
-    // A stub (D71): the verus-prover writes the body. It finds no mark.
-    let _ = bytes;
-    (TextCode::Utf8, 0)
+    if bytes.len() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF {
+        (TextCode::Utf8, 3)
+    } else if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        (TextCode::Utf16Le, 2)
+    } else if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
+        (TextCode::Utf16Be, 2)
+    } else {
+        (TextCode::Utf8, 0)
+    }
 }
 
 /// TF-10 in values: each mark with a text after it and alone, a part of one,
@@ -437,9 +461,19 @@ pub fn reads_as_text(text: &[char]) -> (reads: bool)
         reads == spec_reads_as_text(text@),
         reads <==> forall|i: int| 0 <= i < text@.len() ==> (#[trigger] text@[i]) as u32 != 0,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is a text.
-    let _ = text;
-    false
+    let mut at: usize = 0;
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] text@[i] != '\0',
+        decreases text@.len() - at,
+    {
+        if text[at] == '\0' {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// TF-11. Two parts are a text together exactly when each is one, wherever the
@@ -452,6 +486,19 @@ pub proof fn lemma_tf11_each_part_is_a_text(one: Seq<char>, other: Seq<char>)
         !spec_reads_as_text(seq!['\0']),
         !spec_reads_as_text(seq!['a', '\n', '\0']),
 {
+    let both = one + other;
+    if one.contains('\0') {
+        let i = choose|i: int| 0 <= i < one.len() && one[i] == '\0';
+        assert(both[i] == '\0');
+    }
+    if other.contains('\0') {
+        let i = choose|i: int| 0 <= i < other.len() && other[i] == '\0';
+        assert(both[one.len() + i] == '\0');
+    }
+    if both.contains('\0') {
+        let i = choose|i: int| 0 <= i < both.len() && both[i] == '\0';
+    }
+    assert(seq!['\0'][0] == '\0');
 }
 
 /// How a character of a text file is drawn.
@@ -557,6 +604,68 @@ pub closed spec fn spec_char_shown(c: char, before: Option<char>) -> CharShown {
     }
 }
 
+/// Whether a character is a control that is no tab and ends no line (TF-12).
+fn plain_control(c: char) -> (r: bool)
+    ensures
+        r == spec_plain_control(c),
+{
+    matches!(c as u32, 0x00..=0x08 | 0x0B..=0x0C | 0x0E..=0x1F | 0x7F..=0x9F)
+}
+
+/// Whether a character turns the direction of the text about it (TF-12).
+fn turns_the_text(c: char) -> (r: bool)
+    ensures
+        r == spec_turns_the_text(c),
+{
+    matches!(c as u32, 0x061C | 0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069)
+}
+
+/// Whether a character is ZWNJ or ZWJ (TF-12).
+fn joiner(c: char) -> (r: bool)
+    ensures
+        r == spec_joiner(c),
+{
+    matches!(c as u32, 0x200C..=0x200D)
+}
+
+/// Whether a character is a variation selector (TF-12).
+fn selector(c: char) -> (r: bool)
+    ensures
+        r == spec_selector(c),
+{
+    matches!(c as u32, 0x180B..=0x180D | 0x180F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// Whether a joiner or a variation selector stands after a character it can
+/// belong to (TF-12).
+fn has_a_base(c: char, before: Option<char>) -> (r: bool)
+    ensures
+        r == spec_has_a_base(c, before),
+{
+    match before {
+        None => false,
+        Some(base) => if joiner(c) {
+            base as u32 >= 0x0600 && !joiner(base)
+        } else {
+            base as u32 >= 0x80 && !selector(base) && !joiner(base) || c == '\u{fe0f}'
+                && matches!(base, '0'..='9' | '#' | '*')
+        },
+    }
+}
+
+/// Whether a character has no width or no ink (TF-12).
+fn unseen(c: char) -> (r: bool)
+    ensures
+        r == spec_unseen(c),
+{
+    matches!(
+        c as u32,
+        0x00AD | 0x034F | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180E | 0x200B | 0x2060..=0x2065
+            | 0x206A..=0x206F | 0x3164 | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A | 0xE0000..=0xE00FF | 0xE01F0..=0xE0FFF
+    )
+}
+
 /// Says how a character of a text file is drawn. `before` is the character
 /// before it in the same line, whatever row that is in, and `None` at the
 /// beginning of a line.
@@ -593,10 +702,20 @@ pub fn char_shown(c: char, before: Option<char>) -> (shown: CharShown)
         // No name has more than five digits.
         shown == CharShown::Named ==> c as u32 <= 0xE_0FFF,
 {
-    // A stub (D71): the verus-prover writes the body. It names everything.
-    let _ = c;
-    let _ = before;
-    CharShown::Named
+    if matches!(c, ' '..='~') {
+        // Most of a file: none of the questions below is asked.
+        CharShown::Itself
+    } else if c == '\t' {
+        CharShown::Tab
+    } else if plain_control(c) || turns_the_text(c) || unseen(c)
+        || matches!(c as u32, 0x2028..=0x2029) || (joiner(c) || selector(c)) && !has_a_base(
+        c,
+        before,
+    ) {
+        CharShown::Named
+    } else {
+        CharShown::Itself
+    }
 }
 
 /// TF-12 in values, the ones that are named whatever stands before them: both
@@ -796,9 +915,18 @@ pub fn char_name(c: char) -> (name: String)
                 <= 'F'),
         crate::id_escape::spec_hex_value(name@.subrange(3, name@.len() - 1)) == c as u32,
 {
-    // A stub (D71): the verus-prover writes the body. It gives no name.
-    let _ = c;
-    String::new()
+    let escape = crate::id_escape::escape(c);
+    let mut name = String::new();
+    name.push('[');
+    name.push_str(escape.as_str());
+    name.push(']');
+    proof {
+        let e = escape@;
+        crate::id_escape::lemma_escape(c);
+        crate::id_escape::lemma_escape_length(c);
+        assert(name@.subrange(3, name@.len() - 1) =~= e.subrange(2, e.len() as int));
+    }
+    name
 }
 
 /// TF-19 in values: four digits with zeros and without, five and six.
@@ -813,6 +941,15 @@ pub proof fn lemma_tf19_names_in_values()
         spec_char_name('\u{e0100}') == seq!['[', 'U', '+', 'E', '0', '1', '0', '0', ']'],
         spec_char_name('\u{10ffff}') == seq!['[', 'U', '+', '1', '0', 'F', 'F', 'F', 'F', ']'],
 {
+    crate::id_escape::lemma_ie6_escapes_in_values();
+    crate::id_escape::lemma_escapes_of_names_in_values();
+    assert(spec_char_name('\0') =~= seq!['[', 'U', '+', '0', '0', '0', '0', ']']);
+    assert(spec_char_name('\u{7}') =~= seq!['[', 'U', '+', '0', '0', '0', '7', ']']);
+    assert(spec_char_name('\u{ad}') =~= seq!['[', 'U', '+', '0', '0', 'A', 'D', ']']);
+    assert(spec_char_name('\u{202e}') =~= seq!['[', 'U', '+', '2', '0', '2', 'E', ']']);
+    assert(spec_char_name('\u{ffff}') =~= seq!['[', 'U', '+', 'F', 'F', 'F', 'F', ']']);
+    assert(spec_char_name('\u{1d173}') =~= seq!['[', 'U', '+', '1', 'D', '1', '7', '3', ']']);
+    assert(spec_char_name('\u{e0100}') =~= seq!['[', 'U', '+', 'E', '0', '1', '0', '0', ']']);
 }
 
 } // verus!

@@ -338,10 +338,20 @@ impl Workspace {
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
     /// `link::ToggleFilter`: labels the last frame's targets.
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.viewer_covers(cx) {
+        // Over the media viewer the labels are its own elements', and there
+        // is no group to choose.
+        let in_viewer = self.viewer.is_some();
+        let chooses = matches!(mode, Mode::Target | Mode::Filter);
+        if (chooses || self.emoji_picker.is_some()) && self.viewer_covers(cx) {
             return;
         }
-        let targets = self.hint_targets(mode, window, cx);
+        let mut targets = self.hint_targets(mode, window, cx);
+        if in_viewer {
+            targets.retain(|(action, _)| match action {
+                HintAction::Press(pressed) => super::media_viewer::holds(&pressed.id),
+                HintAction::Group(_) => false,
+            });
+        }
         let places: Vec<HintTarget> = targets
             .iter()
             .enumerate()
@@ -503,6 +513,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let at = pressed.bounds.origin;
+        let in_viewer = self.viewer.is_some();
         let (panel, sidebar) = {
             let seen = self.hints.seen.borrow();
             let panel = seen
@@ -520,7 +531,8 @@ impl Workspace {
                 .map(|(p, _)| *p);
             (panel, sidebar)
         };
-        if let Some(panel) = panel {
+        // What the media viewer lies over is not pressed.
+        if let Some(panel) = panel.filter(|_| !in_viewer) {
             if self.layout.focused_panel() != panel {
                 self.activate_panel(panel.raw(), window, cx);
             }

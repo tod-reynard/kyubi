@@ -5731,6 +5731,21 @@ Backfilled on 2026-12-19 (issue 2).
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on the bodies of text files, slip
+
+- **Check**: clippy, `check` run 51326353389, and the same command in
+  the cloud container.
+- **Change under test**: `ae4b1ee3`, the bodies of
+  `kyubi-core::text_file`.
+- **What failed**: `manual_is_ascii_check` on `matches!(c, 'A'..='Z')`,
+  which had just replaced a comparison that `manual_range_contains`
+  refused.
+- **Cause**: the commit was made in the same command as the clippy run
+  and did not wait for its answer, so its message says clippy passed.
+- **Bug**: none.
+- **Follow-up**: `52e2a90f` writes it as a `match` on the range.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, clippy on the body of `account_edit::step`, slip
 
 - **Check**: clippy with warnings denied on `kyubi-core`, on demand
@@ -6009,6 +6024,66 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: the test had the old rule. Auto-hide now lasts.
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, hostile Markdown files, bug
+
+- **Check**: `kyubi-matrix`'s unit test of hostile files for
+  `markdown_file`, in a cloud container.
+- **Change under test**: text files in the viewer (D570, D571).
+- **What failed**: a file of one tag with 52,000 attributes took 44 s
+  and not the 2 s the test allows.
+- **Cause**: html5ever's time for a tag grows with the square of its
+  attributes, and the bound counted tags.
+- **Bug**: B570.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the view tests of text files, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container: the
+  accessibility contract, `hint_mode_opens_a_documents_link`, the
+  keymap's and the palette's tests, and the test of a drag.
+- **Change under test**: text files in the viewer (D570, D571), finished
+  but for these.
+- **What failed**: an empty line of a file had a role and no name; hint
+  mode over the viewer labelled a link of the message under it; the
+  `standard` preset had no chord for two of the new actions; an empty
+  stretch inside a tab was given a place; and the drag needed a window
+  with gpui-component's `Root`.
+- **Cause**: one oversight each. The contract and the preset tests
+  judged the new view with no line written for it.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: this entry's commit; the drag's test is in
+  `mouse_tests.rs`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the inventory test and the pinned log events, slip
+
+- **Check**: `inventory_rows_name_code_that_exists` in the branch's CI
+  (run 51353758025) and `declared_events_match_the_pinned_list` in a
+  cloud container.
+- **Change under test**: text files (D570), merged with custom emoji.
+- **What failed**: row 3 of the egress inventory named a module and not
+  a function, and the merge had put a new log event a line too low in
+  the pinned list.
+- **Cause**: both written by hand.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, rustdoc and the fuzz targets' warnings, slip
+
+- **Check**: `check` on the branch (run 51357496254), its rustdoc and
+  its build of `fuzz/`.
+- **Change under test**: the bounds of a Markdown file (D571, B573).
+- **What failed**: a public function's documentation linked to a private
+  one, and two fuzz targets include `html.rs` without using its new
+  function, where a warning is an error.
+- **Cause**: the author ran clippy and not these two.
+- **Bug**: none.
+- **Follow-up**: `formatted_body` now reads its input in pieces too and
+  compares; the other target says that it does not.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing

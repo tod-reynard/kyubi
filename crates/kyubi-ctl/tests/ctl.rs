@@ -149,6 +149,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     time: Some(1_797_152_730_250),
                     rich: Some(RichSnapshot {
                         file: None,
+                        text: None,
                         metadata: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),

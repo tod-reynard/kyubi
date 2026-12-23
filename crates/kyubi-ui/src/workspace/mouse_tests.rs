@@ -23,6 +23,7 @@ use super::preset_tests::account_one;
 use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
 use super::view_tests::row_notes::shielded;
+use super::view_tests::text_files::{Asked, Holding, file_row};
 use crate::a11y::Pressables;
 use crate::paste_check;
 
@@ -717,4 +718,51 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(with_buttons(cx, p), [9], "its buttons are there too");
     assert!(found(cx, "tip").is_some(), "the shield's tooltip");
+}
+
+/// A drag over a text file in the media viewer selects of it, and the copy is
+/// the file's own text: on one line where the window wrapped it, and with
+/// what is drawn by its name as itself (D570).
+#[gpui::test]
+fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
+    let (ws, cx, _) = room(cx, vec![file_row(3, "fox.txt")]);
+    let asked = std::sync::Arc::<std::sync::Mutex<Asked>>::default();
+    let handle = Holding {
+        acct: kyubi_matrix::storage::AcctId::new_random(),
+        asked: std::sync::Arc::clone(&asked),
+    };
+    ws.update_in(cx, |ws, window, cx| {
+        ws.accounts[0].handle = std::sync::Arc::new(handle);
+        ws.sync_focus(window, cx);
+    });
+    cx.dispatch_action(super::media::actions::Open {
+        panel: None,
+        row: Some(3),
+    });
+    settle(cx);
+    let text = format!("a\t\u{202e}b\r\n{}\nend\n", "word ".repeat(400));
+    let whole = asked.lock().map(|mut asked| asked.whole.pop());
+    let (_, done) = whole.ok().flatten().expect("the text is asked for");
+    let answer = kyubi_matrix::account::texts::WholeText(text.as_str().into());
+    assert!(done.send(Ok(answer)).is_ok(), "the viewer waits");
+    settle(cx);
+
+    let first = bounds(cx, "media-viewer-row-0");
+    let third = bounds(cx, "media-viewer-row-2");
+    let from = point(first.left() + px(80.), first.center().y);
+    let to = point(third.right() - px(100.), third.center().y);
+    drag(cx, from, to);
+    assert!(!clipboard(cx).contains("word"));
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    let copied = clipboard(cx);
+    assert!(copied.contains("b\r\nword word "), "{copied:?}");
+    assert_eq!(copied.matches('\n').count(), 1, "{copied:?}");
+    assert!(text.contains(&copied), "{copied:?}");
+    assert!(copied.len() > 200, "more than one row: {copied:?}");
+
+    // A click beside the text ends the selection, and not the viewer.
+    clicks(cx, point(first.left() + px(4.), first.center().y), 1);
+    let open = cx.update(|_, cx| ws.read(cx).snapshot(cx).viewer);
+    assert!(open.is_some());
 }

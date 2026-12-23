@@ -10648,16 +10648,19 @@ syntax highlighting and a safe rendering of Markdown
   (**proposed**). For a larger one the viewer opens too, says so and
   offers to save it.
 - **In the timeline.** The file's card shows its first ten lines, in the
-  monospace face, highlighted, each cut at the card's edge
-  (**proposed**). A card whose preview is held back, too large or not
+  monospace face, highlighted, each cut at the card's edge, and how many
+  lines follow (**proposed**). Such a card is 560 design pixels wide,
+  and any other 360. A card whose preview is held back, too large or not
   text looks as it did before this record. A click on it, `o`, and
   *Open file* in its menu open the viewer.
 - **In the viewer.** The same overlay as an image's (D301), with its
-  head, its buttons and its keys, and `h` and `l` step through images
-  and text files in the order the panel has them. Lines are numbered and
+  head, its buttons and its keys, and the arrows step through images and
+  text files in the order the panel has them. Lines are numbered and
   wrap at the window's width, after a space where there is one
   (**proposed**: always). `j`, `k`, the paging keys, `g g` and `shift-g`
   scroll, text is selected with the mouse, and `y` copies all of it.
+  Hint mode labels what the viewer shows and nothing under it, so a
+  document's links have a way without the mouse.
 - **What cannot be seen is named.** A control character, a character
   that turns the direction of the text round and one that has no width
   are drawn as their code point, `[U+202E]`, in another colour, so that
@@ -10677,6 +10680,12 @@ syntax highlighting and a safe rendering of Markdown
   and never a server's bytes. It draws the string as text: nothing in a
   file is run, opened or fetched, and an HTML or SVG file shows its
   source.
+- **Read in the main process, like message text.** A text file goes
+  through the readers a message's text goes through (`comrak`,
+  `html5ever`, `syntect`), so it stays where message text stays, within
+  the bounds above (**proposed**). A picture is drawn from none of it.
+  Its bytes are kept in the account's media store alone, which is
+  encrypted, until the user saves the file.
 - **Egress (D16).** No new host and no new kind of request: inventory
   row 3 in [privacy-and-security.md](privacy-and-security.md) now names
   text files.
@@ -10694,8 +10703,11 @@ note.
   schemes, under limits for a document in place of a message's
   (**proposed**: 65,536 spans and 1 MiB of text, at the same depth). So
   a file can show nothing that a message could not.
-- **Nothing is fetched.** An image shows its alternative text, and a
-  style, a script, a form or a frame is not drawn.
+- **Nothing is fetched.** An image is its description, `[image: ..]`,
+  put in its place before the sanitizer reads the file, which keeps a
+  homeserver's images alone. A style, a script, a form or a frame is not
+  drawn. Spoilers are shown and `details` are open: the file was opened
+  to be read. What cannot be seen is named as in the source (D570).
 - **Links behave as a message's do.** The core's `link_action_for`
   decides with the account's network policy; the question it asks before
   a browser opens is drawn in the viewer, with the whole address. A
@@ -10706,7 +10718,15 @@ note.
 - **Bounds.** A file over 256 KiB, one nested deeper than 64 levels, and
   one with more than 2,000 pieces of raw HTML are shown as source alone,
   with a word that says why (**proposed**): html5ever's time grows with
-  the square of the depth, and the sender chooses the file.
+  the square of the depth, and the sender chooses the file. A paragraph
+  over 8 KiB and a block of code over 32 KiB are drawn in parts, since
+  the text system lays one out whole: one of 255 kB held a development
+  build up for 3.5 s, and for 0.3 s in parts (measured 2026-12-23 in a
+  cloud container). A table is drawn in parts of about 2,000 cells for
+  the same reason. The counts are of the markup as people write it, and
+  markup made to mislead them can, so html5ever is given the HTML in
+  pieces of 256 bytes and stopped at 524,288 nodes or after 5 s
+  (**proposed**), which shows the source too.
 
 Reason: the owner asked for a safe rendering. The sanitizer is the part
 of kyubi that already decides what foreign markup may show, and it is

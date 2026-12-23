@@ -53,6 +53,12 @@ impl Picked {
         self.0.borrow().iter().any(|(q, k, _)| (*q, *k) == (p, key))
     }
 
+    /// The places of the blocks in their rows.
+    pub(super) fn places(&self) -> impl Iterator<Item = usize> {
+        let places: Vec<usize> = self.0.borrow().iter().map(|(.., at)| *at).collect();
+        places.into_iter()
+    }
+
     /// The panel the selection is in: it stays in one list.
     fn panel(&self) -> Option<u64> {
         self.0.borrow().iter().next().map(|(p, ..)| *p)
@@ -65,7 +71,7 @@ impl Picked {
 pub(super) const CELL_END: char = '\u{1f}';
 
 /// The window's selected text, as it is copied.
-fn selected_text(window: &mut Window, cx: &mut gpui::App) -> String {
+pub(super) fn selected_text(window: &mut Window, cx: &mut gpui::App) -> String {
     let text = TextSelection::selected_text(window, cx);
     if text.contains(CELL_END) {
         text.replace(&format!("{CELL_END}\n"), CELL_BREAK)

@@ -159,6 +159,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
             viewer::Save::name_for_type(),
+            viewer::ToggleSource::name_for_type(),
+            viewer::CopyText::name_for_type(),
             review::Send::name_for_type(),
             review::SendToRooms::name_for_type(),
             broadcast::Send::name_for_type(),

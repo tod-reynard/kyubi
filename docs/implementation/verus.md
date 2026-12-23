@@ -1494,6 +1494,28 @@ release.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
 
+### Findings of 2026-12-23, text files
+
+Found by the verus-prover's run on TF-1 to TF-21, at the pinned release;
+the ledger entry is "Text files, and opening one, verified".
+
+- **State what holds of neighbours over two places.**
+  `forall|k| 0 < k < rows.len() ==> .. rows[k - 1] .. #[trigger] rows[k]`
+  names `rows[k - 1]`, which triggers it again, and so on: five lemmas
+  over `lemma_rows` ran out of their rlimit. With
+  `forall|j, k| #![trigger rows[j], rows[k]] k == j + 1 && .. ==> ..` no
+  new term is made, and all five passed with 0.3 to 1.3 million units.
+- **Two string literals differ unaided; a `seq!` and a literal do not.**
+  `"pdf"@ != "txt"@` needs no hint, so `!spec_text_extension(seq![..])`
+  over 78 words follows from one `assert(seq![..] =~= "pdf"@)` after
+  `reveal_strlit("pdf")`. That a word does not begin with `"text/"` does
+  need its first differing character named.
+- **`by (compute)` over a recursive function on a list of characters did
+  not end** (`spec_text_rows`, stopped after 200 s). Fuel does:
+  `reveal_with_fuel` of the inner functions in the `by` block of one
+  assertion a row, with no more fuel than that row needs. Fuel for the
+  whole text at once took 19 million units for eight characters.
+
 ### Findings of 2026-12-23, merged reactions
 
 Found while reactions of one meaning (component 132) were proved, at the

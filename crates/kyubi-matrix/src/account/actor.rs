@@ -128,6 +128,7 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
+use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
@@ -283,6 +284,14 @@ pub enum Command {
     LoadPreviews {
         /// The previews, and the room each is shown in.
         wants: Vec<PreviewWant>,
+    },
+    /// Load the beginnings of the text files whose cards the UI draws (D570).
+    /// Each is loaded only as `kyubi_core::text_file::text_fetch` and
+    /// `media_loads` allow, and is answered with
+    /// [`AccountEvent::TextPreview`], also when it does not load.
+    PreviewTexts {
+        /// The files, and the room each is shown in.
+        wants: Vec<TextWant>,
     },
     /// Look at the files of messages the UI draws for what they give away
     /// (D580). Each is looked at only as `kyubi_core::exposure::look` says,
@@ -665,6 +674,16 @@ pub enum Command {
         room: RoomKey,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Fetch a message's text file whole, to read it in the media viewer
+    /// (D570). Dropping the receiver of `done` gives it up.
+    ViewText {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with its text, or with why there is none.
+        done: oneshot::Sender<Result<WholeText, NoText>>,
     },
     /// A summary of a child a browser lists, through this account
     /// (`spaces::Preview`).
@@ -1068,6 +1087,16 @@ pub enum AccountEvent {
         room: RoomKey,
         /// The image, or why there is none.
         answer: PreviewAnswer,
+    },
+    /// What came of a text file's beginning the UI asked for with
+    /// [`Command::PreviewTexts`].
+    TextPreview {
+        /// Which.
+        file: FileKey,
+        /// The room it was asked for in.
+        room: RoomKey,
+        /// Its first lines, or why there are none.
+        answer: Result<TextHead, NoText>,
     },
     /// What came of a look at a file the UI asked for with
     /// [`Command::LookAtFiles`]. It comes again when an own picture that
@@ -2223,6 +2252,14 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
     );
+    let texts = Texts::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        events.clone(),
+        busy.clone(),
+        options.room_settings.clone(),
+    );
     let file_looks = FileLooks::new(
         client.clone(),
         acct,
@@ -2298,6 +2335,7 @@ pub async fn start_prepared(
             read_only,
             avatars,
             previews,
+            texts,
             packs,
             downloads,
             file_looks,
@@ -2443,6 +2481,8 @@ struct Actor {
     avatars: Avatars,
     /// The image previews the UI asks for.
     previews: Previews,
+    /// The text files the UI asks for.
+    texts: Texts,
     /// The image packs of its rooms.
     packs: Packs,
     /// The files the user saves or views.
@@ -2763,6 +2803,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::PreviewTexts { wants } => actor.texts.load(wants),
+            Command::ViewText { file, room, done } => actor.texts.view(file, room, done),
             Command::LookAtFiles { wants } => actor.file_looks.look(wants),
             // One given before the runner ran.
             Command::Quotes(command) => {
@@ -3507,6 +3549,7 @@ async fn serve(mut actor: Actor) {
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
+    actor.texts.stop().await;
     actor.packs.stop().await;
     actor.downloads.stop().await;
     actor.file_looks.stop().await;

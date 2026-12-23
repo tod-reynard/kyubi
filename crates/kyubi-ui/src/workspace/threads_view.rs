@@ -251,7 +251,7 @@ impl Workspace {
             .children(self.render_emoji_picker(p, false))
             .children(
                 // As wide as the composer they ask for.
-                self.render_link_ask(p)
+                self.render_link_ask(p, false)
                     .into_iter()
                     .chain(self.render_who_reacted(panel))
                     .chain(self.render_emoji_card(panel))
