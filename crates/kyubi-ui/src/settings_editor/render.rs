@@ -340,7 +340,9 @@ fn header(
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .items_center()
+                // The tabs' line lies on the border below, however tall the
+                // button beside them is.
+                .items_end()
                 .justify_between()
                 .gap_x(scaled(12.))
                 .child(scopes(view, p, t))
