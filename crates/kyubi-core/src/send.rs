@@ -4,15 +4,15 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-17. Two decisions keep an account from acting in
+//! properties SA-1 to SA-18. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
 //! - [`receipt_permit`]: a read receipt or a typing notice goes out only for
 //!   the context of the focused panel, its account, its room and its thread
 //!   or main timeline (D61), and only under the kind's condition: a read
-//!   receipt while the panel's timeline is at its tail and the window is
-//!   active, a typing notice while the panel's composer has focus with a
+//!   receipt while the panel's timeline is at its tail, the window is
+//!   active and nothing lies over the panels (SA-18), a typing notice while the panel's composer has focus with a
 //!   draft that is not empty. `kyubi-ui` builds a [`FocusFacts`] from the
 //!   focused panel, asks, and hands the [`ReceiptPermit`] to the account's
 //!   actor, which takes it by value. The actor then asks [`receipt_check`]
@@ -74,13 +74,13 @@ pub closed spec fn spec_names(panel: PanelContext, asked: PanelContext, kind: Re
     asked == panel
 }
 
-/// SA-2. The condition of each kind over the focus state: a read receipt
-/// while the focused panel's timeline is at its tail and the window is
-/// active, and a typing notice while the focused panel's composer has focus
+/// SA-2, SA-18. The condition of each kind over the focus state: a read
+/// receipt while the focused panel's timeline is at its tail, the window is
+/// active and nothing lies over the panels, and a typing notice while the focused panel's composer has focus
 /// with a draft that is not empty.
 pub closed spec fn spec_condition(focus: FocusFacts, kind: ReceiptKind) -> bool {
     match kind {
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
     }
 }
@@ -378,6 +378,10 @@ pub struct FocusFacts {
     pub at_tail: bool,
     /// Whether the window is active.
     pub window_active: bool,
+    /// Whether something lies over the panels, so that the user may not see
+    /// a new row: a dialog, the palette, a menu that has the keys, the media
+    /// viewer.
+    pub covered: bool,
 }
 
 /// What a receipt permit names.
@@ -917,7 +921,10 @@ fn same_thread(left: Option<u64>, right: Option<u64>) -> (same: bool)
 ///   panel without one account and room gets none.
 /// - SA-2: a typing permit exactly when that panel's composer has focus
 ///   with a draft that is not empty; a read-receipt permit exactly when its
-///   timeline is at its tail and the window is active.
+///   timeline is at its tail, the window is active and nothing lies over the
+///   panels.
+/// - SA-18: so nothing is marked read by itself while something lies over
+///   the panels. That changes no typing permit.
 /// - SA-3: so for one focus state at most one context, and one account, can
 ///   get a permit.
 /// - SA-8: the function has no precondition and never panics.
@@ -933,7 +940,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
         focus.panel is None ==> permit is None,
         // SA-2. The kind's condition.
         kind is Read ==> (permit is Some <==> focus.panel == Some(asked) && focus.at_tail
-            && focus.window_active),
+            && focus.window_active && !focus.covered),
         kind is Typing ==> (permit is Some <==> focus.panel == Some(asked) && focus.composer_focused
             && focus.draft_nonempty),
 {
@@ -942,7 +949,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
         Some(panel) => same_context(panel, asked),
     };
     let condition = match kind {
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
     };
     if named && condition {
@@ -1253,6 +1260,9 @@ impl ReceiptWatch {
     ///   none is issued the watch notes nothing, so a refocus, a
     ///   reactivation and a new row each ask again, and a step that repeats
     ///   the last one's focus and newest row asks for no second receipt.
+    /// - SA-18: while something lies over the panels no read permit is handed
+    ///   out and nothing is noted, so the first step after it is gone asks,
+    ///   as after a reactivation.
     /// - SA-14: a typing permit is handed out exactly when one is issued
     ///   and the focused draft changed. The account whose typing notice is
     ///   on is named to end it exactly when no typing permit is issued for
@@ -1284,6 +1294,8 @@ impl ReceiptWatch {
                 && permit@.kind is Read && old(self)@.read != Some(
                 ReadMark { context: permit@.context, newest },
             ),
+            // SA-18. Nothing covered is marked read, or noted as read.
+            focus.covered ==> asks.read is None && final(self)@.read is None,
             // SA-14. A typing permit is the focused panel's, after a change
             // of its draft.
             asks.typing matches Some(permit) ==> focus.panel == Some(permit@.context)
@@ -1581,17 +1593,86 @@ pub proof fn lemma_sa1_focused_context_only(
 
 /// SA-2. Conditions: a typing notice exactly while the focused panel's
 /// composer has focus with a draft that is not empty, and a read receipt
-/// exactly while its timeline is at its tail and the window is active.
-/// Neither condition reads the other's facts.
+/// exactly while its timeline is at its tail, the window is active and
+/// nothing lies over the panels. Neither condition reads the other's facts.
 pub proof fn lemma_sa2_conditions(focus: FocusFacts, asked: PanelContext)
     ensures
         spec_condition(focus, ReceiptKind::Typing) <==> focus.composer_focused
             && focus.draft_nonempty,
-        spec_condition(focus, ReceiptKind::Read) <==> focus.at_tail && focus.window_active,
+        spec_condition(focus, ReceiptKind::Read) <==> focus.at_tail && focus.window_active
+            && !focus.covered,
         spec_receipt_allowed(focus, asked, ReceiptKind::Typing) <==> focus.panel == Some(asked)
             && focus.composer_focused && focus.draft_nonempty,
         spec_receipt_allowed(focus, asked, ReceiptKind::Read) <==> focus.panel == Some(asked)
-            && focus.at_tail && focus.window_active,
+            && focus.at_tail && focus.window_active && !focus.covered,
+{
+}
+
+/// SA-18. Something over the panels holds read receipts back as an inactive
+/// window does, and does nothing else: a covered window and an inactive one
+/// take the same step of the watch, whatever else holds, and what lies over
+/// the panels alone changes no typing permit, starts no notice and ends
+/// none.
+pub proof fn lemma_sa18_covered_is_as_inactive(
+    watch: WatchModel,
+    focus: FocusFacts,
+    newest: Option<u64>,
+    changed: bool,
+)
+    ensures
+        spec_watch_step(watch, FocusFacts { covered: true, ..focus }, newest, changed)
+            == spec_watch_step(
+            watch,
+            FocusFacts { window_active: false, ..focus },
+            newest,
+            changed,
+        ),
+        ({
+            let under = spec_watch_step(
+                watch,
+                FocusFacts { covered: true, ..focus },
+                newest,
+                changed,
+            );
+            let bare = spec_watch_step(
+                watch,
+                FocusFacts { covered: false, ..focus },
+                newest,
+                changed,
+            );
+            &&& under.typing == bare.typing
+            &&& under.stop_typing == bare.stop_typing
+            &&& under.watch.typing == bare.watch.typing
+        }),
+{
+}
+
+/// SA-18 in a run. A timeline at its tail in an active window, row 7 its
+/// newest and marked read. A dialog opens over it, a row 8 arrives, and the
+/// dialog closes: 8 is asked about when it closes and not before. With no
+/// row in between, 7 is asked about again then, as after a reactivation.
+pub proof fn lemma_sa18_a_row_that_comes_under_a_dialog(panel: PanelContext)
+    ensures
+        ({
+            let open = FocusFacts {
+                panel: Some(panel),
+                composer_focused: false,
+                draft_nonempty: false,
+                at_tail: true,
+                window_active: true,
+                covered: false,
+            };
+            let under = FocusFacts { covered: true, ..open };
+            let start = WatchModel { read: None, typing: None };
+            let seen = spec_watch_step(start, open, Some(7), false);
+            let opened = spec_watch_step(seen.watch, under, Some(7), false);
+            let arrived = spec_watch_step(opened.watch, under, Some(8), false);
+            &&& seen.read
+            &&& !opened.read
+            &&& !arrived.read
+            &&& spec_watch_step(arrived.watch, open, Some(8), false).read
+            &&& spec_watch_step(opened.watch, open, Some(7), false).read
+        }),
 {
 }
 

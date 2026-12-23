@@ -186,3 +186,58 @@ fn a_place_not_loaded_opens_in_an_event_panel(cx: &mut TestAppContext) {
         "{kind:?}"
     );
 }
+
+/// Q383 (b): a message that comes while something lies over the panels is
+/// not marked read before the user is back at them, and then it is, once.
+#[gpui::test]
+fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppContext) {
+    let (workspace, cx, receipt) = room(cx, Some((12, true)));
+    let reads = || {
+        let heard = &receipt.lock().expect("not poisoned").heard;
+        heard.iter().filter(|said| **said == "read").count()
+    };
+    type Step = fn(&Entity<Workspace>, &mut VisualTestContext);
+    let layers: [(&str, Step, Step); 4] = [
+        (
+            "the palette",
+            |_, cx| cx.dispatch_action(crate::actions::palette::Open),
+            |_, cx| cx.dispatch_action(crate::actions::palette::Close),
+        ),
+        (
+            "a dialog",
+            |_, cx| cx.dispatch_action(super::super::invites::actions::Open),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "key hints",
+            |_, cx| cx.dispatch_action(super::super::hints::actions::Start),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the profile switcher",
+            |ws, cx| {
+                ws.update(cx, |ws, cx| {
+                    ws.cover(true);
+                    cx.notify();
+                })
+            },
+            |ws, cx| {
+                ws.update(cx, |ws, cx| {
+                    ws.cover(false);
+                    cx.notify();
+                })
+            },
+        ),
+    ];
+    for (row, (name, open, close)) in (41..).zip(layers) {
+        open(&workspace, cx);
+        cx.run_until_parked();
+        let before = reads();
+        let value = message_row(row, false);
+        feed(&workspace, cx, vec![VectorDiff::PushBack { value }]);
+        assert_eq!(reads(), before, "marked read behind {name}");
+        close(&workspace, cx);
+        cx.run_until_parked();
+        assert_eq!(reads(), before + 1, "not marked read after {name}");
+    }
+}

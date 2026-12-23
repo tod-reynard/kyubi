@@ -60410,3 +60410,158 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in the source, so the three rules hold in a build from this commit on.
   `kyubi_net::HopRefused` does not name the new flag, so a hop refused
   by it alone is reported without a reason (`TODO.md`).
+
+### 2026-12-23, Sending-account checks (read receipts under an overlay), not verified
+
+- **Component and properties**: a change to
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  SA-2 and the new SA-18 (`receipt_permit` and `ReceiptWatch::step` over
+  `FocusFacts`, which gains `covered`), for part (b) of
+  [Q383](open-questions.md#for-the-user). Specified and frozen; the body
+  of `receipt_permit` is left as it was, which the change makes wrong.
+  Not proved: SA-2 as changed and SA-18. SA-1 and SA-3 to SA-17 keep
+  their statements.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: about 95 lines added to `send.rs` and 13 removed, comments
+  included: one field, one conjunct in the specification function and
+  one in each clause that spells the condition out, one new clause and
+  two lemmas with empty bodies.
+
+- **Effort**: one session. Verus ran on the module alone: 62 verified, 1
+  error, `receipt_permit`, whose permit no longer meets its type
+  invariant when `covered` is set. Everything else, `step` and the two
+  new lemmas included, verifies over its contract. With the one conjunct
+  added to that body in a copy, not kept: 63 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none; that a covered row was
+  marked read was found by reading, on 2026-12-19 (HS9-3 of the
+  [second look](audits/2026-12-19-fable-second-look/HS-9.md)).
+
+- **Second statements**: SA-2, `receipt_permit`'s clauses for each kind
+  and `lemma_sa2_conditions`. SA-18, `step`'s clause on `covered`,
+  `lemma_sa18_covered_is_as_inactive` and
+  `lemma_sa18_a_row_that_comes_under_a_dialog`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to `spec_condition` and the body together:
+  (1) `covered` not read, the condition of 2026-12-04; (2) a read
+  receipt only while covered, the flag the wrong way round; (3)
+  `covered` holding typing notices back as well; (4) `covered` read in
+  place of `window_active`: each by `receipt_permit`'s clauses for the
+  kinds and `lemma_sa2_conditions`, (1) and (2) by the run in values
+  too, and (3) and (4) by `lemma_sa18_covered_is_as_inactive`; (5)
+  `spec_read_after` keeping what was noted while covered, so that a row
+  is not asked about again: `step`'s clause and the run in values.
+  Slips, the body alone: (6) `||` for `&&` before `!focus.covered`; (7)
+  `step` returning early when covered, which leaves a typing notice on
+  or its end untold; (8) `step` keeping `self.read` when covered.
+
+- **Second check**: none yet: the `TODO.md` item "The test of read
+  receipts under an overlay", for neither Verus role. The existing tests
+  set the flag to `false` and check what they did.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against Q383, HS9-3,
+  ui-and-keyboard.md's focus rules and the shell that reports the facts
+  (`workspace/receipts.rs`, `context_menu.rs`, `media_viewer.rs` and
+  `workspace.rs` of `kyubi-ui`). No `ensures` was weakened: SA-2 permits
+  less, and every other clause holds as it was. Not yet audited by the
+  verus-auditor (D89). Not read by the owner: the component is on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; the reporting of
+  `covered`, the shell's; what section 9 lists under *Not proved*.
+
+- **Notes**: `FocusFacts` has a new public field, so its literals in
+  `kyubi-ui` and in the tests of `kyubi-matrix` and `kyubi-e2e` set it
+  to `false` in the same commit, with no other change. Parts (a) and (c)
+  of Q383 stay open.
+
+### 2026-12-23, Sending-account checks (read receipts under an overlay), verified
+
+- **Component and properties**: SA-2 as changed and SA-18 of
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  against the spec frozen in `1fdf22ee` (the entry of this day with the
+  same name). Proved: both, that is the contract of `receipt_permit`,
+  which was open, and with it `ReceiptWatch::step`, whose body did not
+  change. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: one conjunct in one line of `receipt_permit`; no line of
+  proof.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI. It went through at the
+  first run; no run failed. The module `send`: 63 verified, 0 errors.
+  The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,128 verified, 0 errors, 6 min. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core, whose literals the frozen commit changed, were not
+  compiled.
+
+- **Exec bugs a failed proof exposed**: none; the body the frozen commit
+  left wrong on purpose is the bug the spec was written for.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The verus-auditor (Claude Fable 5.2) read the
+  frozen spec beside the proof (D89) and had no finding against it. The
+  component is on the high-stakes list; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the reporting of `covered`, the shell's, which
+  still passes `false`; what section 9 lists under *Not proved*.
+
+- **Notes**: once the shell reports the flag, every palette, menu or
+  dialog that closes has the newest row asked about again, also when
+  nothing came in between (the run in values says so).
+  `Timeline::mark_as_read` of matrix-sdk-ui 0.20.1 compares the row with
+  the receipt it knows before it sends, read in its source, so this
+  should cost no request.

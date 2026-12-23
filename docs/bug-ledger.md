@@ -8719,3 +8719,21 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `under_ipv4_only_the_os_checks_no_revocation` in
   `kyubi-net`.
 - **Fixed by**: this entry's commit.
+
+### B804. 2026-12-23, messages are marked read behind a dialog
+
+- **Found by**: Fable's second look at the specifications on 2026-12-19
+  (Q383 (b)); written here with the fix.
+- **Where**: `kyubi-core::send`, the focus facts, verified, and right by
+  the specification of that time.
+- **What goes wrong**: with the palette, a dialog or the image viewer
+  open over a room, every message that comes into the room is marked
+  read, though it is covered. The others in the room see that it was
+  read, and the user's other devices stop showing it as new.
+- **Since**: the first automatic receipts (D61).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with the rule that a receipt names
+  only what the window showed, whatever lies over it.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::unread::nothing_is_marked_read_behind_what_lies_over_the_panels`.
+- **Fixed by**: this entry's commit.
