@@ -346,6 +346,33 @@ mod tests {
         }
     }
 
+    /// An element drawn faint asks the theme how faint
+    /// ([`crate::theme::Tokens::fade`]), so that a high-contrast theme draws
+    /// it whole (D400): no other number is given to an element's `opacity`,
+    /// but for what a drag leaves behind in its place.
+    #[test]
+    fn a_faded_element_asks_the_theme() {
+        // Split, so that this file does not hold it.
+        let needle = ["d.opa", "city("].concat();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all = Vec::new();
+        sources(&src, "", &mut all);
+        let mut seen = 0;
+        for (path, text) in all {
+            for (at, _) in text.match_indices(&needle) {
+                let given = text.get(at + needle.len()..).unwrap_or_default();
+                assert!(
+                    given.starts_with("t.fade(")
+                        || given.starts_with("SOURCE_OPACITY")
+                        || given.starts_with("drag::SOURCE_OPACITY"),
+                    "{path} fades an element in every theme"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen >= 4, "the faded elements were read: {seen}");
+    }
+
     /// Every click handler of `kyubi-ui` goes through `Pressable`, which
     /// makes its element a target of hint mode (D122): a raw `on_click`
     /// outside the tests is in the list below, with why, once.

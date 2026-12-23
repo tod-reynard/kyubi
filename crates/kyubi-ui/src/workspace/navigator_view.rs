@@ -376,7 +376,7 @@ impl Workspace {
             .when(!syncing, |d| d.child(edge))
             .child(
                 self.account_avatar(i, 26., Element::AccountRailAvatar)
-                    .when(!syncing && !t.high_contrast, |d| d.opacity(0.6))
+                    .when(!syncing, |d| d.opacity(t.fade(0.6)))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
             // The browsed account is joined to what is under it.

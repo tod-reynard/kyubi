@@ -4547,3 +4547,39 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: each of these tests drops its server in a fresh poll
   (`Rooms::end`): 0 of 400 runs hung.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the a11y tier on Windows after a landing, bug
+
+- **Check**: `gui-windows` of `ci.yml` on master at `8586d960`, run
+  51213287486, which no landing waits for.
+- **Change under test**: none that reaches it; the same commit had
+  passed the same job before it landed (run 51205690004).
+- **What failed**: `a11y::every_view_meets_the_accessibility_contract`:
+  "which-key: no \"Pending keys\" status with hints after `g`".
+- **Cause**: a timer that Windows fired a fraction of a millisecond
+  early, and an overlay that then judged by another clock and did not
+  look again.
+- **Bug**: [B346](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit. The run's log does not
+  show the timer, so the cause rests on the code and on a measurement of
+  such timers on the same kind of machine.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the endpoint's test of keys left waiting, slip
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, run by another feature's
+  session on a merge of the waiting landings.
+- **Change under test**: the fix of [B346](bug-ledger.md).
+- **What failed**: the last assert, "left [], right [Ok(Made)]", three
+  times of three.
+- **Cause**: the test leaves `f8` waiting and expected GPUI's one second
+  to end the wait. The list of pending keys, which never opened under
+  the test's clock before the fix, opens now and holds the sequence, as
+  it always did in the app. Only `kyubi-ui`'s tests had been run before
+  the landing was asked for.
+- **Bug**: none; the test now ends the wait with a key that is not part
+  of the sequence.
+- **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
+  before the landing is asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.

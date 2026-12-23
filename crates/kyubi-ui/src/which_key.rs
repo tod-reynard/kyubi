@@ -8,7 +8,7 @@
 //! only waits (EX-4); when it fires the core is asked again with the elapsed
 //! time. The overlay never takes focus.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{
     Context, IntoElement, KeyBinding, ParentElement, Render, Role, SharedString, Styled,
@@ -44,12 +44,34 @@ struct Row {
     label: SharedString,
 }
 
+/// How long the pending keys have waited.
+enum Wait {
+    /// None are pending.
+    Idle,
+    /// They are pending, and the task sleeps for the show delay.
+    Waiting { _timer: Task<()> },
+    /// The delay is over.
+    Over,
+}
+
+impl Wait {
+    /// How long the keys count as having waited. The timer is asked, never
+    /// a clock beside it: Windows may fire a timer a little before its time
+    /// is over by the clock, and the overlay would be judged too early and
+    /// not looked at again (B346).
+    fn elapsed_ms(&self) -> u32 {
+        match self {
+            Self::Idle | Self::Waiting { .. } => 0,
+            Self::Over => DELAY_MS,
+        }
+    }
+}
+
 /// The overlay's state.
 pub struct WhichKey {
     tokens: Tokens,
     rows: Option<Vec<Row>>,
-    started: Option<Instant>,
-    timer: Option<Task<()>>,
+    wait: Wait,
     _subscription: Subscription,
 }
 
@@ -58,32 +80,33 @@ impl WhichKey {
     pub fn new(tokens: Tokens, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let subscription = cx.observe_pending_input(window, |this: &mut Self, window, cx| {
             if window.pending_input_keystrokes().is_some() {
-                if this.started.is_none() {
-                    this.started = Some(Instant::now());
+                if matches!(this.wait, Wait::Idle) {
                     // EX-4: the timer waits; the core decides when it fires.
                     let entity = cx.entity().downgrade();
-                    this.timer = Some(window.spawn(cx, async move |cx| {
+                    let timer = window.spawn(cx, async move |cx| {
                         cx.background_executor()
                             .timer(Duration::from_millis(u64::from(DELAY_MS)))
                             .await;
                         let _updated = cx.update(|window, cx| {
                             if let Some(entity) = entity.upgrade() {
-                                entity.update(cx, |this, cx| this.refresh(window, cx));
+                                entity.update(cx, |this, cx| {
+                                    this.wait = Wait::Over;
+                                    this.refresh(window, cx);
+                                });
                             }
                         });
-                    }));
+                    });
+                    this.wait = Wait::Waiting { _timer: timer };
                 }
             } else {
-                this.started = None;
-                this.timer = None;
+                this.wait = Wait::Idle;
             }
             this.refresh(window, cx);
         });
         Self {
             tokens,
             rows: None,
-            started: None,
-            timer: None,
+            wait: Wait::Idle,
             _subscription: subscription,
         }
     }
@@ -93,6 +116,17 @@ impl WhichKey {
     pub fn draw_in(&mut self, tokens: Tokens, cx: &mut Context<'_, Self>) {
         self.tokens = tokens;
         cx.notify();
+    }
+
+    /// What it shows: each hint's key and label.
+    #[cfg(test)]
+    pub(crate) fn hints(&self) -> Option<Vec<(String, String)>> {
+        let rows = self.rows.as_ref()?;
+        Some(
+            rows.iter()
+                .map(|r| (r.key.to_string(), r.label.to_string()))
+                .collect(),
+        )
     }
 
     /// The colours it draws in.
@@ -174,9 +208,7 @@ impl WhichKey {
             })
             .collect();
         let pending_ids: Vec<u32> = pending_text.iter().map(|k| id(k)).collect();
-        let elapsed = self.started.map_or(0, |s| {
-            u32::try_from(s.elapsed().as_millis()).unwrap_or(u32::MAX)
-        });
+        let elapsed = self.wait.elapsed_ms();
 
         // Decision.
         let entries: Option<Vec<WhichKeyEntry>> =

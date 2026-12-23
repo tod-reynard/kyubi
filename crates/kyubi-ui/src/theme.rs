@@ -422,6 +422,12 @@ impl Tokens {
         }
     }
 
+    /// How opaque an element drawn faint at `share` is: whole in a
+    /// high-contrast theme. A test holds every faded element to it.
+    pub const fn fade(&self, share: f32) -> f32 {
+        if self.high_contrast { 1. } else { share }
+    }
+
     /// The colours the contrast validator and the palette's growth read.
     pub fn contrast_colours(&self) -> ThemeColours {
         ThemeColours {
