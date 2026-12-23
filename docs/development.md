@@ -194,6 +194,7 @@ checks (D25), are in
   locally only with the owner's go-ahead.
 - `just test-ui` runs the tests of `kyubi-ui` and the feature crates
   (`#[gpui::test]` view tests); `SEED` and `ITERATIONS` pass through.
+  `just test-ui 1/2` runs every second one and `2/2` the others.
 - `just snapshots` lists pending insta snapshots. Read each diff and
   justify it in the commit before accepting with `cargo insta review`;
   never accept blindly.

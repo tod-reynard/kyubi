@@ -303,10 +303,11 @@ test:
 
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
 # where every #[gpui::test] lives. SEED and ITERATIONS pass through to GPUI's
-# test dispatcher (docs/testing-and-automation.md, 4).
-[doc("Run the GPUI view tests alone")]
-test-ui:
-    INSTA_UPDATE=no cargo nextest run --workspace --locked -E 'package(kyubi-ui) | package(/^kyubi-feature-/)'
+# test dispatcher (docs/testing-and-automation.md, 4). `just test-ui 1/2` runs
+# every second test, and `2/2` the others (D227).
+[doc("Run the GPUI view tests alone, or one part of them (1/2)")]
+test-ui part="1/1":
+    INSTA_UPDATE=no cargo nextest run --workspace --locked --partition slice:{{ part }} -E 'package(kyubi-ui) | package(/^kyubi-feature-/)'
 
 # List the insta snapshots a test run left pending, for review with
 # `cargo insta review`. Never accept one without reading its diff and saying

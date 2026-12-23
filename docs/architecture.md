@@ -6096,6 +6096,30 @@ which protocol it is there keeps the number its author expected, which
 may be lower than the one it landed with; the snapshot's history has the
 true one.
 
+### D227. The 50-seed view tests run in two halves (accepted)
+
+`test-ui` runs twice on each system in `ci.yml`, as `just test-ui 1/2`
+and `just test-ui 2/2`. nextest deals the tests out in turn over the
+whole list (`--partition slice:m/n`,
+[partitioning](https://nexte.st/docs/ci-features/partitioning/), read
+2026-12-23), so each test runs in exactly one half, with its 50 seeds as
+before. `gate` needs both halves on both systems.
+
+The job was the longest of a landing again. Within a night of merged
+features its tests grew from 949 to 1,111, and its test step on Windows
+from 23 minutes to between 31 and 38. No other job the gate needs took
+more than 23 minutes in those six landings. In run 51234013616 on
+Windows, 3 minutes of the step went into compiling and 27 into the
+tests. By the time each test took there, the halves hold 52 and 55
+minutes of a processor, so a half should take about 18 minutes; that is
+an estimate.
+
+The price is two more of the 20 runners GitHub gives the repository, and
+a second compilation of `kyubi-ui` on each system.
+
+Rejected: fewer seeds, which would weaken the check; and three parts,
+since the other jobs would then decide the length.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction

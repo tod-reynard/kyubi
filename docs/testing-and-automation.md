@@ -3631,7 +3631,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | fmt, Markdown, skill mirror | | yes | | every PR |
 | lint (clippy, canaries, deny) | yes | yes | nightly | every PR |
 | test (nextest, doctests) | yes | yes | nightly | every PR |
-| test-ui with `ITERATIONS=50` (built 2026-12-13; a job of its own since 2026-12-17) | yes | yes | | every PR |
+| test-ui with `ITERATIONS=50` (built 2026-12-13; a job of its own since 2026-12-17, in two parts since 2026-12-23) | yes | yes | | every PR |
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
 | e2e T0 | yes | yes | yes | every PR |
@@ -3935,10 +3935,12 @@ read 2026-12-06).
 `gui-windows`, `leak-os-windows` and `leak-os-linux`. A job that failed
 or was cancelled fails it, and so does one skipped when `plan` asked for
 all of them. Since D93 the 50-seed run of the view tests is a job of its
-own (`test-ui`); it had held the gate back by seven minutes. CodeQL runs
-on master after a landing and weekly, and `release-check.yml` on master
-when what it reads changed: they take 20 and 44 minutes, and did not
-gate before either.
+own (`test-ui`); it had held the gate back by seven minutes. Since
+2026-12-23 it is two on each system, each with half of the tests
+([D227](architecture.md#decision-records)). CodeQL runs on master after
+a landing and weekly, and `release-check.yml` on master when what it
+reads changed: they take 20 and 44 minutes, and did not gate before
+either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab
