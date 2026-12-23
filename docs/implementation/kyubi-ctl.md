@@ -26,13 +26,11 @@ which also renames a device through the account manager's dialog and
 reads both through `GET /devices` (passed in CI run 49146223911). Two
 T1a tests in `crates/kyubi-e2e/tests/scenarios.rs` (2026-12-13) run
 `fixture load --seed` beside a running stack and the peer store across
-three `peer` calls and a held lock. What is left is open in
-[TODO.md](../../TODO.md), in an item of its own since 2026-12-12: under
-Testing and automation, the single-instance lock the liveness check is
-to read. Of the other two items split off that day, the parse of a ref
-closed on 2026-12-12 (the owner's answer to Q155 keeps it in
-`kyubi-ctl`), and the release check ran locally on 2026-12-14 (checked
-2026-12-18).
+three `peer` calls and a held lock. What was left then has items of its
+own since 2026-12-12. The liveness check reads the single-instance lock
+since 2026-12-23 (D790). Of the other two, the parse of a ref closed on
+2026-12-12 (the owner's answer to Q155 keeps it in `kyubi-ctl`), and the
+release check ran locally on 2026-12-14 (checked 2026-12-18).
 
 ## Getting it running
 

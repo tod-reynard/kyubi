@@ -252,6 +252,7 @@ MXID, a room ID or a homeserver name.
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
+  kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
 <cache>/
   tor/                           arti directory cache
@@ -10384,3 +10385,40 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
+
+Nothing kept a second kyubi off the data directory of a running one. It
+synced the same accounts, and wrote the account list from the copy it
+had read at its start, so an account added in one window was lost to the
+other's next save.
+
+- **The lock.** A running kyubi holds the operating system's lock on
+  `<data>/kyubi.lock` (`File::try_lock`: `LockFileEx` on Windows,
+  `flock` elsewhere). The system lets go of it when the process ends,
+  however it ends, so nothing is left to clean up after a crash. The
+  file is empty and is never deleted: a kyubi that made it anew would
+  lock another file.
+- **From before the keys until the accounts have ended.** It is taken
+  before anything of the data directory, the settings or the keyring is
+  read, and let go of when the accounts' runtimes are gone. It is held
+  while the passphrase window shows.
+- **A start waits eight seconds** *(proposed)* for one that is quitting,
+  whose accounts may take five, then says that kyubi is running and
+  ends. In a release build on Windows a dialog says it; on Linux only
+  the terminal does.
+- **A file system without locks refuses the start** *(proposed)*: kyubi
+  cannot tell then whether it is alone. `keys.enc` and the move of the
+  databases need such a lock already (D392, D630).
+- **`keys.lock` stays.** D392 notes that no single-instance lock exists;
+  now one does, and the writers of `keys.enc` keep the lock of their own
+  all the same.
+- **What takes no lock**: `kyubi config` and `kyubi logs`, which only
+  read files. `kyubi-ctl` tries the lock to tell whether an instance is
+  alive, and lets go of it at once.
+
+Reason: a process ID in a file outlives a crash and is given out again,
+a named mutex exists on Windows only, and a socket says who answers, not
+who may write. Zed and VS Code use such a socket besides, to hand a file
+to the window that is open; kyubi's own hand-over of links comes with
+their registration.

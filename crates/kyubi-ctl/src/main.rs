@@ -1027,6 +1027,9 @@ fn clear_discovery(root: &Path) {
     }
 }
 
+/// Waits until the instance that was asked to quit is gone: its discovery
+/// file, which it removes first, and then its hold on the data directory,
+/// which it keeps until its accounts have stopped (D790).
 fn wait_gone(root: &Path, pid: u32, within: Duration) {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
@@ -1034,6 +1037,7 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
             .join(DISCOVERY_DIR)
             .join(format!("{pid}.json"))
             .exists()
+            && !runs_at(root)
         {
             return;
         }
@@ -1045,18 +1049,38 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
     }
 }
 
+/// Whether a kyubi holds the root's data directory (D790). One whose lock
+/// cannot be read counts as running, so nothing is taken from it; its
+/// endpoint then says whether it answers.
+fn runs_at(root: &Path) -> bool {
+    kyubi_platform::runs_on(&root.join(kyubi_core::dirs::DATA_DIR)).unwrap_or(true)
+}
+
 /// The newest discovery file in the root, of `--pid`'s process when given:
-/// the core's `discovery_choice` (CT-2) over the files read.
+/// the core's `discovery_choice` (CT-2) over the files read. Where no kyubi
+/// holds the root, those files were left by one that crashed, and are
+/// removed.
 fn discover(root: &Path) -> Result<Discovery, Failure> {
     let pid = PID.get().copied().flatten();
     let dir = root.join(DISCOVERY_DIR);
     let entries = std::fs::read_dir(&dir).map_err(|e| no_root(root, &e))?;
-    let found: Vec<Discovery> = entries
+    let (paths, mut found): (Vec<PathBuf>, Vec<Discovery>) = entries
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|text| serde_json::from_str::<Discovery>(&text).ok())
-        .collect();
+        .map(|e| e.path())
+        .filter(|path| path.extension().is_some_and(|x| x == "json"))
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            Some((path, serde_json::from_str::<Discovery>(&text).ok()?))
+        })
+        .unzip();
+    // Asked after the files were read: an app holds the root before it
+    // writes its file, so with the root free all of these are stale.
+    if !found.is_empty() && !runs_at(root) {
+        for path in &paths {
+            let _another_call_may_have = std::fs::remove_file(path);
+        }
+        found.clear();
+    }
     let files: Vec<DiscoveryFile> = found
         .iter()
         .map(|d| DiscoveryFile {
