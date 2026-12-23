@@ -43034,7 +43034,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: planned, not run (D84). The plan stands as the specifier
   wrote it.
 
-- **Second check**: missing, as in the entry above.
+- **Second check**: missing, as in the entry above. *Since 2026-12-23*:
+  `read_only_acts` and `read_only_requests` in `kyubi-matrix` and
+  `wrong_account_pastes` in `kyubi-ui`, by neither Verus role. They
+  found B476 to B478 in the shell and nothing against the specification.
 
 - **Human help**: none.
 

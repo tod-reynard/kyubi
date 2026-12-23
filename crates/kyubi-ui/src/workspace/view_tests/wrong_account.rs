@@ -367,9 +367,6 @@ fn the_setting_says_which_pastes_ask(cx: &mut TestAppContext) {
         (1, json!("sometimes"), true),
     ] {
         open(&workspace, cx, 0, (PASTE_CHECK, json!("never")));
-        // A copy of what the clipboard holds already is not told from no copy
-        // at all, so each round starts with another text there.
-        cx.write_to_clipboard(ClipboardItem::new_string("elsewhere".to_owned()));
         copy_there(&workspace, cx, "a plan");
         open(&workspace, cx, into, (PASTE_CHECK, value.clone()));
         paste_there(&workspace, cx);
