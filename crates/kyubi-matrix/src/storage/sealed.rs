@@ -174,7 +174,7 @@ pub fn read_sealed(
 /// renames it over `path`, so a reader sees the old file or the new one,
 /// never a partial one. The parent directory is created if needed. The new
 /// name is flushed too, as far as the drive does that; whoever deletes what
-/// the file stands for asks for it by itself ([`flush_name`]).
+/// the file stands for asks for it by itself (`flush_name`).
 ///
 /// # Errors
 ///

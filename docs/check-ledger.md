@@ -6026,3 +6026,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `actor_timelines::a_stopped_account_keeps_a_broadcasts_message`, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, in the whole suite run
+  in a cloud container before a landing.
+- **Change under test**: a stopping account closes its databases (D632).
+- **What failed**: the test's last look at the send queue, with "store
+  closed".
+- **Cause**: the test asked the stopped account's client for the queue.
+  The message was still stored. The change had been checked with the
+  storage tests only.
+- **Bug**: none.
+- **Follow-up**: the test opens the databases again and finds the
+  message.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `image_packs::a_room_s_packs_are_listed_the_nearest_first` under load, open
+
+- **Check**: the same run.
+- **Change under test**: D630 to D637, which touch nothing the test
+  uses.
+- **What failed**: "the events come: Elapsed", as in the entry on
+  `rooms_that_share_packs_share_the_request` above.
+- **Cause**: the test asks for packs before the account is connected.
+  Without other load its six tests passed three times in a row.
+- **Bug**: none known.
+- **Follow-up**: the repair of these tests is a landing of its own.
+- **Model**: Claude Opus 5.6 in Claude Code.
