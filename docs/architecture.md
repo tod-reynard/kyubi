@@ -8133,7 +8133,11 @@ device and sends it no room keys.
   known once that user's devices change again. And the wait is a guess:
   the SDK does not say when the encryption's sync had its first answer,
   only when the room list's had, which is asked for at the same time and
-  is the larger one.
+  is the larger one. Last, the SDK takes whichever answer it handles
+  last for the newest: if a device is added while the question is out,
+  and the SDK's own query for it is answered and handled first, the
+  older answer takes the device away again, until the next return or
+  change. The two must overlap to do so.
 
 Reason: the gap was 0.2 to 0.7 seconds against a server on the same
 machine and is longer over Tor, and a user who sets up a second device
