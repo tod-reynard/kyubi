@@ -18,7 +18,7 @@ use super::account_manager::manager_actions as manager;
 use super::context_menu_tests::{click, drawn, pick, right_click};
 use super::drag_tests::{groups, open, panel_of, press, reading, rooms, run, two_and_one};
 use super::guard_tests::two;
-use super::preset_tests::workspace_with;
+use super::preset_tests::{account_one, workspace_with};
 use super::room_picker::RoomPicker;
 use super::start::StartStep;
 use super::view_tests::message_row;
@@ -240,9 +240,11 @@ fn clicking_through_rooms_and_views_shows_one_place(cx: &mut TestAppContext) {
 
 /// The account manager that comes back after the settings took its place
 /// still has its account selected (B163), unless that account was removed.
+/// There are two, since an only account needs no selecting (D261).
 #[gpui::test]
 fn the_accounts_come_back_with_the_same_one_selected(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
+    workspace.update(cx, |ws, _| ws.accounts.push(account_one()));
     let selected = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let ws = workspace.read(cx);
@@ -298,6 +300,38 @@ fn the_side_buttons_go_back_and_forward_in_one_place(cx: &mut TestAppContext) {
     assert_eq!(open(&workspace, cx), [(2, true)]);
     write(cx, "l");
     assert_eq!(drafts(&workspace, cx), [(2, "l".into())]);
+}
+
+/// The buttons beside the profile, and the keys a browser has for it, go
+/// back and forward from a composer to a composer, so typing goes on; with
+/// a dialog or the palette over the panels they do nothing (D494).
+#[gpui::test]
+fn back_and_forward_by_buttons_and_keys(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    for at in 0..3 {
+        click_room(cx, at);
+    }
+    let (back, forward) = match crate::keymap::host_os() {
+        gpui::OperatingSystem::Mac => ("cmd-[", "cmd-]"),
+        _ => ("alt-left", "alt-right"),
+    };
+    press(cx, back);
+    assert_eq!(open(&workspace, cx), [(2, true)]);
+    // Which keeps the room's preview as a tab.
+    write(cx, "a");
+    press(cx, forward);
+    assert_eq!(reading(&workspace, cx), Some(3));
+    let button = |cx: &mut VisualTestContext, which: &str| {
+        let at = drawn(cx, "kyubi.bar.", which);
+        click(cx, at);
+    };
+    button(cx, "back");
+    write(cx, "b");
+    assert_eq!(drafts(&workspace, cx)[0], (2, "ab".into()));
+    run(cx, actions::palette::Open);
+    press(cx, back);
+    press_escape(cx);
+    assert_eq!(reading(&workspace, cx), Some(2));
 }
 
 /// The side buttons do not focus what is under the pointer: back over the

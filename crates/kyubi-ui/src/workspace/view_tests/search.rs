@@ -552,6 +552,46 @@ fn a_long_room_info_scrolls_by_key(cx: &mut TestAppContext) {
     assert_eq!(place(cx).0, start);
 }
 
+/// A result is as tall as its text, a step to a far one shows it whole, and
+/// the list stays where it is while the same search finds more, but starts
+/// over for other words.
+#[gpui::test]
+fn results_are_as_tall_as_their_text(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("tea");
+    let text = |hit: u64| match hit % 2 {
+        0 => "tea".to_owned(),
+        _ => "tea and trains ".repeat(60),
+    };
+    let hits = |from: u64| (from..=60).rev().map(|h| found(h, &text(h))).collect();
+    deliver(&workspace, cx, 3, Older::Never, hits(20));
+    let list = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel().raw();
+        ws.search.list_of(panel).expect("a search is open")
+    });
+    let row = |at| list.bounds_for_item(at).expect("the row is drawn");
+    let (short, long) = (row(0).size.height, row(1).size.height);
+    assert!(short < long, "{short:?} and {long:?}");
+
+    cx.simulate_keystrokes("enter shift-g");
+    let last = row(40);
+    let view = list.viewport_bounds();
+    assert!(last.top() >= view.top() && last.bottom() <= view.bottom());
+
+    let top = list.logical_scroll_top();
+    assert!(top.item_ix > 0, "it does not scroll");
+    deliver(&workspace, cx, 3, Older::Never, hits(1));
+    let after = list.logical_scroll_top();
+    assert_eq!(after.item_ix, top.item_ix);
+    assert_eq!(after.offset_in_item, top.offset_in_item);
+    deliver(&workspace, cx, 4, Older::Never, hits(1));
+    assert_eq!(list.logical_scroll_top().item_ix, 0);
+}
+
 /// Results come to a panel only from its own account and for its own
 /// search: another account's under the same number, and those of a search a
 /// newer one took the place of, are dropped.

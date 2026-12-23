@@ -30,15 +30,14 @@
 //! snapshot redacts it as it does a message's text.
 
 use std::collections::HashMap;
-use std::ops::Range;
 
 use crate::a11y::Pressable as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    InteractiveElement as _, IntoElement as _, ListAlignment, ListOffset, ListState,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement, Styled as _,
+    Subscription, Window, div, list, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
@@ -58,7 +57,7 @@ use super::staged::InPlace as _;
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
-use crate::scroll::scroll_bar;
+use crate::scroll::list_scroll_bar;
 use crate::snapshot::{FoundSnap, ModelSnap};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
@@ -123,9 +122,13 @@ pub mod actions {
     }
 }
 
-/// How high one result is, in design pixels: a line that says who and when,
-/// and two lines of the message.
-const RESULT_LINE: f32 = 64.;
+/// How high a result is at most, in design pixels: a line that says who and
+/// when, and two lines of the message. A row not drawn yet is taken to be
+/// this tall: with a smaller guess, a step to a far row could end above it.
+const TALLEST: f32 = 62.;
+
+/// How far past its edges a list of results draws, in pixels.
+const OVERDRAW: f32 = 400.;
 
 /// What the field says while it is empty.
 const PLACEHOLDER: &str = "Search messages";
@@ -134,6 +137,11 @@ const PLACEHOLDER: &str = "Search messages";
 const HINT: &str = "Every word has to be in the message. from:name finds one person's \
                     messages, and has:image, has:video, has:audio, has:file, has:link, \
                     has:poll and has:sticker what a message has.";
+
+/// What a search of every room says where it found nothing: how to reach the
+/// messages it cannot.
+const HINT_FURTHER: &str = "For messages that are not on this device yet, open their room and \
+search there: that search can load older ones.";
 
 /// One search panel's own state.
 struct PanelState {
@@ -152,12 +160,34 @@ struct PanelState {
     results: Option<Box<SearchResults>>,
     /// The selected result.
     selected: Option<u64>,
-    scroll: UniformListScrollHandle,
+    list: ListState,
 }
 
 impl PanelState {
     fn hits(&self) -> &[Found] {
         self.results.as_ref().map_or(&[], |r| r.hits.as_slice())
+    }
+
+    /// Shows `results`, each row taken to be `about` tall until it is drawn.
+    /// The list stays on the message at its top while the words asked for are
+    /// the same, and starts at the newest for other words.
+    fn take(&mut self, results: Box<SearchResults>, about: Pixels) {
+        let top = self.list.logical_scroll_top();
+        let same = self
+            .results
+            .as_ref()
+            .is_some_and(|r| r.asked == results.asked);
+        let at = self
+            .hits()
+            .get(top.item_ix)
+            .filter(|_| same && (top.item_ix, top.offset_in_item) != (0, px(0.)))
+            .and_then(|first| results.hits.iter().position(|f| f.hit == first.hit));
+        self.list
+            .reset_with_uniform_height(results.hits.len(), about);
+        if let Some(item_ix) = at {
+            self.list.scroll_to(ListOffset { item_ix, ..top });
+        }
+        self.results = Some(results);
     }
 
     /// Whether the results shown are not yet those of what is typed.
@@ -184,6 +214,14 @@ pub(super) struct SearchUi {
 }
 
 impl SearchUi {
+    /// Has every list measure its rows again, as
+    /// `TimelineLists::remeasure` does (D170).
+    pub(super) fn remeasure(&self) {
+        for state in self.panels.values() {
+            state.list.remeasure();
+        }
+    }
+
     /// What a context key names, if it is a search view's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         self.contexts
@@ -195,6 +233,12 @@ impl SearchUi {
     #[cfg(test)]
     pub(super) fn number_of(&self, p: u64) -> u64 {
         self.panels.get(&p).map_or(0, |s| s.search)
+    }
+
+    /// The list of panel `p`'s results.
+    #[cfg(test)]
+    pub(super) fn list_of(&self, p: u64) -> Option<ListState> {
+        self.panels.get(&p).map(|s| s.list.clone())
     }
 
     #[cfg(test)]
@@ -423,7 +467,7 @@ impl Workspace {
                     asked: 0,
                     results: None,
                     selected: None,
-                    scroll: UniformListScrollHandle::new(),
+                    list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
                 },
             );
             self.start_search(panel, cx);
@@ -519,6 +563,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let SearchEvent::Results(results) = event;
+        let about = self.tallest_result();
         let Some(state) = self
             .search
             .panels
@@ -530,7 +575,7 @@ impl Workspace {
         state.selected = state
             .selected
             .filter(|s| results.hits.iter().any(|f| f.hit == *s));
-        state.results = Some(results);
+        state.take(results, about);
         self.data_revision += 1;
         cx.notify();
     }
@@ -558,7 +603,7 @@ impl Workspace {
         let to = move_in(at, state.hits().len(), step);
         state.selected = to.and_then(|i| state.hits().get(i)).map(|f| f.hit);
         if let Some(i) = to {
-            state.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+            state.list.scroll_to_reveal_item(i);
         }
         self.data_revision += 1;
         cx.notify();
@@ -572,7 +617,7 @@ impl Workspace {
         let at = state.hits().iter().position(|f| f.hit == result);
         if let Some(at) = at {
             state.selected = Some(result);
-            state.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+            state.list.scroll_to_reveal_item(at);
             self.status = None;
         } else {
             self.status = Some("Refused: the search shows no such message".into());
@@ -787,22 +832,22 @@ impl Workspace {
         matches!(self.panel_kind(panel), PanelKind::Search(_, Some(_)))
     }
 
-    /// The results of search panel `p` in `range`, for its `uniform_list`.
-    fn found_rows(&self, p: u64, account: usize, range: Range<usize>) -> Vec<AnyElement> {
-        let Some(state) = self.search.panels.get(&p) else {
-            return Vec::new();
+    /// [`TALLEST`] at the zoom in use.
+    fn tallest_result(&self) -> Pixels {
+        scaled(TALLEST).to_pixels(crate::theme::text_size(self.zoom))
+    }
+
+    /// Row `at` of the results of search panel `p`.
+    fn found_row_at(&self, p: u64, account: usize, at: usize) -> AnyElement {
+        let hits = self.search.panels.get(&p).map_or(&[][..], PanelState::hits);
+        let Some(found) = hits.get(at) else {
+            return div().into_any_element();
         };
         let everywhere = self
             .panel_numbered(p)
             .and_then(|panel| self.search_scope(panel))
             .is_some_and(|(_, scope)| scope == SearchScope::Account);
-        let hits = state.hits();
-        hits.get(range.start..range.end.min(hits.len()))
-            .unwrap_or_default()
-            .iter()
-            .zip(range.start..)
-            .map(|(found, at)| self.found_row(p, account, found, (at, hits.len()), everywhere))
-            .collect()
+        self.found_row(p, account, found, (at, hits.len()), everywhere)
     }
 
     /// One message found: its sender, when it was sent, its room where the
@@ -867,7 +912,6 @@ impl Workspace {
                 ),
             )
             .cursor_pointer()
-            .h(scaled(RESULT_LINE))
             .w_full()
             .px(scaled(6.))
             .py(scaled(5.))
@@ -975,7 +1019,12 @@ impl Workspace {
         let everywhere = room.is_none() || state.wide;
         let typed = !state.input.read(cx).value().trim().is_empty();
         let status = status_text(state, typed, everywhere);
-        let count = state.hits().len();
+        let in_vain = !state.searching() && state.results.as_ref().is_some_and(|r| r.found == 0);
+        let hint = if typed {
+            (everywhere && in_vain).then_some(HINT_FURTHER)
+        } else {
+            Some(HINT)
+        };
         let field = div()
             .key_context("SearchField")
             .relative()
@@ -1036,16 +1085,14 @@ impl Workspace {
                 })
                 .child("All rooms")
         });
-        let rows = uniform_list(
-            SharedString::from(format!("search-{p}-rows")),
-            count,
-            cx.processor(move |this, range: Range<usize>, _window, _cx| {
-                this.found_rows(p, account, range)
+        let rows = list(
+            state.list.clone(),
+            cx.processor(move |this: &mut Self, at: usize, _window, _cx| {
+                this.found_row_at(p, account, at)
             }),
         )
-        .flex_grow(1.)
-        .min_h(px(0.))
-        .track_scroll(&state.scroll);
+        .flex_1()
+        .w_full();
         div()
             .flex()
             .flex_col()
@@ -1076,19 +1123,17 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(status),
             )
-            .when(!typed, |d| {
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("search-{p}-hint")))
-                        .role(Role::Paragraph)
-                        .aria_label(HINT)
-                        .flex_none()
-                        .px(scaled(12.))
-                        .text_size(scaled(11.5))
-                        .text_color(t.text_muted)
-                        .child(HINT),
-                )
-            })
+            .children(hint.map(|hint| {
+                div()
+                    .id(SharedString::from(format!("search-{p}-hint")))
+                    .role(Role::Paragraph)
+                    .aria_label(hint)
+                    .flex_none()
+                    .px(scaled(12.))
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(hint)
+            }))
             .child(
                 div()
                     .id(SharedString::from(format!("search-{p}-list")))
@@ -1102,7 +1147,7 @@ impl Workspace {
                     .relative()
                     .overflow_hidden()
                     .child(rows)
-                    .child(scroll_bar(&state.scroll)),
+                    .child(list_scroll_bar(&state.list, self.tallest_result())),
             )
             .children(self.render_older(p, state))
             .into_any_element()

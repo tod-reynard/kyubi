@@ -14,7 +14,7 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
@@ -39,6 +39,7 @@ fn message(key: u64) -> TimelineRow {
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: format!("message {key}"),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: Some(Arc::new(RowSource {
@@ -48,6 +49,7 @@ fn message(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,

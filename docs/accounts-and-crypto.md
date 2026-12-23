@@ -1595,9 +1595,9 @@ depends on the transport *[source-read, not tested]*.
 When the selection of a members view moves to a member, the view asks
 the panel's account `MemberIdentityStatus` for that member and says
 "Identity verified by this account", "Identity not verified by this
-account" or "This account knows no identity of the member", one to one
-from `IdentityStatus`, or that it could not be read. It keeps the answer
-while a members view has the member selected, and asks again on
+account" or "This person's identity is not known to this account", one
+to one from `IdentityStatus`, or that it could not be read. It keeps the
+answer while a members view has the member selected, and asks again on
 `members::Refresh` and whenever one of the account's verifications moves
 on. Since the stored identity turns verified only once a later key query
 brings the signature back (below), an answer read as a verification ends

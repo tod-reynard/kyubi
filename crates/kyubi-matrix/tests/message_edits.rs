@@ -217,7 +217,7 @@ fn row(account: &Account, text: &str) -> RowKey {
     account
         .rows
         .iter()
-        .find(|row| matches!(&row.content, RowContent::Message { body } if body == text))
+        .find(|row| matches!(&row.content, RowContent::Message { body, .. } if body == text))
         .expect("the message's row")
         .key
 }
@@ -510,7 +510,7 @@ async fn a_thread_s_row_is_changed() {
     let reply = |account: &Account, text: &str| {
         let mut rows = account.thread_rows.iter();
         let found =
-            rows.find(|r| matches!(&r.content, RowContent::Message { body } if body == text));
+            rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
         found.map(|r| r.key)
     };
     tokio::time::timeout(STEP, async {

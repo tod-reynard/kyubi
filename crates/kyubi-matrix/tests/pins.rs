@@ -142,7 +142,7 @@ impl Account {
                 .await
                 .iter()
                 .map(|i| rows::row(&self.keys, self.room, 0, i, None))
-                .find(|r| matches!(&r.content, RowContent::Message { body } if body == text));
+                .find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
             if let Some(row) = found {
                 return row.key;
             }
@@ -599,7 +599,7 @@ async fn the_pinned_list_arrives_as_rows_and_unpins() {
     }
     assert_eq!(list.len(), 1, "the one pinned event");
     let entry = list.first().expect("one row");
-    assert!(matches!(&entry.content, RowContent::Message { body } if body == "hello"));
+    assert!(matches!(&entry.content, RowContent::Message { body, .. } if body == "hello"));
     assert_ne!(entry.key, live, "the list's rows are keyed apart");
     // The entry's event is found in the live timeline by its event, and
     // not without a live timeline.

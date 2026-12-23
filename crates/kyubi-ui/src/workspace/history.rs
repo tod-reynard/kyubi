@@ -71,9 +71,18 @@ impl Workspace {
         let _back = self.bring_back(window, cx, |l| l.reopen_closed().map(Some));
     }
 
-    /// `workspace::JumpBack` and `JumpForward`.
+    /// `workspace::JumpBack` and `JumpForward`. Whoever was typing can type
+    /// on where the jump leads (D494).
     pub(super) fn jump(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let _there = self.bring_back(window, cx, |l| l.jump(back));
+        if self.holds_the_keys() {
+            self.status = Some("Refused: finish what is open here first".into());
+            cx.notify();
+            return;
+        }
+        let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
+        if self.bring_back(window, cx, |l| l.jump(back)) && typing {
+            self.focus_composer(window, cx);
+        }
     }
 
     /// The mouse's back button, or its forward button (D205). A room arrived

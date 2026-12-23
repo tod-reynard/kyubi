@@ -35,12 +35,14 @@ use gpui::{
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::poll::check_poll_draft;
 use kyubi_matrix::account::polls::PollError;
 
 use super::Workspace;
+use super::questions::Answer;
 use super::status::StatusLine;
+use crate::theme::scaled;
 
 /// The dialog's actions, bound in its two fields.
 pub mod actions {
@@ -261,21 +263,13 @@ impl Workspace {
     /// The panel's poll dialog, while it is open.
     pub(super) fn render_poll_dialog(&self, p: u64) -> Option<AnyElement> {
         let draft = self.poll_dialogs.dialogs.get(&p)?;
-        let t = &self.tokens;
-        let text = "New poll in this room";
-        let kind = if draft.undisclosed {
-            "Results show when the poll ends (alt-d)"
+        let text = "New poll";
+        let id = format!("kyubi.panel.timeline.{p}.poll");
+        let selections = if draft.max_selections == 1 {
+            "Each person may select 1 answer".to_owned()
         } else {
-            "Results show while the poll is open (alt-d)"
+            format!("Each person may select {} answers", draft.max_selections)
         };
-        let selections = format!(
-            "Each person may select {} (alt-up, alt-down)",
-            if draft.max_selections == 1 {
-                "1 answer".to_owned()
-            } else {
-                format!("{} answers", draft.max_selections)
-            }
-        );
         let answers = draft.answers.iter().enumerate().map(|(at, answer)| {
             div()
                 .id(SharedString::from(format!("poll-draft-{p}-{at}")))
@@ -283,47 +277,55 @@ impl Workspace {
                 .aria_label(SharedString::from(format!("Answer {}: {answer}", at + 1)))
                 .aria_position_in_set(at + 1)
                 .aria_size_of_set(draft.answers.len())
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.poll.answer_{at}"))
+                .accessibility_id(format!("{id}.answer_{at}"))
                 .child(crate::emoji::text(format!("{}. {answer}", at + 1)))
         });
+        let mut edits = vec![Answer::plain(
+            "add",
+            "Add the answer".to_owned(),
+            actions::AddAnswer,
+        )];
+        if !draft.answers.is_empty() {
+            edits.push(Answer::plain(
+                "remove",
+                "Remove the last".to_owned(),
+                actions::RemoveAnswer,
+            ));
+        }
+        let counts = vec![
+            Answer::plain("fewer", "Fewer".to_owned(), actions::FewerSelections),
+            Answer::plain("more", "More".to_owned(), actions::MoreSelections),
+        ];
+        let ends = vec![
+            Answer::strong("send", "Send the poll".to_owned(), actions::Send),
+            Answer::cancel(actions::Cancel),
+        ];
         Some(
-            div()
-                .id(SharedString::from(format!("poll-dialog-{p}")))
-                .role(Role::Dialog)
-                .aria_label(text)
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.poll"))
+            self.question(Role::Dialog, &id, text.to_owned())
                 .key_context("PollDialog")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(text)
-                .child(
-                    div()
-                        .key_context("PollQuestion")
-                        .child(Input::new(&draft.question)),
-                )
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(text))
+                .child(self.add_field("Question", "PollQuestion", &draft.question))
                 .children(answers)
-                .child(
-                    div()
-                        .key_context("PollAnswer")
-                        .child(Input::new(&draft.answer)),
-                )
-                .child(div().text_color(t.text_muted).child(kind))
-                .child(div().text_color(t.text_muted).child(selections))
+                .child(self.add_field("Answer", "PollAnswer", &draft.answer))
+                .child(self.answers(p, &id, edits, &[]))
+                .child(self.tick(
+                    p,
+                    format!("{id}.undisclosed"),
+                    "Hide the results until the poll ends",
+                    draft.undisclosed,
+                    actions::ToggleDisclosed,
+                ))
                 .child(
                     div()
                         .flex()
                         .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child("enter: next field or add the answer")
-                        .child("alt-x: remove the last answer")
-                        .child("ctrl-enter: send")
-                        .child("escape: cancel"),
+                        .flex_wrap()
+                        .items_center()
+                        .gap(scaled(10.))
+                        .child(self.question_note(selections))
+                        .child(self.answers(p, &id, counts, &[])),
                 )
+                .child(self.answers(p, &id, ends, &[]))
                 .into_any_element(),
         )
     }

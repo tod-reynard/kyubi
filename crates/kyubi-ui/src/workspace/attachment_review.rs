@@ -66,6 +66,7 @@ use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review,
 
 use super::broadcast::SeveralFile;
 use super::key_tip::Words;
+use super::navigator_view::id_wrap;
 use super::previews::in_words;
 use super::saved_layouts::PanelAt;
 use super::send_as::PendingSend;
@@ -80,7 +81,7 @@ use crate::picture::{Cut, Picture, pictured_later};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The longest side the picture is drawn at, in design pixels.
-const PICTURE_MOST: f32 = 180.;
+const PICTURE_MOST: f32 = 160.;
 
 /// What the empty caption field says.
 const CAPTION_HINT: &str = "Add a caption";
@@ -874,14 +875,17 @@ impl Workspace {
                     div()
                         .flex()
                         .flex_row()
+                        // In a narrow panel the lines go under the picture.
+                        .flex_wrap()
                         .gap(scaled(12.))
                         .children(Self::review_picture(&base, draft))
                         .child(
                             div()
+                                .debug_selector(|| format!("attachment-lines-{p}"))
                                 .flex()
                                 .flex_col()
                                 .flex_1()
-                                .min_w_0()
+                                .min_w(scaled(210.))
                                 .gap(scaled(3.))
                                 .children(self.review_lines(&base, draft, model)),
                         ),
@@ -963,7 +967,19 @@ impl Workspace {
                 .into_any_element()
         };
         let sent_as = Text::new(|reader| format!("Sent as {}", model.name(reader)));
-        let mut lines = vec![line("account", sent_as).into_any_element()];
+        let mut lines = vec![
+            div()
+                .id(SharedString::from(format!("{base}.account")))
+                .role(Role::Paragraph)
+                .aria_label(sent_as.label)
+                .accessibility_id(format!("{base}.account"))
+                .child(id_wrap(
+                    &sent_as.drawn,
+                    model.drawn_id().as_slice(),
+                    "attachment-account",
+                ))
+                .into_any_element(),
+        ];
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),

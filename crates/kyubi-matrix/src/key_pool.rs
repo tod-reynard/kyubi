@@ -101,8 +101,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::Instrument as _;
 
+use crate::account::notify::html_body;
 use crate::account::polls::is_poll_start_type;
-use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, Shield};
+use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, SentAs, Shield};
 use crate::account::{BackupDownload, ReceiveFrom};
 use crate::log_events;
 use crate::storage::AcctId;
@@ -217,6 +218,8 @@ pub enum PooledContent {
     Message {
         /// Its body.
         body: String,
+        /// Which kind of message it is.
+        sent_as: SentAs,
         /// Its HTML formatted body, or a media message's formatted
         /// caption: how the text looks, and what of it is a spoiler.
         html: Option<Arc<str>>,
@@ -242,14 +245,15 @@ impl PooledContent {
         {
             // An edit has a row of its own here. Some clients format its
             // new content alone, which then says what a spoiler hides.
-            let html = crate::account::notify::html_body(&message.content.msgtype).or_else(|| {
+            let html = html_body(&message.content.msgtype).or_else(|| {
                 let Some(Relation::Replacement(edit)) = &message.content.relates_to else {
                     return None;
                 };
-                crate::account::notify::html_body(&edit.new_content.msgtype)
+                html_body(&edit.new_content.msgtype)
             });
             return Self::Message {
                 body: message.content.body().to_owned(),
+                sent_as: SentAs::of(&message.content.msgtype),
                 html: html.map(Arc::from),
             };
         }
@@ -2121,7 +2125,7 @@ mod tests {
         AcctId, Answer, Ask, Held, KeyBatch, KeyPool, Lagged, PooledContent, ReceiveFrom, Row,
         Seat, SeatTasks, ask_row, policy, read_rows_by, watch_keys,
     };
-    use crate::account::rows::RoomKey;
+    use crate::account::rows::{RoomKey, SentAs};
 
     /// How long one awaited step may take before the test fails.
     const STEP: Duration = Duration::from_secs(30);
@@ -2709,6 +2713,7 @@ mod tests {
         let _answered = request.reply.send(Answer::Decrypted {
             content: PooledContent::Message {
                 body: "pooled".to_owned(),
+                sent_as: SentAs::Text,
                 html: None,
             },
             reported: policy::Reported::Verified,
@@ -2800,6 +2805,7 @@ mod tests {
         };
         let hides = PooledContent::Message {
             body: "the end: secret".to_owned(),
+            sent_as: SentAs::Text,
             html: Some(std::sync::Arc::from(html)),
         };
         let mut content = serde_json::json!({
@@ -2845,6 +2851,7 @@ mod tests {
         let _answered = request.reply.send(Answer::Decrypted {
             content: PooledContent::Message {
                 body: "pooled".to_owned(),
+                sent_as: SentAs::Text,
                 html: None,
             },
             reported: policy::Reported::Verified,

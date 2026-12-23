@@ -39,16 +39,17 @@
 
 use std::collections::HashMap;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement as _,
+    ParentElement as _, Role, Window,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -477,36 +478,26 @@ impl Workspace {
     /// Panel `p`'s invite dialog, while it is open.
     pub(super) fn render_invite(&self, p: u64, room_name: &str) -> Option<AnyElement> {
         let dialog = self.invites.dialogs.get(&p)?;
-        let t = &self.tokens;
-        let text = format!("Invite a user to {room_name}, sharing the room's history");
+        let text = format!("Invite someone to {room_name}, sharing the room's history");
+        let id = format!("kyubi.panel.timeline.{p}.invite");
+        let answers = if dialog.sending {
+            vec![Answer::plain("cancel", "Close".to_owned(), actions::Cancel)]
+        } else {
+            vec![
+                Answer::strong("send", "Invite".to_owned(), actions::Send),
+                Answer::cancel(actions::Cancel),
+            ]
+        };
         Some(
-            div()
-                .id(SharedString::from(format!("invite-{p}")))
-                .role(Role::Dialog)
-                .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.invite"))
-                .key_context("InviteDialog")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
+            self.question(Role::Dialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(Input::new(&dialog.input))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child(if dialog.sending {
-                            "sending…"
-                        } else {
-                            "enter: invite"
-                        })
-                        .child("escape: cancel"),
+                .child(self.add_field("User ID", "InviteDialog", &dialog.input))
+                .children(
+                    dialog
+                        .sending
+                        .then(|| self.question_note("Waiting for the homeserver…")),
                 )
+                .child(self.answers(p, &id, answers, &[]))
                 .into_any_element(),
         )
     }
@@ -518,37 +509,36 @@ impl Workspace {
         account: usize,
         room: RoomKey,
     ) -> Vec<AnyElement> {
-        let t = &self.tokens;
         self.invites
             .failed
             .iter()
             .filter(|f| f.account == account && f.room == room)
             .map(|f| {
-                let k = f.invite.0;
-                div()
-                    .id(SharedString::from(format!("invite-failed-{p}-{k}")))
-                    .role(Role::Alert)
-                    .aria_label(format!(
-                        "{FAILED}. Retry, sharing the room's history, or {WITHOUT_HISTORY}"
-                    ))
-                    .accessibility_id(format!("kyubi.panel.timeline.{p}.invite_failed.{k}"))
-                    .border_1()
-                    .border_color(t.divider)
-                    .p_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
+                let invite = Some(f.invite.0);
+                let id = format!("kyubi.panel.timeline.{p}.invite_failed.{}", f.invite.0);
+                let label =
+                    format!("{FAILED}. Retry, sharing the room's history, or {WITHOUT_HISTORY}");
+                let retry = Answer::strong(
+                    "retry",
+                    "Try again with the history".to_owned(),
+                    actions::RetryWithHistory { invite },
+                );
+                let without = Answer::plain(
+                    "without_history",
+                    "Invite without it".to_owned(),
+                    actions::SendWithoutHistory { invite },
+                );
+                self.question(Role::Alert, &id, label)
                     .child(FAILED)
-                    .child(div().text_color(t.text_muted).child(if f.sending {
-                        "sending…".to_owned()
+                    .child(self.question_note(if f.sending {
+                        "Waiting for the homeserver…"
                     } else {
-                        "space i r: retry, sharing the room's history".to_owned()
+                        "Without the history, the person may be unable to read the room's \
+                         earlier encrypted messages."
                     }))
-                    .child(
-                        div()
-                            .text_color(t.text_muted)
-                            .child(format!("space i w: {WITHOUT_HISTORY}")),
-                    )
+                    .when(!f.sending, |d| {
+                        d.child(self.answers(p, &id, vec![retry, without], &[]))
+                    })
                     .into_any_element()
             })
             .collect()

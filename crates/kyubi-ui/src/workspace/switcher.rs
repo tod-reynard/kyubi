@@ -26,7 +26,7 @@ use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::identity::Element;
 use super::labels::{entry_badge, entry_calls, entry_label, entry_marks, membership_mark};
-use super::navigator_view::id_text;
+use super::navigator_view::id_line;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text};
 use crate::actions;
@@ -552,13 +552,10 @@ impl Workspace {
                             .child(crate::emoji::text(title.drawn.clone())),
                     )
                     .children(address.map(|address| {
-                        div()
+                        id_line(address.clone(), &[&address], true)
                             .flex_1()
-                            .min_w_0()
-                            .truncate()
                             .text_size(scaled(11.))
                             .text_color(t.text_muted)
-                            .child(id_text(address.clone(), &[&address]))
                     })),
             )
             .children(invited.map(|mark| self.word_pill(mark)))

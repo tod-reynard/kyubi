@@ -573,7 +573,9 @@ impl Workspace {
             .py(scaled(7.))
             .flex()
             .flex_row()
-            .gap(scaled(12.))
+            // In a narrow panel the answer goes under what it answers.
+            .flex_wrap()
+            .gap_x(scaled(12.))
             .border_b_1()
             .border_color(t.divider)
             .text_size(scaled(12.5))
@@ -581,10 +583,11 @@ impl Workspace {
                 div()
                     .flex_none()
                     .w(scaled(200.))
+                    .max_w_full()
                     .text_color(t.text_muted)
                     .child(label),
             )
-            .child(div().flex_1().min_w_0().child(value))
+            .child(div().flex_1().min_w(scaled(140.)).child(value))
             .into_any_element()
     }
 

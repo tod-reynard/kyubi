@@ -346,16 +346,44 @@ fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
 
 /// The window bar's field keeps room for its words at the largest zoom,
 /// where the bar's ends, measured in text units too, would leave it none,
-/// and stays centred on the window.
+/// and stays centred on the window. The window is as wide as that takes
+/// beside the buttons kyubi draws on Windows.
 #[gpui::test]
 fn the_bars_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
     let dir = config("bar", "{ \"appearance.zoom\": 300 }");
     let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
-    cx.simulate_resize(gpui::size(px(1600.), px(1000.)));
+    cx.simulate_resize(gpui::size(px(1800.), px(1000.)));
     cx.run_until_parked();
     let field = bounds(cx, "bar-search");
     assert_eq!(field.size.width, px(630.));
-    assert!((field.center().x - px(800.)).abs() <= px(1.), "{field:?}");
+    assert!((field.center().x - px(900.)).abs() <= px(1.), "{field:?}");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// In a window with no room to centre it, the field stands between the mark
+/// and the buttons and covers neither.
+#[gpui::test]
+fn the_bars_field_covers_nothing_in_a_narrow_window(cx: &mut TestAppContext) {
+    let dir = config("narrow-bar", "{ \"appearance.zoom\": 100 }");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let window = gpui::VisualContext::window_handle(cx);
+    cx.simulate_window_decorations_change(
+        window,
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        },
+    );
+    for width in [320., 400., 480., 560., 640., 800., 1200.] {
+        cx.simulate_resize(gpui::size(px(width), px(700.)));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let field = bounds(cx, "bar-search");
+        let settings = bounds(cx, "kyubi.bar.settings");
+        let mark = bounds(cx, "bar-mark");
+        assert!(field.left() > mark.right(), "{width}: {field:?} {mark:?}");
+        assert!(field.right() < settings.left(), "{width}: {field:?}");
+        assert!(field.size.width >= px(60.), "{width}: {field:?}");
+    }
     let _clean = std::fs::remove_dir_all(&dir);
 }
 

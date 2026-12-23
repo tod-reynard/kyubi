@@ -122,10 +122,11 @@ fn a_row_s_hover_is_drawn_as_the_pointer_reaches_it(cx: &mut TestAppContext) {
 /// narrower panel wraps the message into more lines.
 #[gpui::test]
 fn a_long_message_wraps_at_its_panel_s_width(cx: &mut TestAppContext) {
-    use kyubi_matrix::account::rows::RowContent;
+    use kyubi_matrix::account::rows::{RowContent, SentAs};
     let mut long = message_row(1, false);
     long.content = RowContent::Message {
         body: "a message long enough to wrap ".repeat(40),
+        sent_as: SentAs::Text,
     };
     let (_workspace, cx, panel) = shown(cx, vec![long]);
     cx.dispatch_action(crate::actions::ToggleDock {
@@ -647,6 +648,7 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             shield,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
@@ -937,7 +939,11 @@ fn the_composer_s_hint_draws_its_identifiers_in_monospace(cx: &mut TestAppContex
     let mono = |cx: &mut VisualTestContext| {
         workspace.update(cx, |ws, _| {
             let model = ws.accounts.get_mut(0).expect("the account");
-            let parts = Workspace::composer_hint_parts(model, RoomKey(1));
+            let parts = Workspace::composer_hint_parts(
+                super::super::timeline_view::ComposerPlace::Timeline,
+                model,
+                RoomKey(1),
+            );
             parts
                 .ids
                 .iter()
@@ -1097,11 +1103,12 @@ fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppCont
 #[gpui::test]
 fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
     use crate::emoji::drawn;
-    use kyubi_matrix::account::rows::{Reaction, ReplyPreview, RowContent};
+    use kyubi_matrix::account::rows::{Reaction, ReplyPreview, RowContent, SentAs};
     const FLAG: &str = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
     let mut row = sent_by(1, Some("Sender \u{1f607}"), "@carol:example.org");
     row.content = RowContent::Message {
         body: "body \u{1f389}".to_owned(),
+        sent_as: SentAs::Text,
     };
     row.reply = Some(Arc::new(ReplyPreview {
         sender: Some(kyubi_matrix::account::rows::UserKey(77)),
@@ -1141,4 +1148,101 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
     ] {
         assert!(drawn.contains(text), "{text:?} is not among {drawn:?}");
     }
+}
+
+/// D264: a message that continues the same person's message above it has no
+/// avatar and no head, and pointing at it, which shows its time and its
+/// buttons, moves nothing. When another person's message comes to stand
+/// between the two, it has them.
+#[gpui::test]
+fn successive_messages_of_one_person_have_one_head(cx: &mut TestAppContext) {
+    let said = |key: u64, by: u64| {
+        let mut row = message_row(key, false);
+        row.sender = Some(kyubi_matrix::account::rows::UserKey(by));
+        row.time = Some(1_766_000_000_000 + key * 1_000);
+        row
+    };
+    let (workspace, cx, panel) = shown(cx, vec![said(1, 7), said(2, 7), said(3, 7)]);
+    let part = |cx: &mut VisualTestContext, key: u64, what: &str| {
+        let selector: &'static str = format!("row-{panel}-{key}-{what}").leak();
+        cx.debug_bounds(selector)
+    };
+    for (key, head) in [(1, true), (2, false), (3, false)] {
+        for what in ["avatar", "head"] {
+            assert_eq!(part(cx, key, what).is_some(), head, "{what} of row {key}");
+        }
+    }
+    let frames = |cx: &mut VisualTestContext| [1, 2, 3].map(|key| frame_of(cx, panel, key));
+    let before = frames(cx);
+    assert!(before[1].size.height < before[0].size.height);
+    assert_eq!(before[0].bottom(), before[1].top(), "one block");
+    move_to(cx, before[1].center());
+    draw(cx);
+    assert_eq!(frames(cx), before, "pointing at a row moves nothing");
+    let buttons: &'static str = format!("row-buttons-{panel}-2").leak();
+    let buttons = cx.debug_bounds(buttons).expect("the pointed row's buttons");
+    let words = before[1].top() + px(10.);
+    assert!(buttons.bottom() < words, "clear of the message's words");
+
+    feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::Insert {
+            index: 1,
+            value: said(4, 8),
+        }],
+    );
+    draw(cx);
+    for (key, head) in [(1, true), (4, true), (2, true), (3, false)] {
+        assert_eq!(
+            part(cx, key, "avatar").is_some(),
+            head,
+            "avatar of row {key}"
+        );
+    }
+}
+
+/// D265: a panel scrolled away from its newest message has a button back to
+/// it, and none at the end. A click goes there and follows new messages
+/// again.
+#[gpui::test]
+fn a_button_leads_back_to_the_newest_message(cx: &mut TestAppContext) {
+    let rows = (1..=60).map(|key| message_row(key, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    let button: &'static str = format!("kyubi.panel.timeline.{panel}.newest").leak();
+    assert_eq!(cx.debug_bounds(button), None, "at the newest message");
+    workspace.update(cx, |ws, cx| {
+        let list = ws.lists.list(panel).expect("the panel's list");
+        list.pause_following_tail();
+        list.scroll_to(ListOffset {
+            item_ix: 3,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
+    draw(cx);
+    // The first frame at the new place measures the rows; the next knows
+    // where the list stands.
+    workspace.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    let at = cx.debug_bounds(button).expect("scrolled away").center();
+    let writing = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            ws.composers
+                .get(&panel)
+                .is_some_and(|c| gpui::Focusable::focus_handle(c.read(cx), cx).is_focused(window))
+        })
+    };
+    cx.dispatch_action(crate::accounts::FocusComposer);
+    cx.run_until_parked();
+    assert!(writing(cx));
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    workspace.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    assert_eq!(cx.debug_bounds(button), None, "gone again");
+    assert!(writing(cx), "the composer keeps the keys");
+    assert!(workspace.update(cx, |ws, _| ws.lists.at_tail(panel)));
+    assert!(frame_of(cx, panel, 60).size.height > px(0.));
 }

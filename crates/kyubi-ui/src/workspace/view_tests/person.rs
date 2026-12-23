@@ -390,7 +390,7 @@ fn a_persons_ids_are_drawn_and_copied_and_nowhere_else(cx: &mut TestAppContext) 
         assert!(!format!("{:?}", details()).contains(id), "{id} is logged");
     }
     let title = workspace.update(cx, |ws, _| ws.panel_title(ws.layout.focused_panel()));
-    assert!(title.starts_with("Hana - "), "{title}");
+    assert!(title.starts_with("Profile of Hana - "), "{title}");
 
     cx.simulate_keystrokes("y");
     settle(cx);

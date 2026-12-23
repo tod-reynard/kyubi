@@ -20,7 +20,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::manager_actions as manager;
 use super::removal::{RemovalSnap, removal_actions as removal};
-use super::view_tests::workspace_of;
+use super::view_tests::{click, workspace_of};
 use super::{PanelKind, Workspace};
 use crate::snapshot::ModelSnap;
 
@@ -489,4 +489,28 @@ fn set_up_recovery_first_closes_the_dialog_and_sets_up_that_account(cx: &mut Tes
         "that account sets up recovery"
     );
     assert_eq!(*a_setups.lock().unwrap(), 0, "the other account does not");
+}
+
+/// The removal dialog is opened, set and answered by clicks alone, and
+/// cancels without reading anything (D261).
+#[gpui::test]
+fn an_account_is_removed_by_clicks_alone(cx: &mut TestAppContext) {
+    let (handle, reads) = reading(KeyLossFacts {
+        last_device: Some(true),
+        recovery_set_up: Some(false),
+    });
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    open_manager(&workspace, cx);
+    click(cx, ".account.forget");
+    let kind = removal_snap(&workspace, cx).map(|s| s.kind);
+    assert_eq!(kind, Some("forget_locally"));
+    click(cx, ".removal.cancel");
+    assert_eq!(removal_snap(&workspace, cx), None);
+    assert_eq!(*reads.lock().unwrap(), 0);
+
+    click(cx, ".account.remove");
+    click(cx, ".removal.keep_settings");
+    assert!(removal_snap(&workspace, cx).is_some_and(|s| s.keep_settings));
+    click(cx, ".removal.confirm");
+    assert_eq!(*reads.lock().unwrap(), 1, "the account was asked");
 }

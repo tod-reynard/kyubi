@@ -1330,6 +1330,54 @@ pub(crate) const ROWS: &[Row] = &[
     ),
 ];
 
+/// Words for the actions that a sequence of keys runs and that no row
+/// above names with its arguments: the which-key overlay's. The palette
+/// offers none of them as they are.
+const BY_KEYS: &[(&str, &str)] = &[
+    ("event::SelectOldestRow", "Go to the oldest loaded message"),
+    ("log::SelectFirst", "Go to the first entry"),
+    ("navigator::NextSort", "Put the rooms in the next order"),
+    ("notifications::SelectFirst", "Go to the first notification"),
+    ("navigator::ToggleRows", "Show or hide the latest messages"),
+    ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("source::ScrollToTop", "Go to the top"),
+    ("tab_group::FocusDown", "Go to the group below"),
+    ("tab_group::FocusLeft", "Go to the group on the left"),
+    ("tab_group::FocusNext", "Go to the next group"),
+    ("tab_group::FocusPrev", "Go to the previous group"),
+    ("tab_group::FocusPreviousGroup", "Go back to the last group"),
+    ("tab_group::FocusRight", "Go to the group on the right"),
+    ("tab_group::FocusUp", "Go to the group above"),
+    ("tab_group::NextTab", "Go to the next tab"),
+    ("tab_group::PrevTab", "Go to the previous tab"),
+    (
+        "tab_group::ToggleDockFocus",
+        "Go to the dock used last, or back",
+    ),
+    // The other docks have entries of their own.
+    ("workspace::FocusDock", "Go to the navigator"),
+    ("workspace::OpenLayout", "Choose a layout"),
+];
+
+/// What `action`, with its arguments, does in plain words: the palette's
+/// where it offers just this, else what [`BY_KEYS`] says.
+pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
+    let rows = ROWS.iter().filter(|row| row.name == action.name());
+    rows.map(|row| match row.entry {
+        Entry::One(title, _) | Entry::OnMessage((title, _)) => Some(title.to_owned()),
+        Entry::Each(fill) => fill(&Offer::everything())
+            .into_iter()
+            .find(|(offered, _)| offered.partial_eq(action))
+            .map(|(_, title)| title.label),
+    })
+    .find_map(|title| title)
+    .or_else(|| {
+        let mut said = BY_KEYS.iter();
+        said.find(|(name, _)| *name == action.name())
+            .map(|(_, title)| (*title).to_owned())
+    })
+}
+
 fn filled(action: impl Action, title: impl Into<String>) -> Filled {
     (Box::new(action), Text::from(title.into()))
 }

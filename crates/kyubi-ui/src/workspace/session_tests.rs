@@ -41,6 +41,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::network::Environment;
 use kyubi_core::person::Cause;
+use kyubi_core::timeline::DiffKind;
 use kyubi_feature_api::ModuleId;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::facts::ServerFactsData;
@@ -1169,7 +1170,8 @@ fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
 /// dropped: a view this build does not have, with the role its links
 /// need, a room of an account that did not answer, and a panel this build
 /// cannot open again from the file. Only an account missing from the
-/// registry is dropped by the loader; a room its account answers it does
+/// registry and a panel that showed one message (D268) are dropped by the
+/// loader; a room its account answers it does
 /// not have closes when the answer comes. A kept panel is written back as
 /// it was read, and the links that name it hold.
 #[gpui::test]
@@ -1207,7 +1209,15 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
                                 with_room("timeline", &here_id, "!kept:hs.test"),
                                 PanelFile {
                                     account: Some(here_id.clone()),
+                                    ..panel("space_browser")
+                                },
+                                PanelFile {
+                                    account: Some(here_id.clone()),
                                     ..panel("source")
+                                },
+                                PanelFile {
+                                    account: Some(here_id.clone()),
+                                    ..panel("event")
                                 },
                             ]),
                         },
@@ -1247,11 +1257,14 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
     });
-    // The account not in the registry; no region replaced, the links kept.
+    // The account not in the registry, the two panels that showed one
+    // message and the browser of a space it does not name (D268, D490); no
+    // region replaced, the links kept, the file good.
     assert_eq!(restored.case, SessionCase::AsWritten);
-    assert_eq!((restored.rejected, restored.unavailable), (0, 1));
-    assert_eq!(restored.dropped_panels, 1);
-    assert_eq!((restored.waiting, restored.kept), (3, 2));
+    assert_eq!((restored.rejected, restored.unavailable), (0, 4));
+    assert_eq!(restored.dropped_panels, 4);
+    assert!(restored.as_written());
+    assert_eq!((restored.waiting, restored.kept), (3, 1));
     assert_eq!(workspace.update(cx, |ws, _| ws.layout.links().len()), 2);
 
     // The first account answers: one room left, one kept.
@@ -1273,10 +1286,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         held.sort_by_key(|(context, _)| *context);
         held.into_iter().map(|(_, why)| why).collect()
     });
-    assert_eq!(
-        reasons,
-        [Held::UnknownView, Held::Waiting, Held::NotRebuilt]
-    );
+    assert_eq!(reasons, [Held::UnknownView, Held::Waiting]);
     let written = workspace.update(cx, |ws, _| {
         let facts = ws
             .layout
@@ -1884,7 +1894,7 @@ fn thread_panels_wait_for_threads(cx: &mut TestAppContext) {
     assert_eq!(placeholders(&kinds(&workspace, cx)), 2);
 
     // The features resolved again with threads still off show nothing.
-    workspace.update(cx, |ws, cx| ws.threads_resolved(0, cx));
+    workspace.update(cx, |ws, cx| ws.modules_resolved(0, cx));
     assert_eq!(placeholders(&kinds(&workspace, cx)), 2);
 
     workspace.update(cx, |ws, cx| {
@@ -1898,7 +1908,7 @@ fn thread_panels_wait_for_threads(cx: &mut TestAppContext) {
             ServerFactsData::none(NetworkPolicy::Direct),
             vec![(ModuleId::new("threads"), on)],
         );
-        ws.threads_resolved(0, cx);
+        ws.modules_resolved(0, cx);
     });
     cx.run_until_parked();
     let now = kinds(&workspace, cx);
@@ -1913,6 +1923,61 @@ fn thread_panels_wait_for_threads(cx: &mut TestAppContext) {
     let thread = panels.iter().find(|p| p.view == "thread").expect("thread");
     assert_eq!(thread.room, Some(Id("!t:hs.test".to_owned())));
     assert_eq!(thread.thread, Some(Id("$root".to_owned())));
+}
+
+/// A space browser comes back once its account says that it still has the
+/// space and spaces are on for it, and a save names the space (D490).
+#[gpui::test]
+fn a_space_browser_comes_back(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let window = window_of(vec![vec![with_room(
+        "space_browser",
+        &a.to_string(),
+        "!s:hs.test",
+    )]]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    assert_eq!((restored.waiting, restored.dropped_panels), (1, 0));
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!s:hs.test", RoomKey(6))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    // Its features are not known yet.
+    assert_eq!((counts.revived, counts.closed, counts.waiting), (0, 0, 1));
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 1);
+
+    workspace.update(cx, |ws, cx| {
+        let on = Resolution {
+            active: true,
+            tier: ServerTier::Spec,
+            reason: GateReason::Active(ServerTier::Spec),
+        };
+        ws.features.set_account_resolutions(
+            0,
+            ServerFactsData::none(NetworkPolicy::Direct),
+            vec![(ModuleId::new("spaces"), on)],
+        );
+        ws.modules_resolved(0, cx);
+    });
+    cx.run_until_parked();
+    let now = kinds(&workspace, cx);
+    assert_eq!(placeholders(&now), 0);
+    let shown = now.iter().find_map(|kind| match kind {
+        PanelKind::SpaceBrowser(context) => Some(*context),
+        _ => None,
+    });
+    let browsed = cx.update(|_, cx| workspace.read(cx).browsed_space(shown.expect("a browser")));
+    assert_eq!(browsed, Some((0, Some(RoomKey(6)))));
+    let (file, _, unnamed) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(unnamed, 0);
+    let panels = file_panels(&file.windows[0]);
+    let saved = panels.iter().find(|p| p.view == "space_browser");
+    let space = saved.expect("a browser").room.clone();
+    assert_eq!(space, Some(Id("!s:hs.test".to_owned())));
 }
 
 /// A waiting panel closed before its account answers, and reopened after,
@@ -2628,6 +2693,39 @@ fn the_navigators_folds_and_space_come_back(cx: &mut TestAppContext) {
                 direct: false,
             }]
         );
+    }
+
+    // The answer comes before the account's spaces: the space is browsed
+    // once they are there, and a save made before that still names it.
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(b), quiet(a)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            let _restored = ws.restore_window(&window, window_, cx);
+            let (ask, found) = answer(ws, 1, &[("!s:hs.test", RoomKey(9))]);
+            let _counts = ws.account_found(&ask, &found, window_, cx);
+        });
+        let browsed = |ws: &mut Workspace, _: &mut gpui::Context<'_, Workspace>| ws.nav.tab;
+        assert_eq!(workspace.update(cx, browsed), Tab::Outside);
+        let (file, ..) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        let named: Vec<_> = navs(&file.windows[0])
+            .into_iter()
+            .filter(|n| n.browsed)
+            .map(|n| (n.account, n.space))
+            .collect();
+        assert_eq!(named, [(a.to_string(), Some(id("!s:hs.test")))]);
+        workspace.update(cx, |ws, cx| {
+            ws.accounts[1].spaces = [space_tab(9)].into_iter().collect();
+            ws.browse_found(1, &[DiffKind::Append], cx);
+        });
+        assert_eq!(workspace.update(cx, browsed), Tab::Space(RoomKey(9)));
+        // Not again: what the user browses next stays.
+        workspace.update(cx, |ws, cx| {
+            ws.browse_tab(Tab::Outside, cx);
+            ws.browse_found(1, &[DiffKind::Append], cx);
+        });
+        assert_eq!(workspace.update(cx, browsed), Tab::Outside);
     }
 
     // The browsed space is gone: the account is browsed, outside any space.

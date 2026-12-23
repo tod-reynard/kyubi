@@ -35,6 +35,7 @@ use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
 };
@@ -62,7 +63,7 @@ use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
-use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow, quoted_text};
+use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted_text};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -140,12 +141,12 @@ pub fn subscription_name(subscription: Subscription) -> &'static str {
 pub struct ThreadEntry {
     /// The thread.
     pub thread: ThreadKey,
-    /// The root's sender, by display name.
-    pub root_sender: String,
+    /// Who sent the root.
+    pub root: Person,
     /// The root's text, or empty for an event without one.
     pub root_body: String,
-    /// The latest reply's sender, if the server summarised one.
-    pub latest_sender: Option<String>,
+    /// Who sent the latest reply, if the server summarised one.
+    pub latest: Option<Person>,
     /// The latest reply's text.
     pub latest_body: Option<String>,
     /// How many replies the thread has.
@@ -215,7 +216,7 @@ pub enum ThreadEvent {
         /// The thread.
         thread: ThreadKey,
         /// Its root's sender and text, for the panel's header.
-        root: Option<(String, String)>,
+        root: Option<(Person, String)>,
         /// The facts.
         info: ThreadInfo,
     },
@@ -1150,6 +1151,7 @@ impl Threads {
             room,
             sdk_room,
             client: self.client.clone(),
+            keys: self.keys.clone(),
             ids: self.ids.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
@@ -1193,7 +1195,18 @@ pub struct Roots {
     /// replies inline, where no root carries any.
     memory: Option<ThreadMemory>,
     /// The roots' facts as last read, by root.
-    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, ThreadInfo>>>,
+    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, RootFacts>>>,
+}
+
+/// What was read of a root besides its timeline item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RootFacts {
+    info: ThreadInfo,
+    /// How many of the thread's replies the account's event cache holds.
+    /// matrix-sdk 0.20.1 counts them itself only when a synced reply or a
+    /// reload touches the thread; until then a thread it registered, by
+    /// opening one or reading its receipts, says 0 (B212).
+    held: u32,
 }
 
 impl Roots {
@@ -1202,7 +1215,7 @@ impl Roots {
         self.memory.is_some()
     }
 
-    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, ThreadInfo>> {
+    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, RootFacts>> {
         self.facts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1234,13 +1247,13 @@ impl Roots {
                 ),
                 _ => (None, None),
             };
-            let info = self.facts().get(root).copied();
+            let facts = self.facts().get(root).copied();
             row.thread = Some(RowThread::Root(Arc::new(RootSummary {
                 thread: self.ids.key(&room, &root.to_owned()),
-                replies: summary.num_replies,
+                replies: summary.num_replies.max(facts.map_or(0, |f| f.held)),
                 latest_sender,
                 latest_body,
-                info,
+                info: facts.map(|f| f.info),
             })));
         } else if let Some(root) = content.thread_root() {
             row.thread = Some(RowThread::Reply {
@@ -1286,7 +1299,11 @@ impl Roots {
         let mut changed = false;
         for (root, own_root, own_reply) in wanted {
             let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
-            changed |= self.facts().insert(root, info) != Some(info);
+            let facts = RootFacts {
+                info,
+                held: held_replies(&self.client, room, &root).await,
+            };
+            changed |= self.facts().insert(root, facts) != Some(facts);
         }
         changed
     }
@@ -1414,6 +1431,24 @@ async fn read_info(
     }
 }
 
+/// How many replies of the thread `root` the event cache of `room` holds,
+/// with no request; 0 when it cannot be read.
+async fn held_replies(client: &Client, room: &Room, root: &EventId) -> u32 {
+    let Some(caches) = client.event_cache() else {
+        return 0;
+    };
+    let Ok((cache, _tasks)) = caches.room(room.room_id()).await else {
+        return 0;
+    };
+    match cache
+        .find_event_relations(root, Some(vec![RelationType::Thread]))
+        .await
+    {
+        Ok(replies) => u32::try_from(replies.len()).unwrap_or(u32::MAX),
+        Err(_) => 0,
+    }
+}
+
 fn no_counts() -> UnreadCounts {
     UnreadCounts {
         messages: 0,
@@ -1431,15 +1466,15 @@ fn main_counts(room: &Room) -> UnreadCounts {
     }
 }
 
-/// The display name of an event's sender, or its user ID.
-fn sender_name(event: &ThreadListItemEvent) -> String {
-    match &event.sender_profile {
-        TimelineDetails::Ready(profile) => profile
-            .display_name
-            .clone()
-            .unwrap_or_else(|| event.sender.to_string()),
-        _ => event.sender.to_string(),
-    }
+/// A person of a room, by the profile the SDK has of them there.
+fn person(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> Person {
+    let (name, avatar) = match profile {
+        TimelineDetails::Ready(profile) => {
+            (profile.display_name.clone(), profile.avatar_url.as_deref())
+        }
+        _ => (None, None),
+    };
+    Person::new(keys, user, name, avatar)
 }
 
 /// An event's text, if it is a message.
@@ -1456,6 +1491,7 @@ struct ForwardList {
     room: RoomKey,
     sdk_room: Room,
     client: Client,
+    keys: Keys,
     ids: ThreadKeys,
     memory: ThreadMemory,
     events: mpsc::UnboundedSender<AccountEvent>,
@@ -1479,9 +1515,9 @@ impl ForwardList {
         let latest = item.latest_event.as_ref();
         ThreadEntry {
             thread,
-            root_sender: sender_name(root),
+            root: person(&self.keys, &root.sender, &root.sender_profile),
             root_body: body(root),
-            latest_sender: latest.map(sender_name),
+            latest: latest.map(|e| person(&self.keys, &e.sender, &e.sender_profile)),
             latest_body: latest.map(body),
             replies: item.num_replies,
             last_activity: latest.map_or(root.timestamp, |e| e.timestamp).get().into(),
@@ -1790,7 +1826,7 @@ impl ForwardThread {
     fn read_items(
         &self,
         items: &eyeball_im::Vector<Arc<TimelineItem>>,
-    ) -> (Option<(String, String)>, bool, bool) {
+    ) -> (Option<(Person, String)>, bool, bool) {
         let mut root = None;
         let mut own_root = false;
         let mut own_reply = false;
@@ -1801,18 +1837,12 @@ impl ForwardThread {
             let own = event.is_own();
             if event.event_id() == Some(&*self.root) {
                 own_root = own;
-                let name = match event.sender_profile() {
-                    TimelineDetails::Ready(p) => p
-                        .display_name
-                        .clone()
-                        .unwrap_or_else(|| event.sender().to_string()),
-                    _ => event.sender().to_string(),
-                };
+                let sender = person(&self.keys, event.sender(), event.sender_profile());
                 let text = event
                     .content()
                     .as_message()
                     .map_or_else(String::new, |m| quoted_text(m.msgtype()));
-                root = Some((name, text));
+                root = Some((sender, text));
             } else if own {
                 own_reply = true;
             }

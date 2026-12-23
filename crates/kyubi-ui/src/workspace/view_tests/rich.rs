@@ -13,7 +13,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowPool, RowSource, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowPool, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 
@@ -42,7 +42,7 @@ impl AccountHandle for Quiet {
     }
 }
 
-fn quiet() -> Arc<dyn AccountHandle> {
+pub(super) fn quiet() -> Arc<dyn AccountHandle> {
     Arc::new(Quiet {
         acct: AcctId::new_random(),
     })
@@ -60,6 +60,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: body.to_owned(),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: Some(Arc::new(RowSource {
@@ -69,6 +70,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             shield: Shield::None,
             html: Some(Arc::from(html)),
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
@@ -274,7 +276,7 @@ fn texts(
             .and_then(|m| m.timelines.get(&RoomKey(1)))
             .and_then(|rows| rows.iter().find(|r| r.key == RowKey(key)))
             .and_then(|r| match &r.content {
-                RowContent::Message { body } => Some(ws.shown_body(panel, r, body)),
+                RowContent::Message { body, .. } => Some(ws.shown_body(panel, r, body)),
                 _ => None,
             });
         (snapshot, shown)

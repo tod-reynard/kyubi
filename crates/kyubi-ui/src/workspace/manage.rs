@@ -376,6 +376,37 @@ const EVENTS: [(&str, &str, &str, bool); 13] = [
     ),
 ];
 
+/// Those with words of their own that are listed only where the room gives
+/// them a level: the type, its part of an ID, and what it lets someone do.
+const RARER: [(&str, &str, &str); 7] = [
+    ("m.room.encryption", "encryption", "Turn on encryption"),
+    (
+        "m.room.guest_access",
+        "guests",
+        "Change whether guests can join",
+    ),
+    ("m.sticker", "sticker", "Send stickers"),
+    ("org.matrix.msc3381.poll.start", "poll", "Start polls"),
+    ("org.matrix.msc3381.poll.response", "vote", "Vote in polls"),
+    ("org.matrix.msc3381.poll.end", "poll_end", "End polls"),
+    (
+        "im.vector.modular.widgets",
+        "widgets",
+        "Add and remove widgets",
+    ),
+];
+
+/// The words for an event type: its part of an ID, and what it lets
+/// someone do.
+fn event_words(kind: &str) -> Option<(&'static str, &'static str)> {
+    EVENTS
+        .iter()
+        .map(|(event, id, text, _)| (*event, *id, *text))
+        .chain(RARER)
+        .find(|(event, ..)| *event == kind)
+        .map(|(_, id, text)| (id, text))
+}
+
 fn level_id(name: &LevelName) -> Option<&'static str> {
     Some(match name {
         LevelName::UsersDefault => "everyone",
@@ -386,7 +417,7 @@ fn level_id(name: &LevelName) -> Option<&'static str> {
         LevelName::Ban => "ban",
         LevelName::Redact => "delete",
         LevelName::NotifyRoom => "notify",
-        LevelName::Event(kind) => EVENTS.iter().find(|(event, ..)| event == kind)?.1,
+        LevelName::Event(kind) => event_words(kind)?.0,
     })
 }
 
@@ -403,10 +434,7 @@ pub(super) fn level_text(name: &LevelName) -> String {
         LevelName::Redact => "Delete other people's messages",
         LevelName::NotifyRoom => "Notify everyone with @room",
         LevelName::Event(kind) => {
-            return EVENTS
-                .iter()
-                .find(|(event, ..)| event == kind)
-                .map_or_else(|| kind.clone(), |(_, _, text, _)| (*text).to_owned());
+            return event_words(kind).map_or_else(|| kind.clone(), |(_, text)| text.to_owned());
         }
     }
     .to_owned()

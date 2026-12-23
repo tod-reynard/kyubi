@@ -56,7 +56,7 @@ use kyubi_core::log_order::{self, Column, LogRow, Sort};
 use zeroize::Zeroizing;
 
 use super::status::StatusLine;
-use super::{PanelKind, Workspace, id_draw, labels};
+use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
 use crate::assets::MONO;
 use crate::logs::{
@@ -67,7 +67,7 @@ use crate::scroll::{scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::scaled;
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -79,9 +79,15 @@ const POLL: Duration = Duration::from_millis(250);
 /// How many of the kept records the snapshot lists, around the selected one.
 const SNAP_ROWS: usize = 200;
 
-/// The height, in lines, the log view gives a bottom dock that nobody has
-/// sized (D155).
+/// The height, in lines, a view opened in a bottom dock that nobody has
+/// sized gives it (D155), in a window with room for it.
 const DOCK_LINES: u32 = 16;
+
+/// That height in a window of `lines` lines: at most two fifths of it, so
+/// that what was being read stays in view, and at least twice the least.
+fn first_dock_lines(lines: u32) -> u32 {
+    (lines * 2 / 5).clamp(DOCK_MIN_LINES * 2, DOCK_LINES)
+}
 
 /// How many characters of a record's details its row shows and sorts by; the
 /// detail under the table shows them all.
@@ -561,13 +567,14 @@ fn problem_name(problem: log_filter::Problem) -> &'static str {
 impl Workspace {
     /// `workspace::OpenLog`: focuses the log panel where it is, or opens
     /// one in the bottom dock (Q359, D108). A bottom dock that still has its
-    /// least size, which shows no row, gets [`DOCK_LINES`] (D155).
+    /// least size, which shows no row, gets [`first_dock_lines`] (D155).
     pub(super) fn open_log(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_in_bottom_dock(ViewKind::Log, window, cx);
     }
 
     /// Focuses the panel of `view` where it is, or opens one in the bottom
-    /// dock, which gets [`DOCK_LINES`] where it still has its least size.
+    /// dock, which gets [`first_dock_lines`] where it still has its least
+    /// size.
     pub(super) fn open_in_bottom_dock(
         &mut self,
         view: ViewKind,
@@ -581,6 +588,13 @@ impl Workspace {
             .panels()
             .into_iter()
             .any(|p| self.panel_kind(p) == PanelKind::View(view));
+        let lines = window.viewport_size().height / (window.rem_size() * dividers::LINE_REMS);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a window's height in lines, clamped after"
+        )]
+        let first = first_dock_lines(lines as u32);
         self.edit(window, cx, |l| {
             let panel = l.open(from, facts, OpenKind::Target)?;
             if !open {
@@ -588,7 +602,7 @@ impl Workspace {
             }
             let region = l.group_of(panel).and_then(|g| l.region_of(g));
             if region == Some(Region::Bottom) && l.dock_size(Region::Bottom) == DOCK_MIN_LINES {
-                l.resize_dock(Region::Bottom, i64::from(DOCK_LINES - DOCK_MIN_LINES))?;
+                l.resize_dock(Region::Bottom, i64::from(first - DOCK_MIN_LINES))?;
             }
             Ok(())
         });
@@ -1368,10 +1382,10 @@ impl Workspace {
         });
         self.status = Some(match outcome {
             Ok(resolved) if resolved == directives => {
-                StatusLine::from("Log filter set until kyubi exits".to_owned())
+                StatusLine::from("Log filter set until Kyubi exits".to_owned())
             }
             Ok(_) => StatusLine::from(
-                "Log filter set until kyubi exits; a policy keeps another in force".to_owned(),
+                "Log filter set until Kyubi exits; a policy keeps another in force".to_owned(),
             ),
             Err(reason) => {
                 // The running filter did not change, so neither does the
@@ -1516,14 +1530,15 @@ impl Workspace {
         let field_box = |input: &Entity<InputState>, context: &'static str| {
             div()
                 .key_context(context)
+                .relative()
+                .child(crate::a11y::field_border(input, t.divider, t.accent))
                 .flex_1()
                 .min_w(scaled(120.))
                 .h(scaled(26.))
                 .px(scaled(8.))
                 .flex()
                 .items_center()
-                .border_1()
-                .border_color(t.divider)
+                .rounded(RADIUS_CONTROL)
                 .bg(t.background)
                 .text_size(scaled(12.))
                 .child(Input::new(input))
@@ -1933,7 +1948,7 @@ impl LogUi {
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::{AccountNames, DETAILS_SHOWN, detail_lines, row_text};
+    use super::{AccountNames, DETAILS_SHOWN, detail_lines, first_dock_lines, row_text};
     use crate::logs::{ACCOUNT_FIELD, FieldValue, LogText, MESSAGE_FIELD, Record};
 
     const ACCT: &str = "acct-3f2a9c00-0000-4000-8000-000000000000";
@@ -2031,5 +2046,13 @@ mod tests {
         )];
         let row = row_text(&long, &AccountNames::new());
         assert_eq!(row.details.chars().count(), DETAILS_SHOWN);
+    }
+
+    /// A dock nobody has sized takes at most two fifths of a small window,
+    /// never more than its full height, and shows rows in the smallest.
+    #[test]
+    fn a_new_dock_leaves_the_conversation_room() {
+        let opened = [0, 20, 25, 31, 40, 90].map(first_dock_lines);
+        assert_eq!(opened, [8, 8, 10, 12, 16, 16]);
     }
 }

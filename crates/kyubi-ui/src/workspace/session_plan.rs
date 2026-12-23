@@ -14,7 +14,11 @@
 
 use kyubi_core::layout::{PanelRole, SessionCase};
 
-use super::{focused, manage, members, person, room_info, search, source, threads, verification};
+use super::timeline_view::THREADS;
+use super::{
+    focused, manage, members, person, room_info, search, source, space_browser, threads,
+    verification,
+};
 use crate::views::ViewKind;
 
 /// The view names a saved layout gives the panels that have no
@@ -45,6 +49,8 @@ pub(super) enum RoomView {
     Thread,
     /// The settings editor of a room or a space.
     Settings,
+    /// What a space holds, browsed as the account.
+    SpaceBrowser,
 }
 
 impl RoomView {
@@ -60,6 +66,7 @@ impl RoomView {
             Self::ThreadList,
             Self::Thread,
             Self::Settings,
+            Self::SpaceBrowser,
         ]
         .into_iter()
         .find(|v| v.name() == view)
@@ -77,6 +84,7 @@ impl RoomView {
             Self::ThreadList => threads::THREAD_LIST_VIEW,
             Self::Thread => threads::THREAD_VIEW,
             Self::Settings => ROOM_SETTINGS_VIEW,
+            Self::SpaceBrowser => SPACE_BROWSER_VIEW,
         }
     }
 
@@ -89,14 +97,19 @@ impl RoomView {
             | Self::Search
             | Self::RoomInfo
             | Self::Person
-            | Self::ThreadList => PanelRole::Navigation,
+            | Self::ThreadList
+            | Self::SpaceBrowser => PanelRole::Navigation,
             Self::Settings => PanelRole::Other,
         }
     }
 
-    /// Whether it is shown only while the threads feature is on.
-    pub(super) fn needs_threads(self) -> bool {
-        matches!(self, Self::Thread | Self::ThreadList)
+    /// The module it is shown by, only while that is on for its account.
+    pub(super) fn needs(self) -> Option<&'static str> {
+        match self {
+            Self::Thread | Self::ThreadList => Some(THREADS),
+            Self::SpaceBrowser => Some(space_browser::MODULE),
+            _ => None,
+        }
     }
 }
 
@@ -107,7 +120,6 @@ pub(super) fn view_role(view: &str) -> Option<(PanelRole, bool)> {
         return Some((v.role(), true));
     }
     match view {
-        SPACE_BROWSER_VIEW => Some((PanelRole::Navigation, true)),
         focused::EVENT_VIEW => Some((PanelRole::Timeline, true)),
         source::SOURCE_VIEW => Some((PanelRole::Other, true)),
         verification::VERIFICATION_VIEW => Some((PanelRole::Other, false)),
@@ -131,9 +143,11 @@ pub(super) enum Held {
     /// A thread panel or thread list whose account has the room, while the
     /// threads feature is not on for it.
     ThreadsOff,
-    /// This build cannot make the panel again from the file: a space
-    /// browser, an event panel or a source panel, or an entry that lacks
-    /// its room.
+    /// A space browser whose account has the space, while the spaces
+    /// feature is not on for it.
+    SpacesOff,
+    /// This build cannot make the panel again from the file: an entry that
+    /// lacks its room.
     NotRebuilt,
     /// Its account answered that it no longer has the room, and the panel
     /// was closed; it is back only through undo or reopen.
@@ -155,6 +169,10 @@ impl Held {
             Self::ThreadsOff => &[
                 "Threads are off",
                 "Threads are not on for this panel's account. The panel is kept as it was saved and comes back when they are.",
+            ],
+            Self::SpacesOff => &[
+                "Spaces are off",
+                "Spaces are not on for this panel's account. The panel is kept as it was saved and comes back when they are.",
             ],
             Self::NotRebuilt => &[
                 "Unavailable view",
@@ -201,8 +219,9 @@ pub(super) struct PanelIn<'a> {
 /// How a saved panel is loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Plan {
-    /// Listed for the core to drop: its account is not here (D110). It
-    /// loads with its view's role until then.
+    /// Listed for the core to drop: its account is not here (D110), or it
+    /// showed what the file does not name (D268): one message, or a space
+    /// the account was not in. It loads with its view's role until then.
     Drop { role: PanelRole, per_room: bool },
     /// A view of one context, made as it is.
     View(ViewKind),
@@ -226,7 +245,7 @@ pub(super) enum Plan {
 }
 
 /// How the saved panel `p` is loaded. Only a panel whose account is not
-/// here is dropped; a room or thread panel waits for its account's own
+/// here, or that showed one message, is dropped; a room or thread panel waits for its account's own
 /// answer; anything this build cannot show is kept as written, with the
 /// role its view has, else the role the file names (never a start
 /// panel's), else the one its marks and links need, so that they hold.
@@ -266,10 +285,13 @@ pub(super) fn classify(p: &PanelIn<'_>) -> Plan {
             };
         return match here {
             Some(account) if complete => Plan::Wait { view, account },
+            _ if view == RoomView::SpaceBrowser => Plan::Drop { role, per_room },
             _ => keep(Held::NotRebuilt),
         };
     }
     match (p.view, here) {
+        // Both show one message that the file does not name.
+        (source::SOURCE_VIEW | focused::EVENT_VIEW, _) => Plan::Drop { role, per_room },
         (verification::VERIFICATION_VIEW, Some(a)) => Plan::Verification(a),
         (name, Some(a)) if name == ViewKind::Settings.name() => Plan::Settings(a),
         (name, None) => ViewKind::from_name(name).map_or(keep(Held::NotRebuilt), Plan::View),
@@ -285,19 +307,25 @@ pub(super) enum Revive {
     /// Closed by `close`'s rules: the account no longer has the room
     /// (D110).
     Close,
-    /// Kept until the threads feature is on for the account.
-    WaitForThreads,
+    /// Kept, for this reason, until the module that shows it is on for the
+    /// account.
+    WaitForModule(Held),
 }
 
 /// What the answer does to a panel of `view`: `found` whether the account
-/// still has its room (and thread), `threads_on` whether the threads
-/// feature is on for the account, none before its server facts.
-pub(super) fn revive_plan(view: RoomView, found: bool, threads_on: Option<bool>) -> Revive {
+/// still has its room (and thread), `on` whether the module it
+/// [needs](RoomView::needs) is on for the account, none before its server
+/// facts.
+pub(super) fn revive_plan(view: RoomView, found: bool, on: Option<bool>) -> Revive {
     if !found {
         return Revive::Close;
     }
-    if view.needs_threads() && threads_on != Some(true) {
-        return Revive::WaitForThreads;
+    if view.needs().is_some() && on != Some(true) {
+        return Revive::WaitForModule(if view == RoomView::SpaceBrowser {
+            Held::SpacesOff
+        } else {
+            Held::ThreadsOff
+        });
     }
     Revive::Show
 }
@@ -367,7 +395,8 @@ pub(super) fn saving_step(state: Saving, event: SavingEvent) -> (Saving, Option<
 
 /// Whether a restore loaded the file as it was written: the core's case
 /// is `AsWritten`, and its loader dropped no panel but the `absent` ones
-/// listed because their account is not in the registry. Otherwise the file
+/// listed because their account is not in the registry or they showed one
+/// message, which the file does not name (D268). Otherwise the file
 /// is set aside before the first save, so that what the load lost is kept.
 /// A panel of a removed account has nothing to keep: its account's keys
 /// and data are gone, and a copy set aside would only hold its `acct-id`
@@ -462,14 +491,31 @@ mod tests {
                 account: 0
             }
         );
-        assert!(matches!(
+        for (view, role) in [("source", PanelRole::Other), ("event", PanelRole::Timeline)] {
+            assert_eq!(
+                classify(&panel(view, AccountIs::Here(0))),
+                Plan::Drop {
+                    role,
+                    per_room: true
+                },
+                "{view}"
+            );
+        }
+        assert_eq!(
             classify(&room("space_browser", AccountIs::Here(0))),
-            Plan::Keep {
-                why: Held::NotRebuilt,
-                role: PanelRole::Navigation,
-                ..
+            Plan::Wait {
+                view: RoomView::SpaceBrowser,
+                account: 0
             }
-        ));
+        );
+        // One of a space the account was not in names none.
+        assert_eq!(
+            classify(&panel("space_browser", AccountIs::Here(0))),
+            Plan::Drop {
+                role: PanelRole::Navigation,
+                per_room: true
+            }
+        );
         assert_eq!(
             classify(&panel("navigator", AccountIs::NoneNamed)),
             Plan::View(ViewKind::Navigator)
@@ -531,7 +577,8 @@ mod tests {
     }
 
     /// A room the account no longer has closes its panel; a thread panel
-    /// is shown only while threads are on.
+    /// is shown only while threads are on, and a space browser while spaces
+    /// are.
     #[test]
     fn an_answer_shows_closes_or_keeps_waiting() {
         for view in [
@@ -544,20 +591,20 @@ mod tests {
             RoomView::ThreadList,
             RoomView::Thread,
             RoomView::Settings,
+            RoomView::SpaceBrowser,
         ] {
             assert_eq!(revive_plan(view, false, Some(true)), Revive::Close);
             assert_eq!(revive_plan(view, true, Some(true)), Revive::Show);
         }
         assert_eq!(revive_plan(RoomView::Timeline, true, None), Revive::Show);
-        for threads in [None, Some(false)] {
-            assert_eq!(
-                revive_plan(RoomView::Thread, true, threads),
-                Revive::WaitForThreads
-            );
-            assert_eq!(
-                revive_plan(RoomView::ThreadList, true, threads),
-                Revive::WaitForThreads
-            );
+        for on in [None, Some(false)] {
+            for (view, why) in [
+                (RoomView::Thread, Held::ThreadsOff),
+                (RoomView::ThreadList, Held::ThreadsOff),
+                (RoomView::SpaceBrowser, Held::SpacesOff),
+            ] {
+                assert_eq!(revive_plan(view, true, on), Revive::WaitForModule(why));
+            }
         }
     }
 

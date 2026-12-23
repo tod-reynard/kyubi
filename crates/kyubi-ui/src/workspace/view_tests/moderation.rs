@@ -1069,6 +1069,41 @@ fn a_permission_takes_any_number(cx: &mut TestAppContext) {
     });
 }
 
+/// In a narrow panel a long value wraps within it, and what stands under a
+/// line, such as who could change it, keeps clear of the next section.
+#[gpui::test]
+fn a_narrow_manage_view_shows_its_lines_whole(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.get_mut(0).expect("the test's account");
+        model.rooms = [entry(1, "general", false), entry(2, "Work", true)]
+            .into_iter()
+            .collect();
+    });
+    open_manage(&workspace, cx, 50);
+    let mut now = room(50);
+    now.joins = vec![JoinRule::Invite, JoinRule::KnockRestricted];
+    now.let_in = vec![RoomKey(2), RoomKey(9)];
+    let encryption = "m.room.encryption".to_owned();
+    now.levels.events.insert(encryption, 100);
+    deliver(&workspace, cx, now);
+    cx.simulate_resize(gpui::size(gpui::px(340.), gpui::px(900.)));
+    cx.run_until_parked();
+    let view = managed(&workspace, cx);
+    let (line, join) = (view.at("encrypt"), view.at("join"));
+    let mut bounds = |selector: String| {
+        cx.debug_bounds(selector.clone().leak())
+            .unwrap_or_else(|| panic!("{selector} is not drawn"))
+    };
+    let who = bounds(format!("manage-who-{line}"));
+    let next = bounds("manage-section-Access".to_owned());
+    assert!(next.top() >= who.bottom(), "{next:?} {who:?}");
+    let short = bounds(format!("manage-value-{join}-0"));
+    let long = bounds(format!("manage-value-{join}-1"));
+    assert!(long.right() <= gpui::px(340.), "{long:?}");
+    assert!(long.size.height > short.size.height, "{long:?} {short:?}");
+}
+
 /// Who can join names the rooms whose members it lets in, and those are the
 /// ones it is saved with.
 #[gpui::test]

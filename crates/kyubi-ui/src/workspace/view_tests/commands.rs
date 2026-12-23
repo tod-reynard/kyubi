@@ -630,7 +630,9 @@ fn a_dry_run_leaves_nothing(cx: &mut TestAppContext) {
     assert_eq!(w.question(), Some(("asked", vec!["warned"])));
     w.keys("y");
     assert_eq!(w.question(), None);
+    assert_eq!(w.text(), "/leave -n", "it stays, to be run for real");
     w.write();
+    w.clear();
     w.typed("/leave");
     w.keys("enter");
     w.keys("escape");
@@ -885,6 +887,7 @@ fn a_dry_run_acts_on_nobody(cx: &mut TestAppContext) {
     assert!(w.acting().is_none());
     assert_eq!(w.asked().planned.len(), 1);
     assert_eq!(w.asked().acted.len(), 0);
+    assert_eq!(w.text(), "/ban -ny @carol:example.org");
 }
 
 /// `/op` gives a role by its name or a number, and `/deop` what everyone

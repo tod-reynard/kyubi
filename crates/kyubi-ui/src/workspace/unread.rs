@@ -195,7 +195,7 @@ impl Workspace {
                             After::Nothing => this.status = Some("No unread messages".into()),
                             After::NoSuchRow => {
                                 this.status =
-                                    Some("Refused: the timeline lists no such row".into());
+                                    Some("Refused: that message is not here any more".into());
                             }
                         }
                     }

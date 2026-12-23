@@ -92,13 +92,13 @@ async fn kyubi_reports_a_room_a_user_and_an_event_to_tuwunel() {
         .until("the message in the timeline", |k| {
             k.rows
                 .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+                .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         })
         .await;
     let row = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+        .find(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         .map(|r| r.key)
         .expect("the message row");
 

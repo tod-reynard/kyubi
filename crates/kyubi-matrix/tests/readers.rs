@@ -309,7 +309,7 @@ impl Account {
 fn readers(rows: &Vector<TimelineRow>) -> Vec<(String, Vec<String>)> {
     rows.iter()
         .filter_map(|row| match &row.content {
-            RowContent::Message { body } => Some((
+            RowContent::Message { body, .. } => Some((
                 body.clone(),
                 row.readers.iter().map(|r| r.person.name.clone()).collect(),
             )),
@@ -432,7 +432,7 @@ fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
     account
         .rows
         .iter()
-        .filter(|row| matches!(&row.content, RowContent::Message { body } if body == "m1"))
+        .filter(|row| matches!(&row.content, RowContent::Message { body, .. } if body == "m1"))
         .flat_map(|row| &row.reactions)
         .map(|r| {
             let others = r.others.iter().map(|p| p.name.clone()).collect();

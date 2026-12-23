@@ -311,7 +311,7 @@ fn a_paste_as_another_profiles_account_asks_first(cx: &mut TestAppContext) {
         "{text}"
     );
     assert!(!text.contains("a plan"), "the text is not shown");
-    assert!(drawn(cx, format!("paste-ask-{p}")));
+    assert!(drawn(cx, format!("kyubi.panel.timeline.{p}.paste-text")));
     assert_eq!(draft(&workspace, cx), "");
     cx.simulate_keystrokes("escape");
     assert_eq!(question(&workspace, cx), None);
@@ -345,11 +345,11 @@ fn the_questions_buttons_answer_it(cx: &mut TestAppContext) {
     copy_there(&workspace, cx, "a plan");
     let p = open(&workspace, cx, 2, ask);
     paste_there(&workspace, cx);
-    click(cx, format!("paste-cancel-{p}"));
+    click(cx, format!("kyubi.panel.timeline.{p}.paste.cancel"));
     assert_eq!(question(&workspace, cx), None);
     assert_eq!(draft(&workspace, cx), "");
     paste_there(&workspace, cx);
-    click(cx, format!("paste-confirm-{p}"));
+    click(cx, format!("kyubi.panel.timeline.{p}.paste.confirm"));
     assert_eq!(question(&workspace, cx), None);
     assert_eq!(draft(&workspace, cx), "a plan");
 }

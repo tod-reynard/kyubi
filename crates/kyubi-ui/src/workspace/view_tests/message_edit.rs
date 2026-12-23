@@ -19,7 +19,8 @@ use kyubi_matrix::account::edits::{Change, Done, RedactRights, Replaces, Unsent}
 use kyubi_matrix::account::held::{Held, What};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, SentAs, Shield,
+    TimelineRow,
 };
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
@@ -153,6 +154,7 @@ fn own(key: u64) -> TimelineRow {
         encrypted: true,
         shield: Shield::None,
         html: None,
+        addressed: None,
         caption_html: None,
         image: None,
         file: None,
@@ -168,6 +170,7 @@ fn formatted(key: u64, html: &str, replaces: Replaces) -> TimelineRow {
     let mut row = own(key);
     row.content = RowContent::Message {
         body: "[Spoiler]".to_owned(),
+        sent_as: SentAs::Text,
     };
     if let Some(source) = row.source.as_mut().map(Arc::make_mut) {
         source.replaces = replaces;

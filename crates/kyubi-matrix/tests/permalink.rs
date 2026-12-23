@@ -136,7 +136,7 @@ async fn message_row(keys: &Keys, room: RoomKey, timeline: &Timeline) -> RowKey 
             .await
             .iter()
             .map(|i| rows::row(keys, room, 0, i, None))
-            .find(|r| matches!(&r.content, RowContent::Message { body } if body == "hello"));
+            .find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == "hello"));
         if let Some(row) = found {
             return row.key;
         }

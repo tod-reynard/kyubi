@@ -18,23 +18,15 @@
 //! One question waits a window, in the panel the paste was made in: another
 //! paste that asks takes its place.
 
-use gpui::{
-    AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
-};
+use gpui::{AnyElement, App, Context, FocusHandle, Window};
 use gpui_base::input;
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::room_settings::LookupFor;
 
-use super::key_tip::Words;
-use super::navigator_view::id_wrap;
-use super::timeline_view::click_all;
+use super::questions::Answer;
 use super::{PanelKind, Workspace};
-use crate::a11y::Pressable as _;
-use crate::accounts::{Reader, paste};
+use crate::accounts::{Reader, Text, paste};
 use crate::paste_check::{self, Asked, Origin, PASTE_CHECK};
-use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// What the status line says when the clipboard changed under the question.
 const CHANGED: &str = "Refused: the clipboard has changed since the question";
@@ -212,8 +204,10 @@ impl Workspace {
     pub(super) fn render_paste_ask(&self, view: &str, panel: PanelId) -> Option<AnyElement> {
         let p = panel.raw();
         let ask = self.pastes.0.as_ref()?;
-        let said = self.paste_question(Reader::Tree, panel)?;
-        let drawn = self.paste_question(Reader::Eye, panel)?;
+        let text = Text {
+            label: self.paste_question(Reader::Tree, panel)?,
+            drawn: self.paste_question(Reader::Eye, panel)?,
+        };
         let ids: Vec<&str> = self
             .accounts
             .iter()
@@ -221,56 +215,12 @@ impl Workspace {
             .filter(|(a, m)| Some(*a) == self.panel_account(panel) || ask.asked.is_from(m.acct))
             .filter_map(|(_, m)| m.drawn_id())
             .collect();
-        let t = &self.tokens;
-        let button = |name: &str, label: &'static str, action: Box<dyn gpui::Action>| {
-            div()
-                .id(SharedString::from(format!("paste-{name}-{p}")))
-                .role(Role::Button)
-                .aria_label(label)
-                .tooltip(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
-                .pressable(
-                    format!("kyubi.panel.{view}.{p}.paste.{name}"),
-                    click_all(p, vec![action]),
-                )
-                .debug_selector(|| format!("paste-{name}-{p}"))
-                .cursor_pointer()
-                .px(scaled(10.))
-                .py(scaled(4.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .hover(|d| d.bg(t.hover))
-                .child(label)
-        };
-        Some(
-            div()
-                .id(SharedString::from(format!("paste-ask-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(said)
-                .accessibility_id(format!("kyubi.panel.{view}.{p}.paste"))
-                .debug_selector(|| format!("paste-ask-{p}"))
-                .my(scaled(5.))
-                .px(scaled(11.))
-                .py(scaled(8.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.overlay)
-                .flex()
-                .flex_col()
-                .gap(scaled(8.))
-                .child(id_wrap(&drawn, &ids, &format!("paste-ask-{p}-text")))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(scaled(8.))
-                        .text_size(scaled(12.))
-                        .child(button("confirm", "Paste", Box::new(paste::Confirm)))
-                        .child(button("cancel", "Cancel", Box::new(paste::Cancel))),
-                )
-                .into_any_element(),
-        )
+        let answers = vec![
+            Answer::strong("confirm", "Paste".to_owned(), paste::Confirm),
+            Answer::cancel(paste::Cancel),
+        ];
+        let id = format!("kyubi.panel.{view}.{p}.paste");
+        Some(self.ask(p, &id, text, answers, &ids))
     }
 }
 

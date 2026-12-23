@@ -19,6 +19,7 @@ use kyubi_core::action_answer::TextKind;
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::avatars::{Face, Profile};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
@@ -176,6 +177,7 @@ fn child(
     SpaceChild {
         room,
         handle: SpaceRef::of(keys, room).expect("an interned room"),
+        face: Face::default(),
         name: name.to_owned(),
         topic: None,
         members: 2,
@@ -499,6 +501,47 @@ fn a_subspace_shown_in_place_draws_its_rows_one_level_deeper(cx: &mut TestAppCon
         said(&heard).contains(&format!("close {opened}")),
         "the subspace's list closed on the actor"
     );
+}
+
+/// Each question of the browser stands beside the header's buttons, which
+/// the spaces module does the work of: no two of them share an ID,
+/// which would keep one from a screen reader and stop a development build
+/// (B494).
+#[gpui::test]
+fn the_questions_stand_beside_the_headers_buttons(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let team = keys.room("!team:example.org".try_into().expect("a room ID"));
+    let lobby = keys.room("!lobby:example.org".try_into().expect("a room ID"));
+    let (handle, _heard) = editing(EditorLocal::default(), Vec::new());
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    let mut page = eyeball_im::Vector::new();
+    page.push_back(child(&keys, lobby, "lobby", false, Membership::None));
+    let team_ref = SpaceRef::of(&keys, team).expect("an interned room");
+    let panel = open_browser(&workspace, cx, (team, team_ref), page);
+    let button =
+        Box::leak(format!("kyubi.panel.space_browser.{panel}.leave_space").into_boxed_str());
+    let questions: [fn(&mut BrowserUi, RoomKey, RoomKey); 3] = [
+        |ui, _, lobby| ui.confirm = Some(lobby),
+        |ui, _, _| ui.leave = Some(LeaveUi::default()),
+        |ui, team, lobby| {
+            ui.leave = Some(LeaveUi::listing(vec![
+                leave_room(team, "team", true),
+                leave_room(lobby, "lobby", false),
+            ]));
+        },
+    ];
+    for open in questions {
+        workspace.update(cx, |ws, cx| {
+            let ui = ws.browsers.get_mut(&BROWSER).expect("the browser");
+            ui.confirm = None;
+            ui.leave = None;
+            open(ui, team, lobby);
+            cx.notify();
+        });
+        // The contract every view test holds judges the frame.
+        draw(cx);
+        assert!(cx.debug_bounds(button).is_some(), "the header's button");
+    }
 }
 
 /// `spaces::AddChild` offers the account the core names, not the panel's:
@@ -925,5 +968,41 @@ fn an_add_done_by_half_says_so(cx: &mut TestAppContext) {
         let status = status.expect("the browser says how it went");
         assert_eq!((&*status, status.kind()), (said_of_it, kind));
         assert_eq!(said(&heard[0]).len() > before, listed_again, "{said_of_it}");
+    }
+}
+
+/// In a narrow panel the account a browser browses as gives way: it covers
+/// neither the space's name nor the header's buttons.
+#[gpui::test]
+fn the_account_covers_nothing_in_a_narrow_header(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let team = keys.room("!team:example.org".try_into().expect("a room ID"));
+    let (first, _) = editing(EditorLocal::default(), Vec::new());
+    let (second, _) = editing(EditorLocal::default(), Vec::new());
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    let team_ref = SpaceRef::of(&keys, team).expect("an interned room");
+    let panel = open_browser(&workspace, cx, (team, team_ref), eyeball_im::Vector::new());
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[0].own_profile = Some(Profile {
+            display_name: None,
+            user_id: "@a-user-with-a-long-name:matrix.example.org".to_owned(),
+            face: Face::default(),
+        });
+        cx.notify();
+    });
+    for width in [250., 280., 340., 420., 900.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(700.)));
+        draw(cx);
+        let mut at = |part: &str| {
+            let selector: &'static str = Box::leak(part.to_owned().into_boxed_str());
+            cx.debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{part} is drawn at {width}"))
+        };
+        let name = at(&format!("sbheader-{panel}-name"));
+        let account = at(&format!("sbheader-{panel}-account"));
+        let buttons = at(&format!("sbheader-{panel}-buttons"));
+        assert!(name.size.width >= gpui::px(12.), "{width}: {name:?}");
+        assert!(name.right() <= account.left(), "{width}: {account:?}");
+        assert!(account.right() <= buttons.left(), "{width}: {account:?}");
     }
 }

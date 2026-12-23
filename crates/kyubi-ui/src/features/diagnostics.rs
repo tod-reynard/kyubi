@@ -13,13 +13,13 @@
 //! not shown: they exist only for the rooms a panel shows.
 
 use gpui::{
-    AnyElement, IntoElement as _, ParentElement as _, Role, SharedString, Styled as _, div,
-    prelude::*,
+    AnyElement, Div, FontWeight, IntoElement as _, ParentElement as _, Role, SharedString,
+    Stateful, Styled as _, div, prelude::*,
 };
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 
 use super::FeatureLine;
-use crate::theme::Tokens;
+use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
 /// What a resolution says, as a code for snapshots: `unresolved` before
 /// the account's server facts arrived, the failed check (`flag`,
@@ -41,33 +41,29 @@ pub fn reason_code(resolution: Option<Resolution>) -> &'static str {
     }
 }
 
-/// What a resolution says, in words, for module `id`.
-pub fn reason_text(id: &str, resolution: Option<Resolution>) -> String {
-    match resolution.map(|r| r.reason) {
-        None => "not resolved yet: the server's facts have not arrived".to_owned(),
-        Some(GateReason::Flag) => format!("inactive: features.{id} is off"),
-        Some(GateReason::NetworkPolicy) => {
-            "inactive: the account's network policy does not allow the module's transport"
-                .to_owned()
+/// What a resolution says, in words, for module `id`: whether the module is
+/// on, and why.
+pub fn reason_text(id: &str, resolution: Option<Resolution>) -> (&'static str, String) {
+    let Some(reason) = resolution.map(|r| r.reason) else {
+        return (
+            "Waiting",
+            "The server has not said yet what it supports".to_owned(),
+        );
+    };
+    let (on, why) = match reason {
+        GateReason::Flag => {
+            return ("Off", format!("Turned off in the settings (features.{id})"));
         }
-        Some(GateReason::Server) => {
-            "inactive: the server supports none of the module's identifiers".to_owned()
-        }
-        Some(GateReason::Capability) => {
-            "inactive: the server turns the module's capability off".to_owned()
-        }
-        Some(GateReason::Room) => "inactive: the module's room check does not hold".to_owned(),
-        Some(GateReason::Active(ServerTier::Spec)) => {
-            "active: in a spec version the server supports".to_owned()
-        }
-        Some(GateReason::Active(ServerTier::StableFlag)) => {
-            "active: the server advertises the stable flag".to_owned()
-        }
-        Some(GateReason::Active(ServerTier::Unstable)) => {
-            "active: unstable identifiers, advertised by the server or client-only".to_owned()
-        }
-        Some(GateReason::Active(ServerTier::Unsupported)) => "active".to_owned(),
-    }
+        GateReason::NetworkPolicy => ("Off", "It cannot go over this account's connection"),
+        GateReason::Server => ("Off", "The server does not support it"),
+        GateReason::Capability => ("Off", "The server does not allow it to this account"),
+        GateReason::Room => ("Off", "This room does not have it"),
+        GateReason::Active(ServerTier::Spec) => ("On", "Part of the Matrix version the server has"),
+        GateReason::Active(ServerTier::StableFlag) => ("On", "The server says it supports it"),
+        GateReason::Active(ServerTier::Unstable) => ("On", "Uses provisional Matrix names"),
+        GateReason::Active(ServerTier::Unsupported) => ("On", ""),
+    };
+    (on, why.to_owned())
 }
 
 /// One account as the view draws it.
@@ -84,63 +80,36 @@ pub struct AccountLines<'a> {
     pub lines: Vec<FeatureLine>,
 }
 
+/// The widest the view's text runs, in design pixels.
+const WIDTH: f32 = 720.;
+
+/// How wide the modules' names stand, so that what follows them lines up.
+const NAMES: f32 = 150.;
+
+/// How wide the word for a module's state stands.
+const STATES: f32 = 62.;
+
 /// Draws the view: a heading, then for each account a list of its
-/// modules, each with the reason in words and its services' statuses.
+/// modules, each with whether it is on, why, and its services' statuses.
 pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyElement {
     let p = panel;
     let groups = accounts.iter().map(|a| {
         let n = a.account;
         let count = a.lines.len();
         let items = a.lines.iter().enumerate().map(|(i, line)| {
-            let reason = reason_text(line.module, line.resolution);
-            let services: Vec<String> = line
-                .services
-                .iter()
-                .map(|(service, status)| format!("{service}: {status}"))
-                .collect();
-            let label = if services.is_empty() {
-                format!("{}, {reason}", line.title)
-            } else {
-                format!("{}, {reason}; {}", line.title, services.join(", "))
-            };
-            div()
-                .id(SharedString::from(format!("feature-{p}-{n}-{i}")))
-                .role(Role::ListItem)
-                .aria_label(label)
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(count)
-                .accessibility_id(format!(
-                    "kyubi.panel.features.{p}.account.{n}.module.{}",
-                    line.module
-                ))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(line.title)
-                        .child(div().text_color(t.text_muted).child(reason)),
-                )
-                .children(services.into_iter().map(|s| {
-                    div()
-                        .pl_4()
-                        .text_xs()
-                        .text_color(t.text_muted)
-                        .child(format!("service {s}"))
-                }))
+            render_line(line, (p, n, i), count, t)
+                .when(i > 0, |d| d.border_t_1().border_color(t.divider))
         });
         div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(scaled(6.))
             .child(
                 div()
                     .id(SharedString::from(format!("features-account-{p}-{n}")))
                     .role(Role::Heading)
                     .aria_label(a.label.to_owned())
-                    .text_color(t.text)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(crate::workspace::id_draw::name_or_id(
                         a.drawn,
                         a.drawn_is_id,
@@ -150,25 +119,100 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                 div()
                     .id(SharedString::from(format!("features-list-{p}-{n}")))
                     .role(Role::List)
-                    .aria_label(format!("Feature modules of {}", a.label))
+                    .aria_label(format!("Features of {}", a.label))
                     .accessibility_id(format!("kyubi.panel.features.{p}.account.{n}"))
                     .flex()
                     .flex_col()
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.surface_raised)
                     .children(items),
             )
     });
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .max_w(scaled(WIDTH))
+        .gap(scaled(16.))
+        .p(scaled(14.))
         .child(
             div()
-                .id(SharedString::from(format!("features-heading-{p}")))
-                .role(Role::Heading)
-                .aria_label("Feature modules")
-                .text_lg()
-                .child("Feature modules"),
+                .flex()
+                .flex_col()
+                .gap(scaled(3.))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("features-heading-{p}")))
+                        .role(Role::Heading)
+                        .aria_label("Features")
+                        .text_size(scaled(17.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Features"),
+                )
+                .child(
+                    div()
+                        .text_color(t.text_muted)
+                        .child("What each account can use depends on its server."),
+                ),
         )
         .children(groups)
         .into_any_element()
+}
+
+/// The row of `line`, the `i`th of `count` of account `n` in panel `p`.
+fn render_line(
+    line: &FeatureLine,
+    (p, n, i): (u64, usize, usize),
+    count: usize,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (state, why) = reason_text(line.module, line.resolution);
+    let services: Vec<String> = line
+        .services
+        .iter()
+        .map(|(service, status)| format!("{service}: {status}"))
+        .collect();
+    let said: Vec<&str> = [line.title, state, &why]
+        .into_iter()
+        .chain(services.iter().map(String::as_str))
+        .filter(|part| !part.is_empty())
+        .collect();
+    let on = line.resolution.is_some_and(|r| r.active);
+    div()
+        .id(SharedString::from(format!("feature-{p}-{n}-{i}")))
+        .role(Role::ListItem)
+        .aria_label(said.join(", "))
+        .aria_position_in_set(i + 1)
+        .aria_size_of_set(count)
+        .accessibility_id(format!(
+            "kyubi.panel.features.{p}.account.{n}.module.{}",
+            line.module
+        ))
+        .px(scaled(12.))
+        .py(scaled(8.))
+        .flex()
+        .flex_row()
+        .items_start()
+        .child(div().flex_none().w(scaled(NAMES)).child(line.title))
+        .child(
+            div()
+                .flex_none()
+                .w(scaled(STATES))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if on { t.text } else { t.text_muted })
+                .child(state),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(t.text_muted)
+                .child(why)
+                .children(
+                    services
+                        .into_iter()
+                        .map(|service| div().text_size(scaled(12.)).child(service)),
+                ),
+        )
 }

@@ -332,6 +332,34 @@ fn every_preset_has_the_zoom_keys_and_nothing_else_takes_them() {
     }
 }
 
+/// Every preset has the keys of browsers for back and forward, in text too:
+/// `alt` with an arrow, or on macOS `cmd` with a bracket, since the arrows
+/// move by word in its text fields (D494).
+#[test]
+fn every_preset_goes_back_and_forward() {
+    for preset in PRESETS {
+        for os in SYSTEMS {
+            let rows = defaults_for(preset, os);
+            let mac = matches!(os, OperatingSystem::Mac);
+            let keys = if mac {
+                ["cmd-[", "cmd-]"]
+            } else {
+                ["alt-left", "alt-right"]
+            };
+            for (keys, action) in keys.into_iter().zip(["JumpBack", "JumpForward"]) {
+                let action = format!("workspace::{action}");
+                let bound = rows.iter().any(|d| {
+                    d.keystrokes == keys && d.context == "Workspace" && d.action.name() == action
+                });
+                assert!(bound, "{preset:?}, {os:?}: {keys}");
+            }
+            let word = rows.iter().find(|d| d.keystrokes == "alt-left");
+            let word = word.expect("a binding outside text");
+            assert_eq!(word.context.contains("!Input"), mac, "{os:?}");
+        }
+    }
+}
+
 /// Punctuation that common layouts type only through `AltGr`: German,
 /// French, Polish, Nordic and others put these on `AltGr` (D119).
 const ALTGR: [&str; 7] = ["\\", "|", "[", "]", "{", "}", "@"];

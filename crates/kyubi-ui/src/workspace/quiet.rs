@@ -433,8 +433,8 @@ impl Workspace {
     }
 
     /// What a mute is about: account `account`, from 1, or else the room of
-    /// the focused panel, or the one selected in the navigator. None, with
-    /// the reason in the status line, where there is none.
+    /// the focused panel, or the one selected in the navigator or the inbox.
+    /// None, with the reason in the status line, where there is none.
     fn quiet_subject(&mut self, account: Option<usize>) -> Option<Subject> {
         if let Some(account) = account {
             let index = account.checked_sub(1).filter(|i| {
@@ -452,20 +452,36 @@ impl Workspace {
         }
         let found = self.quiet_room();
         if found.is_none() {
-            self.status = Some("Refused: no room is selected".into());
+            let invited = self.layout.focused_panel();
+            let invited = self.panel_kind(invited) == PanelKind::View(ViewKind::Notifications)
+                && self
+                    .inbox_line()
+                    .is_some_and(super::inbox::Line::is_invitation);
+            self.status = Some(if invited {
+                "Refused: you have not joined this room".into()
+            } else {
+                "Refused: no room is selected".into()
+            });
         }
         found
     }
 
-    /// The room of the focused panel, or the one selected in the navigator.
-    /// A space has no messages of its own, so it is none.
+    /// The room of the focused panel, or the one selected in the navigator
+    /// or the inbox. A space has no messages of its own, so it is none, and
+    /// a room the account is only invited to sends it none.
     fn quiet_room(&self) -> Option<Subject> {
         let (account, room) = match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Timeline(account, room)
             | PanelKind::Thread(account, room, _)
             | PanelKind::ThreadList(account, room)
             | PanelKind::Event(account, room, _)
-            | PanelKind::Members(account, room) => (account, room),
+            | PanelKind::Members(account, room)
+            | PanelKind::Search(account, Some(room))
+            | PanelKind::RoomInfo(account, room) => (account, room),
+            PanelKind::View(ViewKind::Notifications) => {
+                let line = self.inbox_line().filter(|line| !line.is_invitation())?;
+                line.place()
+            }
             PanelKind::View(ViewKind::Navigator) => {
                 let row = self.nav_selected().filter(|row| !row.space)?;
                 (self.nav.account, row.room)

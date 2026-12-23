@@ -17,6 +17,7 @@ use std::ops::Range;
 
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use matrix_sdk::ruma::events::Mentions;
+use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
 
@@ -64,7 +65,7 @@ pub struct DraftMention {
     pub to: MentionTo,
 }
 
-/// Which kind of message a draft is sent as.
+/// Which kind of message a draft is sent as, and a received text is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SentAs {
     /// An ordinary message (`m.text`).
@@ -74,6 +75,18 @@ pub enum SentAs {
     Emote,
     /// A message no program answers (`m.notice`).
     Notice,
+}
+
+impl SentAs {
+    /// What a message of type `msgtype` was sent as: any type that is
+    /// neither an emote nor a notice counts as an ordinary message.
+    pub(crate) const fn of(msgtype: &MessageType) -> Self {
+        match msgtype {
+            MessageType::Emote(_) => Self::Emote,
+            MessageType::Notice(_) => Self::Notice,
+            _ => Self::Text,
+        }
+    }
 }
 
 /// How a draft's text is read.

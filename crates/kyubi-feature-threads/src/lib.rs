@@ -192,7 +192,7 @@ static SETTINGS: [&SettingGroup; 2] = [&THREADS_FLAG, <ThreadSettings as Setting
 actions!(
     threads,
     [
-        /// Open the thread of the selected event, or start one on it, in the timeline's thread place; in the thread list, open the selected thread.
+        /// Open the thread of the selected message, or start one on it, in the timeline's thread place; in the thread list, open the selected thread.
         Open,
         /// Focus the thread panel's composer.
         ReplyInThread,
@@ -228,7 +228,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
     (
         palette(
             "Open thread",
-            "Open the selected event's thread, or start one",
+            "Open the selected message's thread, or start one",
         ),
         HostRequest::OpenThread,
     ),
@@ -271,7 +271,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
     (
         palette(
             "Select thread root",
-            "Select the event that started the thread",
+            "Select the message that started the thread",
         ),
         HostRequest::SelectThreadRoot,
     ),

@@ -133,26 +133,31 @@ impl EditUi {
         }
     }
 
+    /// Whether the user can go on, and whether another account could.
+    pub(super) fn offers(&self) -> (bool, bool) {
+        // Only cancelling answers while the account is asked.
+        let free = self.asked.is_none();
+        (
+            free && self.editor().is_some(),
+            free && self.offered.len() > 1,
+        )
+    }
+
     /// The question the browser shows, naming the space, the child and the
     /// account.
     pub(super) fn prompt(&self, space: &str, label: Option<&str>) -> String {
         let Some(label) = label.filter(|_| self.candidates.is_some()) else {
-            return format!("Changing {space}: asking your accounts");
+            return format!("Checking which of your accounts may change {space}");
         };
         match &self.kind {
             EditKind::Add { .. } if self.asked.is_some() => {
-                format!("Adding a room to {space} as {label}: asking the account  escape cancel")
+                format!("Adding a room to {space} as {label}: asking the account")
             }
-            EditKind::Add { chosen: None } => format!(
-                "Add a room to {space} as {label}?  enter choose the room  tab other account  escape cancel"
-            ),
-            EditKind::Add { chosen: Some(room) } => format!(
-                "Add {} to {space} as {label}?  enter add  escape cancel",
-                room.name
-            ),
-            EditKind::Remove { name, .. } => format!(
-                "Remove {name} from {space} as {label}?  y remove  tab other account  escape cancel"
-            ),
+            EditKind::Add { chosen: None } => format!("Add a room to {space} as {label}?"),
+            EditKind::Add { chosen: Some(room) } => {
+                format!("Add {} to {space} as {label}?", room.name)
+            }
+            EditKind::Remove { name, .. } => format!("Remove {name} from {space} as {label}?"),
         }
     }
 }

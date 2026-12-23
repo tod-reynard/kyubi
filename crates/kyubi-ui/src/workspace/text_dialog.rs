@@ -78,8 +78,8 @@ impl Workspace {
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        let RowContent::Message { body } = &row.content else {
-            self.status = Some("Refused: the selected row has no text to select".into());
+        let RowContent::Message { body, .. } = &row.content else {
+            self.status = Some("Refused: the selected message has no text to select".into());
             cx.notify();
             return;
         };

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
+use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
@@ -140,4 +141,113 @@ fn pinned_entries_and_event_rows_are_selected_by_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(event(cx), Some((Some(51), Some(50))), "no row 99");
     assert!(refused(&workspace, cx));
+}
+
+/// A timeline of room 1 with rows 7 and 900, whose pinned list is shown with
+/// `pinned`, none selected.
+fn with_pins<'a>(
+    cx: &'a mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
+    pinned: &[u64],
+) -> (Entity<Workspace>, u64, &'a mut VisualTestContext) {
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = workspace.update_in(cx, |ws, window, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.timelines.insert(
+                RoomKey(1),
+                [message_row(7, true), message_row(900, true)]
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        let rows = pinned.iter().map(|key| message_row(*key, true)).collect();
+        ws.show_pinned_list(panel, 0, RoomKey(1), rows, None);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    (workspace, panel, cx)
+}
+
+/// The pinned list's selected entry and the timeline's selected row.
+fn chosen(
+    workspace: &Entity<Workspace>,
+    panel: u64,
+    cx: &mut VisualTestContext,
+) -> (Option<u64>, Option<RowKey>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (
+            ws.pinned_snap(panel).and_then(|p| p.selected),
+            ws.timeline_ui.get(&panel).and_then(|u| u.selected),
+        )
+    })
+}
+
+/// A click on an entry of the pinned list selects it and goes to its event:
+/// to the row the actor finds, or in an event panel where the timeline has
+/// not loaded it.
+#[gpui::test]
+fn a_click_on_a_pinned_message_goes_to_it(cx: &mut TestAppContext) {
+    let focuses = super::Focuses::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(super::Locating {
+        acct: AcctId::new_random(),
+        focuses: Arc::clone(&focuses),
+    });
+    let (workspace, panel, cx) = with_pins(cx, handle, &[900, 901]);
+    super::click(cx, ".pinned.entry.900");
+    assert_eq!(chosen(&workspace, panel, cx), (Some(900), Some(RowKey(7))));
+    assert!(focuses.lock().is_ok_and(|f| f.is_empty()));
+
+    super::click(cx, ".pinned.entry.901");
+    assert_eq!(
+        chosen(&workspace, panel, cx),
+        (Some(901), Some(RowKey(7))),
+        "the timeline keeps its place"
+    );
+    assert_eq!(
+        focuses.lock().map(|f| f.len()).ok(),
+        Some(1),
+        "an event panel opens"
+    );
+}
+
+/// Once a message of the timeline is chosen by the pointer, as its menu does
+/// before it runs an entry, "Unpin" takes that message's pin off, and not
+/// the one of the entry the pinned list had selected.
+#[gpui::test]
+fn unpin_acts_on_the_message_chosen_last(cx: &mut TestAppContext) {
+    let seen: Arc<std::sync::Mutex<Vec<super::RowCommand>>> = Arc::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(super::RowActing {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, panel, cx) = with_pins(cx, handle, &[900, 7]);
+    let unpin = |cx: &mut VisualTestContext| {
+        workspace
+            .update_in(cx, |ws, window, cx| {
+                ws.host_request(HostRequest::UnpinSelected, panel, window, cx)
+            })
+            .expect("the request is taken");
+        cx.run_until_parked();
+    };
+    cx.dispatch_action(SelectPinned { entry: 900 });
+    cx.run_until_parked();
+    unpin(cx);
+    cx.dispatch_action(crate::accounts::SelectRow { row: 7 });
+    cx.run_until_parked();
+    assert_eq!(chosen(&workspace, panel, cx), (None, Some(RowKey(7))));
+    unpin(cx);
+    let seen = seen.lock().map_or_default(|s| s.clone());
+    assert_eq!(
+        seen,
+        [
+            super::RowCommand::Unpin(900, false),
+            super::RowCommand::Unpin(7, false)
+        ]
+    );
 }

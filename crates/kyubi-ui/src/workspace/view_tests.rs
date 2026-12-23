@@ -326,6 +326,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
     let child = |room, name: &str| SpaceChild {
         room,
         handle: handle(room),
+        face: kyubi_matrix::account::avatars::Face::default(),
         name: name.to_owned(),
         topic: None,
         members: 2,
@@ -482,9 +483,11 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
         type_in(cx, true, answer);
         cx.dispatch_action(poll::AddAnswer);
     }
-    cx.dispatch_action(poll::MoreSelections);
-    cx.dispatch_action(poll::ToggleDisclosed);
-    cx.run_until_parked();
+    type_in(cx, true, "Cake");
+    click(cx, ".poll.add");
+    click(cx, ".poll.remove");
+    click(cx, ".poll.more");
+    click(cx, ".poll.undisclosed");
     assert_eq!(
         draft(cx),
         Some(PollDraftSnap {
@@ -557,7 +560,7 @@ impl AccountHandle for Locating {
 
 /// A message row with `key`, pinned or not.
 pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
-    use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow};
+    use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, SentAs, TimelineRow};
     TimelineRow {
         time: None,
         key: RowKey(key),
@@ -568,6 +571,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: format!("message {key}"),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: None,
@@ -1740,6 +1744,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     let child = |room, is_space, membership| SpaceChild {
         room,
         handle: SpaceRef::of(&keys, room).expect("an interned room"),
+        face: kyubi_matrix::account::avatars::Face::default(),
         name: String::new(),
         topic: None,
         members: 1,
@@ -1887,6 +1892,10 @@ mod identity;
 
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
+
+/// Addresses, actions and emoji alone in a message
+/// (`view_tests/message_text.rs`, D266).
+mod message_text;
 
 /// A read-only room's notice and the question before a paste as another
 /// account (`view_tests/wrong_account.rs`, D350, D351).
@@ -2936,7 +2945,7 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
         "an unfit diff changes neither the list nor the selection"
     );
     assert_eq!(rows, Some(5), "nor the mirror");
-    assert!(status.is_some_and(|s| s.contains("did not fit")));
+    assert!(status.is_some_and(|s| s.contains("out of step")));
     assert_eq!(
         opened.lock().map_or(0, |o| *o),
         opened_before + 1,
@@ -3164,6 +3173,21 @@ impl AccountHandle for Renaming {
     }
 }
 
+/// Clicks the middle of the one drawn element whose accessibility ID ends
+/// with `end`.
+pub(super) fn click(cx: &mut VisualTestContext, end: &str) {
+    let at = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let drawn = crate::a11y::Pressables::drawn(window, cx);
+        let mut found = drawn.into_iter().filter(|d| d.id.ends_with(end));
+        let one = found.next().unwrap_or_else(|| panic!("{end} is drawn"));
+        assert!(found.next().is_none(), "one element is {end}");
+        one.bounds.center()
+    });
+    cx.simulate_click(at, gpui::Modifiers::default());
+    cx.run_until_parked();
+}
+
 /// The focused account manager's rename dialog in the snapshot.
 fn rename_snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<RenameSnap> {
     cx.update(|_, cx| {
@@ -3184,6 +3208,59 @@ fn type_name(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, name: &s
         }
     });
     cx.run_until_parked();
+}
+
+/// The accounts panel and its rename dialog need no keys: each step has a
+/// button, and each button shows the key that does the same while the
+/// panel has the focus (D261).
+#[gpui::test]
+fn a_device_is_renamed_by_clicks_alone(cx: &mut TestAppContext) {
+    let seen = Renames::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Renaming {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+    click(cx, ".account.rename");
+    assert_eq!(stage(cx), Some("warning"));
+    let keys = |cx: &mut VisualTestContext, name: &str| {
+        // The keys are read from the last frame, for the next.
+        for _ in 0..2 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        cx.update(|_, cx| workspace.read(cx).frame_keys.answer(name))
+    };
+    assert_eq!(
+        keys(cx, "device_rename::Continue").as_deref(),
+        Some("enter")
+    );
+    assert_eq!(
+        keys(cx, "device_rename::Submit"),
+        None,
+        "nothing to send yet"
+    );
+    click(cx, ".rename.cancel");
+    assert_eq!(stage(cx), None);
+
+    click(cx, ".account.rename");
+    click(cx, ".rename.continue");
+    click(cx, ".rename.generate");
+    let named = rename_snap(&workspace, cx).expect("the dialog is open");
+    assert_eq!(named.stage, "naming");
+    assert!(named.name_chars > 0, "a name was suggested");
+    assert_eq!(keys(cx, "device_rename::Submit").as_deref(), Some("enter"));
+    type_name(&workspace, cx, "alice-laptop");
+    click(cx, ".rename.submit");
+    assert_eq!(stage(cx), Some("flagged"));
+    click(cx, ".rename.anyway");
+    assert_eq!(stage(cx), None, "renamed: the dialog closed");
+    let sent = seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(sent.last(), Some(&("alice-laptop".to_owned(), true)));
 }
 
 /// The rename dialog shows the warning that device names are public and
@@ -3209,11 +3286,7 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
     cx.run_until_parked();
     let renames = || seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
 
-    cx.dispatch_action(manager::RenameDevice);
-    cx.run_until_parked();
-    assert_eq!(rename_snap(&workspace, cx), None, "no account is selected");
-    cx.dispatch_action(manager::Select { account: 1 });
-    cx.run_until_parked();
+    // An only account needs no selecting.
     let selected = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
@@ -3221,7 +3294,7 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
             _ => None,
         }
     });
-    assert_eq!(selected, Some(1), "Select names the account by position");
+    assert_eq!(selected, Some(1));
     cx.dispatch_action(manager::RenameDevice);
     cx.run_until_parked();
     let warning = rename_snap(&workspace, cx).expect("the dialog is open");
