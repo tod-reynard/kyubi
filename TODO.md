@@ -1701,14 +1701,16 @@ What M6 built is under Done. What is left of the rules in
       on 2026-12-23 over stubs (ledger entry "Person panel (blocking one
       device), not verified"). Audited
       ([D89](docs/architecture.md#decision-records)) and amended the
-      same day. Left: the bodies and proofs, for the verus-prover, and
-      with the body of `device_reads` the test
-      `a_signed_device_reads_until_it_is_blocked` of `kyubi-matrix`,
-      which still expects upstream's answer; the shell's side, in the
-      same feature; the owner's reading of the top-level statements (the
+      same day; the verus-prover proved the bodies and every lemma that
+      day (ledger entry "Person panel (blocking one device), verified").
+      Left: the test `a_signed_device_reads_until_it_is_blocked` of
+      `kyubi-matrix`, which still expects upstream's answer and fails on
+      the new body of `device_reads`; the shell's side, in the same
+      feature; the owner's reading of the top-level statements (the
       component is on the high-stakes list); and the independent
-      mutation pass ([D84](docs/architecture.md#decision-records)). Done
-      when all four are, and the ledger says so.
+      mutation pass ([D84](docs/architecture.md#decision-records)), of
+      which the prover ran mutants 124 and 129 to 133. Done when all
+      four are, and the ledger says so.
 
 - [ ] What the profile view leaves out
       ([D440 to D443](docs/architecture.md#decision-records), built

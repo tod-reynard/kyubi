@@ -5976,3 +5976,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy and a resource limit on the proof of blocking one device, slip
+
+- **Check**: `cargo clippy` on `kyubi-core` with all targets, and Verus
+  on the module `person` alone, in the cloud container.
+- **Change under test**: the bodies and proofs of PV-9, PV-16 and PV-30
+  to PV-38 in `person.rs` (component 111).
+- **What failed**: `semicolon_if_nothing_returned` on a `proof` block
+  that ended a branch; and, on one text of the trimming,
+  `lemma_pv18_to_pv20_in_values` ran out of its resource limit, a lemma
+  the change did not touch.
+- **Cause**: a `proof` block as the last statement of a branch; and a
+  lemma in values that unfolded a recursive function nine deep, whose
+  cost went from 3.4 million units to over 30 million with unrelated
+  lines of the module.
+- **Bug**: none.
+- **Follow-up**: the block stands before the statement it is for; the
+  lemma calls `lemma_best_source` instead and takes 1.5 million units.
+  Its statement is unchanged.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.

@@ -59087,3 +59087,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet. A new copy of matrix-sdk-crypto needs
   PV-9 and PV-16 read against it again.
+
+### 2026-12-23, Person panel (blocking one device), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-9 and PV-16
+  as amended for [D444](architecture.md#decision-records) and PV-30 to
+  PV-38, all proved: `block_button`, `block_covers` and `block_step`
+  with every `ensures`, `device_reads` on the new contracts of
+  `given_when_sent` and `given_when_asked`, and the lemmas, against the
+  spec frozen at `115928065`, unchanged. The rest of the module verifies
+  as it did. The specification's entry is
+  ["Person panel (blocking one device), not verified"](#2026-12-23-person-panel-blocking-one-device-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the specification's entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D444 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8, not the definition's. No switch of
+    model, no subagent, no escalation to the specifier. It did not open
+    the specifier's scratch files, which stood beside the module's root
+    file and may have held the bodies written for the check that the
+    contracts can be met.
+
+- **Size**: `person.rs` grew from 4,090 to 4,573 lines, from 3,210 to
+  3,663 neither blank nor comment, counted by a script. Four private
+  exec functions (`is_us`, `sharing`, `told_rooms`, `among`), four
+  private lemmas and two private specification functions, the profile
+  and the entries of `lemma_pv31_to_pv33_in_values` by name. Exec and
+  proof lines were not counted apart.
+
+- **Effort**: one session, about 35 minutes. All runs with the pinned
+  release in the container, the module alone about 34 s on a shared
+  machine:
+  - the first whole text: 137 verified, 1 error, in `block_covers`: two
+    hints, that nothing is covered where the panel looks through nobody,
+    and that two places covered mean one beside the panel's;
+  - the second: 138 verified, 0 errors.
+
+  A script then took out each of 67 hints in turn: 26 were removable
+  alone, and most went. Three rounds of trimming failed on the way,
+  where hints that each could go alone could not go together; in one of
+  them `lemma_pv18_to_pv20_in_values`, proved on the same day and not
+  touched, ran out of its resource limit. It took 3.4 million rlimit
+  units on the frozen text, 7.6 million by its own entry and 9.8 million
+  on the text of the next round, of the default's 30: it unfolded the
+  best source nine deep, for lists of up to eight. Its proof now calls
+  `lemma_best_source` once for each list, and takes 1.5 million; its
+  statement is unchanged. The final text: 138 verified, 0 errors, also
+  under five other seeds; the dearest functions `lemma_example_through`,
+  1.8 million units, and `block_covers`, 1.7 million.
+
+  The crate whole, `just verus`'s command with `--no-cheating` and two
+  jobs, on the final text: 8,218 verified, 0 errors, 13 min 16 s with
+  the build. `cargo check` and clippy with warnings denied pass on
+  `kyubi-core` with its test targets, and `scripts/verus-api-check.py`
+  has 0 findings. Not run: verusfmt, which is not installed there, so
+  the layout is by hand; CI; and the tests of `kyubi-matrix`.
+
+- **Exec bugs a failed proof exposed**: none in new code. The old bodies
+  of `given_when_sent` and `given_when_asked`, replaced here, answered
+  as upstream's library, as the specification's entry says.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: the prover ran, at the request of the session that
+  started it, the six the specifier had not, each alone on a copy of the
+  proved text; Verus rejected each. The rest of the pass stays with
+  someone else (D84), these six too if it wants them.
+  - (124) the reasons `RequestFailed` and `NotListed` changed about, in
+    the body alone: `block_step`, by its mirror clause and the clauses
+    on both reasons;
+  - (129) PV-30, only the panel account's own user counts as the user,
+    and (130) an account that is gone counts too: `block_button`, by the
+    clause that says whose device has no button, and
+    `lemma_pv30_buttons_in_values`;
+  - (131) PV-38, an act that no longer counts sets its block all the
+    same: `block_step`, by the clauses on `Dropped` and `SetBlocked`,
+    and `lemma_pv34_to_pv36_in_values`;
+  - (132) such an act is told as `Done`: the same, by the clauses on
+    `Dropped` and `Done`;
+  - (133) PV-36, a store that cannot be read is told as one without the
+    device: `block_step`, by six clauses, those on `Store`, `Done` and
+    `AskDevices` among them, and the values.
+
+- **Second check**: missing, as in the specification's entry. The test
+  `a_signed_device_reads_until_it_is_blocked` of `kyubi-matrix` expects
+  upstream's answer for a blocked device under `cross-signed-devices`,
+  and will fail on the new body until it is changed; it was left alone
+  (`TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: to set a block, `block_covers` reads the entries twice:
+  `told_rooms` lists the rooms that an account that stays says the
+  person is in, and `sharing` marks the accounts with an entry of one of
+  those. An entry's room is looked up only where its account is not
+  marked yet. `lemma_covers` carries PV-31 to PV-33 everywhere, as
+  `lemma_others` does PV-18, and `lemma_covers_agree` turns two
+  questions that cover the same places into one answer.

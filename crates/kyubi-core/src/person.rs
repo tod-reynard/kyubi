@@ -633,16 +633,10 @@ fn given_when_sent(
             OwnIdentity::Unverified => DeviceReads::NothingSent(Unsent::OwnUnverified),
             OwnIdentity::Verified => match owner {
                 OwnerIdentity::Changed => DeviceReads::NothingSent(Unsent::OwnerChanged),
-                OwnerIdentity::Missing => if device.this {
-                    DeviceReads::Reads
-                } else {
-                    DeviceReads::NotSigned
-                },
-                OwnerIdentity::Current => if device.this || device.signed {
-                    DeviceReads::Reads
-                } else {
-                    DeviceReads::NotSigned
-                },
+                _ if device.this => DeviceReads::Reads,
+                _ if matches!(device.trust, Trust::Blocked) => DeviceReads::Blocked,
+                OwnerIdentity::Current if device.signed => DeviceReads::Reads,
+                _ => DeviceReads::NotSigned,
             },
         },
     }
@@ -691,6 +685,7 @@ fn given_when_asked(device: PersonDevice) -> (given: bool)
 {
     let asks = device.own_user && !device.this && !device.dehydrated;
     match device.trust {
+        Trust::Blocked => false,
         Trust::Verified => asks,
         _ => asks && device.verified,
     }
@@ -2876,8 +2871,28 @@ pub proof fn lemma_pv18_to_pv20_in_values()
             )
         }),
 {
+    let plain = spec_plain_local();
+    let near = Local { same_server: true, ..plain };
+    let follows = Local { same_server: true, follows: true, online: false, ..plain };
+    let person = Local { same_server: true, itself: true, online: false, ..plain };
+    let accounts = seq![
+        plain,
+        plain,
+        Local { online: false, ..plain },
+        near,
+        follows,
+        follows,
+        person,
+        Local { gone: true, ..person },
+    ];
+    let away = Local { same_server: true, online: false, ..plain };
+    lemma_best_source(0, accounts);
+    lemma_best_source(0, accounts.take(6));
+    lemma_best_source(0, accounts.take(4));
+    lemma_best_source(0, accounts.take(3));
+    lemma_best_source(0, seq![plain, away]);
+    lemma_best_source(1, seq![Local { online: true, ..away }, plain]);
     reveal_with_fuel(spec_others, 9);
-    reveal_with_fuel(spec_best_source, 9);
 }
 
 /// PV-28. Whether an entry counts, in the facts of the two accounts alone: the
@@ -3406,8 +3421,35 @@ pub fn block_button(accounts: &[Local], device: PersonDevice) -> (button: Option
         button == Some(BlockAct::Lift) ==> device.trust == Trust::Blocked,
         button == Some(BlockAct::Set) ==> device.trust != Trust::Blocked,
 {
-    let _ = (accounts, device);
-    None
+    if device.this || device.own_user || is_us(accounts) {
+        None
+    } else {
+        match device.trust {
+            Trust::Blocked => Some(BlockAct::Lift),
+            _ => Some(BlockAct::Set),
+        }
+    }
+}
+
+/// PV-30. Whether the person is the user of an account that stands in the
+/// profile.
+fn is_us(accounts: &[Local]) -> (us: bool)
+    ensures
+        us == spec_is_us(accounts@),
+{
+    let mut next: usize = 0;
+    while next < accounts.len()
+        invariant
+            next <= accounts@.len(),
+            forall|i: int| 0 <= i < next ==> (#[trigger] accounts@[i]).gone || !accounts@[i].itself,
+        decreases accounts@.len() - next,
+    {
+        if !accounts[next].gone && accounts[next].itself {
+            return true;
+        }
+        next += 1;
+    }
+    false
 }
 
 /// PV-30 with PV-9. A button does what it says: once it set a block the device
@@ -3637,8 +3679,280 @@ pub fn block_covers(
             account < blocks@.len() && (#[trigger] blocks@[account as int]) && account != view
                 && spec_stays(accounts@, account)),
 {
-    let _ = (act, view, accounts, seen, blocks);
-    Vec::new()
+    let mut covers: Vec<usize> = Vec::new();
+    let ghost places = spec_block_covers(act, view as int, accounts@, seen@, blocks@);
+    proof {
+        lemma_covers(act, view as int, accounts@, seen@, blocks@, accounts@.len());
+        lemma_others(view as int, accounts@);
+    }
+    if !looks(view, accounts) {
+        assert(places.len() > 0 ==> places.contains(places[0]));
+        return covers;
+    }
+    let shares = match act {
+        BlockAct::Set => sharing(accounts, seen),
+        BlockAct::Lift => Vec::new(),
+    };
+    let mut next: usize = 0;
+    while next < accounts.len()
+        invariant
+            next <= accounts@.len(),
+            spec_looks(view as int, accounts@),
+            forall|i: int| #[trigger]
+                spec_others(view as int, accounts@).contains(i) <==> 0 <= i < accounts@.len() && i
+                    != view && !accounts@[i].gone && !accounts@[i].itself,
+            act == BlockAct::Set ==> shares@.len() == accounts@.len() && forall|a: int|
+                0 <= a < shares@.len() ==> (#[trigger] shares@[a] <==> spec_shares(
+                    accounts@,
+                    seen@,
+                    a,
+                )),
+            covers@.map_values(|place: usize| place as int) == spec_covers_before(
+                act,
+                view as int,
+                accounts@,
+                seen@,
+                blocks@,
+                next as nat,
+            ),
+        decreases accounts@.len() - next,
+    {
+        let blocked = next < blocks.len() && blocks[next];
+        let concerned = match act {
+            BlockAct::Set => shares[next] && !blocked,
+            BlockAct::Lift => blocked,
+        };
+        if next == view || (stays(accounts, next) && concerned) {
+            covers.push(next);
+        }
+        next += 1;
+    }
+    proof {
+        assert forall|k: int| 0 <= k < covers@.len() implies (#[trigger] covers@[k]) as int
+            == places[k] by {}
+        assert forall|account: usize|
+            #![trigger covers@.contains(account)]
+            #![trigger spec_stays(accounts@, account)]
+            places.contains(account as int) implies covers@.contains(account) by {
+            let k = choose|k: int| 0 <= k < places.len() && places[k] == account;
+        }
+        assert(places.contains(view as int));
+        // Two places mean one beside the panel's, and the other way round.
+        assert forall|account: usize|
+            #![trigger spec_stays(accounts@, account)]
+            covers@.contains(account) && account != view implies covers@.len() > 1 by {}
+        if covers@.len() > 1 {
+            assert(covers@[0] < covers@[1]);
+        }
+    }
+    covers
+}
+
+/// PV-31. Which accounts of the profile share a room with the person, by
+/// place.
+fn sharing(accounts: &[Local], seen: &[In]) -> (shares: Vec<bool>)
+    ensures
+        shares@.len() == accounts@.len(),
+        forall|a: int|
+            0 <= a < shares@.len() ==> (#[trigger] shares@[a] <==> spec_shares(
+                accounts@,
+                seen@,
+                a,
+            )),
+{
+    let told = told_rooms(accounts, seen);
+    let mut shares: Vec<bool> = Vec::new();
+    while shares.len() < accounts.len()
+        invariant
+            shares@.len() <= accounts@.len(),
+            forall|a: int| 0 <= a < shares@.len() ==> !(#[trigger] shares@[a]),
+        decreases accounts@.len() - shares@.len(),
+    {
+        shares.push(false);
+    }
+    let mut next: usize = 0;
+    while next < seen.len()
+        invariant
+            next <= seen@.len(),
+            shares@.len() == accounts@.len(),
+            forall|room: u64| #[trigger]
+                told@.contains(room) <==> spec_is_told(accounts@, seen@, room),
+            forall|a: int|
+                0 <= a < shares@.len() ==> (#[trigger] shares@[a] <==> exists|i: int|
+                    0 <= i < next && (#[trigger] seen@[i]).account == a && spec_is_told(
+                        accounts@,
+                        seen@,
+                        seen@[i].room,
+                    )),
+        decreases seen@.len() - next,
+    {
+        let entry = seen[next];
+        if entry.account < shares.len() && !shares[entry.account] && among(&told, entry.room) {
+            shares.set(entry.account, true);
+        }
+        next += 1;
+    }
+    shares
+}
+
+/// PV-31. The rooms that some account that stays says the person is in.
+fn told_rooms(accounts: &[Local], seen: &[In]) -> (told: Vec<u64>)
+    ensures
+        forall|room: u64| #[trigger]
+            told@.contains(room) <==> spec_is_told(accounts@, seen@, room),
+{
+    let mut told: Vec<u64> = Vec::new();
+    let mut next: usize = 0;
+    while next < seen.len()
+        invariant
+            next <= seen@.len(),
+            forall|k: int|
+                0 <= k < told@.len() ==> spec_is_told(accounts@, seen@, #[trigger] told@[k]),
+            forall|i: int|
+                0 <= i < next && (#[trigger] seen@[i]).person && spec_stays(
+                    accounts@,
+                    seen@[i].account,
+                ) ==> told@.contains(seen@[i].room),
+        decreases seen@.len() - next,
+    {
+        let entry = seen[next];
+        if entry.person && stays(accounts, entry.account) && !among(&told, entry.room) {
+            proof {
+                let more = told@.push(entry.room);
+                assert(more[told@.len() as int] == entry.room);
+                assert forall|room: u64| #[trigger] told@.contains(room) implies more.contains(
+                    room,
+                ) by {
+                    let k = choose|k: int| 0 <= k < told@.len() && told@[k] == room;
+                    assert(more[k] == room);
+                }
+            }
+            told.push(entry.room);
+        }
+        next += 1;
+    }
+    told
+}
+
+/// PV-31. Whether a room is one of a list.
+fn among(rooms: &[u64], room: u64) -> (among: bool)
+    ensures
+        among == rooms@.contains(room),
+{
+    let mut next: usize = 0;
+    while next < rooms.len()
+        invariant
+            next <= rooms@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] rooms@[k]) != room,
+        decreases rooms@.len() - next,
+    {
+        if rooms[next] == room {
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// PV-31 to PV-33. The places before `end` that are covered are all of those,
+/// and they rise.
+proof fn lemma_covers(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+    end: nat,
+)
+    ensures
+        ({
+            let places = spec_covers_before(act, view, accounts, seen, blocks, end);
+            &&& forall|i: int| #[trigger]
+                places.contains(i) <==> 0 <= i < end && spec_covered(
+                    act,
+                    view,
+                    accounts,
+                    seen,
+                    blocks,
+                    i,
+                )
+            &&& forall|k: int|
+                0 <= k < places.len() ==> 0 <= (#[trigger] places[k]) < end && spec_covered(
+                    act,
+                    view,
+                    accounts,
+                    seen,
+                    blocks,
+                    places[k],
+                )
+            &&& forall|j: int, k: int|
+                0 <= j < k < places.len() ==> (#[trigger] places[j]) < (#[trigger] places[k])
+        }),
+    decreases end,
+{
+    if end > 0 {
+        let fewer = (end - 1) as nat;
+        let before = spec_covers_before(act, view, accounts, seen, blocks, fewer);
+        let places = spec_covers_before(act, view, accounts, seen, blocks, end);
+        lemma_covers(act, view, accounts, seen, blocks, fewer);
+        assert forall|i: int| #[trigger]
+            places.contains(i) <==> 0 <= i < end && spec_covered(
+                act,
+                view,
+                accounts,
+                seen,
+                blocks,
+                i,
+            ) by {
+            if places.len() > before.len() {
+                assert(places[before.len() as int] == end - 1);
+            }
+            if before.contains(i) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                assert(places[k] == i);
+            }
+        }
+    }
+}
+
+/// PV-31 to PV-33. Two questions that cover the same places have one answer.
+proof fn lemma_covers_agree(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    other_accounts: Seq<Local>,
+    other_seen: Seq<In>,
+    blocks: Seq<bool>,
+    end: nat,
+)
+    requires
+        forall|i: int|
+            0 <= i < end ==> (#[trigger] spec_covered(act, view, accounts, seen, blocks, i)
+                <==> spec_covered(act, view, other_accounts, other_seen, blocks, i)),
+    ensures
+        spec_covers_before(act, view, accounts, seen, blocks, end) == spec_covers_before(
+            act,
+            view,
+            other_accounts,
+            other_seen,
+            blocks,
+            end,
+        ),
+    decreases end,
+{
+    if end > 0 {
+        lemma_covers_agree(
+            act,
+            view,
+            accounts,
+            seen,
+            other_accounts,
+            other_seen,
+            blocks,
+            (end - 1) as nat,
+        );
+    }
 }
 
 /// PV-32. The second answer that lifts a block does not depend on the rooms:
@@ -3660,6 +3974,16 @@ pub proof fn lemma_pv32_a_lift_asks_for_no_shared_room(
             blocks,
         ),
 {
+    lemma_covers_agree(
+        BlockAct::Lift,
+        view,
+        accounts,
+        seen,
+        accounts,
+        later,
+        blocks,
+        accounts.len(),
+    );
 }
 
 /// PV-31 to PV-33. Once every account the second answer covered has set its
@@ -3684,6 +4008,14 @@ pub proof fn lemma_pv32_a_lift_reaches_what_was_set(
                 ==> spec_block_covers(BlockAct::Lift, view, accounts, later, after).contains(i),
         spec_block_covers(BlockAct::Set, view, accounts, seen, after).len() <= 1,
 {
+    lemma_covers(BlockAct::Set, view, accounts, seen, blocks, accounts.len());
+    lemma_covers(BlockAct::Lift, view, accounts, later, after, accounts.len());
+    lemma_covers(BlockAct::Set, view, accounts, seen, after, accounts.len());
+    let again = spec_block_covers(BlockAct::Set, view, accounts, seen, after);
+    assert forall|k: int| 0 <= k < again.len() implies (#[trigger] again[k]) == view by {}
+    if again.len() > 1 {
+        assert(again[0] < again[1]);
+    }
 }
 
 /// PV-32. Once every account the second answer covered has lifted its block, no
@@ -3710,6 +4042,8 @@ pub proof fn lemma_pv32_a_lift_leaves_no_block(
         forall|account: usize| #[trigger]
             spec_stays(accounts, account) ==> !spec_blocks(after, account as int),
 {
+    lemma_covers(BlockAct::Lift, view as int, accounts, seen, blocks, accounts.len());
+    lemma_others(view as int, accounts);
 }
 
 /// PV-31 to PV-33 with PV-28. An account that leaves is covered no more and
@@ -3747,6 +4081,63 @@ pub proof fn lemma_pv33_an_account_that_leaves_takes_what_it_told(
                 covers_after.contains(i) ==> covers.contains(i) && i != left
         }),
 {
+    let after = accounts.update(left as int, Local { gone: true, ..accounts[left as int] });
+    let stays = |entry: In| entry.account != left;
+    let kept = seen.filter(stays);
+    let end = accounts.len();
+    lemma_covers(act, view, accounts, seen, blocks, end);
+    lemma_covers(act, view, after, seen, blocks, end);
+    lemma_others(view, accounts);
+    lemma_others(view, after);
+    if left == view {
+        let covers_after = spec_block_covers(act, view, after, seen, blocks);
+        assert(covers_after =~= Seq::<int>::empty()) by {
+            if covers_after.len() > 0 {
+                assert(covers_after.contains(covers_after[0]));
+            }
+        }
+    } else {
+        assert forall|i: int| i != left implies (#[trigger] spec_shares(after, seen, i)
+            <==> spec_shares(accounts, kept, i)) && (spec_shares(after, seen, i) ==> spec_shares(
+            accounts,
+            seen,
+            i,
+        )) by {
+            lemma_shares_without(accounts, seen, left, i);
+        }
+        if act == BlockAct::Set {
+            lemma_covers_agree(act, view, after, seen, accounts, kept, blocks, end);
+        }
+    }
+}
+
+/// PV-31 with PV-28. Once an account is gone, another shares a room exactly
+/// where a list without the entries of the one that left says so.
+proof fn lemma_shares_without(accounts: Seq<Local>, seen: Seq<In>, left: usize, account: int)
+    requires
+        left < accounts.len(),
+        account != left,
+    ensures
+        ({
+            let after = accounts.update(left as int, Local { gone: true, ..accounts[left as int] });
+            let kept = seen.filter(|entry: In| entry.account != left);
+            &&& spec_shares(after, seen, account) <==> spec_shares(accounts, kept, account)
+            &&& spec_shares(after, seen, account) ==> spec_shares(accounts, seen, account)
+        }),
+{
+    let after = accounts.update(left as int, Local { gone: true, ..accounts[left as int] });
+    let stays = |entry: In| entry.account != left;
+    let kept = seen.filter(stays);
+    // Every entry kept is one of the list, and every other of the list is the
+    // account's that left.
+    assert forall|p: int| 0 <= p < kept.len() implies (#[trigger] kept[p]).account != left
+        && seen.contains(kept[p]) by {
+        seen.lemma_filter_contains_rev(stays, kept[p]);
+    }
+    assert forall|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).account
+        != left implies kept.contains(seen[i]) by {
+        seen.lemma_filter_contains(stays, i);
+    }
 }
 
 /// PV-31 to PV-33 in a profile written out: two ordinary accounts, one that is
@@ -3835,6 +4226,76 @@ pub proof fn lemma_pv31_to_pv33_in_values()
             &&& spec_block_covers(BlockAct::Set, 0, seq![plain], seen, Seq::empty()) == seq![0int]
         }),
 {
+    let accounts = spec_profile_of_blocks();
+    let seen = spec_entries_of_blocks();
+    lemma_example_covered();
+    reveal_with_fuel(spec_covers_before, 9);
+}
+
+/// The profile of [`lemma_pv31_to_pv33_in_values`].
+spec fn spec_profile_of_blocks() -> Seq<Local> {
+    let plain = spec_plain_local();
+    seq![
+        plain,
+        plain,
+        Local { online: false, ..plain },
+        Local { gone: true, ..plain },
+        Local { itself: true, same_server: true, ..plain },
+        plain,
+        plain,
+        plain,
+    ]
+}
+
+/// The entries of [`lemma_pv31_to_pv33_in_values`].
+spec fn spec_entries_of_blocks() -> Seq<In> {
+    seq![
+        In { room: 3, account: 6, person: true },
+        In { room: 3, account: 1, person: true },
+        In { room: 3, account: 5, person: false },
+        In { room: 7, account: 2, person: true },
+        In { room: 7, account: 3, person: true },
+        In { room: 7, account: 4, person: true },
+        In { room: 8, account: 1, person: true },
+        In { room: 8, account: 9, person: true },
+        In { room: 9, account: 3, person: true },
+        In { room: 9, account: 7, person: false },
+    ]
+}
+
+/// PV-31 to PV-33. What is covered in the example, in numbers: the accounts 0,
+/// 1, 2, 5, 6 and 7 stay, and of these all but the first and the last share a
+/// room.
+proof fn lemma_example_covered()
+    ensures
+        forall|act: BlockAct, view: int, blocks: Seq<bool>, i: int|
+            0 <= i < 8 ==> (#[trigger] spec_covered(
+                act,
+                view,
+                spec_profile_of_blocks(),
+                spec_entries_of_blocks(),
+                blocks,
+                i,
+            ) <==> 0 <= view < 8 && view != 3 && view != 4 && i != 3 && i != 4 && (i == view || (
+            match act {
+                BlockAct::Set => i != 0 && i != 7 && !spec_blocks(blocks, i),
+                BlockAct::Lift => spec_blocks(blocks, i),
+            }))),
+{
+    let accounts = spec_profile_of_blocks();
+    let seen = spec_entries_of_blocks();
+    // Rooms 3 and 7 are told of by the accounts 6 and 2.
+    assert(seen[0].room == 3 && seen[3].room == 7);
+    assert(spec_is_told(accounts, seen, 3) && spec_is_told(accounts, seen, 7));
+    assert(seen[1].account == 1 && seen[2].account == 5);
+    assert forall|act: BlockAct, view: int, blocks: Seq<bool>, i: int|
+        0 <= i < 8 implies (#[trigger] spec_covered(act, view, accounts, seen, blocks, i) <==> 0
+        <= view < 8 && view != 3 && view != 4 && i != 3 && i != 4 && (i == view || (match act {
+        BlockAct::Set => i != 0 && i != 7 && !spec_blocks(blocks, i),
+        BlockAct::Lift => spec_blocks(blocks, i),
+    }))) by {
+        lemma_others(view, accounts);
+    }
 }
 
 /// PV-34 to PV-36. What an account does next.
@@ -3934,8 +4395,30 @@ pub fn block_step(
         step == BlockStep::GiveUp(BlockFailure::NotListed) <==> current && act == BlockAct::Set
             && held == Held::Missing && asked == DevicesAsked::Answered,
 {
-    let _ = (act, held, asked, online, current);
-    BlockStep::GiveUp(BlockFailure::RequestFailed)
+    if !current {
+        return BlockStep::Dropped;
+    }
+    match held {
+        Held::Unreadable => BlockStep::GiveUp(BlockFailure::Store),
+        Held::Known(Trust::Blocked) => match act {
+            BlockAct::Set => BlockStep::Done,
+            BlockAct::Lift => BlockStep::SetUnset,
+        },
+        Held::Known(_) => match act {
+            BlockAct::Set => BlockStep::SetBlocked,
+            BlockAct::Lift => BlockStep::Done,
+        },
+        Held::Missing => match (act, asked) {
+            (BlockAct::Lift, _) => BlockStep::Done,
+            (BlockAct::Set, DevicesAsked::Not) => if online {
+                BlockStep::AskDevices
+            } else {
+                BlockStep::GiveUp(BlockFailure::Offline)
+            },
+            (BlockAct::Set, DevicesAsked::Answered) => BlockStep::GiveUp(BlockFailure::NotListed),
+            (BlockAct::Set, DevicesAsked::Failed) => BlockStep::GiveUp(BlockFailure::RequestFailed),
+        },
+    }
 }
 
 /// PV-34 to PV-36. What a store holds of the device once a step was carried
