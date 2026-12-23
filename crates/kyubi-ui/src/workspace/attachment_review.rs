@@ -13,13 +13,18 @@
 //! processing step and answers with what it found. Nothing leaves the
 //! machine before `Send`.
 //!
+//! A file copied in a file manager, or a copied picture, pasted into the
+//! composer, and a file dropped on the timeline open the same dialog
+//! (`pasted.rs`).
+//!
 //! The dialog opens under the panel's rows with a caption field, and shows
-//! the account it sends as, the name the item is sent under and the event's
-//! `body` and `filename`, each read from the core's `outbound_name` and
-//! `body_and_filename` with the same inputs the core's permit takes, so the
-//! panel shows what the permit will carry (AT-7); the MIME type and size;
-//! what the processing step did; and each kind of thing it found in what
-//! would be uploaded. In the caption field:
+//! a small picture made of the bytes that would be uploaded; the account it
+//! sends as; the name the item is sent under, read from the core's
+//! `outbound_name` with the same inputs the core's permit takes, so the
+//! panel shows what the permit will carry (AT-7); the MIME type, the
+//! dimensions and the size; what the processing step did; and each kind of
+//! thing it found in what would be uploaded. Every choice is a button and a
+//! key of the caption field, which each button's tooltip names:
 //!
 //! - `ctrl-enter` sends (`attachment_review::Send`);
 //! - `escape` drops the item (`Cancel`);
@@ -28,13 +33,13 @@
 //!   (`ToggleOriginalQuality`);
 //! - `alt-c` confirms every finding listed (`ConfirmFindings`), the
 //!   explicit confirmation an item that is not clean needs under
-//!   `privacy.attachments.unstrippable = ask`.
+//!   `privacy.attachments.unstrippable = ask`. It does nothing while there
+//!   is no finding on the screen to confirm.
 //!
 //! An item whose parse failed has nothing to confirm: no confirmation gets
 //! it a permit ([Q141](../../../../docs/open-questions.md#for-the-user),
 //! read fail closed), and the dialog says nothing will be sent. An item the
-//! step could not process (a still image's re-encode has no core decision
-//! yet) says why and sends nothing either.
+//! step could not process says why and sends nothing either.
 //!
 //! The file's name and the caption are the user's content: the snapshot
 //! gives lengths, kinds and flags, and the outbound name only while it is
@@ -42,22 +47,39 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, PathPromptOptions, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    Action, AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, PathPromptOptions, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
-use kyubi_core::attachment::{FindingKind, body_and_filename, neutral_name, outbound_name};
+use image::RgbaImage;
+use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review};
 
+use super::key_tip::Words;
+use super::previews::in_words;
 use super::send_as::PendingSend;
+use super::status::StatusLine;
+use super::timeline_view::click_all;
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressable as _;
 use crate::accounts::{AccountModel, Text};
+use crate::device_px::preview_size;
+use crate::picture::{Cut, Picture, pictured_later};
+use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// The longest side the picture is drawn at, in design pixels.
+const PICTURE_MOST: f32 = 180.;
+
+/// What the empty caption field says.
+const CAPTION_HINT: &str = "Add a caption";
 
 /// The dialog's actions, bound in its caption field.
 pub mod actions {
@@ -105,8 +127,14 @@ enum Stage {
 pub(super) struct ReviewDraft {
     /// The file as the user gave it, kept to run the step again.
     bytes: Arc<Vec<u8>>,
-    /// Its original name.
+    /// Its original name; empty for a pasted picture, which has none.
     name: String,
+    /// The account that holds the item, to tell it to forget the item when
+    /// the panel is gone.
+    handle: Arc<dyn AccountHandle>,
+    /// The picture of what would be uploaded, kept while the step runs
+    /// again so that the dialog does not jump.
+    picture: Option<Rc<Picture>>,
     /// Whether the original name is kept.
     keep_name: bool,
     /// Whether original quality is asked for.
@@ -117,8 +145,15 @@ pub(super) struct ReviewDraft {
     original_quality_set: bool,
     /// Whether the user confirmed every finding listed.
     confirmed: bool,
-    /// Whether a send waits for the actor's answer.
+    /// Whether a send of the item is under way: it waits for the actor's
+    /// answer, or for the user's to the send-as question (`send_as.rs`).
+    /// What goes is what the dialog showed then, so until it is answered
+    /// nothing in the dialog can be changed.
     sending: bool,
+    /// Whether the caption takes the keys when its panel is next focused.
+    wants_keys: bool,
+    /// The original quality the current run was asked for.
+    asked: Option<bool>,
     /// Bumped each time the step is asked to run, so an answer to an
     /// earlier run is dropped.
     run: u64,
@@ -132,7 +167,7 @@ pub(super) struct ReviewDialogs {
     pub(super) dialogs: HashMap<u64, ReviewDraft>,
 }
 
-/// The word a finding's kind is shown and snapshotted as.
+/// The word a finding's kind is snapshotted as.
 const fn kind_word(kind: FindingKind) -> &'static str {
     match kind {
         FindingKind::Location => "location",
@@ -146,14 +181,36 @@ const fn kind_word(kind: FindingKind) -> &'static str {
     }
 }
 
-/// What the processing step did, as shown and snapshotted.
+/// What the dialog says was found.
+const fn kind_shown(kind: FindingKind) -> &'static str {
+    match kind {
+        FindingKind::Location => "Found: a place",
+        FindingKind::Device => "Found: the device it was made with",
+        FindingKind::Person => "Found: a person's name",
+        FindingKind::Time => "Found: dates or times",
+        FindingKind::Software => "Found: the software it was made with",
+        FindingKind::Thumbnail => "Found: a small copy of the picture",
+        FindingKind::Embedded => "Found: other data stored in the file",
+        FindingKind::Unknown => "Found: parts Kyubi cannot read",
+    }
+}
+
+/// What the processing step did, as snapshotted.
 const fn done_word(done: Done) -> &'static str {
     match done {
         Done::Processed => "stripped",
+        Done::ReEncoded => "re_encoded",
         Done::AsIs => "as_is",
         Done::Ask => "ask",
         Done::Refused => "refused",
     }
+}
+
+/// Whether the room's settings refuse the item for what was found in it, so
+/// that no confirmation gets it a permit.
+fn refused(review: &Review) -> bool {
+    review.done == Done::Refused
+        || (!review.findings.is_empty() && review.room.unstrippable == Unstrippable::Refuse)
 }
 
 impl ReviewDraft {
@@ -161,6 +218,63 @@ impl ReviewDraft {
     fn caption(&self, cx: &gpui::App) -> Option<String> {
         let text = self.caption.read(cx).value().to_string();
         (!text.is_empty()).then_some(text)
+    }
+
+    /// The handle of the prepared item, if there is one.
+    const fn item(&self) -> Option<u64> {
+        match &self.stage {
+            Stage::Ready(review) => Some(review.item),
+            Stage::Preparing | Stage::Failed(_) => None,
+        }
+    }
+
+    /// Original quality as the next run is asked for it: the user's choice,
+    /// or none, for the room's setting.
+    fn wanted(&self) -> Option<bool> {
+        self.original_quality_set.then_some(self.original_quality)
+    }
+
+    /// What of the picture the dialog does not show.
+    #[cfg(test)]
+    pub(super) fn note(&self) -> Option<&'static str> {
+        match &self.stage {
+            Stage::Ready(review) => not_pictured(review),
+            Stage::Preparing | Stage::Failed(_) => None,
+        }
+    }
+
+    /// Notes whether a send of the item is under way, which holds the
+    /// caption as it is.
+    fn set_sending(&mut self, sending: bool, cx: &mut gpui::App) {
+        self.sending = sending;
+        self.caption
+            .update(cx, |state, cx| state.set_readonly(sending, cx));
+    }
+
+    /// Tells the account to forget the item, if there is one.
+    fn discard(&self) {
+        if let Stage::Ready(review) = &self.stage {
+            let _sent = self
+                .handle
+                .command(Command::DiscardAttachment { item: review.item });
+        }
+    }
+
+    /// Whether the dialog lists something the user may confirm: what was
+    /// found, by a step that ran, where the room's setting asks. A strip
+    /// can leave something behind too, as of an MP3.
+    fn asks(&self) -> bool {
+        matches!(&self.stage, Stage::Ready(review)
+            if review.parse_ok && !review.findings.is_empty() && !refused(review))
+    }
+
+    /// Whether a send of the item as it stands could go out.
+    fn sendable(&self) -> bool {
+        matches!(&self.stage, Stage::Ready(review)
+            if !self.sending
+                && review.parse_ok
+                && !refused(review)
+                && (review.findings.is_empty() || self.confirmed))
     }
 }
 
@@ -205,7 +319,12 @@ impl Workspace {
     /// Reads the file at `path` off the UI thread and opens the review
     /// dialog with it. The path is never shown, logged or sent; its last
     /// component is the original name, sent only when the user keeps it.
-    fn attach_path(panel: u64, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn attach_path(
+        panel: u64,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let read = cx.background_spawn(async move {
             let name = path
                 .file_name()
@@ -218,7 +337,7 @@ impl Workspace {
                 if let Ok((bytes, name)) = read {
                     this.open_review(panel, bytes, name, window, cx);
                 } else {
-                    this.status = Some("The file could not be read".into());
+                    this.status = Some(StatusLine::failed("The file could not be read"));
                     this.data_revision += 1;
                     cx.notify();
                 }
@@ -228,7 +347,11 @@ impl Workspace {
     }
 
     /// Opens the review dialog in timeline panel `panel` for a file, in
-    /// place of one already open there, and runs the processing step.
+    /// place of one already open there, and runs the processing step. While
+    /// that one's send is under way the file is refused instead: its answer
+    /// would find another dialog. The dialog takes the keys only in the
+    /// focused panel, since the file may arrive after the user went on to
+    /// another one; there it takes them when they come back.
     pub(super) fn open_review(
         &mut self,
         panel: u64,
@@ -237,61 +360,94 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
+            return;
+        };
+        let PanelKind::Timeline(account, _) = self.panel_kind(id) else {
+            return;
+        };
+        let Some(account) = self.accounts.get(account).map(|m| Arc::clone(&m.handle)) else {
+            return;
+        };
+        if self
+            .review_dialogs
+            .dialogs
+            .get(&panel)
+            .is_some_and(|draft| draft.sending)
+        {
+            self.say_attaching("The file before this one is still being sent", cx);
+            return;
+        }
         self.drop_review(panel);
         let caption = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
+            let mut state = InputState::new(window, cx).placeholder(CAPTION_HINT);
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput))
                     .with_label(Some("Caption".into()))
+                    .with_placeholder(Some(CAPTION_HINT.into()))
                     .with_accessibility_id(Some(
                         format!("kyubi.panel.timeline.{panel}.attachment.caption").into(),
                     )),
             );
             state
         });
-        let handle = caption.read(cx).focus_handle(cx);
         self.review_dialogs.dialogs.insert(
             panel,
             ReviewDraft {
                 bytes: Arc::new(bytes),
                 name,
+                handle: account,
+                picture: None,
                 keep_name: false,
                 original_quality: false,
                 keep_name_set: false,
                 original_quality_set: false,
                 confirmed: false,
                 sending: false,
+                wants_keys: true,
+                asked: None,
                 run: 0,
                 stage: Stage::Preparing,
                 caption,
             },
         );
-        window.focus(&handle, cx);
+        if self.layout.focused_panel() == id {
+            self.sync_focus(window, cx);
+        }
         self.prepare_review(panel, window, cx);
+    }
+
+    /// The caption of `panel`'s dialog, when it is to take the keys now that
+    /// the panel has them; asked once. A send-as question goes first.
+    pub(super) fn review_wants_keys(&mut self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
+        let asks = |ui: &super::TimelineUi| ui.send_confirm.is_some();
+        if self.timeline_ui.get(&panel).is_some_and(asks) {
+            return None;
+        }
+        let draft = self.review_dialogs.dialogs.get_mut(&panel)?;
+        std::mem::take(&mut draft.wants_keys).then(|| draft.caption.read(cx).focus_handle(cx))
     }
 
     /// Asks the panel's account actor to run the processing step on the
     /// dialog's file, with original quality as the dialog says. An answer
-    /// for an earlier run, or for a dialog that is gone, is discarded.
+    /// for a dialog that is gone is discarded. A dialog has one run at a
+    /// time: a choice made during one is asked for when it ends.
     fn prepare_review(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
             return;
         };
-        let PanelKind::Timeline(account, room) = self.panel_kind(id) else {
-            return;
-        };
-        let Some(handle) = self.accounts.get(account).map(|m| Arc::clone(&m.handle)) else {
+        let PanelKind::Timeline(_, room) = self.panel_kind(id) else {
             return;
         };
         let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
             return;
         };
-        if let Stage::Ready(review) = &draft.stage {
-            let _sent = handle.command(Command::DiscardAttachment { item: review.item });
-        }
+        draft.discard();
+        let handle = Arc::clone(&draft.handle);
         draft.run += 1;
         draft.confirmed = false;
         draft.stage = Stage::Preparing;
+        draft.asked = draft.wanted();
         let run = draft.run;
         let (done, answer) = kyubi_matrix::account::actor::prepare_reply();
         let command = Command::PrepareAttachment {
@@ -300,7 +456,7 @@ impl Workspace {
                 bytes: draft.bytes.as_ref().clone(),
                 name: draft.name.clone(),
             },
-            original_quality: draft.original_quality_set.then_some(draft.original_quality),
+            original_quality: draft.asked,
             done,
         };
         if handle.command(command).is_err() {
@@ -310,8 +466,8 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await.unwrap_or(Err(PrepareError::Gone));
-            let _updated = this.update_in(cx, |this, _window, cx| {
-                this.prepared(panel, run, account, answer, cx);
+            let _updated = this.update_in(cx, |this, window, cx| {
+                this.prepared(panel, run, &handle, answer, window, cx);
             });
         })
         .detach();
@@ -322,8 +478,9 @@ impl Workspace {
         &mut self,
         panel: u64,
         run: u64,
-        account: usize,
+        handle: &Arc<dyn AccountHandle>,
         answer: Result<Review, PrepareError>,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let current = self
@@ -332,7 +489,23 @@ impl Workspace {
             .get_mut(&panel)
             .filter(|d| d.run == run);
         match (current, answer) {
+            // Another choice was made while this run went on.
+            (Some(draft), answer) if draft.asked != draft.wanted() => {
+                if let Ok(review) = answer {
+                    let _sent = handle.command(Command::DiscardAttachment { item: review.item });
+                }
+                self.prepare_review(panel, window, cx);
+                return;
+            }
             (Some(draft), answer) => {
+                draft.picture = answer
+                    .as_ref()
+                    .ok()
+                    .and_then(|review| review.picture.as_ref())
+                    .and_then(|made| {
+                        RgbaImage::from_raw(made.width, made.height, made.rgba.clone())
+                    })
+                    .map(|pixels| Rc::new(Picture::new(pixels)));
                 draft.stage = match answer {
                     Ok(review) => {
                         // The toggles the user has not set show the room's
@@ -349,13 +522,10 @@ impl Workspace {
                     Err(e) => Stage::Failed(e),
                 };
             }
-            // A dialog that is gone or ran again: the item is not wanted.
+            // A dialog that is gone or holds another file: the item is not
+            // wanted.
             (None, Ok(review)) => {
-                if let Some(model) = self.accounts.get(account) {
-                    let _sent = model
-                        .handle
-                        .command(Command::DiscardAttachment { item: review.item });
-                }
+                let _sent = handle.command(Command::DiscardAttachment { item: review.item });
             }
             (None, Err(_)) => {}
         }
@@ -363,20 +533,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes the panel's dialog and tells the actor to forget its item.
+    /// Closes the panel's dialog and tells the actor to forget its item. A
+    /// send of it that waits for the user's confirmation goes with it.
     fn drop_review(&mut self, panel: u64) {
         let Some(draft) = self.review_dialogs.dialogs.remove(&panel) else {
             return;
         };
-        if let Stage::Ready(review) = draft.stage
-            && let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel)
-            && let PanelKind::Timeline(account, _) = self.panel_kind(id)
-            && let Some(model) = self.accounts.get(account)
+        if let Some(ui) = self.timeline_ui.get_mut(&panel)
+            && matches!(ui.send_confirm, Some(PendingSend::Attachment { item, .. })
+                if Some(item) == draft.item())
         {
-            let _sent = model
-                .handle
-                .command(Command::DiscardAttachment { item: review.item });
+            ui.send_confirm = None;
         }
+        draft.discard();
     }
 
     /// Carries out one of the dialog's actions on the focused panel's
@@ -392,17 +561,36 @@ impl Workspace {
         let Some(draft) = self.review_dialogs.dialogs.get_mut(&raw) else {
             return;
         };
+        // What is on its way is what the dialog showed when it was sent.
+        if draft.sending && step != ReviewStep::Cancel {
+            return;
+        }
+        // A press on a button leaves the keys with the caption, where the
+        // dialog's other keys are.
+        if step != ReviewStep::Cancel {
+            let caption = draft.caption.read(cx).focus_handle(cx);
+            window.focus(&caption, cx);
+        }
         match step {
             ReviewStep::ToggleKeepName => {
                 draft.keep_name = !draft.keep_name;
                 draft.keep_name_set = true;
             }
-            ReviewStep::ConfirmFindings => draft.confirmed = !draft.confirmed,
+            // Only what the dialog shows can be confirmed (AT-2 of the audit
+            // of 2026-12-16): not what a step still running will find.
+            ReviewStep::ConfirmFindings => {
+                if !draft.asks() {
+                    return;
+                }
+                draft.confirmed = !draft.confirmed;
+            }
             ReviewStep::ToggleOriginalQuality => {
                 draft.original_quality = !draft.original_quality;
                 draft.original_quality_set = true;
-                self.prepare_review(raw, window, cx);
-                return;
+                if !matches!(draft.stage, Stage::Preparing) {
+                    self.prepare_review(raw, window, cx);
+                    return;
+                }
             }
             ReviewStep::Cancel => {
                 self.drop_review(raw);
@@ -449,24 +637,33 @@ impl Workspace {
             keep_name: draft.keep_name,
             confirmed,
         };
-        draft.sending = true;
+        draft.set_sending(true, cx);
         self.dispatch_send(panel, account, room, pending, false, window, cx);
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// The actor's answer to the panel's attachment send: a queued one
-    /// closes the dialog, a refused one keeps it for another try.
-    pub(super) fn review_sent(&mut self, panel: u64, queued: bool) {
+    /// What became of the send of the panel's attachment `item`: a queued
+    /// one closes its dialog, one that did not go keeps it for another try.
+    /// A dialog that holds another item by now is left alone.
+    pub(super) fn review_sent(&mut self, panel: u64, item: u64, queued: bool, cx: &mut gpui::App) {
+        let Some(draft) = self
+            .review_dialogs
+            .dialogs
+            .get_mut(&panel)
+            .filter(|draft| draft.item() == Some(item))
+        else {
+            return;
+        };
+        draft.set_sending(false, cx);
+        draft.wants_keys = true;
         if queued {
             // The actor gave the item up when it queued it.
             self.review_dialogs.dialogs.remove(&panel);
-        } else if let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) {
-            draft.sending = false;
         }
     }
 
-    /// Forgets the dialogs of panels that are gone. `live` lists the open
+    /// Drops the dialogs of panels that are gone, and their items. `live` lists the open
     /// panels' raw IDs.
     pub(super) fn keep_review_dialogs(&mut self, live: &[u64]) {
         let gone: Vec<u64> = self
@@ -477,42 +674,24 @@ impl Workspace {
             .copied()
             .collect();
         for panel in gone {
-            // The panel is gone, so its account is not known from it any
-            // more; the actor keeps the item until it stops.
-            self.review_dialogs.dialogs.remove(&panel);
+            self.drop_review(panel);
         }
     }
 
-    /// The names the dialog shows: the name the item is sent under, and
-    /// the event's `body` and `filename`, from the core's functions with
-    /// the inputs the permit takes (AT-7).
-    fn review_names(
-        draft: &ReviewDraft,
-        review: &Review,
-        cx: &gpui::App,
-    ) -> (String, String, Option<String>) {
-        let caption = draft.caption(cx);
-        let name = outbound_name(draft.keep_name, review.sniffed, &draft.name);
-        let (body, filename) = body_and_filename(
-            caption.as_deref(),
-            draft.keep_name,
-            review.sniffed,
-            &draft.name,
-        );
-        (name, body, filename)
+    /// The name the item is sent under, from the core's function with the
+    /// inputs the permit takes (AT-7). The event's `body` is the caption,
+    /// or this name when there is none, so the dialog shows nothing else
+    /// of either.
+    fn review_name(draft: &ReviewDraft, review: &Review) -> String {
+        outbound_name(draft.keep_name, review.sniffed, &review.name)
     }
 
-    /// The name, `body` and `filename` the panel's dialog shows, once the
-    /// step has run.
+    /// The name the panel's dialog shows, once the step has run.
     #[cfg(test)]
-    pub(super) fn review_shown(
-        &self,
-        p: u64,
-        cx: &gpui::App,
-    ) -> Option<(String, String, Option<String>)> {
+    pub(super) fn review_shown(&self, p: u64) -> Option<String> {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         match &draft.stage {
-            Stage::Ready(review) => Some(Self::review_names(draft, review, cx)),
+            Stage::Ready(review) => Some(Self::review_name(draft, review)),
             Stage::Preparing | Stage::Failed(_) => None,
         }
     }
@@ -527,109 +706,259 @@ impl Workspace {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         let t = &self.tokens;
         let base = format!("kyubi.panel.timeline.{p}.attachment");
+        let caption = draft.caption.read(cx).focus_handle(cx);
+        let title = "Review the attachment before it is sent";
+        let buttons = div()
+            .flex()
+            .flex_row()
+            .justify_end()
+            .gap(scaled(8.))
+            .child(self.text_button_in(
+                p,
+                vec![caption.clone()],
+                format!("{base}.cancel"),
+                "Cancel",
+                false,
+                vec![Box::new(actions::Cancel)],
+            ))
+            .child(self.text_button_in(
+                p,
+                vec![caption.clone()],
+                format!("{base}.send"),
+                "Send",
+                draft.sendable(),
+                vec![Box::new(actions::Send)],
+            ));
+        Some(
+            div()
+                .id(SharedString::from(format!("attachment-dialog-{p}")))
+                .role(Role::Dialog)
+                .aria_label(title)
+                .accessibility_id(base.clone())
+                .key_context("AttachmentReview")
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.surface_raised)
+                .p(scaled(12.))
+                .flex()
+                .flex_col()
+                .gap(scaled(10.))
+                .text_size(scaled(12.5))
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(scaled(12.))
+                        .children(Self::review_picture(&base, draft))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(scaled(3.))
+                                .children(self.review_lines(&base, draft, model)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_x(scaled(16.))
+                        .gap_y(scaled(6.))
+                        .when(draft.sending, |d| d.opacity(0.5))
+                        .children(self.review_toggles(p, &base, draft, &caption)),
+                )
+                .child(
+                    div()
+                        .key_context("AttachmentCaption")
+                        .h(scaled(30.))
+                        .px(scaled(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(RADIUS_CONTROL)
+                        .border_1()
+                        .border_color(t.divider)
+                        .bg(t.background)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(Input::new(&draft.caption)),
+                        ),
+                )
+                .child(buttons)
+                .into_any_element(),
+        )
+    }
+
+    /// The picture of what would be uploaded, when it is one kyubi decodes.
+    fn review_picture(base: &str, draft: &ReviewDraft) -> Option<AnyElement> {
+        let picture = Rc::clone(draft.picture.as_ref()?);
+        let (width, height) = preview_size(None, Some(picture.dimensions()), PICTURE_MOST);
+        Some(
+            div()
+                .id(SharedString::from(format!("{base}.picture")))
+                .debug_selector(|| "attachment-picture".to_owned())
+                .role(Role::Image)
+                .aria_label("The picture as it is sent")
+                .accessibility_id(format!("{base}.picture"))
+                .flex_none()
+                .w(scaled(width))
+                .h(scaled(height))
+                .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+                .into_any_element(),
+        )
+    }
+
+    /// What the dialog says of the item: who sends it, under which names,
+    /// what it is, what was found in it and what `Send` does.
+    fn review_lines(
+        &self,
+        base: &str,
+        draft: &ReviewDraft,
+        model: &AccountModel,
+    ) -> Vec<AnyElement> {
+        let t = &self.tokens;
         let line = |id: &str, text: Text| {
             div()
-                .id(SharedString::from(format!("attachment-{p}-{id}")))
+                .id(SharedString::from(format!("{base}.{id}")))
                 .role(Role::Paragraph)
                 .aria_label(text.label)
                 .accessibility_id(format!("{base}.{id}"))
                 .child(crate::emoji::text(text.drawn))
         };
-        let mut lines: Vec<AnyElement> = Vec::new();
+        let quiet = |id: &str, text: String| {
+            line(id, text.into())
+                .text_color(t.text_muted)
+                .into_any_element()
+        };
         let sent_as = Text::new(|reader| format!("Sent as {}", model.name(reader)));
-        lines.push(line("account", sent_as).into_any_element());
+        let mut lines = vec![line("account", sent_as).into_any_element()];
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),
             Stage::Ready(review) => {
-                let (name, body, filename) = Self::review_names(draft, review, cx);
+                let name = Self::review_name(draft, review);
                 lines.push(
                     line("name", format!("Sent as the file {name}").into()).into_any_element(),
                 );
-                lines.push(line("body", format!("body: {body}").into()).into_any_element());
-                lines.push(
-                    line(
-                        "filename",
-                        filename
-                            .map_or_else(|| "No filename".to_owned(), |f| format!("filename: {f}"))
-                            .into(),
-                    )
-                    .into_any_element(),
-                );
-                lines.push(
-                    line(
-                        "type",
-                        format!("{}, {} bytes", review.mime_type, review.len).into(),
-                    )
-                    .into_any_element(),
-                );
+                lines.push(quiet("type", what_it_is(review)));
+                if let Some(note) = not_pictured(review) {
+                    lines.push(quiet("picture_note", note.to_owned()));
+                }
                 for (at, finding) in review.findings.iter().enumerate() {
+                    let found = kind_shown(finding.kind);
                     lines.push(
                         div()
-                            .id(SharedString::from(format!("attachment-{p}-finding-{at}")))
+                            .id(SharedString::from(format!("{base}.finding_{at}")))
                             .role(Role::ListItem)
-                            .aria_label(SharedString::from(format!(
-                                "Found: {}",
-                                kind_word(finding.kind)
-                            )))
+                            .aria_label(found)
                             .accessibility_id(format!("{base}.finding_{at}"))
-                            .child(format!("Found: {}", kind_word(finding.kind)))
+                            .child(found)
                             .into_any_element(),
                     );
                 }
                 review_status(draft, review)
             }
         };
-        let quality = if draft.original_quality {
-            "Original quality: metadata removed, pixels kept (alt-q)"
-        } else {
-            "Re-encoded (alt-q for original quality)"
-        };
-        let name = if draft.keep_name {
-            "The original name is sent (alt-n)"
-        } else {
-            "A neutral name is sent (alt-n keeps the original)"
-        };
-        let text = "Review the attachment before it is sent";
-        Some(
-            div()
-                .id(SharedString::from(format!("attachment-dialog-{p}")))
-                .role(Role::Dialog)
-                .aria_label(text)
-                .accessibility_id(base.clone())
-                .key_context("AttachmentReview")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(text)
-                .children(lines)
-                .child(line("status", status.into()))
-                .child(div().text_color(t.text_muted).child(quality))
-                .child(
-                    div()
-                        .text_color(t.text_muted)
-                        .child(crate::emoji::text(name)),
-                )
-                .child(
-                    div()
-                        .key_context("AttachmentCaption")
-                        .child(Input::new(&draft.caption)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child("ctrl-enter: send")
-                        .child("alt-c: confirm what was found")
-                        .child("escape: cancel"),
-                )
+        lines.push(
+            line("status", status.into())
+                .pt(scaled(3.))
                 .into_any_element(),
-        )
+        );
+        lines
+    }
+
+    /// The dialog's choices, each a box to tick: original quality for a
+    /// picture, the original name where the file has one, and the
+    /// confirmation where there is something to confirm.
+    fn review_toggles(
+        &self,
+        p: u64,
+        base: &str,
+        draft: &ReviewDraft,
+        caption: &FocusHandle,
+    ) -> Vec<AnyElement> {
+        let mut toggles = Vec::new();
+        let other = matches!(&draft.stage, Stage::Ready(review) if review.dimensions.is_none());
+        let toggle = |id: &str, label, on, action| {
+            self.review_toggle((p, format!("{base}.{id}")), label, on, action, caption)
+        };
+        if !other {
+            toggles.push(toggle(
+                "original_quality",
+                "Original quality",
+                draft.original_quality,
+                Box::new(actions::ToggleOriginalQuality),
+            ));
+        }
+        if !draft.name.is_empty() {
+            toggles.push(toggle(
+                "keep_name",
+                "Keep the file's name",
+                draft.keep_name,
+                Box::new(actions::ToggleKeepName),
+            ));
+        }
+        if draft.asks() {
+            toggles.push(toggle(
+                "confirm",
+                "Send it with what was found",
+                draft.confirmed,
+                Box::new(actions::ConfirmFindings),
+            ));
+        }
+        toggles
+    }
+
+    /// One of the dialog's choices.
+    fn review_toggle(
+        &self,
+        (p, id): (u64, String),
+        label: &'static str,
+        on: bool,
+        action: Box<dyn Action>,
+        caption: &FocusHandle,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let named = action.boxed_clone();
+        let tip = self.key_tip_in(
+            Words::OnButton(label.into()),
+            vec![caption.clone()],
+            move |_| vec![named.boxed_clone()],
+        );
+        let mark = div()
+            .flex_none()
+            .size(scaled(14.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(scaled(3.))
+            .border_1()
+            .border_color(if on { t.accent } else { t.border })
+            .when(on, |d| {
+                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
+            });
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::CheckBox)
+            .aria_label(label)
+            .aria_toggled(on.into())
+            .pressable(id, click_all(p, vec![action]))
+            .tooltip(tip)
+            .cursor_pointer()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(8.))
+            .child(mark)
+            .child(label)
+            .into_any_element()
     }
 
     /// The panel's review dialog, for its snapshot.
@@ -648,6 +977,9 @@ impl Workspace {
             name: None,
             mime_type: None,
             len: None,
+            dimensions: None,
+            animated: false,
+            pictured: draft.picture.is_some(),
             caption_chars,
         };
         match &draft.stage {
@@ -660,8 +992,10 @@ impl Workspace {
                 snap.parse_ok = review.parse_ok;
                 snap.mime_type = Some(review.mime_type);
                 snap.len = Some(review.len);
+                snap.dimensions = review.dimensions;
+                snap.animated = review.animated;
                 // The neutral name only: a kept original is the user's.
-                let name = outbound_name(draft.keep_name, review.sniffed, &draft.name);
+                let name = outbound_name(draft.keep_name, review.sniffed, &review.name);
                 snap.name = (name == neutral_name(review.sniffed)).then_some(name);
             }
         }
@@ -669,22 +1003,54 @@ impl Workspace {
     }
 }
 
-/// What the dialog says will happen on `Send`.
-fn review_status(draft: &ReviewDraft, review: &Review) -> String {
-    if !review.parse_ok {
-        return "The file could not be read, so nothing will be sent".to_owned();
+/// What would be uploaded: its MIME type, a picture's dimensions and the
+/// size.
+fn what_it_is(review: &Review) -> String {
+    let size = in_words(u64::try_from(review.len).unwrap_or(u64::MAX));
+    match review.dimensions {
+        Some((width, height)) => {
+            format!("{}, {width} × {height} pixels, {size}", review.mime_type)
+        }
+        None => format!("{}, {size}", review.mime_type),
     }
-    if review.done == Done::Refused {
-        return "Metadata was found and privacy.attachments.unstrippable refuses it: nothing will be sent".to_owned();
-    }
-    if review.findings.is_empty() {
-        return "Nothing was found: ready to send".to_owned();
-    }
-    if draft.confirmed {
-        "You confirmed sending what was found".to_owned()
+}
+
+/// What of a picture the dialog does not show: the frames of an animation
+/// after the first, and a picture over the preview's bounds.
+const fn not_pictured(review: &Review) -> Option<&'static str> {
+    if review.dimensions.is_none() {
+        None
+    } else if review.picture.is_none() {
+        Some("Too large to be shown here")
+    } else if review.animated {
+        Some("An animation: only a still picture of it is shown here")
     } else {
-        "Confirm what was found (alt-c) to send it".to_owned()
+        None
     }
+}
+
+/// What the dialog says was done and will happen on `Send`.
+fn review_status(draft: &ReviewDraft, review: &Review) -> String {
+    let said = if !review.parse_ok {
+        "The file could not be read, so nothing will be sent"
+    } else if draft.sending {
+        "Being sent as shown"
+    } else if refused(review) {
+        "Metadata was found and privacy.attachments.unstrippable refuses it: nothing will be sent"
+    } else if !review.findings.is_empty() {
+        if draft.confirmed {
+            "You confirmed sending what was found"
+        } else {
+            "Confirm what was found to send it"
+        }
+    } else {
+        match review.done {
+            Done::ReEncoded => "Ready to send: a new copy without the file's metadata",
+            Done::Processed => "Ready to send: the file's metadata was removed",
+            Done::AsIs | Done::Ask | Done::Refused => "Ready to send: no metadata was found",
+        }
+    };
+    said.to_owned()
 }
 
 /// What a panel's open review dialog holds, without the file's name or the
@@ -693,8 +1059,8 @@ fn review_status(draft: &ReviewDraft, review: &Review) -> String {
 pub struct ReviewSnap {
     /// `preparing`, `ready` or `failed`.
     pub stage: &'static str,
-    /// What the processing step did: `stripped`, `as_is`, `ask` or
-    /// `refused`.
+    /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
+    /// `ask` or `refused`.
     pub done: Option<&'static str>,
     /// The kinds of thing found, in order.
     pub findings: Vec<&'static str>,
@@ -714,6 +1080,12 @@ pub struct ReviewSnap {
     pub mime_type: Option<&'static str>,
     /// The size of what would be uploaded.
     pub len: Option<usize>,
+    /// The width and height the upload declares, of a picture.
+    pub dimensions: Option<(u32, u32)>,
+    /// Whether the picture to upload has more than one frame.
+    pub animated: bool,
+    /// Whether the dialog shows a picture of what would be uploaded.
+    pub pictured: bool,
     /// How many characters the caption holds.
     pub caption_chars: usize,
 }

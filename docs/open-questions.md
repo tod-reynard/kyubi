@@ -689,7 +689,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-12:* as built: LT-16 stays, and a
   thread opened from a docked timeline lands where `split` mode puts it.
   To be revisited when the workspace redesign is built
-  ([docs/plans/](plans/README.md)).
+  ([docs/plans/](plans/README.md)). *2026-12-22:* the shell's `insert`
+  with `tab_replaces` off, named above, did not follow this. It is
+  replaced by `open_thread_tab(.., false)`, which does
+  ([D330](architecture.md#decision-records)).
 
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
@@ -2341,6 +2344,10 @@ document in brackets at the end of an entry is the one that raised it.
   pipeline, between steps 5 and 6. Nothing is cleared until this is
   answered. [verification.md, privacy-and-security.md]
 
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* (1) and (2) as specified. (3) Yes: a pixel of
+  alpha 0 is written as transparent black.
+
 - **Q306. The JPEG quality when its setting cannot be read: refuse the
   image, or write at 85?** `privacy.attachments.jpeg_quality` (D85) is
   passed to the encoder by the shell and no core function decides it
@@ -2355,6 +2362,11 @@ document in brackets at the end of an entry is the one that raised it.
   refusal of `image_encoding`, a change to the frozen contract. Until
   this is answered the shell writes no JPEG without a quality that was
   read. [verification.md, configuration.md]
+
+  *Answered 2026-12-22 by [D290](architecture.md#decision-records), for
+  the owner to change:* the attachment is not prepared, as for any other
+  attachment setting that cannot be read. The shell stops before the
+  core is asked, so `image_encoding` keeps its contract.
 
 - **Q307. What does a save do with a preview, and with what it leaves
   empty?** [Persistence](ui-and-keyboard.md#persistence) says that
@@ -4635,6 +4647,25 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+- **Q631. Where does a thread go when its split does not fit?** (Raised
+  2026-12-22 with [D330](architecture.md#decision-records).) The first
+  thread from a timeline opens in a new group to its right. `split`
+  refuses that group where the timeline's own is one of a row and holds
+  less than a tenth of it, and where it lies eight splits deep; in a row
+  of twenty it is wrapped in a split of its own instead. The design does
+  not say what `t` does then. Built so, and changed if answered
+  otherwise: (a) the thread becomes a tab of the timeline's own group,
+  in place of that timeline's earlier thread tab there, and no thread
+  place is set, so the next `t` tries the split again. It is what tab
+  mode does with `threads.tab_replaces` at its default. Or: (b) as (a),
+  but each thread is another tab; (c) `t` is refused and the status line
+  says that the group is too small; (d) the thread follows
+  `threads.tab_replaces`, so (a) or (b) by the user's setting, which the
+  core's `open` would have to be handed; (e) the thread opens in the
+  most recently focused other group of the centre, as until now, over
+  what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
+  beside their timeline]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
@@ -6019,9 +6050,11 @@ document in brackets at the end of an entry is the one that raised it.
     move real focus.
   - **What is left.** Flat review needs extents on the root: GPUI
     calling `a11y_update_window_bounds` (or bounding its root node), or
-    an Orca that does not clip by an unhelpful rectangle. That is an
-    upstream report in [TODO.md](../TODO.md#accessibility). No code
-    depends on this answer, so it has no D-record.
+    an Orca that does not clip by an unhelpful rectangle. GPUI's main
+    branch bounds its root node since (read 2026-12-22), and the pin,
+    0.3.0, does not, so this waits for the next release
+    ([TODO.md](../TODO.md#accessibility)). No code depends on this
+    answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -6107,7 +6140,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a
-  user-chosen theme only? [ui-and-keyboard.md]
+  user-chosen theme only? Since 2026-12-22 the user can choose it
+  (`appearance.contrast`, D400); a third value, `system`, would read the
+  OS setting. *Answered 2026-12-22:* kyubi reads it itself on each
+  platform and follows it by default
+  ([D401](architecture.md#decision-records)). GPUI 0.3.0 and
+  gpui-component 1.0.0 do not read it either. [ui-and-keyboard.md]
 
 - **Q63. Stable poll aggregation.** matrix-sdk-ui 0.20 aggregates only
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes

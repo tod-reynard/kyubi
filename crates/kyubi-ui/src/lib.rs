@@ -22,6 +22,8 @@ mod composer_tests;
 #[cfg(test)]
 mod conflict_tests;
 #[cfg(test)]
+mod contrast_setting_tests;
+#[cfg(test)]
 mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
@@ -42,6 +44,7 @@ pub mod logs;
 mod member_order_tests;
 mod module_rows;
 pub mod notify;
+pub mod os_contrast;
 pub mod paint;
 pub mod palette;
 mod picture;
@@ -64,9 +67,8 @@ pub mod workspace;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{App, AppContext, Window, WindowAppearance, WindowHandle, WindowOptions};
+use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
-use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
 pub use workspace::{ActionAnswer, Workspace};
 
@@ -88,16 +90,6 @@ pub fn init(
     assets::add_fonts(cx);
     keymap::bind_preset(cx, preset);
     notify::init(cx, delivery);
-}
-
-/// The theme mode the core resolves for this window: the setting is
-/// `system` until settings exist, so it follows the OS (AP-1).
-pub fn current_mode(window: &Window, _cx: &App) -> ThemeMode {
-    let os = match window.appearance() {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
-    };
-    kyubi_core::appearance::resolve(AppearanceMode::System, os)
 }
 
 /// How the main window first appears.

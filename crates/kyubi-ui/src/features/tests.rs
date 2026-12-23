@@ -1279,7 +1279,7 @@ impl Render for RowsPanel {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         let modules = Modules::collect();
         let resolutions = resolutions(&modules, self.flag);
-        let tokens = crate::theme::Tokens::for_mode(kyubi_core::appearance::ThemeMode::Light);
+        let tokens = crate::theme::Tokens::for_look(kyubi_core::appearance::ThemeMode::Light);
         div().children(self.rows.iter().filter_map(|row| {
             let choice = modules.choose(row, &resolutions, UnsupportedEvents::Show)?;
             let formatted = |_: &Arc<str>| String::new();

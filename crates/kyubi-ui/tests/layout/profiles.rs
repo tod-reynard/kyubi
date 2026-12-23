@@ -474,9 +474,9 @@ fn add(
         (Adding::Replace, None) => layout
             .replace_context(panel, facts)
             .map_err(ProfileError::Edit),
-        (Adding::ThreadTab, Some(rows)) => layout.open_thread_tab_within(panel, facts, rows),
+        (Adding::ThreadTab, Some(rows)) => layout.open_thread_tab_within(panel, facts, true, rows),
         (Adding::ThreadTab, None) => layout
-            .open_thread_tab(panel, facts)
+            .open_thread_tab(panel, facts, true)
             .map_err(ProfileError::Edit),
     }
 }
@@ -564,8 +564,8 @@ fn lt49_checked_edits_pass_the_plain_edits_refusals_on() {
     // A thread tab from the navigator, which is not a timeline.
     let (mut checked, _, nav) = base();
     let (mut plain, _, _) = base();
-    let answer = checked.open_thread_tab_within(nav, mine, &rows);
-    let wanted = plain.open_thread_tab(nav, mine);
+    let answer = checked.open_thread_tab_within(nav, mine, true, &rows);
+    let wanted = plain.open_thread_tab(nav, mine, true);
     let _refusal = wanted.expect_err("a navigator opens no thread tab");
     assert_eq!(answer, wanted.map_err(ProfileError::Edit));
     assert_eq!(whole(&checked), whole(&plain));
@@ -574,7 +574,7 @@ fn lt49_checked_edits_pass_the_plain_edits_refusals_on() {
     let group = checked.group_of(line).expect("the timeline's group");
     let made = checked.insert_within(mine, group, 1, &rows);
     let _made = made.expect("the insert succeeds");
-    let made = checked.open_thread_tab_within(line, timeline(403, Some(A1)), &rows);
+    let made = checked.open_thread_tab_within(line, timeline(403, Some(A1)), true, &rows);
     let _made = made.expect("the thread tab opens");
 }
 

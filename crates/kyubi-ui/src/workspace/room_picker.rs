@@ -14,7 +14,6 @@ use gpui::{
     SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
-use kyubi_core::appearance::ThemeMode;
 use kyubi_matrix::account::spaces::JoinedRoom;
 
 use super::Workspace;
@@ -57,7 +56,7 @@ impl RoomPicker {
         browser: u64,
         rooms: Vec<JoinedRoom>,
         account: Text,
-        mode: ThemeMode,
+        tokens: Tokens,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -86,7 +85,7 @@ impl RoomPicker {
             order: Vec::new(),
             selected: 0,
             account,
-            tokens: Tokens::for_mode(mode),
+            tokens,
             _subscription: subscription,
         };
         this.refilter(cx);

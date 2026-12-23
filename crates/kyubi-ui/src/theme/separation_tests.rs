@@ -28,7 +28,7 @@ use kyubi_core::identity::identity_colour;
 use kyubi_core::rich_text::Rgb;
 use kyubi_matrix::account::avatars::seed;
 
-use super::Tokens;
+use super::{Look, Tokens};
 
 /// How many seeds there are: 360 hues times a byte (UC-7).
 const SEEDS: u32 = 92_160;
@@ -267,9 +267,15 @@ fn admitted(pairs: u32, p: f64) -> (f64, f64) {
 #[test]
 fn look_alike_ids_share_a_colour_only_by_chance() {
     let mut draw = Draw(0x6B79_7562_6921_0121);
-    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+    let looks = [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
+        [false, true].map(|high_contrast| Look {
+            mode,
+            high_contrast,
+        })
+    });
+    for look in looks.into_iter().flatten() {
         for grown in [false, true] {
-            let chances = Chances::of(&Tokens::with_expansion(mode, grown));
+            let chances = Chances::of(&Tokens::with_expansion(look, grown));
             for edit in EDITS {
                 let (mut same, mut near) = (0_u32, 0_u32);
                 for _ in 0..PAIRS {
@@ -286,7 +292,7 @@ fn look_alike_ids_share_a_colour_only_by_chance() {
                     let hits = f64::from(hits);
                     assert!(
                         (least..=most).contains(&hits),
-                        "{mode:?}, grown {grown}, {edit:?}: {hits} of {PAIRS} land on {what}, \
+                        "{look:?}, grown {grown}, {edit:?}: {hits} of {PAIRS} land on {what}, \
                          where chance admits {least:.0} to {most:.0}"
                     );
                 }

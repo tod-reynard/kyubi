@@ -13,23 +13,24 @@
 //! four formats of the allow-list, each constructs its own codec's decoder,
 //! and every other type has no `ImageFormat` at all.
 //!
-//! The long edge an image is scaled to and whether it becomes JPEG or PNG
-//! have no core decision yet ([TODO.md](../../../TODO.md)), so [`encode`]
-//! takes them as an [`EncodeTarget`] and decides neither.
+//! The size an image is scaled to and the format it becomes are the core's
+//! decisions (AT-20 to AT-23 and AT-32), which `process` asks for;
+//! [`encode`] takes them as an [`EncodeTarget`] and decides neither.
 
 use std::io::Cursor;
 
 use image::codecs::gif::GifDecoder;
 use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::codecs::png::{PngDecoder, PngEncoder};
-use image::codecs::webp::WebPDecoder;
+use image::codecs::webp::{WebPDecoder, WebPEncoder};
 use image::imageops::FilterType;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, Limits, RgbImage, RgbaImage};
 use kyubi_core::attachment::{MimeKey, Transform, orientation_transform};
-use moxcms::{ColorProfile, Layout, TransformOptions};
+use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 use crate::MediaError;
+use crate::sized::shrunk;
 
 /// The largest width or height kyubi decodes, in pixels.
 const MAX_SIDE: u32 = 16_384;
@@ -94,8 +95,7 @@ impl ImageFormat {
     }
 }
 
-/// What a re-encode is to produce. Each field is a decision the core does
-/// not make yet ([TODO.md](../../../TODO.md)), so the caller supplies it.
+/// What [`encode`] is to produce.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncodeTarget {
     /// The output width in pixels.
@@ -114,8 +114,11 @@ pub enum OutputFormat {
         /// The encoder's quality.
         quality: u8,
     },
-    /// PNG.
+    /// PNG, which the interface's own pictures are made as. An attachment is
+    /// never sent as one (D85).
     Png,
+    /// Lossless WebP.
+    Webp,
 }
 
 /// Decodes `bytes` with `format`'s own decoder under kyubi's limits, applies
@@ -162,6 +165,48 @@ pub(crate) fn prepare_within(
     }
 }
 
+/// The width and height an image file is drawn at: its own, turned as its
+/// EXIF `Orientation` says. `None` when `bytes` is not an image of `format`.
+/// Only the header is read, not the pixels.
+#[must_use]
+pub fn dimensions(format: ImageFormat, bytes: &[u8]) -> Option<(u32, u32)> {
+    let cursor = Cursor::new(bytes);
+    match format {
+        ImageFormat::Jpeg => drawn_size(JpegDecoder::new(cursor)),
+        ImageFormat::Png => drawn_size(png_header(bytes)),
+        ImageFormat::Gif => drawn_size(GifDecoder::new(cursor)),
+        ImageFormat::Webp => drawn_size(WebPDecoder::new(cursor)),
+    }
+}
+
+/// A PNG file's decoder, for what its chunks before the pixels say: made
+/// with its limits, since making it unpacks a profile (B140).
+pub(crate) fn png_header(bytes: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_PNG_EXTRA);
+    PngDecoder::with_limits(Cursor::new(bytes), limits)
+}
+
+fn drawn_size<D: ImageDecoder>(decoder: image::ImageResult<D>) -> Option<(u32, u32)> {
+    let mut decoder = decoder.ok()?;
+    let (width, height) = decoder.dimensions();
+    let tag = decoder
+        .exif_metadata()
+        .ok()?
+        .as_deref()
+        .map_or(0, crate::metadata::orientation_value);
+    Some(match orientation_transform(tag) {
+        Transform::Upright
+        | Transform::FlipHorizontal
+        | Transform::Rotate180
+        | Transform::FlipVertical => (width, height),
+        Transform::Rotate90FlipH
+        | Transform::Rotate90
+        | Transform::Rotate270FlipH
+        | Transform::Rotate270 => (height, width),
+    })
+}
+
 /// Encodes `image` at the target's size and in its format. The encoders
 /// write no ICC profile and no EXIF unless told to, and are told nothing.
 ///
@@ -169,36 +214,64 @@ pub(crate) fn prepare_within(
 ///
 /// [`MediaError::Encode`] when the encoder fails.
 pub fn encode(image: &DynamicImage, target: EncodeTarget) -> Result<Vec<u8>, MediaError> {
-    let sized = if (image.width(), image.height()) == (target.width, target.height) {
-        image.clone()
+    if (image.width(), image.height()) == (target.width, target.height) {
+        write(image, target.format)
     } else {
-        image.resize_exact(target.width, target.height, FilterType::Lanczos3)
-    };
+        write(
+            &resized(image.clone(), target.width, target.height),
+            target.format,
+        )
+    }
+}
+
+/// `image` at `width` by `height` pixels. One with an alpha channel is
+/// resized in premultiplied alpha, so that a transparent pixel's colour does
+/// not bleed into the edge it borders (B92).
+pub(crate) fn resized(image: DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if (image.width(), image.height()) == (width, height) {
+        image
+    } else if image.color().has_alpha() {
+        let sized = shrunk(image.into_rgba8(), width, height, FilterType::Lanczos3);
+        DynamicImage::ImageRgba8(sized)
+    } else {
+        image.resize_exact(width, height, FilterType::Lanczos3)
+    }
+}
+
+/// Writes the pixels of `image` in `format`, at their own size. JPEG has no
+/// alpha channel and drops it.
+pub(crate) fn write(image: &DynamicImage, format: OutputFormat) -> Result<Vec<u8>, MediaError> {
     let mut out = Vec::new();
-    match target.format {
+    let written = match format {
         OutputFormat::Jpeg { quality } => {
-            let rgb = sized.to_rgb8();
-            JpegEncoder::new_with_quality(&mut out, quality)
-                .write_image(
-                    rgb.as_raw(),
-                    rgb.width(),
-                    rgb.height(),
-                    image::ExtendedColorType::Rgb8,
-                )
-                .map_err(|_encode| MediaError::Encode)?;
+            let rgb = image.to_rgb8();
+            JpegEncoder::new_with_quality(&mut out, quality).write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
         }
         OutputFormat::Png => {
-            let rgba = sized.to_rgba8();
-            PngEncoder::new(&mut out)
-                .write_image(
-                    rgba.as_raw(),
-                    rgba.width(),
-                    rgba.height(),
-                    image::ExtendedColorType::Rgba8,
-                )
-                .map_err(|_encode| MediaError::Encode)?;
+            let rgba = image.to_rgba8();
+            PngEncoder::new(&mut out).write_image(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+                image::ExtendedColorType::Rgba8,
+            )
         }
-    }
+        OutputFormat::Webp => {
+            let rgba = image.to_rgba8();
+            WebPEncoder::new_lossless(&mut out).write_image(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+        }
+    };
+    written.map_err(|_encode| MediaError::Encode)?;
     Ok(out)
 }
 
@@ -251,35 +324,57 @@ const fn orientation(transform: Transform) -> Orientation {
 }
 
 /// Converts `image` from the colour space `icc` describes to sRGB, in 8 bits
-/// a channel, keeping alpha where the image has it.
+/// a channel, keeping alpha where the image has it. A profile of a greyscale
+/// image is applied to its grey samples. A profile of inks describes samples
+/// the decoder has already turned into RGB, so it says nothing of these
+/// pixels, and they are taken as sRGB.
 fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
     let source = ColorProfile::new_from_slice(icc).map_err(|_icc| MediaError::Colour)?;
-    let srgb = ColorProfile::new_srgb();
-    let options = TransformOptions::default();
     let (width, height) = (image.width(), image.height());
+    let grey = source.color_space == DataColorSpace::Gray;
+    if source.color_space == DataColorSpace::Cmyk {
+        return Ok(image.clone());
+    }
     if image.color().has_alpha() {
-        let pixels = image.to_rgba8();
-        let transform = source
-            .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgba, options)
-            .map_err(|_icc| MediaError::Colour)?;
-        let mut out = vec![0; pixels.as_raw().len()];
-        transform
-            .transform(pixels.as_raw(), &mut out)
-            .map_err(|_icc| MediaError::Colour)?;
+        let out = if grey {
+            let pixels = image.to_luma_alpha8();
+            converted(&source, Layout::GrayAlpha, pixels.as_raw(), Layout::Rgba)?
+        } else {
+            let pixels = image.to_rgba8();
+            converted(&source, Layout::Rgba, pixels.as_raw(), Layout::Rgba)?
+        };
         RgbaImage::from_raw(width, height, out)
             .map(DynamicImage::ImageRgba8)
             .ok_or(MediaError::Colour)
     } else {
-        let pixels = image.to_rgb8();
-        let transform = source
-            .create_transform_8bit(Layout::Rgb, &srgb, Layout::Rgb, options)
-            .map_err(|_icc| MediaError::Colour)?;
-        let mut out = vec![0; pixels.as_raw().len()];
-        transform
-            .transform(pixels.as_raw(), &mut out)
-            .map_err(|_icc| MediaError::Colour)?;
+        let out = if grey {
+            let pixels = image.to_luma8();
+            converted(&source, Layout::Gray, pixels.as_raw(), Layout::Rgb)?
+        } else {
+            let pixels = image.to_rgb8();
+            converted(&source, Layout::Rgb, pixels.as_raw(), Layout::Rgb)?
+        };
         RgbImage::from_raw(width, height, out)
             .map(DynamicImage::ImageRgb8)
             .ok_or(MediaError::Colour)
     }
+}
+
+/// The samples of `pixels`, laid out as `from` in the colours of `source`,
+/// in sRGB and laid out as `to`.
+fn converted(
+    source: &ColorProfile,
+    from: Layout,
+    pixels: &[u8],
+    to: Layout,
+) -> Result<Vec<u8>, MediaError> {
+    let srgb = ColorProfile::new_srgb();
+    let transform = source
+        .create_transform_8bit(from, &srgb, to, TransformOptions::default())
+        .map_err(|_icc| MediaError::Colour)?;
+    let mut out = vec![0; pixels.len() / from.channels() * to.channels()];
+    transform
+        .transform(pixels, &mut out)
+        .map_err(|_icc| MediaError::Colour)?;
+    Ok(out)
 }

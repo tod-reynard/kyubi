@@ -33,6 +33,8 @@ mod received;
 mod refusals;
 #[path = "core/room_tree.rs"]
 mod room_tree;
+#[path = "layout/thread_places.rs"]
+mod thread_places;
 #[path = "core/unread_wait.rs"]
 mod unread_wait;
 #[path = "core/user_colours.rs"]
@@ -422,14 +424,14 @@ fn a_thread_tab_takes_the_place_of_the_timelines_earlier_one() {
     let other = layout.insert(facts(5), g, 1).unwrap();
     layout.activate(g, 0).unwrap();
 
-    let first = layout.open_thread_tab(room, timeline(11)).unwrap();
+    let first = layout.open_thread_tab(room, timeline(11), true).unwrap();
     assert_eq!(layout.group_of(first), Some(g));
     assert_eq!(layout.focused_panel(), first);
     assert_eq!(layout.panels().len(), 3);
     let at = tabs(&layout, g).iter().position(|p| *p == first).unwrap();
 
     // The next thread takes the first one's place.
-    let second = layout.open_thread_tab(room, timeline(12)).unwrap();
+    let second = layout.open_thread_tab(room, timeline(12), true).unwrap();
     assert_ne!(second, first);
     assert_eq!(layout.group_of(second), Some(g));
     assert!(layout.facts(first).is_none(), "the earlier thread tab goes");
@@ -445,7 +447,7 @@ fn a_thread_tab_takes_the_place_of_the_timelines_earlier_one() {
 
     // A thread that is open is focused, and nothing is made (LT-19).
     layout.activate(g, 0).unwrap();
-    let again = layout.open_thread_tab(room, timeline(12)).unwrap();
+    let again = layout.open_thread_tab(room, timeline(12), true).unwrap();
     assert_eq!(again, second);
     assert_eq!(layout.panels().len(), 3);
     assert_eq!(layout.focused_panel(), second);
@@ -459,12 +461,14 @@ fn a_thread_tab_needs_a_live_timeline() {
     let g = layout.focus();
     let log = layout.insert(facts(5), g, 0).unwrap();
     let before = picture(&layout);
-    layout.open_thread_tab(log, timeline(11)).unwrap_err();
+    layout.open_thread_tab(log, timeline(11), true).unwrap_err();
     assert_eq!(picture(&layout), before);
     let room = layout.insert(timeline(10), g, 1).unwrap();
     layout.close(room).unwrap();
     let before = picture(&layout);
-    layout.open_thread_tab(room, timeline(11)).unwrap_err();
+    layout
+        .open_thread_tab(room, timeline(11), true)
+        .unwrap_err();
     assert_eq!(picture(&layout), before);
 }
 
@@ -477,7 +481,7 @@ fn a_docked_timelines_thread_tab_stays_out_of_the_dock() {
     let log = layout.insert(facts(5), g, 0).unwrap();
     let room = layout.insert(timeline(10), g, 1).unwrap();
     layout.move_panel(room, Dest::Region(Region::Left)).unwrap();
-    let thread = layout.open_thread_tab(room, timeline(11)).unwrap();
+    let thread = layout.open_thread_tab(room, timeline(11), true).unwrap();
     let landed = layout.group_of(thread).unwrap();
     assert_eq!(layout.region_of(landed), Some(Region::Centre));
     assert_ne!(Some(landed), layout.group_of(room));

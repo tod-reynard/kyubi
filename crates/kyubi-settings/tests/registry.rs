@@ -89,10 +89,15 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
+        ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
+        ("appearance.status_bar.shown", json!(true)),
+        ("appearance.status_bar.keys", json!(true)),
+        ("appearance.status_bar.accounts", json!(true)),
+        ("appearance.status_bar.keep_messages", json!(false)),
         (
             "appearance.identity_colours.account_rail_avatar",
             json!(true),
@@ -205,6 +210,7 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(application, expected);
     for key in [
         "appearance.mode",
+        "appearance.contrast",
         "appearance.focus_border",
         "appearance.expand_palette",
         "appearance.emoji",

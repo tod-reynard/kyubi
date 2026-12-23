@@ -1886,6 +1886,9 @@ mod previews;
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
 
+/// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
+mod attaching;
+
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
 mod source;
@@ -1919,6 +1922,8 @@ mod log_view;
 /// The new-tab panel and what the split keys open (`view_tests/new_tab.rs`).
 mod new_tab;
 mod settings;
+/// The status bar (`view_tests/status_bar.rs`, D420).
+mod status_bar;
 
 /// The search view and the room info view.
 mod search;
@@ -3290,6 +3295,7 @@ impl AccountHandle for Reviewing {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
         use kyubi_matrix::account::attachments::{Done, Review};
+        use kyubi_matrix::account::previews::PreviewPixels;
         let room = self.room;
         match command {
             Command::PrepareAttachment {
@@ -3327,7 +3333,17 @@ impl AccountHandle for Reviewing {
                         Vec::new()
                     },
                     parse_ok: self.parse_ok,
+                    name: attachment.name,
                     len: attachment.bytes.len(),
+                    dimensions: self.parse_ok.then_some((1200, 800)),
+                    animated: false,
+                    picture: self.parse_ok.then(|| {
+                        Arc::new(PreviewPixels {
+                            width: 3,
+                            height: 2,
+                            rgba: vec![255; 24],
+                        })
+                    }),
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
@@ -3355,16 +3371,15 @@ impl AccountHandle for Reviewing {
     }
 }
 
-/// The review dialog shows the name, `body` and `filename` the core's
-/// `outbound_name` and `body_and_filename` give for its inputs (AT-7), and
-/// sends what the user chose through its actions: the caption, the kept
+/// The review dialog shows the name the core's `outbound_name` gives for its
+/// inputs (AT-7), and sends what the user chose through its actions: the caption, the kept
 /// name and the confirmation of every finding. Asking for original quality
 /// runs the step again with the item discarded first. The snapshot gives
 /// the neutral name only, never the original one.
 #[gpui::test]
 fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
     use super::attachment_review::actions as review;
-    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, body_and_filename, outbound_name};
+    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, outbound_name};
     let original = "IMG_20010203_040506.jpg";
     let sniffed = Sniffed {
         stem: Stem::Image,
@@ -3394,15 +3409,14 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     });
     cx.run_until_parked();
     let shown =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_shown(panel, cx));
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_shown(panel));
     let snap =
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
 
-    let (body, filename) = body_and_filename(None, false, sniffed, original);
     assert_eq!(
         shown(cx),
-        Some((outbound_name(false, sniffed, original), body, filename)),
-        "the core's names, before any choice"
+        Some(outbound_name(false, sniffed, original)),
+        "the core's name, before any choice"
     );
     let first = snap(cx).expect("the dialog is open");
     assert_eq!(first.stage, "ready");
@@ -3430,11 +3444,10 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     cx.dispatch_action(review::ToggleKeepName);
     cx.dispatch_action(review::ConfirmFindings);
     cx.run_until_parked();
-    let (body, filename) = body_and_filename(Some("Holiday"), true, sniffed, original);
     assert_eq!(
         shown(cx),
-        Some((outbound_name(true, sniffed, original), body, filename)),
-        "the core's names, with the caption and the kept name"
+        Some(outbound_name(true, sniffed, original)),
+        "the core's name, with the name kept"
     );
     let chosen = snap(cx).expect("the dialog is open");
     assert_eq!(

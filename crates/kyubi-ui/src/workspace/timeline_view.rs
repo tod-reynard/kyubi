@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Div, FocusHandle, Focusable as _, FontWeight, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query,
-    div, list, px, relative,
+    Action, AnyElement, App, Context, Div, ExternalPaths, FocusHandle, Focusable as _, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
+    container_query, div, list, px, relative,
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
@@ -278,10 +278,19 @@ impl Workspace {
         let sidebar = self
             .members_shown(p)
             .then(|| self.render_member_sidebar(panel, account, room, cx));
+        let dropped = SharedString::from(format!("drop-files-{p}"));
         div()
             .flex()
             .flex_col()
             .size_full()
+            // A file let go anywhere on the timeline is attached, as
+            // `composer::Attach` does it (`pasted.rs`).
+            .relative()
+            .group(dropped.clone())
+            .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
+                this.activate_panel(p, window, cx);
+                this.attach_paths(p, files.paths(), window, cx);
+            }))
             .child(self.render_timeline_header(panel, account, room, model, &room_name))
             .child(
                 div()
@@ -351,7 +360,26 @@ impl Workspace {
                     )
                     .children(sidebar),
             )
+            .child(self.render_drop_hint(dropped))
             .into_any_element()
+    }
+
+    /// What lies over a timeline while a file is dragged across it.
+    fn render_drop_hint(&self, group: SharedString) -> Div {
+        let t = &self.tokens;
+        div()
+            .absolute()
+            .inset_0()
+            .invisible()
+            .group_drag_over::<ExternalPaths>(group, gpui::Styled::visible)
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_2()
+            .border_color(t.accent)
+            .bg(t.surface.opacity(0.85))
+            .text_size(scaled(14.))
+            .child("Drop a file to attach it")
     }
 
     /// The room as the account's lists hold it.
@@ -742,7 +770,7 @@ impl Workspace {
                         .items_center()
                         .text_size(scaled(12.))
                         .line_height(scaled(14.))
-                        .text_color(self.tokens.text_muted.opacity(HINT))
+                        .text_color(self.tokens.faint(self.tokens.text_muted, HINT))
                         .child(
                             div()
                                 .flex_1()
@@ -775,7 +803,7 @@ impl Workspace {
             .into_iter()
             .filter_map(|(range, colour)| {
                 let style = HighlightStyle {
-                    color: Some(colour?.opacity(HINT)),
+                    color: Some(self.tokens.faint(colour?, HINT)),
                     ..HighlightStyle::default()
                 };
                 Some((drawn.moved_range(&range?), style))
@@ -807,7 +835,7 @@ impl Workspace {
             .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(colour.opacity(0.45))
+            .border_color(t.faint(colour, 0.45))
             .bg(colour.opacity(0.1))
             .text_size(scaled(11.5))
             .font_weight(FontWeight::MEDIUM)

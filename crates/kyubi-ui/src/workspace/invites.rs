@@ -49,6 +49,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
 /// The invite actions (D25).
@@ -441,7 +442,7 @@ impl Workspace {
                     // Failed again: kept for the next choice.
                     Ok(Err(CryptoError::InviteFailed(again))) => {
                         this.invites.note_failed(account, again, room);
-                        this.status = Some("The invite failed again".into());
+                        this.status = Some(StatusLine::failed("The invite failed again"));
                     }
                     // The actor has no such failed invite (it was sent,
                     // or the actor started again): nothing is left to

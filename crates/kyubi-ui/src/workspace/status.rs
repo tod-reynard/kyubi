@@ -12,12 +12,45 @@
 
 use std::fmt;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::SharedString;
 use kyubi_core::action_answer::{DoAnswer, StatusMark, TextKind, do_answer};
 
 use super::Workspace;
 use crate::clipboard::{self, ClipboardError, Copied};
+
+/// Tells one text put in the line from the next, also when both say the
+/// same: the time a message stays runs from when it was put (D420). Two
+/// lines that say the same are equal all the same.
+#[derive(Clone, Copy)]
+pub(super) struct Serial(u64);
+
+impl Serial {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Whether `other` is the same text put at the same time.
+    pub(super) fn is(self, other: Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl fmt::Debug for Serial {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("_")
+    }
+}
+
+impl PartialEq for Serial {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Serial {}
 
 /// The status line's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +60,10 @@ pub(super) struct StatusLine {
     /// before the last action the automation endpoint dispatched
     /// ([`Workspace::before_action`]).
     mark: StatusMark,
+    /// What the text says of the action behind it, for how it is drawn and
+    /// how long it stays.
+    kind: TextKind,
+    serial: Serial,
 }
 
 impl StatusLine {
@@ -36,6 +73,8 @@ impl StatusLine {
         Self {
             text,
             mark: StatusMark::new(kind),
+            kind,
+            serial: Serial::next(),
         }
     }
 
@@ -58,6 +97,16 @@ impl StatusLine {
             Err(ClipboardError::Unsupported | ClipboardError::Os) => TextKind::Failed,
         };
         Self::new(clipboard::message(what, outcome), kind)
+    }
+
+    /// What the text says of the action behind it.
+    pub(super) fn kind(&self) -> TextKind {
+        self.kind
+    }
+
+    /// Which text put in the line this is.
+    pub(super) fn serial(&self) -> Serial {
+        self.serial
     }
 
     /// The text alone.

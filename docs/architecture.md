@@ -4849,7 +4849,7 @@ space tables change.
   account's settings file keep applying, with a warning and an action
   that moves them into the sealed file.
 
-Built 2026-12-22, but for presets, the move of old tables and the menu
+Built 2026-12-22, but for presets and the move of old tables
 ([configuration.md](configuration.md#sealed-room-settings)). Two choices
 made while building it are **proposed**. A file that does not open stays
 in its place, so that every start finds it and the safest values hold,
@@ -6184,6 +6184,64 @@ asked about, or never end (B220).
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
 
+### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the unbuilt parts of the design to be
+built, with reversible choices made without asking and changed later
+where they are not liked. Until then a JPEG, PNG, WebP or GIF picture
+could not be sent under the default settings, because the re-encode of
+D85 waited on Q305 and Q306. This record answers both, and what the
+re-encode raised besides.
+
+- **What counts as transparent** (Q305 (1) and (2), **proposed**). As
+  AT-32 is specified: a pixel whose alpha, in the eight bits it is
+  written with, is below 255, looked at after the resize.
+- **Colours nobody can see are not sent** (Q305 (3), **proposed**). A
+  pixel of alpha 0 is written as transparent black. A lossless WebP
+  would otherwise carry what an image editor left under an erased area,
+  such as a face or a name that was rubbed out, and nothing on the
+  user's screen would show it. A partly transparent pixel keeps its
+  colour, since that colour is seen. Original quality keeps the encoded
+  picture, so it keeps such colours too, and so does an animation, which
+  is stripped and not written again.
+- **An attachment setting that cannot be read stops the attachment**
+  (Q306, **proposed**). `privacy.attachments.jpeg_quality` and
+  `.max_dimension` are read for the room with the other attachment
+  settings, in one lookup, and any one of them that cannot be read stops
+  the preparation, as it did for the other five. No default takes its
+  place.
+- **A kept name says the format that is sent** (**proposed**). D85 makes
+  a JPEG of an opaque PNG, so a kept `screenshot.png` would name JPEG
+  bytes. When a picture was re-encoded and the user keeps its name, an
+  extension of an image format is replaced by the one of the format
+  written, unless it already names that format (`.jpeg` stays), and a
+  name without one gets it added. Neutral names are not affected.
+- **Kyubi's own output passes the check a stranger's file does.** The
+  encoder's bytes go through the keep list of their format, which drops
+  the JFIF header `image` writes (D80), and are parsed again by the
+  independent parser. The send permit reads that parse, so an encoder
+  that began to write metadata would be caught and not sent.
+- **A picture shrinks in premultiplied alpha**, as avatars do since
+  D143, so a transparent edge keeps its colour.
+- **The size and dimensions are declared.** `info` of a sent picture has
+  `size`, `w` and `h`, measured from the bytes that are uploaded, never
+  from the original. They are ordinary fields of the specification and
+  tell a receiver nothing the file does not.
+
+The core decides which samples are cleared, whether a pixel is
+transparent and what a kept name becomes
+(`kyubi-core::attachment::written`, verification.md section 96); the
+shell decodes, resizes, encodes and measures.
+
+- **The dialog says what it does not show** (**proposed**). The picture
+  in the review dialog is one still of an animation, and there is none
+  of a picture over the preview's bounds (8192 pixels a side, or 192 MiB
+  decoded). Both can be sent, and a line in the dialog says so.
+
+Reason: the refusal protected against sending what the user cannot see.
+Each choice above keeps that: what goes out is on the screen or named
+there, and what cannot be checked is not sent.
+
 ### D300. A received file is saved through the system's dialog, under a name whose extension its content allows (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the unbuilt parts of the design to be
@@ -6703,6 +6761,48 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+
+The one-time audit of the core's specifications found three live faults
+in how threads open
+([L1-14, L1-15 and L1-16](audits/2026-12-16-core-specs/L1.md)) and one
+sentence of the design that its own reason contradicts (L1-13).
+
+- **The first thread splits, always.** A thread opened from a timeline
+  in the centre without a thread place gets a new group to the right of
+  the timeline's own, whatever other groups the centre has. Until now
+  the core used the default target, so the thread covered another
+  conversation wherever the centre had a second group (LT-30).
+- **The same edit makes the thread place.** The link is part of `open`,
+  so one undo takes back both, a thread that is open already or a
+  refused open changes no link, and a timeline in a dock gets none. The
+  shell guessed the group from the focus and linked it in an edit of its
+  own, which decided over plain data outside the core (D15).
+- **Where the split does not fit, a tab.** The thread then becomes a tab
+  of the timeline's own group, in place of the timeline's earlier thread
+  tab there, and no link is made. The design does not say; this is its
+  rule for a navigation panel moved to the centre. Put to the owner in
+  [open-questions.md](open-questions.md#for-the-user) ("Where does a
+  thread go when its split does not fit?").
+- **Tab mode is one edit for both values of `threads.tab_replaces`**
+  (D60). `open_thread_tab` takes the setting: off, the earlier thread
+  tab stays. A thread that is open is focused, and a docked timeline's
+  thread stays out of the dock (LT-16, Q139), with either value. The
+  shell's `insert` did neither.
+- **Link repair takes the group that touches the removed one.** When a
+  group is removed and a split takes its space, "nearest the removed
+  one" is the rule: the group in the corner of that split that touches
+  it. The bracket beside it, "its last in reading order", named another
+  group in some layouts, which need not touch the removed one at all.
+  The code always did the first; the design's text is corrected.
+
+Reason: `t` must never hide a conversation the user has on screen, and
+what one key does should be one step to undo.
+
+Not chosen: refusing `t` where no split fits, which gives the user no
+thread for a reason they cannot see; and keeping the thread place in the
+shell with better checks, which leaves the decision unproved.
+
 ### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
 
 The design asked for a message search over matrix-sdk's search index,
@@ -6966,3 +7066,134 @@ day.
 Reason: a message that reads one way in the room and another in its
 thread is a surprise, and a spoiler in a thread could not be read at
 all.
+
+### D400. High contrast is a setting of its own beside light and dark (accepted)
+
+`appearance.contrast` is `normal` or `high`, for a profile, and
+`appearance.mode` goes on choosing light or dark. The two together name
+one of the four built-in themes. The palette offers the contrast that is
+not in use (`appearance::SetContrast`), and the settings editor both.
+
+- **Not a theme's name.** `appearance.light_theme` and
+  `appearance.dark_theme`, which come with theme files, would make a
+  person who needs high contrast set two things, by names they would
+  have to know. They will name the themes of normal contrast.
+- **Room for the system's answer.** If kyubi comes to read the operating
+  system's high-contrast setting (Q62), `system` becomes a third value.
+  Nothing else changes.
+- **More than colours.** Under `high` nothing is drawn fainter than its
+  token (`Tokens::faint`), the colours a sender chose are left out, and
+  a masked spoiler shows the word "Spoiler" in place of its text. The
+  two blocks of near-equal colour that hide a spoiler otherwise cannot
+  be told from the page by everyone who needs this theme.
+- **Names keep their colours.** The identity colours of both themes,
+  grown or not, have 7:1 on every background a message has, so the rule
+  that names fall back to plain text does not apply to them. A test
+  holds this.
+
+Reason: the design had the two themes and their values since D98 and
+nothing drew them. The owner asked on 2026-12-22 for the unbuilt parts
+of the design to be built; the shape of the setting is this record's.
+
+### D401. Contrast follows the operating system by default (accepted)
+
+`appearance.contrast` gets `system`, and it is the default. It uses the
+high-contrast themes exactly when the operating system reports that the
+user wants high contrast: a contrast theme on Windows, "Increase
+contrast" on macOS, `contrast` of the desktop's settings portal on
+Linux. `normal` and `high` go on deciding alone. A system that cannot
+say, such as a desktop without a portal, means normal contrast. The core
+decides (AP-3 to AP-6,
+[verification.md §12](verification.md#12-appearance-resolution)). This
+answers Q62.
+
+- **When a change is noticed.** The Linux portal says so at once. GPUI
+  0.3.0 passes neither Windows' nor macOS's notice on, so there kyubi
+  asks again whenever one of its windows becomes active or turns light
+  or dark. A person who turns contrast on with kyubi in front, by a
+  keyboard shortcut, sees it at once if that also changes light to dark
+  or back, as Windows' default contrast theme does, and otherwise once
+  they come back to the window.
+- **Tried in the running app on 2026-12-22.** On Linux with a stand-in
+  for the portal: at the start, on each change, and on the way back from
+  `normal`. On Windows Server 2025 (on-ci run 51166453035), by turning
+  the default contrast theme on and off: at the start, on each change
+  without a switch of windows, and `normal` stays normal. Not tried on
+  macOS.
+- **kyubi's own colours.** A Windows contrast theme has colours of the
+  user's choosing, and kyubi draws its own two themes instead of them.
+  Taking them over needs theme files first.
+- **The palette** offers the contrast that is not in use and "Use the
+  system's contrast", so choosing one by hand can be undone.
+- **No new code to trust.** `ashpd` 0.13, `windows` and `objc2-app-kit`
+  are in the build through GPUI already. The Windows call is in
+  `kyubi-platform` (D35). The portal is asked over the session bus, as
+  GPUI asks it for light or dark, so nothing leaves the machine.
+
+Reason: a person who needs high contrast has told their system already,
+and should not have to find the setting in an interface they cannot read
+well.
+
+### D420. The status bar says where you are, what just happened and how each account is, and every part of it can be clicked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for work on the status bar, by the design
+mockup ([design/mockups/workspace.html](design/mockups/workspace.html))
+and by what the status bars of VS Code and Zed do. Until then a message
+stayed until the next successful edit, a refusal long after its cause
+was gone; the bar was text that took no click; it named the region and
+the account's whole user ID in one string; and it said `direct` for
+every account and drew internal names such as `soft_logged_out`.
+
+- **Two ends**, as in both editors. At the left what belongs to the
+  focused panel: its view's name in the accent, then the room and the
+  account that acts there, then up to three keys that lead on. At the
+  right what belongs to the whole window: "Do not disturb" while it is
+  on, and the accounts.
+- **A message takes the room and the keys' place, then leaves**
+  (**proposed**). How long it stays grows with its length, from 6 to 20
+  seconds, counted while the window is the active one, so that nobody
+  misses what was said while they were elsewhere. What failed stays
+  until it is dismissed or something else is said. A press on a message
+  dismisses it, and so does `status_bar::Dismiss`. A refusal and a
+  failure carry an icon, so that colour is not all that tells them
+  apart. `appearance.status_bar.keep_messages` turns the time limit off
+  (WCAG 2.2, SC 2.2.1).
+- **Quiet when all is well.** An account that syncs is its avatar alone.
+  How accounts reach their homeservers is said for all of them once one
+  of them goes another way than directly (**proposed**): "direct" under
+  each of three direct accounts tells nobody anything, and beside one on
+  Tor it matters. An account that does not sync says so in plain words,
+  in the warning colour when something is wrong. At most six are drawn,
+  and those that do not sync are never the ones left out (**proposed**);
+  a count stands for the rest and opens the accounts.
+- **Everything in it is a button** (D25, D200). The view's name opens
+  its panel's menu, the room is shown in the room list, a key does what
+  it names, "Do not disturb" ends, an account opens its menu. Each has a
+  tooltip with its key, and hint mode labels it.
+- **A right click hides parts**, as in VS Code and Zed: the keys, the
+  accounts, or the whole bar, each a setting under
+  `appearance.status_bar` and an entry of the palette. A hidden bar is
+  drawn while it has a message (**proposed**), since the refusals are
+  said nowhere else.
+- **The core decides** how long a message stays, whether the bar is
+  drawn, how an account's state counts, whether routes are said and
+  which accounts are drawn (`kyubi_core::status_bar`,
+  [verification.md §109](verification.md#109-the-status-bar)).
+- **Left out of the mockup**: the theme's name, which is no state anyone
+  watches and which the settings show. Its pills for tasks and privacy
+  come with those views ([plans](plans/README.md)), at the left, after
+  the keys. The buttons for the docks, which Zed has here, stay in the
+  window bar.
+- **The announcer is heard and not drawn.** It printed "New message from
+  ..." into the bar for every message of the room on screen, where the
+  message itself was already to be seen.
+
+Reason: VS Code's guidelines for the bar
+([status-bar.md](https://github.com/microsoft/vscode-docs/blob/main/api/ux-guidelines/status-bar.md),
+approved 2026-12-15) ask for global items apart from contextual ones,
+short labels, few items and no colours of one's own but for warnings,
+and Zed lets every item be hidden from its own menu
+([status_bar.rs](https://github.com/zed-industries/zed/blob/main/crates/workspace/src/status_bar.rs),
+read 2026-12-22). VS Code puts the global items at the left; kyubi
+follows the mockup and keeps them at the right, since the panel's name
+at the left is what the keys depend on.

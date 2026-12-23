@@ -3661,6 +3661,18 @@ Backfilled on 2026-12-19 (issue 2).
   `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `chunks_exact_to_as_chunks` in `kyubi-media`'s tests, slip
+
+- **Check**: `cargo clippy --workspace --all-targets -- -D warnings` in
+  the cloud container.
+- **Change under test**: the independent test of what a re-encoded
+  picture is written with (D290).
+- **What failed**: `chunks_exact` with a constant size.
+- **Cause**: `as_chunks` is newer than the habit.
+- **Bug**: none.
+- **Follow-up**: the test uses `as_chunks`.
+- **Model**: `claude-sonnet-5-6`, in Claude Code.
+
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
 
 - **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
@@ -3938,6 +3950,47 @@ Backfilled on 2026-12-19 (issue 2).
   (`covers`).
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the workspace walk with another seed, a stale frame
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=77 WALK_CASES=300`, in the cloud container, and on master by
+  `on-ci` run 51145651366.
+- **Change under test**: the accessibility contract, which the walk now
+  judges too. Master fails the same way without it.
+- **What failed**: "stale frame", 45 quads drawn that a full redraw does
+  not draw.
+- **Cause**: B315, the palette's key hints; with that fixed, the same
+  seed found B347, a hover the space rail did not repaint.
+- **Bug**: B315 and B347 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: both fixed; the steps of each are a test of their own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the high-contrast themes, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over `kyubi-ui`, in
+  the cloud container.
+- **Change under test**: the high-contrast themes (D400).
+- **What failed**: `string_slice`, in the test of labelled spoilers.
+- **Cause**: a style slip.
+- **Bug**: none.
+- **Follow-up**: fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk with seed 5, a tooltip
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=5 WALK_CASES=200`, in the cloud container.
+- **Change under test**: the fixes of B315 and B347.
+- **What failed**: "paint order", the border of a tooltip that reaches
+  over two panels; with that corrected, the accessibility contract,
+  which asked the tooltip for a name.
+- **Cause**: both checks. A tooltip was not marked as an overlay, and
+  its words name or describe the element it is of, so it needs no name.
+- **Bug**: none.
+- **Follow-up**: `Tip` carries the overlay mark, the contract leaves the
+  tooltip's own name out, and the steps are a test.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
@@ -4092,6 +4145,24 @@ Backfilled on 2026-12-19 (issue 2).
   not set it by a time.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, three view tests of the status bar on Windows, wrong check
+
+- **Check**: `kyubi-ui`'s view tests, `test (windows-2025)` of the
+  landing run 51187260747.
+- **Change under test**: the status bar (D420).
+- **What failed**: `a_hidden_bar_appears_for_a_message`,
+  `a_narrow_bar_gives_up_its_keys_first` and
+  `the_parts_are_taken_away_one_by_one`.
+- **Cause**: hiding windows from screen capture is on by default on
+  Windows, and GPUI's test window has no Win32 handle. So every test
+  window with settings said in its bar that it could not be hidden,
+  which covered the keys and kept a hidden bar drawn.
+- **Bug**: none.
+- **Follow-up**: a test build passes over the missing handle in
+  `Workspace::apply_capture`, in the commit of this entry. The interface
+  tests are run on Windows before the next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, a thread block in a room's own table, after a merge
 
 - **Check**: `kyubi-settings`'
@@ -4240,4 +4311,65 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
 - **Follow-up**: fixed, and the tests were run on Windows before the
   next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the checks on following the system's contrast, slips
+
+- **Check**: `check.yml`'s rustdoc (run 51162423075), and clippy on
+  `kyubi-platform` for macOS, in the cloud container.
+- **Change under test**: `appearance.contrast` at `system` (D401).
+- **What failed**: a public item's documentation linked a private one;
+  `unnecessary_wraps` on a function that only macOS always answers.
+- **Cause**: slips of style.
+- **Bug**: none.
+- **Follow-up**: both fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk on a merge of waiting features, bug
+
+- **Check**: `kyubi-ui`'s
+  `walk_tests::the_workspace_holds_under_a_random_walk` (property), in
+  the cloud container.
+- **Change under test**: sending pictures by default (D290), merged with
+  the features that were landing before it.
+- **What failed**: "stale frame", 45 quads only in the frame drawn,
+  after a press, a split, the palette and a close.
+- **Cause**: an open palette kept the element it was opened from after
+  that element's panel had closed. The code was on master already; the
+  change's new actions moved the walk's fixed seed to other steps.
+- **Bug**: B239.
+- **Follow-up**: this entry's commit fixes it.
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  code that failed was not looked up.
+
+### 2026-12-22, clippy on the hand-drawn layout tests
+
+- **Check**: `cargo clippy --workspace --all-targets -D warnings`, in
+  the cloud container.
+- **Change under test**: `tests/layout/refusals.rs` and
+  `tests/layout/thread_places.rs` (B271 to B273).
+- **What failed**: `unwrap_used`, `manual_assert_eq` and
+  `assert_is_empty`, eight places in new test code.
+- **Cause**: the tests had been built and run, not linted.
+- **Bug**: none.
+- **Follow-up**: rewritten as the lints ask.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of a room's settings editor, slips
+
+- **Check**: `cargo clippy --workspace --all-targets --locked` and
+  `cargo test -p kyubi-matrix --test it room_settings`, in the cloud
+  container; then six of `workspace::room_settings_tests`, merged with
+  the accessibility contract of a landing that several features shared.
+- **Change under test**: the editor of one room's settings (D146).
+- **What failed**: `unwrap_in_result`, `map_unwrap_or`,
+  `wrong_self_convention` and `redundant_closure` in the change; a match
+  in `kyubi-ctl` without the panel's new fields; and the actor's test,
+  which took the space for the room. In the merge: "a selected state and
+  no Click", for the editor's one scope tab.
+- **Cause**: style slips, and a test that took the first of the listed
+  rooms, among which the space is. The tab named a scope that no action
+  could choose.
+- **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
+- **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.

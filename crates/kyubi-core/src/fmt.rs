@@ -472,6 +472,16 @@ debug_variants!(crate::appearance::AppearanceMode {
 });
 debug_variants!(crate::appearance::OsAppearance { Light, Dark });
 debug_variants!(crate::appearance::ThemeMode { Light, Dark });
+debug_variants!(crate::appearance::ContrastSetting {
+    System,
+    Normal,
+    High
+});
+debug_variants!(crate::appearance::OsContrast {
+    High,
+    Normal,
+    Unknown
+});
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
@@ -5904,6 +5914,26 @@ impl fmt::Debug for crate::add_account::BrowserMethod {
             Self::AskOAuth => "AskOAuth",
             Self::Nothing => "Nothing",
         })
+    }
+}
+
+impl fmt::Debug for crate::status_bar::Tone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Fine => "Fine",
+            Self::Waiting => "Waiting",
+            Self::Trouble => "Trouble",
+        })
+    }
+}
+
+// The accounts the status bar draws (BA-6 to BA-8): places and a count.
+impl fmt::Debug for crate::status_bar::DrawnAccounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DrawnAccounts")
+            .field("places", &self.places)
+            .field("more", &self.more)
+            .finish()
     }
 }
 

@@ -36,6 +36,31 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.contrast": {
+      "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "type": "string",
+      "enum": [
+        "system",
+        "normal",
+        "high"
+      ],
+      "enumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "markdownEnumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "title": "Contrast",
+      "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.emoji": {
       "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
       "type": "string",
@@ -443,6 +468,46 @@ expression: s
       "title": "Colour mode",
       "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
       "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.accounts": {
+      "type": "boolean",
+      "title": "Show accounts",
+      "description": "Each account, with its state when it is not connected.",
+      "markdownDescription": "Each account, with its state when it is not connected.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keep_messages": {
+      "type": "boolean",
+      "title": "Keep messages",
+      "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keys": {
+      "type": "boolean",
+      "title": "Show keys",
+      "description": "A few keys that lead on from where the keyboard is.",
+      "markdownDescription": "A few keys that lead on from where the keyboard is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.shown": {
+      "type": "boolean",
+      "title": "Show the status bar",
+      "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1591,6 +1656,31 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "contrast": {
+          "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "type": "string",
+          "enum": [
+            "system",
+            "normal",
+            "high"
+          ],
+          "enumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "markdownEnumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "title": "Contrast",
+          "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "emoji": {
           "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
           "type": "string",
@@ -2002,6 +2092,46 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.accounts": {
+          "type": "boolean",
+          "title": "Show accounts",
+          "description": "Each account, with its state when it is not connected.",
+          "markdownDescription": "Each account, with its state when it is not connected.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keep_messages": {
+          "type": "boolean",
+          "title": "Keep messages",
+          "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keys": {
+          "type": "boolean",
+          "title": "Show keys",
+          "description": "A few keys that lead on from where the keyboard is.",
+          "markdownDescription": "A few keys that lead on from where the keyboard is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.shown": {
+          "type": "boolean",
+          "title": "Show the status bar",
+          "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -2332,6 +2462,52 @@ expression: s
               "title": "Verification avatar",
               "description": "An account's fallback avatar in the verification panel.",
               "markdownDescription": "An account's fallback avatar in the verification panel.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "status_bar": {
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": "boolean",
+              "title": "Show accounts",
+              "description": "Each account, with its state when it is not connected.",
+              "markdownDescription": "Each account, with its state when it is not connected.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keep_messages": {
+              "type": "boolean",
+              "title": "Keep messages",
+              "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keys": {
+              "type": "boolean",
+              "title": "Show keys",
+              "description": "A few keys that lead on from where the keyboard is.",
+              "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shown": {
+              "type": "boolean",
+              "title": "Show the status bar",
+              "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

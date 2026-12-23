@@ -44377,6 +44377,196 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in `dirs.rs` reads it through `lemma_on_harness`, visible in the crate
   only.
 
+### 2026-12-22, What a re-encoded picture is written with, not verified
+
+- **Component and properties**:
+  [96. What a re-encoded picture is written with](verification.md#96-what-a-re-encoded-picture-is-written-with),
+  a new component, WR-1 to WR-8, in a new submodule,
+  `kyubi-core::attachment::written` (`clear_hidden` and `kept_name`).
+  Specified and frozen in the commit that adds this entry; not proved.
+  AT-1 to AT-32 are not changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D290 (Claude
+  Code harness, in a cloud container). The agent definition names Opus
+  5.5 at `high`; the session ran as Opus 5.6 and is not shown its effort
+  setting. No switch of model; no subagent was started. The proof: none
+  yet.
+
+- **Size**: `written.rs` 448 lines, 303 without blank and comment lines:
+  fourteen specification functions, nine lemmas with empty bodies, two
+  exec functions, their stubs one and five lines.
+
+- **Effort**: one session. The crate's gate, run locally on the frozen
+  file
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+  well formed, 5,514 verified and 10 errors, every one in `written.rs`:
+  the two stubs and every lemma but `lemma_wr1_cases`, which verified
+  with its empty body. Clippy with warnings denied and rustdoc passed on
+  the crate. Then a probe on a copy outside the repository, with bodies
+  for the lemmas and both functions, run with the release's `verus`
+  binary: five runs, and one for each mutant below, the last of the five
+  with 35 verified and 0 errors, under these contracts to the letter.
+  The probe is thrown away; the proof is the prover's. It says that
+  every statement is true and that the contracts can be met.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  WR-1: the clause over `pixel` on alpha 0, and `lemma_wr1_cases`. WR-2:
+  the clauses on every other pixel, on the length and on the samples
+  after the last pixel, `lemma_wr1_cases` and `lemma_wr2_part_by_part`.
+  WR-3: the `<==>` clause over `pixel`, `lemma_wr1_cases` and
+  `lemma_wr3_clearing_changes_no_alpha`. WR-4: the clauses with
+  `says_jpeg` and `says_webp`, that the answer is empty exactly when the
+  original is, and `lemma_wr4_the_name_sent_says_the_format`. WR-5: the
+  two `<==>` clauses, `lemma_wr5_twice_is_once` and
+  `lemma_wr6_every_extension`. WR-6: the clause with `image_tail`, and
+  `lemma_wr6_every_extension`. WR-7: the same clause,
+  `lemma_wr7_a_name_without_a_full_stop`, `lemma_wr7_cases` and
+  `lemma_wr7_cases_of_other_types`. WR-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  first thirteen, misreadings, were each applied once to the probe by
+  the specifier, to the specification function and, for the first two,
+  to the body; every one was rejected. Misreadings: (1) WR-1, a pixel of
+  alpha 1 cleared too (`<= 1`): the clause on other pixels, and
+  `lemma_wr1_cases`; (2) WR-3, only a pixel of alpha 0 transparent: the
+  `<==>` clause, and the values with 254; (3) WR-3, the last sample read
+  as an alpha although its pixel is not whole: the clause, and the
+  values; (4) WR-2, the samples after the last whole pixel cleared: the
+  clause on them, and the values; (5) WR-5 and WR-6, capitals not read
+  as small letters: `lemma_wr7_cases`; (6) WR-5, `jfif` not on the list:
+  `lemma_wr6_every_extension`; (7) WR-5, `.jpeg` respelt `.jpg`: the
+  `<==>` clause and `lemma_wr6_every_extension`; (8) WR-6, the extension
+  always added and never replaced: the clause with `image_tail`, and the
+  same lemma; (9) WR-6, a name that is only an extension read as a name
+  without one: the same two, and `lemma_wr7_cases`; (10) WR-7, any
+  extension replaced, so `Notes v1.2` becomes `Notes v1.jpg`:
+  `lemma_wr7_cases`; (11) WR-4, an empty name given an extension: the
+  clause on empty names, and the values; (12) `heif` read as AVIF:
+  `lemma_wr7_cases_of_other_types`; (13) `apng` on no list:
+  `lemma_wr6_every_extension`. Not run: (14) WR-1, the first sample of
+  four read as the alpha, in function and body; (15) WR-6, the new
+  extension in capitals where the old one was. Slips, the body alone:
+  (16) the loop of `clear_hidden` ending one pixel early; (17) only two
+  of the three colours cleared; (18) the answer set by the last pixel
+  alone; (19) the answer `false` once a pixel was cleared, as if it were
+  gone; (20) in `kept_name`, the first full stop taken for the last;
+  (21) the full stop doubled when an extension is replaced; (22) a byte
+  offset used as a number of characters, which a name outside ASCII
+  shows.
+
+- **Second check**: missing. Its row is "What a re-encoded picture is
+  written with" in verification.md's *Property tests in the shell*, for
+  neither Verus role (D77), and its item is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Writing to an element of a
+  `&mut [u8]` (`samples[at] = 0`) verifies at this release.
+
+- **Trusted assumptions added**: none, and the probe needed none.
+
+- **Spec review**: checked by the specifier against D290, AT-4, AT-32
+  and the brief of the session that wrote D290, whose list of image
+  extensions it is. The brief had `clear_hidden` take a `&mut Vec<u8>`;
+  clippy's `ptr_arg` refuses that, and a slice also says that the length
+  stays, so it takes `&mut [u8]`, which the caller's `&mut` of a `Vec`
+  or an `RgbaImage` gives. The caller, `kyubi-media`'s re-encode, is
+  written in parallel against these signatures; `image` 0.25.10 was read
+  for the layout of the samples. The audit (D89) is owed before the
+  proof: a specifier does not start the auditor. On the high-stakes
+  list, since it decides what leaves the machine: the owner has not read
+  its top-level statements yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and eight of the nine lemmas, the
+  verus-prover's; what verification.md's section lists as *Not proved*.
+
+- **Notes**: for the prover, from the probe. The step that carries the
+  names is one lemma that ties `ends_in` of a word in its two cases to
+  the last full stop and the small letters after it; the contract's
+  literal clauses then follow in a lemma over `spec_kept_name` with
+  `ends_in` and `spec_last_stop` hidden, which spent its rlimit without
+  that. Two words of one length need the place where they differ named
+  (`"jpe"@[2] != "jpg"@[2]`).
+
+### 2026-12-22, What a re-encoded picture is written with, verified
+
+- **Component and properties**:
+  [96. What a re-encoded picture is written with](verification.md#96-what-a-re-encoded-picture-is-written-with),
+  WR-1 to WR-8: the bodies of `clear_hidden` and `kept_name` and every
+  open lemma of `kyubi-core::attachment::written`, under the contracts
+  frozen in the entry before, to the letter.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`: the verus-prover, a subagent
+  of the session that wrote D290, for all but the last lemma; a usage
+  limit stopped it, and that session finished `lemma_wr2_part_by_part`.
+  No switch of model.
+
+- **Size**: `written.rs` 1,202 lines, of which 759 are the proof's: two
+  bodies, six exec helpers, and the helper lemmas on the last full stop,
+  on words in two cases and on names put together of a stem and an
+  extension.
+
+- **Effort**: two sessions. When the first was stopped, 36 items of the
+  module verified and one failed. `lemma_wr2_part_by_part` asked for the
+  equality of the two sequences in one step and spent its resource
+  limit; a lemma on one sample (`lemma_sample_in_its_part`), which names
+  the alpha it is judged by in either part, made it pass at once. The
+  crate's gate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+  5,550 verified, 0 errors. Clippy with warnings denied and the API scan
+  pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry before; none changed.
+
+- **Mutants**: not run on the proved bodies; the plan is in the entry
+  before (14 to 22 are open).
+
+- **Second check**: `tests/written.rs` and `tests/pipeline.rs` of
+  `kyubi-media`, by neither Verus role
+  ([Property tests in the shell](verification.md#property-tests-in-the-shell)).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89) read the frozen spec before
+  the proof and found nothing wrong. It found two gaps outside the
+  contracts: nothing made the shell give a re-encoded picture's kept
+  name through `kept_name`, and the review dialog worked out names of
+  its own, so that it could show another name than the permit carries.
+  Both are answered in the shell: `Prepared::kept_name` is the one place
+  that asks, and the dialog shows the name it was handed. The owner has
+  not read the top-level statements yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what verification.md's section lists as
+  *Not proved*.
+
+- **Notes**: an equality of two sequences whose samples depend on
+  `i % 4` of an index moved by a multiple of 4 needs the pointwise step
+  in a lemma of its own; the solver does not find `(i - n) % 4 == i % 4`
+  while it unfolds both sequences.
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:
@@ -46705,6 +46895,225 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the server offers and what the user was
   told, which the shell supplies.
 
+### 2026-12-22, The status bar, not verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), a new
+  component, BA-1 to BA-9, in a new module, `kyubi-core::status_bar`
+  (`message_time`, `bar_drawn`, `state_tone`, `routes_said`,
+  `drawn_accounts`, `Tone`, `DrawnAccounts`, `MAX_DRAWN`), from
+  [D420](architecture.md#decision-records). Attempted: all nine,
+  specified and frozen with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D420 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `status_bar.rs`, 349 lines: one constant, one enum, one
+  struct, six closed specification functions, three lemmas with empty
+  bodies and five exec functions, each a stub. Two `Debug` impls in
+  `fmt.rs`.
+
+- **Effort**: one session. One Verus run on the frozen text, commit
+  `196d0c29`, `check-verus.yml` run 51145660583, the whole crate with
+  `--no-cheating`: 5,581 verified, 7 errors, each a postcondition of one
+  of the five stubs or of `lemma_ba5_routes_in_values` and
+  `lemma_ba8_drawn_in_values`, whose bodies are empty, and none of
+  names, types or triggers. `lemma_ba2_times_in_values` went through as
+  it stands. The `check.yml` run of the same commit, 51145660560, was
+  clean, the format check and clippy included.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: BA-1 and BA-2: literal clauses of
+  `message_time` and `lemma_ba2_times_in_values`. BA-3: the four literal
+  cases of `bar_drawn`. BA-4: the literal clauses of `state_tone`. BA-5:
+  the literal clause of `routes_said` and `lemma_ba5_routes_in_values`.
+  BA-6 to BA-8: literal clauses of `drawn_accounts` and
+  `lemma_ba8_drawn_in_values`. BA-9: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. Misreadings, applied to the body and to the specification
+  function its contract names (for BA-3, to the contract's first clause)
+  together:
+  - (1) BA-1, a refusal has no limit either: the clause on a result or a
+    refusal that is not kept;
+  - (2) BA-1, `keep` keeps failures only: the clause on `keep`;
+  - (3) BA-2, 6 s are added to the 60 ms a character rather than the
+    least: the clause up to 100 characters;
+  - (4) BA-2, the limits the wrong way round, at most 6 s: the clause
+    from 334 characters;
+  - (5) BA-2, whole seconds: the clause from 100 to 333 characters;
+  - (6) BA-3, a hidden bar is hidden with its message: the case hidden
+    with a message;
+  - (7) BA-3, the bar is drawn only while it has a message: the case
+    shown without one;
+  - (8) BA-4, offline waits, since kyubi tries again by itself: the
+    clauses on `Waiting` and `Trouble`;
+  - (9) BA-4, a paused account is fine, since the user wanted it: the
+    clause on `Fine`;
+  - (10) BA-5, routes are said once two accounts go different ways: the
+    literal clause, and the examples of two on Tor and of one on a
+    proxy;
+  - (11) BA-5, a proxy is no other way: the literal clause;
+  - (12) BA-6, the count takes the sixth place, so five of seven are
+    drawn: the clause for more than six;
+  - (13) BA-7, those in trouble are drawn first: the clause on rising
+    places;
+  - (14) BA-8, the first six are drawn: the clause on one left out that
+    does not sync;
+  - (15) BA-8, one that waits counts as one that syncs: the same clause;
+  - (16) BA-8, one that waits counts as one in trouble: the clause on
+    one left out that is in trouble;
+  - (17) BA-8, the later of two alike: the last clause.
+
+  Slips, the body alone:
+  - (18) the product taken in `u32`, which overflows for a long message:
+    the overflow check;
+  - (19) the upper limit taken from 333 characters on, for 334: the
+    clause up to 333;
+  - (20) a loop over the policies that answers for the last one alone:
+    the literal clause of `routes_said`;
+  - (21) `more` as the number of accounts less six, which underflows for
+    fewer: the overflow check;
+  - (22) the pass over the accounts ends as soon as six are drawn that
+    sync, before one in trouble: the clause on one left out.
+
+- **Second check**: the row "The status bar" of
+  *Property tests in the shell*: not built. A `TODO.md` item, "The
+  status bar's independent test", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D420 and
+  ui-and-keyboard.md; where the two differ or are silent the reading is
+  listed in section 109. A transcription of BA-6 to BA-8 in Python, not
+  kept, was run over all 29,524 lists of up to nine accounts of three
+  tones: `spec_places` meets the literal clauses for every one, and the
+  literal clauses allow no other answer. Misreadings 12 to 17 were each
+  refused by the literal clauses on some list of eight, and the examples
+  hold. The callers are the status bar of `kyubi-ui`, written in the
+  same change by the session that wrote D420, against these signatures.
+  Not on the high-stakes list: nothing here leaves the machine or shows
+  what is hidden. The verus-auditor (D89; Fable 5.2) then audited the
+  frozen commit the same day; its findings and their answers are in the
+  entry "The status bar, verified".
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what the shell does with the answers (section 109, *Not proved*).
+
+- **Notes**: until the proof lands the stubs answer no time limit, a bar
+  never drawn, every account fine, no routes and no account drawn, so a
+  build on the frozen spec draws no status bar.
+
+### 2026-12-22, The status bar, verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), BA-1 to
+  BA-9, in `kyubi-core::status_bar`, against the spec frozen in
+  `196d0c29`. Proved: all nine, the whole contracts of the five
+  functions and the three lemmas of values. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "The status bar, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D420 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `status_bar.rs` grows from 349 to 650 lines; against the
+  frozen text the diff removes only the stubs' lines. Counted by a
+  script (not committed) over the formatted file, as non-blank,
+  non-comment lines: 104 exec, types included, 81 specification, 232
+  proof functions (135 of them the values of BA-2, BA-5 and BA-8 and
+  their proofs), and 93 contracts, invariants and proof blocks of exec
+  functions. New: two private specification functions and six private
+  lemmas.
+
+- **Effort**: one session of about an hour, most of it waiting for CI.
+  The bodies went first, commit `7f52dbcc`, without invariants, for the
+  shell to build on; `check-verus.yml` run 51148749183 on it gave 5,585
+  verified, 6 errors: the contracts and overflow checks of `routes_said`
+  and `drawn_accounts`, and the two lemmas of values with empty bodies.
+  Then on the module alone, the file passed in the command of
+  `on-ci.yml`:
+  - run 51148982751, the first proofs: 21 verified, 1 error. In
+    `lemma_places_members` nothing led from a place of the longer list
+    to the same place of the shorter one; one assertion does.
+  - run 51149718893: 22 verified, 0 errors, 6.4 million rlimit units.
+    Then a scripted trim in the same run, 17 trials of one hint or pair
+    of hints each: six went, among them a lemma call that cost over half
+    of the units, and 2.6 million were left.
+
+  The gate on the final text, `check-verus.yml` run 51153330439 on
+  commit `42be9e68`:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,597 verified, 0 errors; the `check.yml` run of the same commit,
+  51153330502, passed, with the API scan at 493 files and 0 findings and
+  the check of `verusfmt`.
+
+- **Exec bugs a failed proof exposed**: none. The run without invariants
+  failed for want of them.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Fable 5.2) audited the frozen
+  commit before the proof: no WRONG, two WEAK and two DOUBT, answered
+  without a change to a clause.
+  - WEAK, a failure put as a plain string, or a notice without a kind,
+    would time out: the shell marks those as failed.
+  - WEAK, when the time runs and starts again is said nowhere in the
+    core: it is the shell's timer (EX-4), kept there with view tests.
+  - DOUBT, `Offline` and `Error` count as trouble: kept; D420's wording
+    is made to say so.
+  - DOUBT, where the announcer stands while the bar is hidden: the shell
+    draws it outside the bar.
+
+  The prover changed no specification function, `requires` or `ensures`,
+  found no statement false, and noticed no slip or misreading that the
+  spec lets through. The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 109's *Not proved*.
+
+- **Notes**: `drawn_accounts` goes over the list twice, once to count
+  the accounts in trouble and those that wait, and once to draw. The
+  second pass keeps, for each tone, how many accounts are ahead of the
+  next one of that tone, which is `spec_ahead` itself, so its invariant
+  needs no lemma but the bound. BA-6 rests on a count tone by tone
+  (`spec_drawn_of`), BA-8's three clauses on one lemma about an account
+  left out and one drawn.
+
 ### 2026-12-22, Kept sends and a body as markup, with the features landed meanwhile, verified
 
 - **Component and properties**:
@@ -47971,3 +48380,256 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answering `Full` always, which the contracts allow, put on top of
   those, fails 19 of the 20. The mutants listed above are still to be
   run.
+
+### 2026-12-22, Appearance resolution (the system's contrast), not verified
+
+- **Component and properties**:
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  four new properties, AP-3 to AP-6, in `kyubi-core::appearance`
+  (`use_high_contrast`, `ContrastSetting`, `OsContrast`). Specified and
+  frozen; not audited; not proved. AP-1, AP-2 and `resolve` are as they
+  were (entry "2026-11-29, Appearance resolution, verified").
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D401 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+- **Size**: one specification function, two enums and one exec function,
+  whose stub is two lines.
+- **Effort**: one session. No Verus run: the machine has none, and the
+  session that asked for the spec starts CI. So whether Verus finds the
+  spec well formed is not known at this commit. Plain
+  `cargo check -p kyubi-core --locked` passed without a warning.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: AP-3: the two literal `ensures` clauses for
+  `Normal` and `High`. AP-4: the three literal clauses for `System`, one
+  for each `OsContrast`. The first statement of both is
+  `spec_use_high_contrast`, one condition, which the clauses do not
+  name. AP-5 and AP-6: the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus. Misreadings, applied to the body and to
+  `spec_use_high_contrast` together: (1) AP-4, `Unknown` counts as high
+  (`os is Normal` read as the only no): the clause for `System` and
+  `Unknown`; (2) AP-3, `normal` gives way to an OS that wants high
+  contrast: the clause for `Normal`; (3) AP-3, `high` gives way to an OS
+  that reports it is not wanted: the clause for `High`; (4) AP-4,
+  `system` is another name for `normal`: the clause for `System` and
+  `High`; (5) AP-4, the OS's two answers swapped: the clauses for
+  `System` with `High` and with `Normal`. Slips, the body alone: (6) the
+  `System` arm answers `true` for `Unknown`; (7) the `High` arm answers
+  `false`. AP-5 has no mutant of a body: its misreading, contrast taken
+  into `resolve` or light and dark into `use_high_contrast`, changes a
+  signature.
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, over all nine
+  inputs, for neither Verus role (D77). It has no `TODO.md` item at this
+  commit: the brief kept that file out of the specifier's hands, and the
+  item is the asking session's to add.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D400, Q62 and the
+  brief of the session that writes D401, which was not written yet. A
+  transcription of the contract in Python, run once outside the
+  repository, compared the two statements over all nine inputs: each
+  alone admits exactly one answer, and it is the same one; the literal
+  clauses reject the stub, which always answers no, a body that always
+  answers yes, and misreadings (1) to (5). Not yet audited (D89). Not on
+  the high-stakes list: it decides which theme is drawn. Not reviewed by
+  a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `use_high_contrast`, the
+  verus-prover's; reading the operating system's setting and converting
+  it, a failed read to `Unknown` included, in the shell.
+- **Notes**: the two enums have no `Debug` yet; it belongs in `fmt.rs`
+  (D30), which the brief left out, and a test that prints them needs it.
+
+### 2026-12-22, Appearance resolution (the system's contrast), verified
+
+- **Component and properties**:
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  AP-3 to AP-6, against the spec frozen in the entry above, unchanged.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` in Claude Code, the session
+  that wrote D401 and not the specifier. The verus-prover was not
+  started, as the body is one `match` in another.
+- **Size**: 8 exec lines, no proof lines.
+- **Effort**: one Verus run, `check-verus` 51162423307: 5,784 verified,
+  0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: `kyubi-ui`'s `contrast_setting_tests.rs`, all nine
+  inputs against D401's sentences, by an agent that read D401 and not
+  the specification functions (D77). It passes.
+- **Mutants**: none run (D84).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor (D89) found nothing wrong or weak
+  in the function. Its two doubts were about what surrounds it, and D401
+  answers both: when a change of the system's is noticed, and that the
+  palette leads back to `system`.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the platform calls, their conversion and when
+  they are made again. The Linux side was tried on 2026-12-22 against a
+  stand-in for the settings portal: the running app started in the
+  high-contrast theme, followed each change of the portal's, kept
+  `normal` once chosen and went back with `system`.
+
+### 2026-12-22, Workspace and layout tree (the thread place, tab mode without replacing, and link repair's wording), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  "The thread place and tab mode": LT-16, LT-30 and LT-43 amended for
+  [D330](architecture.md#decision-records), LT-18 stated a second time.
+  Findings L1-13, L1-14, L1-15 and L1-16 of the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md). Specified,
+  audited (D89) and proved on 2026-12-22.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, Claude Code subagent of the coordinating session (the
+  agent file says `high`; the system turns gave a reasoning-effort
+  setting of 8). No switch of model. The audit: Fable 5.2; the proof:
+  Opus 5.6.
+
+- **Size**: `git diff --stat` before formatting the prose:
+  `layout/open.rs` 361 lines touched, `layout/props.rs` +463 (12 lemmas
+  and two helpers), `layout/lemmas.rs` +141, `layout/sidebar.rs` +62,
+  `layout/profile.rs` 28 touched; in `kyubi-ui`, `workspace/threads.rs`
+  54 touched, most of them removed. New specification functions:
+  `first_thread_plan`, `own_tab_plan`, `makes_thread_place`,
+  `opened_links`, `thread_place_beside`, `place_fits`. Changed public
+  signatures: `open_thread_tab` and `open_thread_tab_within` take
+  `replaces`.
+
+- **Effort**: one session, its context summarized once; its length was
+  not measured. Verus ran locally, as the launching agent asked. At the
+  freeze all of `kyubi-core` gives 5,939 verified, 3 errors, and
+  `verus-api-check.py` 0 findings. The 3 errors are the bodies left for
+  the prover, all in `layout/open.rs`: `create_plan_op` (its
+  postcondition), `open_settle` (its postcondition) and `thread_tab_op`
+  (the assertion that its plan is `thread_tab_plan`).
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit had
+  found B272 and B273; both stay open until the proof.
+
+- **Second statements**: listed by property in verification.md under
+  "The thread place and tab mode": twelve lemmas in `props.rs`, two in
+  `lemmas.rs`, one in `sidebar.rs`, all proved, and one literal clause
+  of `open`.
+
+- **Trivial bodies**: the three bodies are the ones of before this
+  change, so each is a real one that keeps the old behaviour, and each
+  fails its contract (above). By reading, not run: an `open` that always
+  refuses fails `open_err` with the clause that a thread open is never
+  refused `TooSmall` or `DepthLimit`; one that changes nothing and
+  answers `Ok` fails `open_create_post`. One that answers `Full`
+  wherever the centre's first thread would split still meets the
+  contract, as L1-2 and L1-7 record for every edit that makes a group.
+
+- **Mutants**: run on 2026-12-22 on a scratch copy, against the
+  specification functions alone, since the bodies are not written. Each
+  misreading was refused by a lemma, named after the arrow: (1) the
+  default target kept unless the centre has one group →
+  `lemma_first_thread_plan`; (2) the new group to the left →
+  `..opens_to_the_right`; (3) below → the same; (4) no fallback →
+  `..when_the_first_thread_gets_its_own_group`; (5) the fallback is the
+  default target → `..covers_no_other_conversation`; (6) the fallback
+  does not replace →
+  `..without_room_the_next_thread_replaces_the_earlier_tab` (written for
+  this one, which nothing else stated); (7) no link made →
+  `..opens_to_the_right`; (8) the other links dropped → the same; (9) a
+  docked timeline gets a place → `lemma_docked_thread_joins`; (10) any
+  open that makes a group links → `..no_other_open_makes_a_link`; (11)
+  `replaces` ignored → `lemma_lt43_without_replacing_no_panel_leaves`;
+  (12) `replaces` negated → both that lemma and
+  `lemma_lt43_replacing_takes_the_earlier_tabs_place`; (13) the heir's
+  first group always, for the link repair → the lemmas of LT-18. Planned
+  for the prover and the independent pass (D84), not run: (1) to (13) on
+  the function and the body together, (14) an open thread or a refused
+  open sets the place, expected to fail
+  `lemma_lt19_open_existing_makes_nothing` and LT-2; and slips in the
+  bodies alone: (a) the link made to the timeline's own group; (b) the
+  link pushed as a second undo entry; (c) the fit judged on the vertical
+  axis; (d) the region judged on the focused group for the timeline's;
+  (e) `replaces` tested in the dock's branch; (f) the fallback tab put
+  last for after the active one; (g) with `replaces` off, the earlier
+  tab's mark kept.
+
+- **Second check**: the row "Workspace and layout tree" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  exists, but holds no case of a thread place: owed by neither Verus
+  role, `TODO.md`, "Hand-drawn thread places". The existing tests
+  changed only in the new argument; `cargo check` passes for `kyubi-ui`
+  and all its targets, with two warnings for the arguments the bodies do
+  not read yet. No test was run.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md
+  ("Threads beside their timeline", "Where an open lands", "Repair",
+  "Edit operations"), D60, D94, Q139, the audit's text and the shell
+  caller, `open_thread` in `workspace/threads.rs`. The design does not
+  say what a thread does where no split fits: the reading is D330's and
+  is put to the owner in open-questions.md. For L1-13 the code's reading
+  was judged against the rule's own words, "nearest the removed one",
+  and the bracket in the design corrected. The D89 audit is owed before
+  the proof; its model, findings and answers go here. The component is
+  not on the high-stakes list.
+
+- **Audit (D89)**: the `verus-auditor` (Fable 5.2, `high`), on
+  2026-12-22, on this freeze. No WRONG, one WEAK, one DOUBT, one NOTE.
+  1. WEAK, taken: an open that makes a group could collapse another
+     group, or turn a split elsewhere (two lemmas in a copy showed it).
+     `placed` now says what every plan leaves alone: every other node
+     for a tab, and for a new group every other group whole and every
+     other split (`beside_frame`). This closes part of L1-9 and L1-10
+     for `open`; the weights of the split that holds both stay open.
+  2. DOUBT, put to the owner: the tab that a thread becomes where no
+     split fits does not ask `threads.tab_replaces`. Q631 (d).
+  3. NOTE, taken: Q631 said that `split` refuses in a row of twenty; it
+     wraps the group there.
+
+- **Proved**: 2026-12-22, by the `verus-prover` (Claude Opus 5.6) in one
+  run, with no change to a public specification, no assumption and no
+  raised limit. It stopped at one obligation it could not discharge and
+  reported it, as it should: the private `create_plan_op` promised
+  `plan_lands` for any opener, which is false for a start panel, since
+  the fallback tab would then stand beside it. Both callers check for a
+  timeline first, so the coordinating agent added
+  `kind is Thread ==> self@.info[from].facts.role is Timeline` to its
+  `requires`. All of `kyubi-core` under `--no-cheating`: 5,944 verified,
+  0 errors; `verus-api-check.py`: 0 findings.
+
+- **Exec bugs exposed**: none beyond B272 and B273. The false contract
+  of `create_plan_op` was a fault of the frozen text, not of the code.
+
+- **Mutants of the bodies**: 2026-12-22, by the coordinating agent, each
+  refused: (a) the link made to the timeline's own group (`link_op`'s
+  success in `open_settle`); (c) the fit judged on the vertical axis and
+  (d) the region judged on the focused group (`create_plan_op`'s first
+  postcondition); (e) `replaces` tested in the dock's branch
+  (`thread_tab_op`'s plan); (g) the earlier tab's mark kept for a plain
+  tab (`lemma_marks_cleared`). Not run: (b), since the undo entry is
+  made one layer up, by `open` itself; (f); (14); and (1) to (13) with
+  the body changed too, which the same lemmas refuse, as they never read
+  the body.
+
+- **Second check, written**: 2026-12-22, `tests/layout/thread_places.rs`
+  in `kyubi-ui`, 14 cases from ui-and-keyboard.md and D330, by the agent
+  that answered the audit and had read the specification, so weaker than
+  D77 asks. On the bodies as frozen 7 of the first 13 fail, those for
+  B272 and B273 among them (the fourteenth, a docked timeline with a
+  place the user linked, came after that run).

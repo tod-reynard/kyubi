@@ -189,6 +189,9 @@ windows = "0.62.2"
 libc = "0.2.191"
 # The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).
 raw-window-handle = "0.6.2"
+# The desktop's contrast setting on Linux (D401): the version and features
+# gpui's Linux crate has, so the lockfile gains no crate.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 # The marked secret copy on macOS and Linux (kyubi-ui's `secret_clipboard`):
 # the versions gpui's platform crates already resolve, with features
 # they already enable, so the lockfile gains no crate.

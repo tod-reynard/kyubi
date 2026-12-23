@@ -11,8 +11,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    Action, AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_core::add_account::{HeldAs, PageStep};
@@ -144,9 +144,25 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        let own = self.focus_handles.get(&panel).cloned();
+        let places = own.into_iter().collect();
+        self.text_button_in(panel, places, accessibility_id, label, strong, actions)
+    }
+
+    /// [`Self::text_button_for`] whose key is looked for in `places`, such as
+    /// a dialog's field.
+    pub(super) fn text_button_in(
+        &self,
+        panel: u64,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: &'static str,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(panel), move |_| {
+        let tip = self.key_tip_in(Words::OnButton(label.into()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()

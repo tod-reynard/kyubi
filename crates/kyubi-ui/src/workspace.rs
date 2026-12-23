@@ -15,8 +15,10 @@ use gpui::{
     Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*,
     relative, rems,
 };
-use gpui_base::input::{InputAccessibility, TextareaState};
-use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode, ZoomStep};
+use gpui_base::input::{InputAccessibility, Paste, TextareaState};
+use kyubi_core::appearance::{
+    self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
+};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
@@ -38,22 +40,21 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendStat
 
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
-use crate::accounts::{
-    self, AccountModel, AccountsGlobal, Marker, Reader, Text, composer, pooled_row,
-};
+use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
 use crate::module_rows;
+use crate::os_contrast::{self, SystemContrast};
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{self, EditorAction, EditorState, Subject};
+use crate::settings_editor::{self, EditorAction, EditorState};
 use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::{Tokens, scaled};
+use crate::theme::{Look, Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
@@ -134,6 +135,7 @@ pub use notifier::end_if_over as end_dnd_if_over;
 mod open_by_mouse_tests;
 #[cfg(test)]
 mod palette_tests;
+mod pasted;
 mod people;
 mod pins;
 mod poll_dialog;
@@ -153,6 +155,8 @@ mod rich_rows;
 mod room_info;
 mod room_picker;
 mod room_settings;
+#[cfg(test)]
+mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -175,6 +179,7 @@ mod space_browser;
 mod space_edit;
 mod start;
 mod status;
+pub(crate) mod status_bar;
 pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
@@ -229,6 +234,7 @@ pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 pub use room_info::actions as room_info_actions;
+pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use search::actions as search_actions;
 pub use source::actions as source_actions;
@@ -279,9 +285,8 @@ enum PanelKind {
     /// The timeline of (account, room): the account's index in
     /// `Workspace::accounts` and the room's key.
     Timeline(usize, RoomKey),
-    /// A settings editor: for an account, by its index in
-    /// `Workspace::accounts`, or for the window when `None`.
-    Settings(Option<usize>),
+    /// A settings editor.
+    Settings(SettingsOf),
     /// A space browser, by its context key in `Workspace::browsers`.
     SpaceBrowser(u64),
     /// A thread panel of (account, room, thread), hosted for the threads
@@ -309,6 +314,27 @@ enum PanelKind {
     /// A panel of a saved layout kept as it was written, by its context
     /// key (`session.rs`, D110).
     Kept(u64),
+}
+
+/// What a settings editor is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SettingsOf {
+    /// The window, with its profile.
+    Window,
+    /// An account, by its index in `Workspace::accounts`.
+    Account(usize),
+    /// A room or a space of an account.
+    Room(usize, RoomKey),
+}
+
+impl SettingsOf {
+    /// The account it belongs to, if it is not the window's.
+    fn account(self) -> Option<usize> {
+        match self {
+            Self::Window => None,
+            Self::Account(account) | Self::Room(account, _) => Some(account),
+        }
+    }
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -351,10 +377,14 @@ pub struct Workspace {
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
-    /// shown in the status line while no refusal is, until the next
-    /// successful edit. The automation endpoint never reports it as a
-    /// refusal.
-    notice: Option<SharedString>,
+    /// shown in the status line while no refusal is, until its time is over
+    /// or the next successful edit. The automation endpoint never reports it
+    /// as a refusal.
+    notice: Option<StatusLine>,
+    /// The time the message on screen has left (D420).
+    message_clock: status_bar::MessageClock,
+    /// `appearance.status_bar` (D420), as of the last read.
+    status_bar: kyubi_settings::groups::StatusBar,
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
@@ -372,7 +402,7 @@ pub struct Workspace {
     /// The interned timeline contexts: context key to (account, room).
     timeline_contexts: HashMap<u64, (usize, RoomKey)>,
     /// The interned account settings contexts: context key to account.
-    settings_contexts: HashMap<u64, usize>,
+    settings_contexts: HashMap<u64, SettingsOf>,
     /// The next context key to intern; timelines and settings editors share
     /// the key space.
     next_context: u64,
@@ -528,10 +558,13 @@ impl Workspace {
                 ))),
             ),
         };
-        let which_key = cx.new(|cx| WhichKey::new(window, cx));
+        let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
+            os_contrast::refresh(cx);
             this.apply_appearance(window, cx);
         });
+        let activation = cx.observe_window_activation(window, |_, _, cx| os_contrast::refresh(cx));
+        let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -554,7 +587,10 @@ impl Workspace {
         let moved = cx.observe_window_bounds(window, |this: &mut Self, _, cx| {
             this.window_bounds_changed(cx);
         });
-        let settings = cx.observe_global::<SettingsGlobal>(Self::say_lost_rooms);
+        let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
+            this.say_lost_rooms(cx);
+            this.report_rooms(cx);
+        });
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -562,12 +598,14 @@ impl Workspace {
             frames: 0,
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
-            tokens: Tokens::for_mode(ThemeMode::Light),
+            tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
+            message_clock: status_bar::MessageClock::default(),
+            status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
             palette: None,
             palette_back: None,
@@ -637,7 +675,9 @@ impl Workspace {
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
             lost_rooms: std::collections::BTreeSet::new(),
-            _subscriptions: vec![appearance, dnd_end, tor, keystrokes, quit, moved, settings],
+            _subscriptions: vec![
+                appearance, activation, contrast, dnd_end, tor, keystrokes, quit, moved, settings,
+            ],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -672,11 +712,11 @@ impl Workspace {
             // Beside what the screen-capture setting had to say, never over
             // it. The line is cut at the window's width, so a failure comes
             // first and the long notice of a hidden window last.
-            self.notice = Some(match self.notice.take() {
-                None => UNREAD_SETTINGS.into(),
-                Some(said) if said == capture::NOTICE => format!("{UNREAD_SETTINGS} {said}").into(),
-                Some(said) => format!("{said}. {UNREAD_SETTINGS}").into(),
-            });
+            self.notice = Some(StatusLine::failed(match self.notice.take() {
+                None => UNREAD_SETTINGS.to_owned(),
+                Some(said) if *said == *capture::NOTICE => format!("{UNREAD_SETTINGS} {said}"),
+                Some(said) => format!("{said}. {UNREAD_SETTINGS}"),
+            }));
         }
     }
 
@@ -697,10 +737,9 @@ impl Workspace {
         let read = match read {
             Some(Ok(group)) => CaptureRead::Value(group.exclude),
             Some(Err(_)) => {
-                self.notice = Some(
-                    "The screen-capture setting could not be read; the window stays hidden from capture"
-                        .into(),
-                );
+                self.notice = Some(StatusLine::failed(
+                    "The screen-capture setting could not be read; the window stays hidden from capture",
+                ));
                 CaptureRead::Failed
             }
             None => CaptureRead::Absent {
@@ -715,8 +754,13 @@ impl Workspace {
                 }
             }
             Ok(Capture::Shown | Capture::Unsupported) => {}
+            // GPUI's test window has no Win32 handle, so on Windows every
+            // window of a view test would open with this message.
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
             Err(_) => {
-                self.notice = Some("The window could not be hidden from screen capture".into());
+                self.notice = Some(StatusLine::failed(
+                    "The window could not be hidden from screen capture",
+                ));
             }
         }
         cx.notify();
@@ -726,17 +770,18 @@ impl Workspace {
     /// conversions of `WindowAppearance` and `appearance.mode` are the only
     /// shell part. Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
-    /// the identity colours' switches and the focused panel's border too
-    /// (D116, D117), each its default where it cannot be read. All of them
-    /// are the window's profile's (D145). The components' theme and the
-    /// emoji face are one per process, so of two windows the last one to
-    /// apply its own wins ([Q424](../../../docs/open-questions.md)).
+    /// the identity colours' switches, the focused panel's border and the
+    /// status bar's parts too (D116, D117, D420), each its default where it
+    /// cannot be read. All of them are the window's profile's (D145). The
+    /// components' theme and the emoji face are one per process, so of two
+    /// windows the last one to apply its own wins
+    /// ([Q424](../../../docs/open-questions.md)).
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
             WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
         };
-        let (setting, identity) = {
+        let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
@@ -758,20 +803,36 @@ impl Workspace {
                             .ok()
                     })
                     .unwrap_or_default(),
+                stack
+                    .as_ref()
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::StatusBar>().ok())
+                    .unwrap_or_default(),
             )
         };
         self.identity_colours = identity;
+        self.status_bar = status_bar;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
+        let contrast = match setting.contrast {
+            kyubi_settings::groups::Contrast::System => ContrastSetting::System,
+            kyubi_settings::groups::Contrast::Normal => ContrastSetting::Normal,
+            kyubi_settings::groups::Contrast::High => ContrastSetting::High,
+        };
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
             kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
         };
         self.mode = appearance::resolve(setting, os);
-        self.tokens = Tokens::with_expansion(self.mode, expand);
+        let look = Look {
+            mode: self.mode,
+            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
+        };
+        self.tokens = Tokens::with_expansion(look, expand);
+        self.which_key
+            .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
         if self.zoom != zoom {
             self.zoom = zoom;
             // The lists keep each row's height, and every height changed.
@@ -782,7 +843,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(self.mode, zoom, window, cx);
+        crate::theme::apply_to_components(look, zoom, window, cx);
         cx.notify();
     }
 
@@ -885,7 +946,7 @@ impl Workspace {
                         Ok(Err(e)) => e.to_string(),
                         _ => "the account has stopped".to_owned(),
                     };
-                    this.status = Some(format!("Recovery failed: {why}").into());
+                    this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1172,12 +1233,17 @@ impl Workspace {
             ));
         }
         if failed {
-            self.status = Some("An account marker could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "An account marker could not be read from the settings",
+            ));
         } else if mute_failed {
-            self.status = Some("An account's mute could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "An account's mute could not be read from the settings",
+            ));
         } else if list_failed {
-            self.status =
-                Some("The navigator's order and rows could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "The navigator's order and rows could not be read from the settings",
+            ));
         }
         // What reading `key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's
@@ -1203,8 +1269,9 @@ impl Workspace {
                     reads.push((profile, EnabledRead::Value(group.enabled)));
                 } else {
                     reads.push((profile, EnabledRead::Failed));
-                    self.status =
-                        Some("key_pool.enabled could not be read from the settings".into());
+                    self.status = Some(StatusLine::failed(
+                        "key_pool.enabled could not be read from the settings",
+                    ));
                 }
             }
             pool.set_enabled_all(&reads);
@@ -1495,8 +1562,8 @@ impl Workspace {
         if let Some((account, room)) = self.timeline_contexts.get(&raw) {
             return PanelKind::Timeline(*account, *room);
         }
-        if let Some(account) = self.settings_contexts.get(&raw) {
-            return PanelKind::Settings(Some(*account));
+        if let Some(of) = self.settings_contexts.get(&raw) {
+            return PanelKind::Settings(*of);
         }
         if self.session.kept.contains_key(&raw) {
             return PanelKind::Kept(raw);
@@ -1529,7 +1596,7 @@ impl Workspace {
             return PanelKind::View(ViewKind::NewTab);
         }
         if context == ViewKind::Settings.key() {
-            return PanelKind::Settings(None);
+            return PanelKind::Settings(SettingsOf::Window);
         }
         PanelKind::View(ViewKind::from_key(context).unwrap_or(ViewKind::Start))
     }
@@ -1579,10 +1646,16 @@ impl Workspace {
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
             // An account's editor names its account (D11).
-            PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
-                Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.name(reader)),
-                None => ViewKind::Settings.title().to_owned(),
-            },
+            PanelKind::Settings(of) => {
+                let title = ViewKind::Settings.title();
+                match (of, of.account().and_then(|a| self.accounts.get(a))) {
+                    (SettingsOf::Room(_, room), Some(a)) => {
+                        format!("{title} - {} - {}", a.room_name(room), a.name(reader))
+                    }
+                    (_, Some(a)) => format!("{title} - {}", a.name(reader)),
+                    (_, None) => title.to_owned(),
+                }
+            }
         }
     }
 
@@ -1611,7 +1684,11 @@ impl Workspace {
             .collect();
         self.features
             .keep_rooms(&shown, &|index| handles.get(index).cloned(), cx);
+        let editors = self.editors.len();
         self.editors.retain(|raw, _| live.contains(raw));
+        if self.editors.len() < editors {
+            self.drop_reports(cx);
+        }
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_invites(&live);
@@ -1629,8 +1706,8 @@ impl Workspace {
                     let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
-                PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
-                    self.make_editor(panel.raw(), account, window, cx);
+                PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
+                    self.make_editor(panel.raw(), of, window, cx);
                 }
                 _ => {}
             }
@@ -1653,83 +1730,6 @@ impl Workspace {
                 });
             }
         }
-    }
-
-    /// What a settings editor of `account`, or of the window, is for.
-    fn subject(&self, account: Option<usize>) -> Option<Subject> {
-        match account {
-            None => Some(Subject::Window {
-                profile: self.window_profile().to_owned(),
-            }),
-            Some(a) => self.accounts.get(a).map(|model| Subject::Account {
-                acct: model.acct.to_string(),
-                profile: model.profile.clone(),
-            }),
-        }
-    }
-
-    /// What the settings editor of account `a` is to the core, its context
-    /// interned on first use.
-    fn settings_facts(&mut self, a: usize) -> Option<PanelFacts> {
-        let raw = u32::try_from(a + 1).ok()?;
-        let existing = self
-            .settings_contexts
-            .iter()
-            .find(|(_, v)| **v == a)
-            .map(|(k, _)| *k);
-        let key = existing.unwrap_or_else(|| {
-            let key = self.next_context;
-            self.next_context += 1;
-            self.settings_contexts.insert(key, a);
-            key
-        });
-        Some(PanelFacts {
-            context: ContextKey::new(key),
-            role: PanelRole::Other,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: false,
-        })
-    }
-
-    /// Opens the settings editor for the focused panel's context (D11): its
-    /// account for a timeline, room info or an account's editor, the browsed
-    /// account for the navigator, and the window otherwise. An editor open
-    /// for that context already is focused (LT-16).
-    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let from = self.layout.focused_panel();
-        let account = match self.panel_kind(from) {
-            PanelKind::Timeline(a, _)
-            | PanelKind::RoomInfo(a, _)
-            | PanelKind::Settings(Some(a)) => Some(a),
-            PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
-                Some(self.nav.account)
-            }
-            _ => None,
-        };
-        self.open_settings_of(account, window, cx);
-    }
-
-    /// Opens the settings editor of `account`, or the window's for none, or
-    /// focuses the one that is open.
-    fn open_settings_of(
-        &mut self,
-        account: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let facts = match account {
-            None => ViewKind::Settings.facts(),
-            Some(a) => {
-                let Some(facts) = self.settings_facts(a) else {
-                    return;
-                };
-                facts
-            }
-        };
-        self.open_in_preview(facts, window, cx);
-        // The editor's state exists from its opening, not from its first
-        // frame: a minimized window may not draw before the next action.
-        self.reconcile_composers(window, cx);
     }
 
     /// Reads again what the window takes from the settings, after a write.
@@ -1770,7 +1770,10 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        let handle = self.focus_target(panel, cx);
+        let handle = match self.review_wants_keys(panel.raw(), cx) {
+            Some(caption) => caption,
+            None => self.focus_target(panel, cx),
+        };
         window.focus(&handle, cx);
     }
 
@@ -1865,6 +1868,13 @@ impl Workspace {
         self.focus_handles
             .get(&panel)
             .is_some_and(|handle| handle.contains_focused(window, cx))
+    }
+
+    /// Whether `panel`'s composer has the keys.
+    fn composer_has_keys(&self, panel: PanelId, window: &Window, cx: &gpui::App) -> bool {
+        self.composers
+            .get(&panel.raw())
+            .is_some_and(|composer| composer.read(cx).focus_handle(cx).is_focused(window))
     }
 
     /// The focused panel, where GPUI's focus is on its own handle
@@ -2165,9 +2175,11 @@ impl Workspace {
             })
             .collect();
         WorkspaceSnap {
-            appearance: match self.mode {
-                ThemeMode::Light => "light",
-                ThemeMode::Dark => "dark",
+            appearance: match (self.mode, self.tokens.high_contrast) {
+                (ThemeMode::Light, false) => "light",
+                (ThemeMode::Dark, false) => "dark",
+                (ThemeMode::Light, true) => "high-contrast-light",
+                (ThemeMode::Dark, true) => "high-contrast-dark",
             },
             identity_colours: identity::Element::ALL
                 .into_iter()
@@ -2403,7 +2415,7 @@ impl Workspace {
                     members: self.sidebar_model(panel, cx).map(Box::new),
                 })
             }
-            PanelKind::Settings(account) => self.settings_model(panel.raw(), account, cx),
+            PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
@@ -2666,6 +2678,9 @@ impl Workspace {
                     "Timeline reactions_open"
                 }
                 PanelKind::Timeline(..) => "Timeline",
+                PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
+                    "SettingsEditor resetting"
+                }
                 PanelKind::Settings(_) if self.choosing_setting(panel.raw()) => {
                     "SettingsEditor choosing"
                 }
@@ -2742,6 +2757,12 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
                     this.escape_from(panel, w, cx);
                 }))
+                // Before the composer's own paste, which knows only text.
+                .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
+                    if this.composer_has_keys(panel, w, cx) && this.paste_attachment(panel, w, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
                 }));
@@ -2779,9 +2800,7 @@ impl Workspace {
                 PanelKind::Timeline(account, room) => {
                     body.child(self.render_timeline(panel, account, room, cx))
                 }
-                PanelKind::Settings(account) => {
-                    body.child(self.render_settings(panel, account, cx))
-                }
+                PanelKind::Settings(of) => body.child(self.render_settings(panel, of, cx)),
                 PanelKind::SpaceBrowser(context) => {
                     body.child(self.render_space_browser(panel, context))
                 }
@@ -3161,26 +3180,7 @@ impl Render for Workspace {
         let bottom = self.render_dock(Region::Bottom, win, cx);
         let centre_root = self.layout.root(Region::Centre);
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
-        let status = self
-            .status
-            .as_ref()
-            .map(StatusLine::text)
-            .or_else(|| self.notice.clone())
-            .map_or_else(
-                || {
-                    let region = self
-                        .layout
-                        .region_of(self.layout.focus())
-                        .map_or("centre", region_name);
-                    Text::new(|reader| {
-                        format!(
-                            "{region}  {}",
-                            self.title_for(reader, self.layout.focused_panel())
-                        )
-                    })
-                },
-                |text| Text::from(text.to_string()),
-            );
+        self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
                 this.held_keys.borrow_mut().released(&event.keystroke);
@@ -3544,6 +3544,26 @@ impl Render for Workspace {
                     this.editor_action(EditorAction::Section(Step::Prev), w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &room_settings::actions::OpenSettings, w, cx| {
+                    let _opened = this.open_room_settings(a.space, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &room_settings::actions::ResetSettings, w, cx| {
+                    this.ask_room_reset(a.space, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &room_settings::actions::ConfirmReset, w, cx| {
+                    this.answer_room_reset(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &room_settings::actions::CancelReset, w, cx| {
+                    this.answer_room_reset(false, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &settings_editor::Select, w, cx| {
                 let action = EditorAction::Select(a.key.clone());
                 this.editor_action(action, w, cx);
@@ -3827,6 +3847,19 @@ impl Render for Workspace {
                     this.set_theme_mode(a.mode, w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &actions::appearance::SetContrast, w, cx| {
+                    this.set_contrast(a.contrast, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {
+                this.toggle_status_part(a.part, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &status_bar::actions::Dismiss, _, cx| {
+                    this.dismiss_message(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &nav_actions::FindRoom, w, cx| {
                 this.find_room(w, cx);
             }))
@@ -3983,8 +4016,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, _, cx| {
-                this.send_confirm_cancel(cx);
+            .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, w, cx| {
+                this.send_confirm_cancel(w, cx);
             }))
             .on_action(cx.listener(|this, _: &hints::actions::Start, w, cx| {
                 this.on_hint_action(hints::HintStart::All, w, cx);
@@ -4531,7 +4564,9 @@ impl Render for Workspace {
                     )
                     .children(right),
             )
-            .child(self.render_status_line(&status))
+            // Heard, and drawn as nothing, also while the bar is hidden.
+            .child(self.render_announcer())
+            .children(self.render_status_bar(cx))
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())

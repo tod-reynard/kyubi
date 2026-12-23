@@ -61,19 +61,19 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 61: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B221, B223, B241, B242, B243, B266, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 37: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B255, B260, B261, B263, B264, B265, B267, B268, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 73: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B347 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 39: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 8: B2, B4, B39, B222, B250, B252, B253, B254 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 7: B7, B51, B130, B141, B240, B262, B300 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 8: B17, B21, B22, B23, B59, B74, B140, B234 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 4: B16, B93, B126, B269 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 4: B49, B110, B177, B238 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 6: B56, B71, B111, B116, B120, B216 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -83,7 +83,7 @@ found is answered under I or V, which would have come before it.
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 6: B89, B94, B165, B166, B168, B170 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
-| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 5: B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
+| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -3510,6 +3510,184 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `an_invitation_that_changes_is_followed`.
 - **Fixed by**: this entry's commit.
 
+### B230. 2026-12-22, a confirmation given before the findings are known counts
+
+- **Found by**: the audit of the core's specs of 2026-12-16
+  ([AT-2](audits/2026-12-16-core-specs/AT.md)), an open `TODO.md` item
+  until now.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs`, unverified
+  shell.
+- **What goes wrong**: `alt-c` pressed while the file is still being
+  processed confirms whatever is found afterwards, so a file goes out
+  with things its sender was never shown.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with the processing step ending
+  between any two keys, judged by "a key acts on nothing that is not
+  drawn". The walk opens no review dialog yet.
+- **Regression test**: `kyubi-ui`'s `view_tests::attaching`.
+- **Fixed by**: this entry's commit (D290).
+
+### B231. 2026-12-22, a file read in part is reported as read whole
+
+- **Found by**: the audit of 2026-12-16
+  ([AT-4](audits/2026-12-16-core-specs/AT.md)), an open `TODO.md` item
+  until now.
+- **Where**: `kyubi-media`'s `inventory.rs`, unverified shell.
+- **What goes wrong**: the parsers of HEIC, AVIF, PDF and ZIP (so of
+  Office files) read some of what such a file can hold, and a file in
+  which they found nothing was sent without a question.
+- **Since**: the processing step (2026-12-07).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)): a marked string planted at every
+  place the format's specification has for text, judged by "a file that
+  still holds the string is not reported clean". It does not exist.
+- **Regression test**: `pipeline::a_partly_read_file_is_asked_about`.
+- **Fixed by**: this entry's commit (D290): such a file always has one
+  finding of a part kyubi cannot read.
+
+### B232. 2026-12-22, the review dialog's caption field cannot be seen
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs`, unverified
+  shell.
+- **What goes wrong**: the caption field has no border, no background
+  and no hint, so an empty one is a blank strip and nothing says that a
+  caption can be written.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: a pixel check over every drawn text
+  field, empty and without the keys, judged by "something is painted
+  inside its bounds". It does not exist, and no family asks for it yet:
+  one entry.
+- **Regression test**: none for the look.
+- **Fixed by**: this entry's commit.
+
+### B233. 2026-12-22, closing a panel keeps the file it was about to send
+
+- **Found by**: an agent reading code (2026-12-07), an open `TODO.md`
+  item until now.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs`, unverified
+  shell.
+- **What goes wrong**: closing a timeline whose review dialog is open
+  drops the dialog without telling the account, which keeps the
+  processed file in memory until it stops.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "every state kept per
+  panel names a live panel", were the accounts' own state counted too.
+- **Regression test**: `kyubi-ui`'s `view_tests::attaching`.
+- **Fixed by**: this entry's commit.
+
+### B234. 2026-12-22, attaching a small PNG can take gigabytes of memory
+
+- **Found by**: the `shell-reviewer`, on the change that builds D290.
+- **Where**: `kyubi-media`'s `process::animated`, unverified shell.
+- **What goes wrong**: whether a PNG moves is asked of a decoder made
+  without limits, and making it unpacks the file's colour profile: 3 MB
+  took 3 GB, and 15 MB would end the process. B140 fixed the decoders of
+  received pictures and missed this one.
+- **Since**: the processing step (2026-12-07).
+- **Would have caught it first**: the fuzzers
+  ([F](#checks-the-entries-call-for)) with a bound on the memory a run
+  may take beside its input, which they do not have.
+- **Regression test**: clippy refuses `PngDecoder::new`, which has no
+  limits, anywhere in the workspace (`clippy.toml`).
+- **Fixed by**: this entry's commit.
+
+### B235. 2026-12-22, `Send` acts on another panel's attachment
+
+- **Found by**: the `shell-reviewer`, on the change that builds D290.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/send_as.rs`, unverified shell.
+- **What goes wrong**: a file whose reading ends after the user went on
+  to another panel gave its caption the keys, while the actions went to
+  the focused panel's dialog: a caption typed for one file, and the
+  other file sent.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with files that arrive late,
+  judged by "the focused element is in the focused panel". It opens no
+  review dialog yet.
+- **Regression test**:
+  `attaching::a_late_file_does_not_take_the_keys_of_another_panel`.
+- **Fixed by**: this entry's commit.
+
+### B236. 2026-12-22, a choice changed while a send waits is ignored
+
+- **Found by**: the `shell-reviewer`, on the change that builds D290.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/send_as.rs`, unverified shell.
+- **What goes wrong**: while the question "Send as ...?" waits, the
+  dialog could still be changed. Unticking "Keep the file's name" there
+  showed the neutral name, and the answer sent the original one.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "what the UI claims is
+  what is running": the name last shown is the name sent.
+- **Regression test**:
+  `attaching::what_waits_for_a_confirmation_is_what_the_dialog_shows`.
+- **Fixed by**: this entry's commit: the dialog is held until the send
+  is answered.
+
+### B237. 2026-12-22, a file dropped during a send disappears
+
+- **Found by**: the `shell-reviewer`, on the change that builds D290.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/send_as.rs`, unverified shell.
+- **What goes wrong**: the answer to a send closed whatever dialog its
+  panel had, so a file attached meanwhile went away without a word, and
+  its processed copy stayed in memory. A send to an account that had
+  stopped left its dialog waiting for good.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with sends answered late, judged
+  by "a dialog closes only when its own send went or its user closed
+  it".
+- **Regression test**: `attaching::a_send_under_way_keeps_its_dialog`.
+- **Fixed by**: this entry's commit.
+
+### B238. 2026-12-22, an MP3 or Ogg file cannot be sent
+
+- **Found by**: the `shell-reviewer`, on the change that builds D290.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/send_as.rs`, unverified shell.
+- **What goes wrong**: a strip leaves something in these files that is
+  to be confirmed, and the dialog offered a confirmation only for files
+  left as they were. It failed closed.
+- **Since**: an earlier commit of the same change; never on master.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had the dialog been tried with
+  each outcome of the processing step.
+- **Regression test**:
+  `attaching::what_a_strip_leaves_can_be_confirmed`.
+- **Fixed by**: this entry's commit.
+
+### B239. 2026-12-22, the open palette names the keys of a panel that has closed
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check, run on this branch merged with the features
+  that were landing. The bug was on master before; new actions change
+  which ones the walk's fixed seed picks.
+- **Where**: `kyubi-ui`'s `palette.rs` and `workspace/select.rs`,
+  unverified shell.
+- **What goes wrong**: the palette names each entry's key as bound at
+  the element that had the focus when it opened. When that element's
+  panel closed, or another panel took the focus, while the palette was
+  open, the entries went on naming its keys, or lost them in the frame
+  after, although the chosen action runs in the panel that has the focus
+  by then.
+- **Since**: `52037da69` ("Give selected elements a named Select action,
+  bound ones their shortcut").
+- **Would have caught it first**: the workspace walk, had it run more
+  than its fixed cases: the steps are a press, a split, the palette and
+  a close.
+- **Regression test**:
+  `walk_tests::the_palette_names_the_keys_of_the_panel_that_has_the_focus`,
+  which fails without the fix.
+- **Fixed by**: this entry's commit: each frame gives an open palette
+  the focused panel's element where its own is not in that panel, and is
+  drawn once more when that element was not drawn before.
+
 ### B240. 2026-12-22, a save replaces a file nobody was asked about
 
 - **Found by**: the `shell-reviewer` (D90) and the `verus-auditor`
@@ -3968,6 +4146,55 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-ui`'s `tests/layout/refusals.rs`, the
   cases of calls with nothing to do.
 - **Fixed by**: the commit of this entry.
+
+### B272. 2026-12-22, a timeline's first thread covers another conversation, and its place is guessed from the focus
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L1-14 and L1-15](audits/2026-12-16-core-specs/L1.md)).
+- **Where**: `kyubi-core::layout` (verified): `open` with
+  `OpenKind::Thread`; and `kyubi-ui`'s `workspace/threads.rs`
+  (unverified), which set the thread place.
+- **What goes wrong**: with two conversations side by side, `t` in one
+  opened the thread as a tab over the other, where the design puts it
+  beside its timeline. The shell then linked the timeline to whichever
+  group had the focus, also when the thread was open already elsewhere,
+  the timeline was in a dock or the open had been refused, so later
+  threads went there. Undoing the open took two steps.
+- **Since**: not known; before the first commit of the clone at hand
+  (2026-12-20).
+- **Would have caught it first**: independent tests of the layout
+  ([I](#checks-the-entries-call-for)): random workspaces and thread
+  opens, judged by the design's sentence that a thread opens in a new
+  group beside its timeline, and that no other group changes. The tests
+  that exist checked where a thread lands against LT-16's default
+  target, as the specification had it.
+- **Regression test**: `tests/layout/thread_places.rs` in `kyubi-ui`;
+  the lemmas `lemma_lt30_the_first_thread_*` state the rule.
+- **Fixed by**: the core's `open` makes the split and the link in one
+  edit ([D330](architecture.md#decision-records)), in the commit that
+  proves the thread place; the shell no longer links.
+
+### B273. 2026-12-22, thread tabs that do not replace open a thread twice and fill docks
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L1-16](audits/2026-12-16-core-specs/L1.md)).
+- **Where**: `kyubi-ui`'s `workspace/threads.rs` (unverified), which
+  decided where the thread goes, outside the core (D15).
+- **What goes wrong**: with `threads.open_in = "tab"` and
+  `threads.tab_replaces` off, `t` on a thread that is open made a second
+  panel of it instead of focusing the first, and `t` in a docked
+  timeline put the thread in the dock.
+- **Since**: not known; before the first commit of the clone at hand
+  (2026-12-20).
+- **Would have caught it first**: the random walk of the workspace
+  ([W](#checks-the-entries-call-for)) with random values of the two
+  settings, judging that no two panels show one context after an open
+  and that an open adds nothing to a dock. The walk exists but takes
+  neither setting.
+- **Regression test**: `tests/layout/thread_places.rs` in `kyubi-ui`.
+- **Fixed by**: the shell calls the core's `open_thread_tab(.., false)`,
+  proved in the commit that proves the thread place
+  ([D330](architecture.md#decision-records)).
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 
@@ -4484,6 +4711,45 @@ found is answered under I or V, which would have come before it.
   `view_tests::announcements::a_panel_without_a_room_hears_its_accounts_failures`.
 - **Fixed by**: this entry's commit.
 
+### B345. 2026-12-22, the pending-keys overlay ignores the chosen theme
+
+- **Wrong**: the overlay that lists what a pending key sequence leads to
+  was drawn in the operating system's light or dark theme, whatever
+  `appearance.mode` says: with kyubi set to dark on a light system, a
+  white sheet opened over a dark window. It read `current_mode`, which
+  dates from before the setting existed.
+- **Found by**: reading every place that makes the theme's tokens, while
+  adding the high-contrast themes.
+- **Would have been found by**: a check that no view of the window draws
+  a colour that is not of the theme in use
+  ([W](#checks-the-entries-call-for), what is running agrees with what
+  the UI shows), run with the setting against the system's appearance.
+  It does not exist.
+- **Regression test**:
+  `palette_tests::the_contrast_entry_saves_it_and_draws_in_it`.
+- **Fixed by**: this entry's commit. The workspace hands the overlay its
+  own tokens, and the palette and the room picker too, which had drawn
+  in the default identity colours whatever `appearance.expand_palette`
+  says.
+
+### B347. 2026-12-22, the space rail does not show what the pointer is over
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for))
+  with another seed (`SEED=77`, `WALK_CASES=300`), by its stale-frame
+  check, once B315 was fixed.
+- **Where**: `kyubi-ui::workspace::navigator_view` (`render_space_tab`),
+  unverified shell.
+- **What goes wrong**: as in B3. The tile inside a tab of the space rail
+  has the hover's background and no ID, and GPUI repaints a hover only
+  of an element that has one, so a home, direct messages or space tab
+  lights up under the pointer only when something else draws.
+- **Would have caught it first**: the walk, which did. A pointer of the
+  default seed's 24 cases does not rest on the rail.
+- **Regression test**:
+  `walk_tests::a_space_rail_tile_shows_the_pointer_as_it_comes`.
+- **Fixed by**: this entry's commit. The other 32 hovers of the
+  interface were read: each is on an element with an ID.
+
 ### B348. 2026-12-22, a screen reader cannot press the window's buttons on Windows
 
 - **Found by**: the accessibility contract in the view tests on Windows,
@@ -4504,3 +4770,130 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a reader's press does what the
   button does on Linux, and gives a maximized window its size back,
   which GPUI's `zoom_window` does not do on Windows.
+
+### B99. 2026-12-22, a restored room settings editor is opened a second time instead of focused
+
+- **Found by**: the `shell-reviewer` on the change that adds the editor.
+- **Where**: `kyubi-ui`'s `workspace/settings.rs`, `settings_facts`.
+- **What goes wrong**: a room's settings are opened while a restored
+  editor of the same room still waits for its account. Two context keys
+  then stand for one editor, and the lookup took either. After one of
+  the two panels closed, opening the settings again could make a new
+  panel beside the one that shows them.
+- **Since**: the editor of one room's settings (D146). Never on master.
+- **Would have caught it first**: the workspace walk over a restored
+  session whose accounts answer between any two steps, judged by "an
+  open of what a panel shows adds no panel"
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**:
+  `workspace::session_tests::a_rooms_settings_editor_is_restored`.
+- **Fixed by**: this entry's commit: the lookup prefers the key a panel
+  shows, as the other views' does.
+
+### B175. 2026-12-22, an account's late answer lands in another room's settings editor
+
+- **Found by**: the `shell-reviewer` on the change that adds the editor.
+- **Where**: `kyubi-ui`'s `workspace/room_settings.rs`.
+- **What goes wrong**: a change to a room's settings is out when another
+  layout is loaded, whose panel of the same number is another room's
+  editor. The answer was shown there, and let a second change of that
+  editor pass while its first was out.
+- **Since**: the editor of one room's settings (D146). Never on master.
+- **Would have caught it first**: the workspace walk with an account's
+  answers arriving between any two steps and layouts loaded among them,
+  judged by "what an account answers changes only the panel that asked"
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**: `workspace::room_settings_tests`'s
+  `a_late_answer_reaches_no_other_editor`.
+- **Fixed by**: this entry's commit: an answer goes to the editor that
+  asked, or nowhere.
+
+### B176. 2026-12-22, a room's settings editor opens on an old report
+
+- **Found by**: the `shell-reviewer` on the change that adds the editor.
+- **Where**: `kyubi-ui`'s `workspace/room_settings.rs`, `drop_reports`.
+- **What goes wrong**: an editor closed before its account's report
+  came. The report was kept, was not made again when settings changed,
+  and was shown when the room's editor next opened, until the account
+  answered. A checkbox turned over then would have written the opposite
+  of the old value.
+- **Since**: the editor of one room's settings (D146). Never on master.
+- **Would have caught it first**: the workspace walk, judged by "state
+  kept for a view goes with its last panel"
+  ([W](#checks-the-entries-call-for)), which its check of state by panel
+  number does not cover for state kept by room.
+- **Regression test**:
+  `workspace::room_settings_tests::an_old_report_is_not_shown`.
+- **Fixed by**: this entry's commit.
+
+### B177. 2026-12-22, a reset says a room has no settings of its own when an old table still sets some
+
+- **Found by**: the `shell-reviewer` on the change that adds the editor,
+  which also found that a refused change closed the field and lost what
+  was typed.
+- **Where**: `kyubi-ui`'s `workspace/room_settings.rs` and
+  `settings_editor.rs`.
+- **What goes wrong**: a reset takes the room out of the sealed file. A
+  table for it in the account's settings file, written by hand, then
+  applies again, and the editor said that nothing was set for the room.
+- **Since**: the editor of one room's settings (D146). Never on master.
+- **Would have caught it first**: tests of the editor written from
+  configuration.md's sentence on old tables
+  ([E](#checks-the-entries-call-for)), judged by "what the editor says
+  is set agrees with the report's layers".
+- **Regression test**: `workspace::room_settings_tests`'s
+  `a_reset_tells_of_an_old_table` and
+  `a_refused_change_keeps_what_was_typed`.
+- **Fixed by**: this entry's commit.
+
+### B178. 2026-12-22, the one scope of a room's settings editor is a tab that nothing can press
+
+- **Found by**: the accessibility contract held over every frame of the
+  view tests, which another thread was landing in the same run.
+- **Where**: `kyubi-ui`'s `settings_editor/render.rs`, `tabs`.
+- **What goes wrong**: the editor of a room or a space changes one
+  scope, and drew it as the selected one of a list of tabs. A screen
+  reader offered it to be selected, the pointer turned into a hand over
+  it, and neither did anything.
+- **Since**: the editor of one room's settings (D146). Never on master.
+- **Would have caught it first**: the accessibility contract
+  ([Y](#checks-the-entries-call-for)), which found it.
+- **Regression test**: `workspace::room_settings_tests`, whose every
+  frame the contract checks.
+- **Fixed by**: this entry's commit: a lone scope is a plain label.
+
+### B360. 2026-12-22, a refusal stands in the status bar long after its cause
+
+- **Found by**: the owner, who asked for work on the bar, and an agent
+  that used the app and reported what stood in it.
+- **Where**: `kyubi-ui::workspace`, unverified shell.
+- **What goes wrong**: a message stays until the next action that edits
+  something. After `enter` on a filter that matches no room, "Refused:
+  no room selected" stands over the panel's name while the filter is
+  cleared, rooms are read and time goes by.
+- **Since**: the status line's first version.
+- **Would have caught it first**: an idle run judged by "what the window
+  says is true now": after each action, let an hour pass and compare the
+  bar with that of a fresh window over the same state. It does not
+  exist.
+- **Regression test**:
+  `view_tests::status_bar::a_message_leaves_after_its_time_and_a_failure_stays`.
+- **Fixed by**: this entry's commit (D420).
+
+### B361. 2026-12-22, the status bar draws the names the code has for an account's state
+
+- **Found by**: an agent reading the code for D420.
+- **Where**: `kyubi-ui::workspace::chrome`, unverified shell.
+- **What goes wrong**: an account that does not sync is drawn with its
+  state's name in the code, such as `soft_logged_out` or
+  `waiting_for_tor`, which tells the user neither what is wrong nor what
+  to do.
+- **Since**: not looked up.
+- **Would have caught it first**: a walk through every state of every
+  view model, judged by "no drawn text holds an underscore between two
+  letters" outside messages, identifiers and code. It does not exist.
+- **Regression test**: none of its own; the words are a match over every
+  state in `workspace/status_bar.rs`, and
+  `view_tests::status_bar::accounts_speak_up_only_with_something_to_say`
+  checks when one is drawn.
+- **Fixed by**: this entry's commit (D420).

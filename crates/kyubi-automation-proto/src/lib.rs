@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -561,8 +561,16 @@ pub enum PanelModel {
     Settings {
         /// `acct:<n>` for an account's editor; none for the window's.
         account: Option<String>,
-        /// The scopes it can edit: `application`, `profile:<name>`,
-        /// `account`.
+        /// `room:<k>` for the editor of a room or a space, where a list or a
+        /// panel names it too (protocol 44).
+        #[serde(default)]
+        room: Option<String>,
+        /// Whether it asks before it resets everything the room sets of its
+        /// own (protocol 44).
+        #[serde(default)]
+        resetting: bool,
+        /// The scopes it can edit: `application`, `profile:<name>` and
+        /// `account`, or `room` or `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,
@@ -1624,8 +1632,8 @@ pub struct FailedInviteSnapshot {
 pub struct AttachmentReviewSnapshot {
     /// `preparing`, `ready` or `failed`.
     pub stage: String,
-    /// What the processing step did: `stripped`, `as_is`, `ask` or
-    /// `refused`.
+    /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
+    /// `ask` or `refused`.
     pub done: Option<String>,
     /// The kinds of thing found, in order.
     pub findings: Vec<String>,
@@ -1645,6 +1653,14 @@ pub struct AttachmentReviewSnapshot {
     pub mime_type: Option<String>,
     /// The size of what would be uploaded, in bytes.
     pub len: Option<u64>,
+    /// The width the upload declares, of a picture.
+    pub width: Option<u32>,
+    /// The height the upload declares, of a picture.
+    pub height: Option<u32>,
+    /// Whether the picture to upload has more than one frame.
+    pub animated: bool,
+    /// Whether the dialog shows a picture of what would be uploaded.
+    pub pictured: bool,
     /// How many characters the caption holds.
     pub caption_chars: usize,
 }

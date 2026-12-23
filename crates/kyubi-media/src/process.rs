@@ -17,17 +17,16 @@
 //!   one the permit reads (AT-6).
 //! - `ReEncode` of a JPEG, PNG, WebP or GIF image decodes it with the
 //!   decoder kyubi names, orients it and converts it to sRGB
-//!   ([`crate::decode::prepare`]), then stops with
-//!   [`MediaError::Undecided`]. The core decides the size it is scaled to
-//!   and whether it is written as JPEG or PNG (AT-20 to AT-23), but D85,
-//!   the owner's answer to
-//!   [Q260](../../../docs/open-questions.md#for-the-user), changes AT-22
-//!   and AT-23 first, so the step returns an error rather than choose
-//!   (TODO.md, "Attachments: what is left").
+//!   ([`crate::decode::prepare`]), scales it to the size the core answers
+//!   (`scaled_size`, AT-20 to AT-23), clears the colours nobody can see
+//!   (`clear_hidden`), and writes it in the format the core answers
+//!   (`image_encoding`, AT-32). The encoder's output then goes through the
+//!   keep list of its format, which drops the JFIF header `image` writes
+//!   (D80), and is parsed again as any stripped file is
+//!   ([D290](../../../docs/architecture.md#decision-records)).
 //! - `ReEncode` of HEIC or AVIF converts it to one PNG frame through the
 //!   user's ffmpeg ([`crate::ffmpeg::Ffmpeg::still_to_png`], D52), and that
-//!   PNG goes through the same steps as a still PNG: decoded, oriented,
-//!   converted to sRGB, then stopped with [`MediaError::Undecided`].
+//!   PNG goes through the same steps as a still PNG.
 //! - `Strip` of MP4 or `QuickTime` video copies its streams without
 //!   metadata or chapters through the user's ffmpeg
 //!   ([`crate::ffmpeg::Ffmpeg::remux`]), and the output is parsed again
@@ -37,14 +36,15 @@
 //! [`Settings::ffmpeg`] names. The core gives a `tor` or `tor-external`
 //! account no ffmpeg action (AT-9), and the run refuses one too.
 
+use image::DynamicImage;
 use kyubi_core::attachment::{
-    Action, ActionFacts, Inventory, MimeKey, Sniffed, Unstrippable, attachment_action,
-    orientation_block,
+    Action, ActionFacts, Encoding, Inventory, MimeKey, Sniffed, Unstrippable, attachment_action,
+    clear_hidden, encoded_as, image_encoding, orientation_block, scaled_size,
 };
 use kyubi_core::egress::NetworkPolicy;
 
 use crate::MediaError;
-use crate::decode::{ImageFormat, prepare};
+use crate::decode::{ImageFormat, OutputFormat, png_header, prepare, resized, write};
 use crate::ffmpeg::{Container, Ffmpeg};
 use crate::{inventory, metadata, parts, sniff};
 
@@ -58,6 +58,11 @@ pub struct Settings {
     pub original_quality: bool,
     /// `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
+    /// `privacy.attachments.max_dimension`: the longest edge, in pixels, of
+    /// an image that is re-encoded without original quality.
+    pub max_dimension: u32,
+    /// `privacy.attachments.jpeg_quality`, 1 to 100.
+    pub jpeg_quality: u8,
     /// The ffmpeg kyubi may run: the one `privacy.attachments.ffmpeg_path`
     /// names, or one on `PATH` the user approved; `None` when there is
     /// none. The core is told whether there is one.
@@ -90,13 +95,12 @@ pub fn examine(bytes: &[u8]) -> Examined {
 
 /// Whether an image has more than one frame, as its decoder or, for a GIF,
 /// the count of its image blocks says.
-fn animated(mime: Option<MimeKey>, bytes: &[u8]) -> bool {
-    use image::codecs::png::PngDecoder;
+pub(crate) fn animated(mime: Option<MimeKey>, bytes: &[u8]) -> bool {
     use image::codecs::webp::WebPDecoder;
     use std::io::Cursor;
 
     match ImageFormat::of(mime) {
-        Some(ImageFormat::Png) => PngDecoder::new(Cursor::new(bytes))
+        Some(ImageFormat::Png) => png_header(bytes)
             .and_then(|decoder| decoder.is_apng())
             .unwrap_or(false),
         Some(ImageFormat::Webp) => {
@@ -118,6 +122,13 @@ pub enum Outcome {
         /// What the re-parse of `bytes` found.
         inventory: Inventory,
     },
+    /// Decoded and written again: pixels and nothing else.
+    ReEncoded {
+        /// The bytes to upload.
+        bytes: Vec<u8>,
+        /// What the parse of `bytes` found.
+        inventory: Inventory,
+    },
     /// Left as it is, with nothing found: uploaded without a question.
     AsIs {
         /// The item's inventory, which the permit reads.
@@ -136,14 +147,16 @@ pub enum Outcome {
 }
 
 /// Runs the processing step on `bytes` under `settings`, and says what it
-/// did. The sniffed type is the item's; a strip keeps the format.
+/// did and the type of what is to be uploaded: the item's own, or after a
+/// re-encode the one it was written as.
 ///
 /// # Errors
 ///
-/// [`MediaError::Undecided`] for a re-encode; [`MediaError::Ffmpeg`] or
-/// [`MediaError::FfmpegRefused`] when ffmpeg's run fails or is refused;
-/// [`MediaError::Decode`], [`MediaError::Colour`] or [`MediaError::Parts`]
-/// when the item cannot be processed as the action says;
+/// [`MediaError::Size`] when the core gives an image no size;
+/// [`MediaError::Ffmpeg`] or [`MediaError::FfmpegRefused`] when ffmpeg's run
+/// fails or is refused; [`MediaError::Decode`], [`MediaError::Colour`],
+/// [`MediaError::Encode`] or [`MediaError::Parts`] when the item cannot be
+/// processed as the action says;
 /// [`MediaError::NoStep`] for an action this step has no work for.
 pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), MediaError> {
     let Examined {
@@ -165,7 +178,7 @@ pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), 
         Action::Ask => Outcome::Ask { inventory },
         Action::Refuse => Outcome::Refused { inventory },
         Action::Strip => strip(sniffed.mime, bytes, settings)?,
-        Action::ReEncode => return Err(re_encode(sniffed.mime, bytes, settings)),
+        Action::ReEncode => return re_encode(sniffed.mime, bytes, settings),
     };
     Ok((sniffed, outcome))
 }
@@ -212,10 +225,13 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Out
 }
 
 /// Decodes, orients and converts the image, a HEIC or AVIF one after
-/// ffmpeg converted it to PNG, then stops before the size and the format,
-/// which wait on AT-22 and AT-23 changing for D85.
-fn re_encode(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> MediaError {
-    let prepared = match (ImageFormat::of(mime), mime) {
+/// ffmpeg converted it to PNG, and writes it again as the core says.
+fn re_encode(
+    mime: Option<MimeKey>,
+    bytes: &[u8],
+    settings: &Settings,
+) -> Result<(Sniffed, Outcome), MediaError> {
+    let image = match (ImageFormat::of(mime), mime) {
         (Some(format), _) => prepare(format, bytes),
         (None, Some(MimeKey::Heic | MimeKey::Avif)) => match settings.ffmpeg.as_ref() {
             Some(ffmpeg) => ffmpeg
@@ -224,9 +240,44 @@ fn re_encode(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> MediaE
             None => Err(MediaError::NoFfmpeg),
         },
         (None, _) => Err(MediaError::NoStep),
+    }?;
+    let size = scaled_size(
+        image.width(),
+        image.height(),
+        Some(settings.max_dimension),
+        settings.original_quality,
+    )
+    .map_err(|_refused| MediaError::Size)?;
+    let sized = resized(image, size.width, size.height);
+    // Nothing changes a sample between this look and the write.
+    let (sized, transparent) = if sized.color().has_alpha() {
+        let mut pixels = sized.into_rgba8();
+        let transparent = clear_hidden(&mut pixels);
+        (DynamicImage::ImageRgba8(pixels), transparent)
+    } else {
+        (sized, false)
     };
-    match prepared {
-        Ok(_pixels) => MediaError::Undecided,
-        Err(e) => e,
-    }
+    let encoding = image_encoding(transparent);
+    let (written, format) = match encoding {
+        Encoding::Jpeg => (
+            OutputFormat::Jpeg {
+                quality: settings.jpeg_quality,
+            },
+            ImageFormat::Jpeg,
+        ),
+        Encoding::Webp => (OutputFormat::Webp, ImageFormat::Webp),
+    };
+    let out = write(&sized, written)?;
+    // Kyubi's own output takes the keep list too: `image` gives a JPEG a
+    // JFIF header, which the list drops (D80).
+    let listing = parts::list(format, &out).ok_or(MediaError::Parts)?;
+    let out = parts::strip(format, &out, &listing, None).ok_or(MediaError::Parts)?;
+    let inventory = inventory::image(format, &out);
+    Ok((
+        encoded_as(encoding),
+        Outcome::ReEncoded {
+            bytes: out,
+            inventory,
+        },
+    ))
 }

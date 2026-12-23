@@ -25,6 +25,7 @@ use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
 use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
 /// arguments, and its title.
@@ -186,6 +187,7 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
+    each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
         APP,
         ANYWHERE,
@@ -201,6 +203,14 @@ pub(crate) const ROWS: &[Row] = &[
         "smaller text size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
+    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
+    found_by(
+        APP,
+        ANYWHERE,
+        "status_bar::Dismiss",
+        "Dismiss the message in the status bar",
+        "clear close",
+    ),
     one(
         GO,
         ANYWHERE,
@@ -393,6 +403,8 @@ pub(crate) const ROWS: &[Row] = &[
         "part exit quit space",
     ),
     each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
+    each(ROOM, ANYWHERE, "room::OpenSettings", open_own_settings),
+    each(ROOM, ANYWHERE, "room::ResetSettings", reset_own_settings),
     each(
         ROOM,
         IN_TIMELINE,
@@ -964,6 +976,17 @@ fn do_not_disturb(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn status_parts(offer: &Offer) -> Vec<Filled> {
+    use status_bar::Part;
+    Part::ALL
+        .into_iter()
+        .map(|part| {
+            let (_, _, title) = part.words(part.is_on(&offer.status_bar));
+            filled(status_bar::Toggle { part }, title)
+        })
+        .collect()
+}
+
 fn mute(offer: &Offer) -> Vec<Filled> {
     let room = offer
         .mutable
@@ -1015,6 +1038,21 @@ fn theme_modes(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(mode, title)| filled(SetMode { mode }, title))
     .collect()
+}
+
+/// The contrast that is not in use, and the system's.
+fn contrasts(offer: &Offer) -> Vec<Filled> {
+    use appearance::{Contrast, SetContrast};
+    let (contrast, title) = if offer.tokens.high_contrast {
+        (Contrast::Normal, "Use the theme of normal contrast")
+    } else {
+        (Contrast::High, "Use the high-contrast theme")
+    };
+    let contrast_of = |contrast, title| filled(SetContrast { contrast }, title);
+    vec![
+        contrast_of(contrast, title),
+        contrast_of(Contrast::System, "Use the system's contrast"),
+    ]
 }
 
 fn browse_accounts(offer: &Offer) -> Vec<Filled> {
@@ -1139,6 +1177,40 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             filled(accounts::ToggleNthReaction { nth }, title)
         })
         .collect()
+}
+
+/// What opens or resets the settings of the room in view, and of the space
+/// the navigator shows.
+fn own_settings<A: Action>(
+    offer: &Offer,
+    action: fn(bool) -> A,
+    titles: [&'static str; 2],
+) -> Vec<Filled> {
+    [false, true]
+        .into_iter()
+        .zip(offer.own_settings)
+        .zip(titles)
+        .filter(|((_, there), _)| *there)
+        .map(|((space, _), title)| filled(action(space), title))
+        .collect()
+}
+
+fn open_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::OpenSettings;
+    let titles = [
+        "Open this room's settings",
+        "Open the settings of the space shown",
+    ];
+    own_settings(offer, |space| OpenSettings { space }, titles)
+}
+
+fn reset_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::ResetSettings;
+    let titles = [
+        "Reset this room's settings",
+        "Reset the settings of the space shown",
+    ];
+    own_settings(offer, |space| ResetSettings { space }, titles)
 }
 
 fn retry_invite(offer: &Offer) -> Vec<Filled> {

@@ -55,6 +55,19 @@ pub enum AppearanceMode {
     Dark,
 }
 
+/// How strongly the theme's colours stand apart (D400, D401).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Contrast {
+    /// Follow the operating system's high-contrast setting.
+    #[default]
+    System,
+    /// The ordinary light and dark themes.
+    Normal,
+    /// The high-contrast light and dark themes.
+    High,
+}
+
 /// The colour of the focused panel's border, while the centre is split.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -152,6 +165,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
+    /// # Contrast
+    /// Whether the light and dark themes are the high-contrast ones: text at
+    /// 7:1 or more against what it is on, stronger borders, nothing drawn
+    /// faint, no colours a sender chose, and hidden spoilers with a label.
+    #[setting(max_scope = "profile", keywords = ["high contrast", "accessibility", "theme", "vision", "legible"])]
+    pub contrast: Contrast,
+
     /// How large everything in the window is drawn, in percent of its usual
     /// size: text, icons, pictures and the space between them.
     #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
@@ -183,10 +203,48 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_border: FocusBorder::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
+        }
+    }
+}
+
+/// # Status bar
+/// The bar at the foot of the window (D420).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.status_bar", order = 102)]
+pub struct StatusBar {
+    /// # Show the status bar
+    /// Hidden, it still appears while it has a message, such as why
+    /// something was refused.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "hide", "bottom"])]
+    pub shown: bool,
+    /// # Show keys
+    /// A few keys that lead on from where the keyboard is.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
+    pub keys: bool,
+    /// # Show accounts
+    /// Each account, with its state when it is not connected.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
+    pub accounts: bool,
+    /// # Keep messages
+    /// A message stays until it is dismissed or another takes its place.
+    /// Off, it leaves after 6 to 20 seconds, by its length; what failed
+    /// always stays.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "message", "timeout", "time limit"])]
+    pub keep_messages: bool,
+}
+
+impl Default for StatusBar {
+    fn default() -> Self {
+        Self {
+            shown: true,
+            keys: true,
+            accounts: true,
+            keep_messages: false,
         }
     }
 }

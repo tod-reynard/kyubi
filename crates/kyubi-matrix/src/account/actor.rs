@@ -84,8 +84,8 @@ use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
-    Discarded, LookupFor, RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups,
-    SealedRooms,
+    Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
+    RoomSettingsLookups, SealedRooms, read_inputs,
 };
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::search::{SearchCommand, SearchEvent, Searches};
@@ -473,6 +473,23 @@ pub enum Command {
         /// The changes, applied together.
         changes: Vec<RoomChange>,
         /// Told once the change is on disk and in force.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Take away everything a room or a space sets of its own, and resolve
+    /// every watched room's settings again.
+    ResetRoomSettings {
+        /// The room or space.
+        room: RoomKey,
+        /// Told once the change is on disk and in force.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Have the settings store report where the values of a room's or a
+    /// space's settings come from, for the settings editor. Read from local
+    /// state only: it sends nothing.
+    ReportRoomSettings {
+        /// The room or space.
+        room: RoomKey,
+        /// Told once the report is there.
         done: oneshot::Sender<Result<(), RoomSettingsError>>,
     },
     /// Set the account's room settings aside and start again without any:
@@ -2365,8 +2382,18 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor.change_room_settings(room, changes).await;
+                let kind = RoomEditKind::Change(changes);
+                let result = actor.edit_room_settings(room, kind).await;
                 let _answered = done.send(result);
+            }
+            Command::ResetRoomSettings { room, done } => {
+                let _busy = actor.busy.raise();
+                let result = actor.edit_room_settings(room, RoomEditKind::Clear).await;
+                let _answered = done.send(result);
+            }
+            Command::ReportRoomSettings { room, done } => {
+                let _busy = actor.busy.raise();
+                let _answered = done.send(actor.report_room_settings(room).await);
             }
             Command::DiscardRoomSettings { done } => {
                 let _busy = actor.busy.raise();
@@ -2908,6 +2935,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
         Ok(review) => (
             match review.done {
                 Done::Processed => "processed",
+                Done::ReEncoded => "re_encoded",
                 Done::AsIs => "as_is",
                 Done::Ask => "ask",
                 Done::Refused => "refused",
@@ -2921,7 +2949,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::Encode) => "encode",
                 PrepareError::Media(MediaError::Parts) => "parts",
                 PrepareError::Media(MediaError::Tags) => "tags",
-                PrepareError::Media(MediaError::Undecided) => "undecided",
+                PrepareError::Media(MediaError::Size) => "size",
                 PrepareError::Media(MediaError::NoFfmpeg) => "no_ffmpeg",
                 PrepareError::Media(MediaError::Ffmpeg) => "ffmpeg",
                 PrepareError::Media(MediaError::FfmpegRefused) => "ffmpeg_refused",
@@ -2974,22 +3002,33 @@ fn hierarchy_logged<T>(command: &'static str, result: &Result<T, HierarchyError>
 }
 
 impl Actor {
-    /// [`Command::ChangeRoomSettings`].
-    async fn change_room_settings(
-        &self,
-        room: RoomKey,
-        changes: Vec<RoomChange>,
-    ) -> Result<(), RoomSettingsError> {
-        let room = self
-            .keys
+    /// The room or space `room` names, if the account still holds it.
+    fn settings_room(&self, room: RoomKey) -> Result<Room, RoomSettingsError> {
+        self.keys
             .room_id(room)
             .and_then(|id| self.client.get_room(&id))
-            .ok_or(RoomSettingsError::UnknownRoom)?;
+            .ok_or(RoomSettingsError::UnknownRoom)
+    }
+
+    /// [`Command::ChangeRoomSettings`] and [`Command::ResetRoomSettings`].
+    async fn edit_room_settings(
+        &self,
+        room: RoomKey,
+        kind: RoomEditKind,
+    ) -> Result<(), RoomSettingsError> {
+        let room = self.settings_room(room)?;
         self.rooms
-            .change(room.room_id().to_owned(), room.is_space(), changes)
+            .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
         self.gate.refresh_room_settings();
         Ok(())
+    }
+
+    /// [`Command::ReportRoomSettings`].
+    async fn report_room_settings(&self, key: RoomKey) -> Result<(), RoomSettingsError> {
+        let room = self.settings_room(key)?;
+        let inputs = read_inputs(&self.client, &room).await;
+        self.rooms.report(key, room.is_space(), inputs).await
     }
 
     fn fresh(&mut self) -> u64 {

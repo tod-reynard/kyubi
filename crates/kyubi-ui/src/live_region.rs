@@ -18,7 +18,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, Role, SharedString, Styled, Window, div,
+    IntoElement, LayoutId, Pixels, Role, SharedString, Styled, Window, div,
 };
 
 /// What every other text ends in for the accessibility tree, so that the
@@ -35,7 +35,6 @@ pub struct LiveRegion {
     /// Its label while it has said nothing: a `Status` node always has one.
     empty: &'static str,
     text: SharedString,
-    drawn: bool,
     assertive: bool,
     again: bool,
     /// The field that must hold the focus for the region to be there.
@@ -45,14 +44,13 @@ pub struct LiveRegion {
 }
 
 impl LiveRegion {
-    /// A region whose text is drawn too, as one small line, so that a
-    /// sighted user sees what a screen reader is told.
-    pub fn drawn(id: &'static str, empty: &'static str, text: SharedString) -> Self {
+    /// A region that says `text`. It draws nothing: what a screen reader is
+    /// told, a sighted user sees where it happened (D420).
+    pub fn new(id: &'static str, empty: &'static str, text: SharedString) -> Self {
         Self {
             id,
             empty,
             text,
-            drawn: true,
             assertive: false,
             again: false,
             field: None,
@@ -96,7 +94,7 @@ impl LiveRegion {
 /// What the arrow keys chose in a list steered from a text field: the
 /// entry's name, then its place among `count` counted from 1. Its place is
 /// spoken because two entries may share a name, and because a reader says
-/// it of a focused option too. It is not drawn: the entry is.
+/// it of a focused option too.
 ///
 /// Assertive, so that holding an arrow key says the entry it stops on and
 /// not each one it passed. Nothing for an empty list.
@@ -111,7 +109,6 @@ pub fn selection(
         id,
         empty: "Selection",
         text: format!("{name}, {} of {count}", at.saturating_add(1)).into(),
-        drawn: false,
         assertive: true,
         again: false,
         field: None,
@@ -139,13 +136,8 @@ impl Element for LiveRegion {
         cx: &mut App,
     ) -> (LayoutId, AnyElement) {
         self.absent = self.field.as_ref().is_some_and(|f| !f.is_focused(window));
-        let mut inner = if self.drawn {
-            div().child(crate::emoji::text(self.text.clone()))
-        } else {
-            // Takes no room and no gap of the column it stands in.
-            div().absolute().size_0()
-        }
-        .into_any_element();
+        // Takes no room and no gap of the column it stands in.
+        let mut inner = div().absolute().size_0().into_any_element();
         let layout = inner.request_layout(window, cx);
         (layout, inner)
     }
@@ -218,7 +210,7 @@ mod tests {
     fn the_same_words_again_are_a_change() {
         let said = |again| {
             written(
-                &LiveRegion::drawn(
+                &LiveRegion::new(
                     "kyubi.announcer",
                     "Announcements",
                     "Message not sent".into(),
@@ -241,7 +233,7 @@ mod tests {
     fn a_silent_region_has_a_name() {
         for again in [false, true] {
             let region =
-                LiveRegion::drawn("kyubi.announcer", "Announcements", "".into()).again(again);
+                LiveRegion::new("kyubi.announcer", "Announcements", "".into()).again(again);
             assert_eq!(
                 written(&region),
                 (

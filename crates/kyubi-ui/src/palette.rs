@@ -36,7 +36,6 @@ use crate::workspace::Workspace;
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
-use kyubi_core::appearance::ThemeMode;
 
 /// The height of an entry, at the interface's own size.
 const ROW_HEIGHT: f32 = 28.;
@@ -233,8 +232,8 @@ fn reactions() -> Vec<Entry> {
 /// to list, and what there is to name in an entry now. Places count from 1,
 /// as the actions' arguments do.
 pub struct Offer {
-    /// The theme mode to draw in.
-    pub mode: ThemeMode,
+    /// The colours to draw in.
+    pub tokens: Tokens,
     /// A query to open with, already typed.
     pub query: Option<String>,
     /// What it lists.
@@ -258,6 +257,8 @@ pub struct Offer {
     pub listed: Option<kyubi_settings::groups::Navigator>,
     /// The docks that hold something.
     pub docks: Vec<Side>,
+    /// The parts of the status bar that are on.
+    pub status_bar: kyubi_settings::groups::StatusBar,
     /// How many groups the centre has.
     pub groups: usize,
     /// The focused group's tabs that are not in front.
@@ -289,6 +290,10 @@ pub struct Offer {
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
+    /// Whether there is a room in the focused panel or selected in the
+    /// navigator, and a space whose tab the navigator shows, whose own
+    /// settings can be opened.
+    pub own_settings: [bool; 2],
 }
 
 /// Whether `row`'s action does something with focus where `stack` says.
@@ -425,7 +430,7 @@ impl Palette {
                 this.refilter(cx);
             }
         });
-        let tokens = Tokens::for_mode(offer.mode);
+        let tokens = offer.tokens.clone();
         let back = window.focused(cx);
         let mut this = Self {
             workspace,
@@ -525,6 +530,17 @@ impl Palette {
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
+    }
+
+    /// The element whose bindings the entries name.
+    pub(crate) fn runs_at(&self) -> Option<&FocusHandle> {
+        self.back.as_ref()
+    }
+
+    /// Names the bindings in force at `handle` from the next frame on: the
+    /// chosen action will run there.
+    pub(crate) fn run_at(&mut self, handle: FocusHandle) {
+        self.back = Some(handle);
     }
 
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {

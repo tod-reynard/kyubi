@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::action_answer::TextKind;
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -885,20 +886,23 @@ fn a_late_answer_about_a_room_the_user_dropped_adds_nothing(cx: &mut TestAppCont
 fn an_add_done_by_half_says_so(cx: &mut TestAppContext) {
     let (workspace, cx, panel, heard) = two_adders(cx, false);
     let failed = matrix_sdk::Error::InsufficientData;
-    for (error, said_of_it, listed_again) in [
+    for (error, said_of_it, kind, listed_again) in [
         (
             SpaceEditError::Parent(Box::new(failed)),
             "Added the room, but its home space could not be set",
+            TextKind::Failed,
             true,
         ),
         (
             SpaceEditError::ParentNotAllowed,
             "Refused: that account may no longer set the room's home space",
+            TextKind::Refused,
             false,
         ),
         (
             SpaceEditError::NotAllowed,
             "Refused: that account may no longer change this space's rooms",
+            TextKind::Refused,
             false,
         ),
     ] {
@@ -918,7 +922,8 @@ fn an_add_done_by_half_says_so(cx: &mut TestAppContext) {
             assert_eq!(ask(&workspace, cx, panel, request, None), Ok(()));
         }
         let status = cx.update(|_, cx| workspace.read(cx).status.clone());
-        assert_eq!(status.as_deref(), Some(said_of_it));
+        let status = status.expect("the browser says how it went");
+        assert_eq!((&*status, status.kind()), (said_of_it, kind));
         assert_eq!(said(&heard[0]).len() > before, listed_again, "{said_of_it}");
     }
 }

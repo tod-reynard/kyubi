@@ -36,8 +36,8 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{
-    LinkDesc, NodeDesc, NodeRef, OpenKind, PanelDesc, PanelFacts, PanelRef, PanelRole, Region,
-    SessionCase, Visibility, WEIGHT_TOTAL,
+    Layout, LinkDesc, NodeDesc, NodeRef, OpenKind, PanelDesc, PanelFacts, PanelRef, PanelRole,
+    Region, SessionCase, Visibility, WEIGHT_TOTAL,
 };
 use kyubi_core::network::Environment;
 use kyubi_feature_api::ModuleId;
@@ -58,11 +58,11 @@ use super::session_file::{
     RegionsFile, SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile, WindowStateFile,
     WindowsFile, unavailable_facts,
 };
-use super::session_plan::{Held, Saving};
+use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
 use super::view_tests::workspace_of;
 use super::window_geometry;
 use super::window_place::Rect;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, SettingsOf, Workspace};
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
 
@@ -494,7 +494,7 @@ fn an_unavailable_panel_keeps_the_role_its_marks_need() {
     ));
     assert!(desc.centre.panels[2].preview_of.is_some());
     assert!(desc.centre.panels[3].thread_of.is_some());
-    let (_, report) = kyubi_core::layout::Layout::restore_session_within(
+    let (_, report) = Layout::restore_session_within(
         &desc,
         &Preset::Classic.desc(),
         ViewKind::Start.key(),
@@ -660,7 +660,7 @@ proptest! {
         let bytes = session_file::write(&file).expect("written");
         prop_assert_eq!(session_file::parse(&bytes), Ok(file.clone()));
         let (desc, unavailable) = session_file::to_desc(&file.windows[0], &mut Views);
-        let _loaded = kyubi_core::layout::Layout::restore_session_within(
+        let _loaded = Layout::restore_session_within(
             &desc,
             &Preset::Classic.desc(),
             ViewKind::Start.key(),
@@ -820,7 +820,7 @@ fn saved_window(
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
         ws.preview_room(1, RoomKey(1), false, window, cx);
         let from = ws.layout.focused_panel();
-        let settings = ws.settings_facts(0).expect("facts");
+        let settings = ws.settings_facts(SettingsOf::Account(0)).expect("facts");
         ws.edit(window, cx, |l| l.open(from, settings, OpenKind::Target));
         let from = ws.layout.focused_panel();
         let verification = ws.verification_facts(1).expect("facts");
@@ -936,7 +936,7 @@ fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
     assert_eq!(after, (focus, panels, revision), "nothing moved");
     let now = kinds(&workspace, cx);
     assert!(now.contains(&PanelKind::Timeline(1, RoomKey(7))));
-    assert!(now.contains(&PanelKind::Settings(Some(1))));
+    assert!(now.contains(&PanelKind::Settings(SettingsOf::Account(1))));
     assert!(now.contains(&PanelKind::Verification(0)));
     // The other account has not answered: its preview still waits.
     assert_eq!(placeholders(&now), 1);
@@ -1487,6 +1487,56 @@ fn a_room_opened_while_its_panel_waits_is_not_made_a_third_time(cx: &mut TestApp
     });
     assert_eq!(first, second);
     assert!(first.is_some_and(|c| contexts(&workspace, cx).contains(&c)));
+}
+
+/// The settings editor of a room is saved with its room, comes back once the
+/// account answers, and is the one that opening the room's settings again
+/// focuses, also where another was opened while it waited.
+#[gpui::test]
+fn a_rooms_settings_editor_is_restored(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let saved = with_room(ROOM_SETTINGS_VIEW, &a.to_string(), "!r:hs.test");
+    let window = window_of(vec![vec![saved.clone()]]);
+    let of = SettingsOf::Room(0, RoomKey(5));
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let restored = ws.restore_window(&window, window_, cx);
+        assert_eq!((restored.waiting, restored.unavailable), (1, 0));
+        ws.open_editor(of, window_, cx);
+        let (ask, found) = answer(ws, 0, &[("!r:hs.test", RoomKey(5))]);
+        assert_eq!(ws.account_found(&ask, &found, window_, cx).revived, 1);
+    });
+    cx.run_until_parked();
+    assert_eq!(showing(&workspace, cx, PanelKind::Settings(of)), 2);
+    let (file, _, unnamed) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(unnamed, 0);
+    let panels = file_panels(&file.windows[0]);
+    let same = |p: &&PanelFile| p.view == saved.view && p.room == saved.room;
+    assert_eq!(panels.iter().filter(same).count(), 2);
+
+    // Whichever of the two closes, the other is found.
+    for close_last in [true, false] {
+        workspace.update_in(cx, |ws, window_, cx| {
+            let shows = |ws: &Workspace| {
+                let mut all = ws.layout.panels();
+                all.retain(|p| ws.panel_kind(*p) == PanelKind::Settings(of));
+                all
+            };
+            let both = shows(ws);
+            let closed = if close_last { both[1] } else { both[0] };
+            ws.edit(window_, cx, |l| l.close(closed));
+            let left = shows(ws);
+            ws.open_editor(of, window_, cx);
+            assert_eq!(shows(ws), left, "focused, not made again");
+            if close_last {
+                // The second comes back for the other half.
+                ws.edit(window_, cx, Layout::reopen_closed);
+                assert_eq!(shows(ws).len(), 2);
+            }
+        });
+    }
 }
 
 /// Two saved new-tab panels come back as two new-tab panels, each with a
@@ -2224,8 +2274,8 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
     let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
     let read = |cx: &mut VisualTestContext| {
-        workspace.update(cx, |ws, _| {
-            let Some(Subject::Window { profile }) = ws.subject(None) else {
+        workspace.update(cx, |ws, cx| {
+            let Ok(Subject::Window { profile }) = ws.subject(SettingsOf::Window, cx) else {
                 panic!("the window's editor is for the window");
             };
             let colours = &ws.identity_colours;

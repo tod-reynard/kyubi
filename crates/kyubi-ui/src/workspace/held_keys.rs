@@ -143,6 +143,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Continue::name_for_type(),
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
+            super::room_settings_actions::ConfirmReset::name_for_type(),
         ]
         .contains(&name)
 }

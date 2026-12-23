@@ -538,7 +538,7 @@ async fn images(account: &Account, timeline: &Timeline, count: usize) -> Vec<Row
 async fn send_pixel(account: &Account, timeline: &Timeline) {
     let acct = AcctId::new_random();
     let room = account.keys.room(joined());
-    // Original quality: the re-encode of a picture is not built.
+    // Original quality, so that the pixel goes out as it is.
     let step = attachments::settings(RoomAttachments::DEFAULTS, Some(true), NetworkPolicy::Direct);
     let item = Prepared::new(PIXEL.to_vec(), &step).expect("a clean picture");
     let wanted = Upload {

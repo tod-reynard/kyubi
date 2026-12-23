@@ -33,7 +33,7 @@ use crate::workspace::context_menu::actions::{Open, Subject};
 use crate::workspace::drag_tests::{press, run, status};
 use crate::workspace::threads::actions::SelectRow;
 use crate::workspace::view_tests::{feed, message_row, workspace_in};
-use crate::workspace::{OpenKind, PanelKind, Workspace};
+use crate::workspace::{OpenKind, PanelKind, SettingsOf, Workspace};
 
 const GENERAL: RoomKey = RoomKey(1);
 
@@ -525,7 +525,7 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
         let ws = workspace.read(cx);
         ws.panel_kind(ws.layout.focused_panel())
     });
-    assert_eq!(focused, PanelKind::Settings(Some(0)));
+    assert_eq!(focused, PanelKind::Settings(SettingsOf::Account(0)));
     run(cx, crate::actions::OpenNavigator);
     tell(&workspace, room_muted(Mute::Always), cx);
     press(cx, "space q r");
@@ -654,7 +654,7 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
         let ws = workspace.read(cx);
         ws.panel_kind(ws.layout.focused_panel())
     });
-    assert_eq!(focused, PanelKind::Settings(Some(1)));
+    assert_eq!(focused, PanelKind::Settings(SettingsOf::Account(1)));
 
     let length = None;
     let account = Some(1);

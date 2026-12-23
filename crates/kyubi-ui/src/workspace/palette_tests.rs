@@ -219,6 +219,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("settings_editor::Edit", &[]),
     ("settings_editor::Apply", &[]),
     ("settings_editor::Cancel", &[]),
+    ("room::ConfirmReset", &[]),
+    ("room::CancelReset", &[]),
     ("log::SelectNext", &[]),
     ("log::SelectPrev", &[]),
     ("log::SelectFirst", &[]),
@@ -719,6 +721,75 @@ fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
         cx.dispatch_action(SetMode { mode });
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| workspace.read(cx).mode), drawn);
+    }
+}
+
+/// The palette offers the contrast that is not in use; it saves the setting
+/// and the whole window is drawn in it, light or dark as before (D400).
+#[gpui::test]
+fn the_contrast_entry_saves_it_and_draws_in_it(cx: &mut TestAppContext) {
+    use actions::appearance::{Contrast, SetContrast};
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let offered = |cx: &mut VisualTestContext| -> bool {
+        let shown = open_palette(&workspace, cx);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|e| e.contains("appearance::SetContrast"))
+                .count(),
+            2,
+            "one of the two, and the system's"
+        );
+        let high = cx.update(|_, cx| workspace.read(cx).tokens.high_contrast);
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+        high
+    };
+    let before = cx.update(|_, cx| workspace.read(cx).mode);
+    assert!(!offered(cx));
+    for (contrast, high) in [(Contrast::High, true), (Contrast::Normal, false)] {
+        cx.dispatch_action(SetContrast { contrast });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            assert_eq!((ws.mode, ws.tokens.high_contrast), (before, high));
+            let which_key = ws.which_key.read(cx);
+            assert_eq!(which_key.tokens().surface, ws.tokens.surface);
+        });
+        assert_eq!(offered(cx), high);
+    }
+}
+
+/// `appearance.contrast` follows the system unless it names a contrast
+/// (D401): a change of the system's draws the window again, and is nothing
+/// to a window that asked for one itself.
+#[gpui::test]
+fn the_contrast_follows_the_system_until_one_is_chosen(cx: &mut TestAppContext) {
+    use actions::appearance::{Contrast, SetContrast};
+    use kyubi_core::appearance::OsContrast;
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let high = |says: OsContrast, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::os_contrast::report(says, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).tokens.high_contrast)
+    };
+    assert!(!high(OsContrast::Unknown, cx));
+    assert!(high(OsContrast::High, cx));
+    assert!(!high(OsContrast::Normal, cx));
+    for (contrast, follows) in [
+        (Contrast::Normal, false),
+        (Contrast::High, false),
+        (Contrast::System, true),
+    ] {
+        cx.dispatch_action(SetContrast { contrast });
+        cx.run_until_parked();
+        let (wanted, not_wanted) = (high(OsContrast::High, cx), high(OsContrast::Normal, cx));
+        if follows {
+            assert_eq!((wanted, not_wanted), (true, false));
+        } else {
+            let chosen = contrast == Contrast::High;
+            assert_eq!((wanted, not_wanted), (chosen, chosen));
+        }
     }
 }
 

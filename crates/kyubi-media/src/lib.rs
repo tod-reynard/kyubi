@@ -19,18 +19,15 @@
 //! - [`Prepared`] is one processed item under the handle the send permit
 //!   names, built only by running the step;
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
-//!   the decoder kyubi names, and encodes to a target the caller gives;
+//!   the decoder kyubi names, and encodes at the size and in the format it is
+//!   told, which for an attachment the core decides;
 //! - [`avatar_png()`] makes a small PNG of an avatar the homeserver sent;
 //! - [`sized`] makes pictures the exact size the interface draws them at
 //!   (D143), and decodes a module's thumbnail for it;
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
 //!   arguments that limit it.
 //!
-//! Not built yet ([TODO.md](../../TODO.md)): the re-encode's call of the
-//! core's scaled size and output format, which waits on AT-22 and AT-23
-//! changing for D85, the owner's answer to
-//! [Q260](../../docs/open-questions.md#for-the-user); thumbnails and
-//! blurhash.
+//! Not built yet ([TODO.md](../../TODO.md)): thumbnails and blurhash.
 
 #![forbid(unsafe_code)]
 
@@ -80,7 +77,7 @@ use thiserror as _;
 use tracing as _;
 
 pub use avatar::avatar_png;
-pub use decode::{EncodeTarget, ImageFormat, OutputFormat, encode, prepare};
+pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
 pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;
 pub use item::{Done, Prepared};
@@ -107,13 +104,10 @@ pub enum MediaError {
     /// The audio file's tags could not be removed.
     #[error("the audio tags could not be removed")]
     Tags,
-    /// A re-encode needs the size the image is scaled to and whether it is
-    /// written as JPEG or PNG. The core decides both (AT-20 to AT-23), but
-    /// D85, the owner's answer to Q260, changes the format to lossless
-    /// WebP for a transparent image, and AT-22 and AT-23 change first, so
-    /// the step stops here.
-    #[error("the size and format of a re-encoded image are not decided yet")]
-    Undecided,
+    /// The core gives the image no size it may be sent at (AT-23): it has no
+    /// pixels, or its bound is 0.
+    #[error("the image has no size it may be sent at")]
+    Size,
     /// The action runs the user's ffmpeg, and none was given.
     #[error("no ffmpeg was given for an action that runs it")]
     NoFfmpeg,

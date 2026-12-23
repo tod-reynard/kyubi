@@ -69,13 +69,12 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `copied`, `message_search`, `quiet`,
-`membership`, `switcher`, plus `trusted`. The names for components 8 to
-18 are **proposed**. A new decision gets its own module, or a fold into
-an existing one as verification.md proposes, never a helper in the shell
-crate that needed it.
-
-Kept sends (component 99) are `send_queue`'s.
+`room_order`, `readers`, `copied`, `status_bar`, `message_search`,
+`quiet`, `membership`, `switcher`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -219,10 +218,11 @@ From
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `AA-`
-  (adding an account), `MS-` (message search), `QT-` (quiet and its
-  reasons), `JL-` (joining and leaving a room), `QS-` (the quick
-  switcher's order), `RF-` (received files). The ranges are in the
-  [summary table](../verification.md#summary).
+  (adding an account), `BA-` (the status bar), `MS-` (message search),
+  `QT-` (quiet and its reasons), `JL-` (joining and leaving a room),
+  `QS-` (the quick switcher's order), `RF-` (received files), `WR-`
+  (what a re-encoded picture is written with, in `attachment`). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1511,10 +1511,10 @@ that every other statement named. What that means in kyubi:
   between own accounts), 82 (image previews), 86 (copied text: a masked
   spoiler is never copied as text), 98 (adding an account: AA-1 to AA-3,
   what an add undoes and leaves on the server, AA-7 to AA-9, the login
-  page and a proxy's address, and AA-11, when OAuth may be used) and 95
-  (joining and leaving a room). A new component that decides what leaves
-  the machine, what is shown in clear, or what is kept secret joins the
-  list.
+  page and a proxy's address, and AA-11, when OAuth may be used), 95
+  (joining and leaving a room) and 96 (what a re-encoded picture is
+  written with). A new component that decides what leaves the machine,
+  what is shown in clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it
 

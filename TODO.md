@@ -331,10 +331,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       timeout and a 512 MiB output bound, and refuses a `tor` or
       `tor-external` account itself. The processing step runs it where
       `attachment_action` answers an ffmpeg action: a converted HEIC or
-      AVIF frame is decoded, oriented and converted to sRGB and then stops
-      at `MediaError::Undecided` like any still image (the re-encode waits
-      on AT-22 and AT-23 changing for D85, the owner's answer to
-      [Q260](docs/open-questions.md#for-the-user)); a video is stripped
+      AVIF frame is decoded and re-encoded like any still image (since
+      2026-12-22, D290); a video is stripped
       and parsed again. `privacy.attachments.ffmpeg_path` is registered
       (application, restricted), `FfmpegPath` reads it and
       `find_on_path` finds an `ffmpeg` in `PATH`'s absolute directories.
@@ -349,12 +347,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       input file. Run locally on Windows with ffmpeg 9.1 on 2026-12-13.
 
       Left, and why: the account actor gives the step no ffmpeg
-      (`kyubi_matrix::account::attachments::settings`), because with one
-      a HEIC or AVIF file would fail at the re-encode where without one it
-      is offered as a plain file after the review, and a video whose
+      (`kyubi_matrix::account::attachments::settings`), because a
+      video whose
       `moov` box follows its media cannot be read from a pipe
-      ([Q300](docs/open-questions.md#for-the-user)). When the re-encode
-      is built and Q300 is answered: the actor reads `privacy.attachments.ffmpeg_path`,
+      ([Q300](docs/open-questions.md#for-the-user)). When
+      Q300 is answered: the actor reads `privacy.attachments.ffmpeg_path`,
       makes the owner-only directory under the data root
       (`kyubi_platform::set_owner_only`) and builds the `Ffmpeg`; the
       review panel asks the user once to approve the full path of an
@@ -865,8 +862,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the navigator's filter kept between runs (its folds and browsed
     space are kept per account since 2026-12-20, D118, 5db513b8f; a
     removed account's entry goes with it);
-  - the high-contrast themes, with the sender names' rule for them
-    ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
 
@@ -1046,17 +1041,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       crate-private, so this needs a hook in `paint::checks` or a
       recorded `paint_image` call. Done when the walk applies it after
       every step.
-
-- [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
-      resizes with `resize_exact` on straight RGBA, so a transparent
-      image a re-encode shrinks gets a dark rim at its transparent edges
-      (B92's second half, fixed for avatars by D143). Proposed: shrink
-      with `sized::resample` in premultiplied alpha, as `avatar_png` now
-      does. It changes what leaves the machine, so it takes the
-      `shell-reviewer` (D90). Done when `encode` resizes in
-      premultiplied alpha and a test like
-      `a_transparent_edge_draws_no_dark_fringe` holds for a re-encoded
-      PNG and WebP.
 
 - [ ] A row head narrower than its least width (bug B85,
       [bug-ledger.md](docs/bug-ledger.md), D125): the sender line's left
@@ -1257,13 +1241,27 @@ What M6 built is under Done. What is left of the rules in
       node no bounds (gpui-pre 0.3.14, `window/a11y.rs`), and
       AccessKit's fallback, the root window bounds, stays empty because
       nothing in the gpui-pre crates calls `a11y_update_window_bounds`,
-      which would call `set_root_window_bounds`. Proposed: report it
-      upstream (the uncalled bounds update in GPUI, and Orca's clipping
-      by an unhelpful rectangle); an upstream report is the owner's to
-      send. Done when the `orca-linux` workflow's flat review speaks
-      timeline rows, with a pin that carries the fix.
+      which would call `set_root_window_bounds`. gpui 0.3.0, the pin, is
+      the same (read 2026-12-22). GPUI's main branch now gives the root
+      node the window's content area as its bounds
+      ([`begin_frame`](https://github.com/zed-industries/gpui/blob/main/crates/gpui/src/window/a11y.rs),
+      read 2026-12-22, still versioned 0.3.0), so there is nothing to
+      report to GPUI and this waits for its next release. That Orca
+      clips by an unhelpful rectangle could still be reported to Orca;
+      that is the owner's to send. Done when the `orca-linux` workflow's
+      flat review speaks timeline rows, with a pin that carries the fix.
 
 ## Verified core
+
+- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
+      test that does not come from its specification. Written by neither
+      Verus role, from [D420](docs/architecture.md#decision-records) and
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
+      reading the module's specification functions. Done when a test in
+      `kyubi-ui` holds the five functions to the cases in the row "The
+      status bar" of that table, and the row says so.
 
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
       and QT-12, component 101;
@@ -1275,6 +1273,10 @@ What M6 built is under Done. What is left of the rules in
       it compares with what is in the row "Quiet and its reasons" of
       that table. Done when it passes on the proved bodies, fails on the
       frozen spec's stubs, and the row says so.
+
+- [ ] The mutation pass of component 96 (verification.md section 96,
+      [D84](docs/architecture.md#decision-records)): mutants 14 to 22
+      have not been run. Done when each is killed or explained.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1411,20 +1413,6 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)). The limits wait
       for [Q355](docs/open-questions.md#for-the-user). Done when the
       mutation pass has run with each survivor fixed or explained.
-
-- [ ] Declare the size and dimensions of the images kyubi sends.
-      `kyubi-matrix`'s `account/attachments.rs` passes no
-      `AttachmentConfig::info`, so matrix-sdk 0.20.1 writes an
-      `ImageInfo` with the MIME type alone (read 2026-12-21): the
-      receiver reserves no box for the image, and cannot tell a small
-      image from one too large to load unasked
-      ([verification.md §82](docs/verification.md#82-image-previews),
-      PI-3). Set `info.size`, `info.w` and `info.h` from the bytes that
-      are sent, after stripping and re-encoding; all three are ordinary
-      fields of the specification, so none names kyubi
-      ([D23](docs/architecture.md#decision-records)). Done when a test
-      reads the three from a sent image's event and they are those of
-      the uploaded file.
 
 - [ ] What the review of the image previews left (`shell-reviewer`,
       2026-12-22; [D190](docs/architecture.md#decision-records)). The
@@ -1733,8 +1721,11 @@ What M6 built is under Done. What is left of the rules in
   proved. An always-refusing body that answers `Full` still meets
   `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
   `tests/layout/refusals.rs` refuse it, until the contracts name the
-  node table's free places. The second and third bullets, L1-13 and
-  L1-14 stay open.
+  node table's free places. The second and third bullets stay open. On
+  2026-12-22 L1-13 was put right in the design
+  ([D330](docs/architecture.md#decision-records): the code was right and
+  the design's bracket wrong), with two lemmas, and L1-14 was specified
+  and proved (LT-30).
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -2766,18 +2757,15 @@ What M6 built is under Done. What is left of the rules in
       closes the gates and a supervisor test shows both. The app does
       not start the supervisor yet.
 
-- [ ] Attachment review, what the audit found (audit batch
-      [AT](docs/audits/2026-12-16-core-specs/AT.md)). AT-2: `alt-c`
-      pressed before the findings are known counts as their
-      confirmation. AT-4: an item whose parser reads only part of it
-      (XMP in HEIC and AVIF, parts of PDF and Office files) is reported
-      as fully read with nothing found, so it is sent without a
-      question. AT-3: lofty both strips an audio file and says that it
-      is clean, so a chunk it does not know passes. AT-6: the contract
-      has the shell report kyubi's own orientation block as a finding;
-      the present code filters it out. Done when a confirmation counts
-      only for findings that were shown, and a partly read item is
-      reported as partly read.
+- [ ] Attachment review, what the audit found and is left (audit batch
+      [AT](docs/audits/2026-12-16-core-specs/AT.md); AT-2 and AT-4 are
+      Done, "Pictures are sent by default"). AT-3: lofty both strips an
+      audio file and says that it is clean, so a chunk it does not know
+      passes. AT-6: the contract has the shell report kyubi's own
+      orientation block as a finding; the present code filters it out.
+      Done when an audio file is parsed again by something other than
+      what stripped it, and the contract and the code agree on the
+      orientation block.
 
 - [ ] The platform's wake hooks beyond Windows
   ([D111](docs/architecture.md#decision-records), proposed; bug B2's
@@ -2821,12 +2809,14 @@ What M6 built is under Done. What is left of the rules in
       belongs in the core's open. L1-16: with `threads.open_in = "tab"`
       and `threads.tab_replaces` off, `t` opens a second panel of an
       open thread, and puts a docked timeline's thread in the dock.
-      L1-23: choosing a tab ends another tab's preview. L2-6 is
-      specified and proved (2026-12-19), and ui-and-keyboard.md's render
-      step says what the shell does under a zoom: while `zoomed` is set
-      `render` draws that group alone over the whole window and walks no
-      region's tree; otherwise it asks `dock_extents` for the docks.
-      Done when view tests show each.
+      Since 2026-12-22 the shell leaves both to the core
+      ([D330](docs/architecture.md#decision-records), B272, B273),
+      proved the same day. L1-23: choosing a tab ends another tab's
+      preview. L2-6 is specified and proved (2026-12-19), and
+      ui-and-keyboard.md's render step says what the shell does under a
+      zoom: while `zoomed` is set `render` draws that group alone over
+      the whole window and walks no region's tree; otherwise it asks
+      `dock_extents` for the docks. Done when view tests show each.
 
 - [ ] A poll's back-fill that held events it could not decrypt counts as
       complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
@@ -3667,35 +3657,27 @@ What M6 built is under Done. What is left of the rules in
     since the dialog always opens; applying it is the dialog's work
     (plan task 10A). The actor's reading through room lookups has no
     test against a mock server yet.
-  - With the strip on and original quality off, a still JPEG, PNG, WebP
-    or GIF cannot be sent: the re-encode stops with
-    `MediaError::Undecided`. The core decides the scaled size and the
-    output format since 2026-12-12 (AT-20 to AT-23), but a call builds
-    in readings [Q260](docs/open-questions.md#for-the-user) asks the
-    owner about. Held on 2026-12-12 (plan task 5C) under the owner's
-    rule that open readings are not built into behaviour. The dialog
-    says why. The owner answered Q260 on 2026-12-13 (D85): readings (3)
-    and (4) change AT-20 to AT-23, so the re-encode stays held until the
-    specifier and the prover have changed them. Registered on 2026-12-13
-    (plan task 5C), not applied: `privacy.attachments.max_dimension` (1
-    to 16384, default 2048) and `privacy.attachments.jpeg_quality` (1 to
-    100, default 85), application scope, bounded by the schema and by
-    the typed read; tested by `kyubi-settings`' registry tests
-    (`a_typed_read_keeps_the_attachment_bounds` among them) and schema
-    snapshots.
-  - The dialog does not show whether the room is encrypted, dimensions
-    and duration, a thumbnail and blurhash, or what was removed beside
-    what remains; `alt-c` confirms every finding at once, not one by
-    one.
-  - A dialog whose panel closes is dropped without telling the actor,
-    which keeps the prepared item until it stops. Done when closing the
-    panel discards it.
-  - Live checks, once CI has built the commit: attach a file through
-    `kyubi-ctl do composer::Attach '{"path": ...}'` on a seeded harness,
-    review, send, and read the event on the peer; and whether the
-    platform's file dialog records the file in the OS's recent-files
-    list (row 46's review, item 15). `just leak-test` did not run for
-    this change. A GUI-tier test of the dialog is not written.
+  - Several files dropped or pasted at once are refused with a sentence:
+    one is attached at a time. Wanted: a queue the dialog walks through,
+    or one dialog over all of them.
+  - On Linux, GPUI 0.3.0 gives a copied file as its path in text, so a
+    paste writes the path into the composer, and a spreadsheet's cells
+    as a picture, though it offers their text. Both need the clipboard's
+    list of types, which GPUI keeps to itself.
+  - A picture copied on macOS may arrive as TIFF alone, which kyubi does
+    not decode, so pasting it says so. Not tried on macOS or Windows.
+  - The dialog says that a picture is an animation and shows one still
+    of it. Wanted: it plays, or every frame can be looked at, since a
+    later frame may show what the first does not, and an APNG's still
+    may be no frame of it at all.
+  - The dialog does not show whether the room is encrypted, a duration,
+    or what was removed beside what remains; `alt-c` confirms every
+    finding at once, not one by one. No blurhash or thumbnail is sent.
+  - Live checks: a picture attached by its path, reviewed and sent on a
+    seeded harness in a cloud container on 2026-12-22 (Done, "Pictures
+    are sent by default"). Left: whether the platform's file dialog
+    records the file in the OS's recent-files list (row 46's review,
+    item 15), and a GUI-tier test of the dialog.
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
@@ -4487,163 +4469,6 @@ What M6 built is under Done. What is left of the rules in
       waiting, a pause and a resume, a state told twice, and two outages
       with a sync between them.
 
-- [ ] The size and format of a re-encoded image, for the verus-specifier
-      (from "The privacy-and-security batch", now under Done). Two
-      decisions of the image pipeline have no core function
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)).
-      The size an image is scaled to: inputs its width and height,
-      `privacy.attachments.max_dimension` and whether original quality
-      was asked for; wanted, a long edge no greater than the setting
-      unless original quality was asked for, the aspect ratio kept up to
-      a rounding the specification states, and an image already within
-      the bound left at its size (the design says "downscale"). The
-      output format: input whether the image has alpha; wanted, PNG when
-      it has, otherwise JPEG
-      ([privacy-and-security.md, Images](docs/privacy-and-security.md#images),
-      steps 5 and 6). Until they exist `kyubi-media`'s re-encode stops
-      with `MediaError::Undecided` (2026-12-07), so a still image with
-      the strip on and original quality off cannot be sent
-      ("Attachments: what is left"). Done when both are specified and
-      verified in `kyubi-core` with their ledger entries, and
-      `kyubi-media`'s re-encode takes size and format from them alone.
-
-      Where it stands (2026-12-14, M6 task 18A): both decisions are
-      specified (AT-20 to AT-23, and AT-32 for the format since D85),
-      proved, and tested by neither Verus role (`kyubi-media`'s
-      `tests/reencode.rs`, whose four tests passed in both `test` jobs of
-      master's CI run 49284749689, 3269dba1). Only `kyubi-media`'s call
-      of the three functions is left, held on
-      [Q305](docs/open-questions.md#for-the-user) and
-      [Q306](docs/open-questions.md#for-the-user), as below.
-
-      Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
-      proved the same day by the verus-prover (M6 task 3A), not yet
-      called: AT-20 to AT-23
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
-      in the frozen-spec commit "Freeze the spec of the size and format of a re-encoded image (AT-20 to AT-23)".
-      `scaled_size` answers the size, or a refusal, from the width, the
-      height, the bound as it was read and whether original quality was
-      asked for: an image within the bound keeps its size, and any other
-      gets the bound as its long edge and the nearest whole pixel, a
-      half upwards and at least 1, as its short edge; a bound that could
-      not be read, or of 0, refuses the image. `image_encoding` answers
-      PNG for an image with an alpha channel and JPEG otherwise, and
-      `encoded_as` the type the output is sent as. The readings are
-      [Q260](docs/open-questions.md#for-the-user), which also asks for
-      the JPEG quality, which no design document gives.
-
-      Done by the verus-prover (plan task 3A), 2026-12-12: the bodies of
-      `scaled_size`, `image_encoding` and `encoded_as`, and the proofs of
-      the six lemmas, against the frozen spec; the product of the short
-      edge and the bound is taken in 64 bits and the sum in 128 (ledger
-      entry "Attachment decisions (the size and the format of a
-      re-encoded image)"). The planned mutants were not run by the
-      prover, under D84, the owner's amendment of D77 of 2026-12-12
-      ([decision records](docs/architecture.md#decision-records)); they
-      are left for the independent mutation pass.
-
-      The owner answered Q260 on 2026-12-13
-      ([D85](docs/architecture.md#decision-records)): the size stands,
-      and the format changes. For the verus-specifier, then the
-      verus-prover: `image_encoding` decides from whether any pixel is
-      transparent, not whether the image has an alpha channel, and
-      answers lossless WebP in place of PNG; `encoded_as` follows. For
-      the shell, after the proof: `kyubi-media` passes whether a pixel
-      is transparent, encodes JPEG at `privacy.attachments.jpeg_quality`
-      and WebP with `image`'s lossless encoder, and the re-encode takes
-      size and format from the core. Done as above, with the corpus
-      rows of a transparent and an opaque image with alpha.
-
-      Specified on 2026-12-13 by the verus-specifier (plan task 5S1),
-      not proved: AT-32, which supersedes AT-22
-      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
-      in the frozen-spec commit "Freeze the spec change of a re-encoded image's format, from its pixels (AT-32)".
-      `image_encoding` takes whether a pixel of the image as written is
-      transparent and answers lossless WebP exactly then, JPEG
-      otherwise; `Encoding` has `Webp` in place of `Png`; `encoded_as`
-      answers `image/webp` for it, so the neutral name is `image.webp`.
-      AT-20, AT-21 and AT-23 needed no change, and `scaled_size` is
-      untouched. The JPEG quality stays out of the core. The two
-      functions' bodies are stubs again, so the gate on `kyubi-core`
-      fails on them and on `lemma_at32_formats` until the proof.
-
-      Done by the verus-prover (plan task 5P1), 2026-12-13: the bodies
-      of `image_encoding` and `encoded_as` and the proof of
-      `lemma_at32_formats`, against the frozen spec and without changing
-      it (ledger entry "Attachment decisions (the format of a re-encoded
-      image, from its pixels)"). The gate on `kyubi-core` gives 3,792
-      verified and 0 errors. The planned mutants were not run by the
-      prover (D84); they are left for the independent mutation pass.
-
-      Open for the shell (plan task 5C), after that proof:
-      `kyubi-media`'s re-encode asks the three functions as "When the
-      shell asks" and "When the shell asks, since 2026-12-13" say there,
-      where it stops with `MediaError::Undecided` today. It resizes to
-      the size answered, then passes `image_encoding` whether any alpha
-      sample of the eight-bit RGBA pixels it is about to write is below
-      255 (`false` for an image without an alpha channel), writes JPEG
-      at `privacy.attachments.jpeg_quality` or WebP with
-      `WebPEncoder::new_lossless`, and sends the output as `encoded_as`
-      says; its `OutputFormat::Png` goes. The owner confirmed the
-      rounding and the two refusals (Q260 (1), (2)), and D85 gives the
-      two formats, so a call no longer waits on Q260. What a call would
-      still build into behaviour, each a reading the owner has not
-      confirmed: that a partly transparent pixel counts as transparent,
-      and that the pixels judged are the eight-bit ones after the resize
-      ([Q305](docs/open-questions.md#for-the-user) (1), (2)). Not to be
-      built until answered: any clearing of the colour under a pixel of
-      alpha 0 (Q305 (3)), and a JPEG written at a quality that could not
-      be read, whether refused or at 85
-      ([Q306](docs/open-questions.md#for-the-user)); for that case the
-      re-encode returns a real error. That an image within the bound
-      keeps its size, that a larger one gets the bound as its long edge
-      unless original quality was asked for, and that an image with no
-      alpha channel or with alpha 255 throughout is a JPEG, rest on none
-      of them. Every image with another alpha sample waits on Q305 (1)
-      and (2): the pixels judged are those written after the resize, so
-      even a pixel of alpha 0 can be averaged away by the scaling.
-
-      Written by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), 2026-12-13 (plan
-      task 5T2), in `kyubi-media`'s `tests/reencode.rs`, the expected
-      values from step 5 and step 6 of
-      [privacy-and-security.md](docs/privacy-and-security.md#images),
-      D85 and this item, not from the specification functions:
-      `at20_at21_at23_every_size_up_to_40_against_exact_fractions`
-      (every width and height from 0 to 40 under every bound from 0 to
-      40 and an unread one, with and without original quality, the short
-      edge worked out as the whole number nearest the quotient by
-      comparing the distances of the two either side),
-      `at20_at21_at23_sides_around_16384_and_the_largest`,
-      `at20_at21_at23_the_designs_cases` and
-      `at32_both_formats_and_what_they_are_sent_as` (JPEG, sent as
-      `image.jpg`, without a transparent pixel; WebP, sent as
-      `image.webp`, with one; never `image/png`). All four pass on the
-      proved bodies (`cargo nextest run -p kyubi-media`, 2026-12-13) and
-      fail on the frozen stubs, read in commits 63caa1da and b4043189:
-      `scaled_size` answered `Err(Empty)`, `image_encoding` `Jpeg` and
-      `encoded_as` a file of no type. An image without pixels is only
-      checked to be refused, since the design does not say which refusal
-      it gets.
-
-      Open, by neither Verus role (D77), with `kyubi-media`'s call of
-      the three functions, which waits on Q305 and Q306: through the
-      real decoder and encoder, that the output has exactly the size
-      answered and the format answered. For D85 (2026-12-13),
-      written from step 6 of the design and not from AT-32's functions:
-      a PNG, a still GIF and a WebP stored with an alpha channel and no
-      transparent pixel come out as JPEG and are sent as `image.jpg`;
-      the same within the bound, so not resized, with one pixel of alpha
-      254, and with one of alpha 0, come out as lossless WebP, sent as
-      `image.webp`, with that pixel's alpha kept; an image above the
-      bound stored with an alpha channel and no transparent pixel is
-      still a JPEG after the real resize; for an image above the bound
-      with transparent pixels, the format is WebP exactly when an alpha
-      sample of the resized eight-bit pixels is below 255, read from the
-      output and not assumed from the input; an image without an alpha
-      channel is a JPEG; no output is a PNG; and the WebP written parses
-      clean.
-
 - [ ] The draft's mentions and the order of `escape`, for the
       verus-prover and then a shell task. Specified 2026-12-07 by the
       verus-specifier in `kyubi_core::composer`
@@ -4938,8 +4763,8 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-dark` and `kyubi-light` since 2026-12-16. Left for the
       shell: run the check in the user theme loader (converting each
       token to an opaque colour and showing findings as diagnostics
-      while still loading) and cover the high-contrast built-in themes
-      once added. Since D140 (2026-12-21, specified, audited and proved
+      while still loading). The test covers the two high-contrast themes
+      since 2026-12-22 (D400). Since D140 (2026-12-21, specified, audited and proved
       again; ledger entries of that day) the account colours are gone
       from the pairs, 29 in all. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
@@ -7847,15 +7672,18 @@ What is left:
     out of docks without a link; the item's earlier text had every
     thread tab land in the timeline's own group. With the setting off,
     the shell's `insert` still puts a docked timeline's thread tab in
-    the dock, which LT-16 does not cover (`insert` is not an open). The
-    T1b check of the tab mode: built 2026-12-14 (M6 task 16C), not yet
-    run, in the same test: with `threads.open_in = "tab"` set in the
-    application file, `t` opens a thread as a tab in its timeline's
-    group, and `t` on another message opens that thread in the first's
-    place, one thread tab left, the first gone (`tab_replaces`,
-    default). Passed in CI run 49186555229 (2026-12-14), gui-linux and
-    gui-windows, before the test's later NextUnread step failed there,
-    and with the whole test in CI run 49189565835 (2026-12-14).
+    the dock, which LT-16 does not cover (`insert` is not an open).
+    *2026-12-22:* the shell no longer uses `insert` for it; both values
+    go through `open_thread_tab`
+    ([D330](docs/architecture.md#decision-records)). The T1b check of
+    the tab mode: built 2026-12-14 (M6 task 16C), not yet run, in the
+    same test: with `threads.open_in = "tab"` set in the application
+    file, `t` opens a thread as a tab in its timeline's group, and `t`
+    on another message opens that thread in the first's place, one
+    thread tab left, the first gone (`tab_replaces`, default). Passed in
+    CI run 49186555229 (2026-12-14), gui-linux and gui-windows, before
+    the test's later NextUnread step failed there, and with the whole
+    test in CI run 49189565835 (2026-12-14).
 
   - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
     S5c): a thread timeline's forwarder holds the account's seat in the
@@ -9135,14 +8963,14 @@ What is left:
       filters `@stored:`, `@managed` and `@deprecated`; an editor for a
       map's entries in place of JSON; the row menu ("Use for all
       profiles" (D145), copy ID, copy as JSONC, YAML or TOML, open in
-      file); space, room and condition-block targets and the user's lock
-      file; fan-out to all accounts in a room; the confirmation before
-      moving a security-ordered setting toward its unsafe end; hiding
-      deprecated settings; the settings text view and the Problems
-      panel; and writes off the UI thread. A file edited outside kyubi
-      is seen only at the next start until the watcher exists (the
-      settings store item below). Done when each is built or dropped
-      from configuration.md.
+      file); condition-block targets and the user's lock file; fan-out
+      to all accounts in a room; the confirmation before moving a
+      security-ordered setting toward its unsafe end; hiding deprecated
+      settings; the settings text view and the Problems panel; and
+      writes off the UI thread. A file edited outside kyubi is seen only
+      at the next start until the watcher exists (the settings store
+      item below). Done when each is built or dropped from
+      configuration.md.
 
 - [ ] Settings per profile, account and room
       ([D145, D146](docs/architecture.md#decision-records),
@@ -9152,9 +8980,10 @@ What is left:
       (D150). Built 2026-12-22: what cannot be read counts as its safest
       value (D147), and a room's and a space's own values are sealed in
       the account's `rooms.enc`, changed through its actor
-      (`Command::ChangeRoomSettings`), which nothing in the interface
-      sends yet. A profile the account manager was not told of at the
-      start refuses every login without Tor, saying that
+      (`Command::ChangeRoomSettings`). Built 2026-12-22: the editor of
+      one room or space, opened from its menu, and
+      `room::ResetSettings`. A profile the account manager was not told
+      of at the start refuses every login without Tor, saying that
       `network.require_tor` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
@@ -9164,14 +8993,13 @@ What is left:
       leaves before that profile's last frame is replaced: lift it only
       after the new profile's first frame, by a rule beside SC-1 to
       SC-3, with a test, before a switch is offered. To do, in the
-      plan's order: the editor's room and space targets, the menu's
-      `room::OpenSettings` and `room::ResetSettings`, the move of old
-      plain tables into the sealed file, and dropping a room's values
-      when the user forgets it; presets; the two-window theme test
-      (Q424). Q422 and Q423 are open. Done when a view test sets a
-      setting on two profiles and one room and each context reads its
-      own value, and a test shows that no file under `<config>` holds a
-      room ID after a room edit.
+      plan's order: the move of old plain tables into the sealed file,
+      and dropping a room's values when the user forgets it, once the
+      app can forget a room; presets; the two-window theme test (Q424).
+      Q422 and Q423 are open. Done when a view test sets a setting on
+      two profiles and one room and each context reads its own value,
+      and a test shows that no file under `<config>` holds a room ID
+      after a room edit.
 
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
@@ -10622,6 +10450,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       running account (AS-11). Tested: `tor_login` in `kyubi-e2e` and
       `the_bridges_setting_resolves` in `kyubi`.
 
+- [x] A status bar that says where you are, what just happened and how
+      each account is (the owner's request, 2026-12-22;
+      [D420](docs/architecture.md#decision-records),
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar)). Done
+      2026-12-22: every part is a button, messages leave after 6 to 20
+      seconds and failures stay, an account speaks up only with
+      something to say, and a right click hides the keys, the accounts
+      or the bar. Rules in `kyubi_core::status_bar`, proved. Tested:
+      `view_tests/status_bar.rs`; looked at in the running app in light
+      and dark, from 500 to 2400 pixels, and with the server gone.
+
 - [x] Message search, room info, paging keys and the first unread
       message ([D360 to D362](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#search)). Done
@@ -10869,6 +10708,30 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       sets around `do`, `keys` and `type`, and which the plain copy, the
       secret clipboard and the text fields' copy and cut ask. Tested:
       `copy_tests` in `kyubi-automation`, `view_tests/copies.rs`.
+
+- [x] Pictures are sent by default
+      ([D290](docs/architecture.md#decision-records)). Done 2026-12-22:
+      a JPEG, PNG, WebP or GIF picture is decoded, turned upright,
+      converted to sRGB, shrunk in premultiplied alpha to
+      `privacy.attachments.max_dimension`, cleared of colours nobody can
+      see, and written as JPEG at `privacy.attachments.jpeg_quality` or
+      as lossless WebP (`kyubi_media::process`), as the core's
+      `scaled_size`, `clear_hidden`, `image_encoding` and `encoded_as`
+      say (AT-20 to AT-23, AT-32; component 96, WR-1 to WR-8). The
+      output goes through the keep list and the independent parser like
+      a stranger's file. The event declares `size`, `w` and `h` of the
+      bytes uploaded. An item whose parser reads only part of it (HEIC,
+      AVIF, PDF, ZIP) says so (audit AT-4), and a confirmation counts
+      only for findings on the screen (AT-2). The dialog shows the
+      picture as it is sent, its dimensions and each choice as a button
+      with its key; a picture on the clipboard and a dropped file open
+      it; closing its panel discards the item. It takes in the items on
+      the size and format of a re-encoded image, on straight alpha, on
+      the declared size and on the independent test. Tested:
+      `kyubi-media`'s `tests/written.rs` and `tests/reencode.rs` (by
+      neither Verus role, D77), `pipeline.rs` and `corpus.rs`,
+      `kyubi-matrix`'s `it::attachments`, `kyubi-ui`'s
+      `view_tests::attaching`; looked at in the running app.
 
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
@@ -14543,43 +14406,39 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `a_stripped_jpeg_with_an_orientation_passes_the_permit` (the
       clause below), and PNG, animated GIF, WebP, audio, text, WebM, PDF
       and ZIP items. Left: `ReEncode` decodes, orients and converts to
-      sRGB (`decode::prepare`) and then returns `MediaError::Undecided`,
-      since the size and the output format have no core decision
-      (below), and `decode::encode` takes both from its caller; once
-      they exist, the JPEG it writes carries a JFIF segment the re-parse
-      lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
-      return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
-      Workspace). The corpus test of section 17's row runs through the
-      real parsers since 2026-12-07 (M6 R5-A, `tests/corpus.rs`): 20
-      files that ffmpeg, ExifTool and Python's zipfile wrote with
-      made-up metadata (`scripts/media-corpus.sh`), first run by CI.
-      `kyubi_media::Prepared` is the processed item the send permit's
-      `item` names: only a run of the step builds one, so the inventory
-      the permit reads and the bytes uploaded come from the same run. As
-      specified: the processing step sniffs an item, parses it into an
-      `Inventory` and asks `attachment_action`, then does what it
-      answers and nothing else. For `Strip` of an image it lists the
-      file's parts in order, asks `jpeg_verdict`, `png_verdict`,
-      `webp_verdict` (also of the chunks inside an animation frame) or
-      `gif_verdict` for each, asks `kept_places` which to write, and for
-      a WebP file writes the `VP8X` flags `webp_flags` gives. For
-      `ReEncode` it applies the transform `orientation_transform` names;
-      for `Strip` it inserts the block `orientation_block` gives, when
-      it gives one. The independent re-parse leaves an EXIF block that
-      `orientation_of_block` recognises out of the inventory it hands
-      `attachment_permit`, and lists every other as a finding. It
-      compares no marker, chunk type, flag or tag value itself. Done
-      when the corpus test of section 17's row runs through the real
-      parsers and a test shows a stripped JPEG with an orientation
-      passing the permit with no finding.
+      sRGB (`decode::prepare`) and stopped there until D290 (Done,
+      "Pictures are sent by default"). `ReEncode` of HEIC or AVIF and
+      `Strip` of video return `MediaError::FfmpegNotBuilt` (the HEIC and
+      AVIF item under Workspace). The corpus test of section 17's row
+      runs through the real parsers since 2026-12-07 (M6 R5-A,
+      `tests/corpus.rs`): 20 files that ffmpeg, ExifTool and Python's
+      zipfile wrote with made-up metadata (`scripts/media-corpus.sh`),
+      first run by CI. `kyubi_media::Prepared` is the processed item the
+      send permit's `item` names: only a run of the step builds one, so
+      the inventory the permit reads and the bytes uploaded come from
+      the same run. As specified: the processing step sniffs an item,
+      parses it into an `Inventory` and asks `attachment_action`, then
+      does what it answers and nothing else. For `Strip` of an image it
+      lists the file's parts in order, asks `jpeg_verdict`,
+      `png_verdict`, `webp_verdict` (also of the chunks inside an
+      animation frame) or `gif_verdict` for each, asks `kept_places`
+      which to write, and for a WebP file writes the `VP8X` flags
+      `webp_flags` gives. For `ReEncode` it applies the transform
+      `orientation_transform` names; for `Strip` it inserts the block
+      `orientation_block` gives, when it gives one. The independent
+      re-parse leaves an EXIF block that `orientation_of_block`
+      recognises out of the inventory it hands `attachment_permit`, and
+      lists every other as a finding. It compares no marker, chunk type,
+      flag or tag value itself. Done when the corpus test of section
+      17's row runs through the real parsers and a test shows a stripped
+      JPEG with an orientation passing the permit with no finding.
     - For the verus-specifier, found while writing these: two decisions
       of the image pipeline have no core function. The size an image is
       scaled to, from its width and height,
       `privacy.attachments.max_dimension` and whether original quality
       was asked for, with the rounding; and whether the output is JPEG
-      or PNG, from whether the image has alpha. Until they are specified
-      `kyubi-media` does not decide them: its re-encode stops with
-      `MediaError::Undecided` (2026-12-07).
+      or PNG, from whether the image has alpha. Both are specified and
+      asked since 2026-12-22 (D290).
     - The tests of `kyubi-media`'s `tests/processing.rs` run first in
       CI. Three readings of the action are
       [Q161](docs/open-questions.md#for-the-user).
@@ -14622,8 +14481,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
   the per-destination Tor route", "ICE servers from `ice_kept`", "The
   saved-file name in a "Save as" dialog", "Onboarding asks
   `env_in_force`" and "The size and format of a re-encoded image, for
-  the verus-specifier". `format`'s caller (ID-15) is open in "Matrix
-  links in the shell".
+  the verus-specifier" (done, "Pictures are sent by default").
+  `format`'s caller (ID-15) is open in "Matrix links in the shell".
 
 - [x] Verification requested by another user in a DM
       ([Verification](docs/accounts-and-crypto.md#verification)). The
@@ -15161,3 +15020,44 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the layout, and its two-account test under a zoom": the paging
       keys, which have no actions yet (Q272), and the zoom form of the
       two-account test.
+
+- [x] Prove the thread place
+      ([D330](docs/architecture.md#decision-records); LT-16, LT-30 and
+      LT-43 as amended; ledger entry of 2026-12-22, "Workspace and
+      layout tree (the thread place, tab mode without replacing, and
+      link repair's wording)"). *Problem:* the specification is frozen
+      and three bodies in `kyubi-core::layout`'s `open.rs` do not meet
+      it: `create_plan_op` keeps the old target, `open_settle` makes no
+      link and `thread_tab_op` ignores `replaces`. Until they do, `t`
+      sets no thread place and `threads.tab_replaces` off does nothing,
+      since the shell only calls the core, so this does not land without
+      its proof. *Done when* the D89 audit is answered, the three bodies
+      are proved, the whole crate passes under `--no-cheating`, the
+      mutants planned in the entry are run, and B272 and B273 are
+      closed.
+
+      Done 2026-12-22: 5,944 verified and 0 errors under
+      `--no-cheating`, 0 findings of `verus-api-check.py`. The audit's
+      answers, the mutants run and the one private contract that had to
+      change are in the ledger entry.
+
+- [x] Hand-drawn thread places, in `kyubi-ui`, written by neither Verus
+      role ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's "Threads beside their timeline" and D330 and
+      not from the specification functions, as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: the arrangement, the focus and the links written out
+      for a timeline's first and next thread beside another
+      conversation, in a group too small to split, in a dock with and
+      without a thread place, with the thread open already and with the
+      open refused; one undo after each; `open_thread_tab` with
+      `replaces` off in the centre, in a dock and with the thread open;
+      and a closed group whose link has two groups to choose from, the
+      nearest not the last in reading order. *Done when* the tests exist
+      and pass on the proved body, and those for B272 and B273 fail on
+      the frozen one.
+
+      Done 2026-12-22: `tests/layout/thread_places.rs`, 14 cases, by the
+      agent that answered the audit and had read the specification, so a
+      weaker check than D77 asks. On the bodies as frozen, 7 fail, those
+      for B272 and B273 among them.

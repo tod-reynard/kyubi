@@ -44,6 +44,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 - [Keymap files, feature bindings and conflicts](#keymap-files-feature-bindings-and-conflicts)
 - [The timeline](#the-timeline)
 - [The composer](#the-composer)
+- [The status bar](#the-status-bar)
 - [Themes and appearance](#themes-and-appearance)
 - [Accessibility](#accessibility)
 - [Testing](#testing)
@@ -366,10 +367,15 @@ into one other group (a merge), the link follows them to that group.
 When it disappears in a `close` or a move that collapses it, the link
 moves to the group that inherited its space: the sibling that took its
 weight if that is a tab group, otherwise that sibling's tab group
-nearest the removed one (its last in reading order if the sibling came
-before, its first if after). Three cases clear the link instead, and the
-panel uses the default target, or for a timeline the next `t` makes a
-new split:
+nearest the removed one: the one in the corner that touches it, at the
+sibling's bottom right if the sibling came before, at its top left if
+after. That is not always the sibling's last group in reading order:
+where the sibling holds `a` above `b`, both beside `c`, and the removed
+group was to the right of `c`, the last is `b`, and `c` is the one that
+touches it ([D330](architecture.md#decision-records), 2026-12-22; until
+then this said "its last in reading order"). Three cases clear the link
+instead, and the panel uses the default target, or for a timeline the
+next `t` makes a new split:
 
 - the group was the last in its region;
 - the group was a thread place removed by `close`, as when `q` closes
@@ -503,7 +509,15 @@ a target link of its own. Opening a thread (`t`) from a timeline in the
 centre lands in the group its thread place names. If it names none, the
 thread opens in a new group to the right of the timeline's group, as
 `threads.open_in = "split"` asks ([configuration.md](configuration.md)),
-and the thread place is set to that group.
+and the thread place is set to that group. The core does both in one
+edit, so one undo takes both back
+([D330](architecture.md#decision-records); specified and proved
+2026-12-22). Where the split is refused, because the timeline's group is
+too small or lies too deep, the thread opens as a tab in the timeline's
+own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
+at its default, and no thread place is set (**proposed**, D330; for the
+owner in [open-questions.md](open-questions.md#for-the-user)). A thread
+that is open already is focused, and the thread place stays as it was.
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -530,10 +544,11 @@ earlier thread tab is `threads.tab_replaces`
 ([D60](architecture.md#decision-records), default `true`): with it on,
 the core's `open_thread_tab` (LT-43) puts the thread at the earlier
 thread tab's index and closes that tab, and with it off the thread is
-another tab. A timeline in a dock has no thread place unless the user
-links one, so its threads open in the default centre target, keeping
-opened content out of docks; `open_thread_tab` does the same for a
-docked timeline (LT-16).
+another tab after the active one, by the same edit, and the earlier one
+stays. A timeline in a dock has no thread place unless the user links
+one, so its threads open in the default centre target, keeping opened
+content out of docks; `open_thread_tab` does the same for a docked
+timeline (LT-16), whatever `threads.tab_replaces` says.
 
 ### Button tooltips
 
@@ -935,7 +950,7 @@ each row:
 | `split_out(panel, axis, side)` | Moves `panel` out of its group into a new group beside it, by `split`'s rules. Fails with `Alone` if it is the group's only panel. |
 | `move_group(group, dest)` | Moves every panel of `group`, in order and keeping its active tab, as one new group at `Beside(target, direction)` or `Region(region)`, removing the old group with `close`'s collapse rules. Links between the moved panels and links naming the group follow it. |
 | `collapse(group)`, `restore(group)` | Collapse a tab group to a strip, or expand it; only its collapsed flag changes, so its weight is kept. Collapsing the focused group also moves focus to the most recent other expanded group of its region in `mru`, else the first in reading order, because the focused group is never drawn as a strip. `collapse` fails with `LastExpanded` if its parent split would have no child left that is not a collapsed group, or if it is its region's only group. |
-| `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. |
+| `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. A `Thread` open that makes the timeline's thread place sets its target link in the same edit ([D330](architecture.md#decision-records)). |
 | `replace_context(panel, key, info)` | Send-as (`composer::SwitchAccount`). If a panel with `key` is already open, it is focused and nothing else changes. Otherwise a new panel with `key` takes `panel`'s place, in its group and at its tab index, `panel` closes, and every link `panel` was an end of, its thread place included, now names the new panel, which also takes over its preview or thread mark. Returns the new `PanelId`. |
 | `open_in_place(panel, key, info)` | What a new-tab panel opens (D112). A new panel with `key` takes `panel`'s place, in its group and at its tab index, as its active tab, and its group is focused; `panel` goes without being recorded in `closed`. Links and marks naming `panel` move to the new panel as for `replace_context`. Unlike an `open` or `replace_context`, it makes the panel even when another panel shows `key`. When `panel` is the start panel, the new panel replaces it as an `insert` would. |
 | `close_account(acct)` | Closes every panel whose `accounts` is `One(acct)`, by `close`'s rules, removes `acct`'s entries from `closed` and `jumps`, and empties `undo` and `redo`, so nothing brings a panel of the removed account back. `kyubi-ui` runs it in every window when an account is removed ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)). |
@@ -1626,7 +1641,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   Nothing is sent before the form is submitted, and the password leaves
   its field as the login starts. No field's value is in the
   accessibility tree, and the snapshot gives lengths and the names of
-  states, never the page's address (protocol 44).
+  states, never the page's address (protocol 45).
 
 - **Removing an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
@@ -2288,10 +2303,33 @@ closed for the account marks its settings "inactive here"
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
 | `enter` / `down`, `escape` in the search field | go to the settings listed (`settings_editor::LeaveSearch`); empty the search and leave it | |
+| `secondary-shift-,`, anywhere in the window | open the settings of the focused panel's room, or of the room or subspace selected in the navigator (`room::OpenSettings`); with `space: true`, of the space whose tab the navigator shows | |
+| `shift-x` / `shift-delete` | ask before removing everything the room sets of its own (`room::ResetSettings`, with the same `space`) | `shift-x` only |
+| `enter`, `y` / `escape`, `n` while it asks | reset it (`room::ConfirmReset`) / change nothing (`room::CancelReset`) | letters only |
 
-The row menu, space, room and condition-block targets, the lock file,
-fan-out and the confirmation for security-ordered settings are not built
-(TODO.md).
+*The editor of one room or space, built 2026-12-22
+([D146](architecture.md#decision-records)):* the room's menu, a
+subspace's and a space tab's ([Context menus](#context-menus)) and
+`room::OpenSettings` open an editor for that room alone, seen through
+one account. Its only scope tab is "This room" or "This space", and it
+lists the settings a room can hold. A row's notes say where a value
+comes from, "This room" and "This space" among them. The window knows a
+room by its `RoomKey` only: the account's actor has the store report the
+room's settings (`Command::ReportRoomSettings`) and makes each change
+(`Command::ChangeRoomSettings`), and neither the report nor the panel
+holds a room ID. While a change is being saved, a second one is refused.
+A value field stays open until its change is made, so a refusal loses
+nothing. The report is made again whenever the settings change. An
+editor of a room is restored with the session, like its members panel.
+
+"Reset settings" opens that editor, so that what would go is in view,
+and asks there (`kyubi.panel.settings.<p>.reset`, with `.confirm` and
+`.cancel`; context `SettingsEditor` with `resetting`). It cannot be
+undone. Where an old plain table of the account's settings file still
+sets something for the room, the editor says so.
+
+The row menu, condition-block targets, the lock file, fan-out and the
+confirmation for security-ordered settings are not built (TODO.md).
 
 #### AccountManager
 
@@ -2641,21 +2679,29 @@ names it (how `kyubi-ctl` attaches one). The panel's account runs
 the rows
 ([privacy-and-security.md, The pre-send review panel](privacy-and-security.md#the-pre-send-review-panel)),
 a `Dialog` (`kyubi.panel.timeline.<p>.attachment`) naming the sending
-account (`.account`), the name the item is sent under (`.name`), the
-event's `body` and `filename` (`.body`, `.filename`), each read from the
-core's `outbound_name` and `body_and_filename`, the MIME type and size
+account (`.account`), the name the item is sent under (`.name`), read
+from the core's `outbound_name`, the MIME type, dimensions and size
 (`.type`), each kind of thing found (`ListItem`s `.finding_<n>`), what
-`Send` will do (`.status`), and a caption field (`.caption`), which
-takes focus. In the caption field (`AttachmentCaption > Input`)
-`ctrl-enter` sends (`attachment_review::Send`), `escape` drops the item
-(`Cancel`), `alt-n` keeps or drops the original name (`ToggleKeepName`),
-`alt-q` asks for original quality and runs the step again
-(`ToggleOriginalQuality`), and `alt-c` confirms every kind of thing
-found (`ConfirmFindings`). An item whose parse failed has nothing to
-confirm and is not sent ([Q141](open-questions.md#for-the-user)). The
-timeline's snapshot gives the dialog's stage, what the step did, the
-kinds found, the flags, the caption's length and the name while it is
-the neutral one (protocol 13).
+`Send` will do (`.status`), the picture as it is sent (`.picture`), and
+a caption field (`.caption`), which takes focus. Its choices are boxes
+to tick and `Cancel` and `Send` are buttons, each with its key in its
+tooltip; a press on one leaves the keys with the caption. In the caption
+field (`AttachmentCaption > Input`) `ctrl-enter` sends
+(`attachment_review::Send`), `escape` drops the item (`Cancel`), `alt-n`
+keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
+original quality and runs the step again (`ToggleOriginalQuality`), and
+`alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
+is shown. A picture or a file pasted into the composer, and a file
+dropped anywhere on the timeline, open the same dialog, one file at a
+time. The dialog takes the keys only in the focused panel; where the
+user went on to another panel meanwhile, it takes them when they come
+back; a clipboard that holds text beside a picture pastes the text. An
+item whose parse failed has nothing to confirm and is not sent
+([Q141](open-questions.md#for-the-user)). The timeline's snapshot gives
+the dialog's stage, what the step did, the kinds found, the flags, the
+caption's length, the name while it is the neutral one (protocol 13),
+the dimensions and whether a picture is shown and whether it is an
+animation (protocol 43).
 
 #### Composer
 
@@ -3511,14 +3557,15 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; leave |
+| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
-| A subspace | fold or unfold |
-| A space's tab | show its rooms, browse space, leave space |
+| A subspace | fold or unfold; settings, reset settings; leave |
+| A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
+| The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
 | A member | open direct chat, verify |
 
 - **An entry is a named action** with its key beside it, which a key or
@@ -3539,8 +3586,9 @@ names the subject by its per-process key and `at` a place in the window.
 - **A space's tab and an account** are not selected by any key, so their
   menus open by a right click or by the action. When the navigator has
   no entry selected, the keys open the menu of the space it shows.
-- **Settings of one room** are to be an entry of the room's menu, once
-  settings can be scoped to a room there ([TODO.md](../TODO.md)).
+- **Settings of one room or space** (built 2026-12-22, D146): "Settings"
+  opens the [settings editor](#settingseditor) of it alone, and "Reset
+  settings" asks there before everything it sets of its own goes.
 
 ### Buttons on pointing, and scroll bars
 
@@ -4657,6 +4705,49 @@ handling, and stable accessibility IDs.
   composer has changed the draft, and a write into a composing input
   drops its composition.
 
+## The status bar
+
+**Decided** ([D420](architecture.md#decision-records)); the timings, the
+count of accounts and what is said when are **proposed** there. Drawn by
+`kyubi-ui`'s `workspace/status_bar.rs`; its rules are
+`kyubi_core::status_bar`
+([verification.md §109](verification.md#109-the-status-bar)).
+
+The bar is the strip at the window's foot. "The status line" in these
+documents is the message in it, the text an action leaves.
+
+| Part | Shows | A click | Key |
+|---|---|---|---|
+| View | the focused view's name in the accent | opens the panel's menu | `context_menu::Open` |
+| Place | the room and the account that acts in it | shows the room in the room list | `navigator::RevealFocused` |
+| Message, in the place's and the keys' stead | what the last action said, with an icon when it was refused or failed | dismisses it | `status_bar::Dismiss`, in the palette |
+| Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
+| Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
+| Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
+
+- **How long a message stays.** 60 ms for each character, at least 6 s
+  and at most 20 s. The time runs while the window is active and starts
+  again when it becomes active. A failure has no time limit, and neither
+  has any message with `appearance.status_bar.keep_messages`. A message
+  that leaves uncovers the notice it stood before, whose own time then
+  starts. The next action that succeeds still clears it at once, as
+  before.
+- **Which keys.** Those of the place the keyboard is in: `write` and
+  `reply` (with a message selected) on a timeline's rows, `send` and
+  `messages` in a composer, `open` and `filter` in the navigator, and
+  `hints` everywhere. An action no key reaches there is left out.
+- **An account's words.** Connecting, waiting for Tor and paused are
+  muted. Offline, sync error, locked, unsupported server, sign in again,
+  signed out and stopped are in the warning colour. Nobody needs a
+  colour to tell: a syncing account has no word but its route.
+- **A right click** on the bar offers to hide the keys, the accounts or
+  the bar, and to keep messages until they are dismissed. The same are
+  palette entries (`status_bar::Toggle`) and settings
+  (`appearance.status_bar.{shown,keys,accounts,keep_messages}`).
+- **In a narrow window** the keys go first, whole ones at a time, then
+  the user ID is cut, then the room's name. The view, "Do not disturb"
+  and the accounts stay.
+
 ## Themes and appearance
 
 R3: light and dark themes, following the system by default.
@@ -4793,36 +4884,53 @@ Built-in themes: `kyubi-light`, `kyubi-dark`,
 `kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
 TOMLs in [design/themes/](design/themes/)). The first two are built
 (2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
-[Suzuri](design-language.md#colour-and-type) (D91, D98); the
-high-contrast two and theme files are not. A theme validator, run on
-load and in CI for the built-ins, checks text tokens against their
-surfaces for 4.5:1 contrast and `focus_ring`, `border` and `accent` for
-3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account colours to
-check: an account is in its identity colour or neutral (D140), and the
-built-in themes' identity colours are checked by a test (Hashed colours,
-below). Failures are diagnostics; the theme still loads. The contrast
-check is a `kyubi-core` function over 8-bit colour channels (D15). It
-uses an integer table for sRGB linearization, so it needs no floating
-point. It is specified since 2026-12-07 as component 37 of
-[verification.md](verification.md#37-theme-contrast), and a test runs it
-over the two built-in themes since 2026-12-16: the only pairs it finds
-are those of `text_disabled`, which WCAG asks nothing of and the design
-keeps faint. The same test file holds every identity colour, grown or
-not, to 4.5:1 on each background a message can have. Which pairs of
-tokens it holds to which ratio, where the sentence above leaves that
-open, is
+[Suzuri](design-language.md#colour-and-type) (D91, D98), and the
+high-contrast two since 2026-12-22 (D400); theme files are not. A theme
+validator, run on load and in CI for the built-ins, checks text tokens
+against their surfaces for 4.5:1 contrast and `focus_ring`, `border` and
+`accent` for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account
+colours to check: an account is in its identity colour or neutral
+(D140), and the built-in themes' identity colours are checked by a test
+(Hashed colours, below). Failures are diagnostics; the theme still
+loads. The contrast check is a `kyubi-core` function over 8-bit colour
+channels (D15). It uses an integer table for sRGB linearization, so it
+needs no floating point. It is specified since 2026-12-07 as component
+37 of [verification.md](verification.md#37-theme-contrast), and a test
+runs it over the built-in themes since 2026-12-16 (all four since
+2026-12-22): the only pairs it finds are those of `text_disabled`, which
+WCAG asks nothing of and the design keeps faint. The same test file
+holds every identity colour, grown or not, to 4.5:1 on each background a
+message can have, and to 7:1 in the high-contrast themes, whose text
+tokens it holds to 7:1 too. Which pairs of tokens it holds to which
+ratio, where the sentence above leaves that open, is
 [Q177](open-questions.md#for-the-user).
 
 ### High contrast
 
-None of `gpui-pre` 0.3.14, `gpui-pre-windows` 0.3.14, `gpui-component`
-0.11.0 or `gpui-base` 0.11.0 reads the operating system's high-contrast
-or increased-contrast setting (a search of all four for those settings
-found nothing). **Proposed:** high contrast is a user choice of the two
-high-contrast themes, made in settings or the palette. Whether to read
-the OS setting as well is [Q62](open-questions.md#waiting-on-upstream).
-Under a high-contrast theme, message colours from `data-mx-color` are
-ignored and spoilers render as labelled blocks.
+*Built (2026-12-22, [D400 and D401](architecture.md#decision-records)):*
+`appearance.contrast` is `system`, `normal` or `high`. `system`, the
+default, follows the operating system: a contrast theme on Windows,
+"Increase contrast" on macOS, the settings portal's `contrast` on Linux.
+None of `gpui` 0.3.0, its platform crates, `gpui-component` 1.0.0 and
+`gpui-base` 1.0.0 reads that setting (a search of all of them on
+2026-12-22 found nothing), so kyubi asks for it: on Linux the portal
+tells of each change, and elsewhere kyubi asks again when a window
+becomes active or turns light or dark. The settings offer all three, and
+the palette the contrast that is not in use and the system's
+(`appearance::SetContrast`). `appearance.mode` still chooses light or
+dark. Under a high-contrast theme:
+
+- text has 7:1 or more against what it is on, and a control's outline
+  4.5:1;
+- people, rooms and spaces keep their identity colours, all of which
+  have 7:1 ([Hashed colours](#hashed-colours));
+- nothing is drawn fainter than its token: the composer's hint, an
+  account that is not syncing, the scroll bars and the focused panel's
+  frame, which is mixed into the border otherwise (D141); a superscript
+  or a subscript takes the muted colour instead;
+- message colours from `data-mx-color` are ignored;
+- a masked spoiler is a block that says "Spoiler", in place of its text,
+  so neither the text nor its length shows.
 
 Reduced motion is followed already: `gpui-base` 0.11.0's `init` reads
 the platform's reduced-motion preference into `App::reduce_motion` on
@@ -4954,8 +5062,8 @@ D106).
 whole degree from a `blake3` digest of the Matrix ID
 (`kyubi_matrix::account::avatars`), and the core's
 `kyubi_core::theme::user_colour` picks the palette entry whose hue is
-nearest. Not built: the rule for high-contrast themes, which do not
-exist yet. Each Matrix sender gets a deterministic colour chosen from
+nearest. Under the high-contrast themes every colour has 7:1, so names
+keep theirs. Each Matrix sender gets a deterministic colour chosen from
 the active theme's `hashed_colors` list and used for both their display
 name and their fallback avatar (initials when no avatar is set or
 `privacy.media.autoload` holds it back) in the timeline and member list.
@@ -5011,7 +5119,8 @@ anchors, every third of its former 24 `hashed_colors`, and bounds its
 palette's growth (`kyubi_ui::theme::EXPANSION`: lightness within 0.07
 and chroma within 0.05 of the anchors' at a colour's hue, 0.04 apart in
 OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
-and switch, to 76 colours in `kyubi-light` and 80 in `kyubi-dark`, where
+and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
+and 64 in the high-contrast light and dark themes, where
 `appearance.expand_palette` is on (the default); off, the anchors are
 the palette. `kyubi_core::identity::identity_colour` picks a seed's
 colour: the nearest point, hue counting most, in a grown palette, and
@@ -5060,9 +5169,11 @@ diagnostic naming the new key (open in `TODO.md`, Design language).
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
   high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1. Colour is never the only identity cue (WCAG 2.2 SC
-  1.4.1). (The advice to keep `hashed_colors` apart from `account_1` …
-  `account_8` went with those tokens, D140.)
+  entry meets 7:1, which every entry of the built-in two does, grown or
+  not (tested, 2026-12-22); the fallback comes with theme files. Colour
+  is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice to
+  keep `hashed_colors` apart from `account_1` … `account_8` went with
+  those tokens, D140.)
 
 ## Accessibility
 
@@ -5172,21 +5283,23 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   (`.row.<k>`), not the `TimelineRow` stable ID their element IDs use,
   because the in-process element ID never leaves the process and this
   one does. The accessibility pass (M6, 2026-12-03) added `kyubi.status`
-  for the status line, `kyubi.palette` for the palette,
-  `kyubi.palette.query` for its query field, and `kyubi.which_key` for
-  the which-key overlay. Since 2026-12-05 the live-region announcer is
-  `kyubi.announcer`, and hint mode's overlay is `kyubi.hint_mode`, each
-  of its labels `kyubi.hint.<label>`, with `<label>` the letters the
-  label shows, which are unique among the labels on screen (KT-4). A
-  timeline panel's pinned-events list is `.pinned`, its entries
-  `.pinned.entry.<k>`, its report dialog `.report` and the dialog's
-  reason field `.report.reason` (M6, 2026-12-03), and the navigator's
-  report dialog has the same suffixes (2026-12-06). Since 2026-12-07 a
-  timeline panel's sync state is `.sync`, the navigator's, for the
-  account it browses, `.sync` too, and a pending or failed row's send
-  state `.row.<k>.send` (a thread panel's rows too, since 2026-12-13).
-  Since 2026-12-21 a row with a shield has it as a `Status`
-  `.row.<k>.shield`, before its time
+  for the status line, which since 2026-12-22 is the message or the
+  place in the status bar (D420), whose buttons are `kyubi.status.view`,
+  `.place`, `.dismiss`, `.quiet`, `.key.<word>`, `.account.<n>` and
+  `.more`, `kyubi.palette` for the palette, `kyubi.palette.query` for
+  its query field, and `kyubi.which_key` for the which-key overlay.
+  Since 2026-12-05 the live-region announcer is `kyubi.announcer`, and
+  hint mode's overlay is `kyubi.hint_mode`, each of its labels
+  `kyubi.hint.<label>`, with `<label>` the letters the label shows,
+  which are unique among the labels on screen (KT-4). A timeline panel's
+  pinned-events list is `.pinned`, its entries `.pinned.entry.<k>`, its
+  report dialog `.report` and the dialog's reason field `.report.reason`
+  (M6, 2026-12-03), and the navigator's report dialog has the same
+  suffixes (2026-12-06). Since 2026-12-07 a timeline panel's sync state
+  is `.sync`, the navigator's, for the account it browses, `.sync` too,
+  and a pending or failed row's send state `.row.<k>.send` (a thread
+  panel's rows too, since 2026-12-13). Since 2026-12-21 a row with a
+  shield has it as a `Status` `.row.<k>.shield`, before its time
   ([D135](architecture.md#decision-records)). Since D138 (2026-12-21)
   every note of a row's head is an icon before its time, which comes
   last: the shield, `.row.<k>.edited`, `.row.<k>.pinned`, the key pool's
@@ -5462,9 +5575,10 @@ and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
 The element is built (2026-12-05, `kyubi-ui`'s
 `workspace/announcer.rs`): a `Status` node with `accessibility_id`
-`kyubi.announcer` in the status line, stepped on each new message from
-someone else in a loaded timeline, on every focus move and at the wake
-time the core names.
+`kyubi.announcer` beside the status bar, so that it is there while the
+bar is hidden, where it takes no room and draws nothing (D420), stepped
+on each new message from someone else in a loaded timeline, on every
+focus move and at the wake time the core names.
 
 ## Testing
 

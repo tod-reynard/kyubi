@@ -1938,6 +1938,10 @@ member's direct room reads the account's `m.direct` data the client
 holds and sends nothing; it creates no room. Reporting a member from it
 is row 43's user report.
 
+Row 46 also covers, since 2026-12-22, what the event declares about an
+attachment: its size and, of a picture, its width and height, measured
+from the bytes uploaded ([D290](architecture.md#decision-records)).
+
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
 only its inventory row and not the third-party review; no third party is
@@ -2129,10 +2133,10 @@ not in a pull request). The Tor network is the third party.
 5C, 2026-12-12). ffmpeg contacts no host by design, but it is a process
 that could reach one on crafted input, so the review is answered in
 full. The account actor does not give `kyubi-media` an ffmpeg yet (row
-48's default), so nothing below runs in the client until the re-encode
-is built (AT-22 and AT-23 change first for
-[D85](architecture.md#decision-records)), Q300 is answered, and that is
-changed in its own reviewed commit.
+48's default), so nothing below runs in the client until Q300 is
+answered and that is changed in its own reviewed commit. The re-encode a
+converted picture goes through is built since 2026-12-22
+([D290](architecture.md#decision-records)).
 
 - *Item 1.* ffmpeg runs only when the user configured
   `privacy.attachments.ffmpeg_path` or approved the full path of an
@@ -2232,18 +2236,19 @@ are answered because the path sends new content.
   account's network policy exists: the actor prepares nothing until the
   UI has given it the policy (`RefreshServerFacts`).
 - *Items 4 and 13.* What is sent is the processing step's output: a
-  stripped image or audio file, or a file left as it is only when its
-  parse found nothing or the user confirmed each kind of thing found
+  re-encoded or stripped image, a stripped audio file, or a file left as
+  it is only when its parse found nothing or the user confirmed each
+  kind of thing found
   ([verification.md §17](verification.md#17-attachment-decisions),
   AT-6). The name, `body` and `filename` are the core's (AT-1 to AT-4,
   AT-7): the neutral name unless the user keeps the original one. A
-  still image's re-encode stops before the scaled size and the output
-  format, which are specified and proved since 2026-12-12 and not asked
-  yet ([verification.md §17](verification.md#17-attachment-decisions),
-  AT-20 to AT-23; a call waits on AT-22 and AT-23 changing for the
-  owner's answer to Q260, [D85](architecture.md#decision-records)), so
-  such an image is not sent at all unless the user asks for original
-  quality. A file whose parse failed is never sent
+  still image is re-encoded unless the user asks for original quality
+  (since 2026-12-22, [D290](architecture.md#decision-records)): its size
+  and format are the core's (AT-20 to AT-23, AT-32), the colour of a
+  pixel nobody can see is cleared (WR-1 to WR-4), and what was written
+  is parsed like a stranger's file. The event declares the size, and for
+  an image the width and height, of the bytes uploaded, which the file
+  itself tells. A file whose parse failed is never sent
   ([Q141](open-questions.md#for-the-user), read fail closed until the
   owner answers).
 - *Item 9.* Only the user's `Send` in the review panel uploads; opening
@@ -2745,10 +2750,13 @@ default, each image goes through this pipeline:
    `DynamicImage::apply_orientation`.
 4. Convert an embedded ICC profile to sRGB with `moxcms`, and drop the
    profile.
-5. Downscale to a long edge of `privacy.attachments.max_dimension` (2048
-   px), unless the user picks original quality.
-6. Encode JPEG at `privacy.attachments.jpeg_quality` (85) when no pixel
-   is transparent, or lossless WebP when one is
+5. Downscale, in premultiplied alpha, to a long edge of
+   `privacy.attachments.max_dimension` (2048 px), unless the user picks
+   original quality.
+6. Clear the colour of each pixel of alpha 0, which nobody can see
+   ([D290](architecture.md#decision-records)). Encode JPEG at
+   `privacy.attachments.jpeg_quality` (85) when no pixel is transparent,
+   or lossless WebP when one is
    ([D85](architecture.md#decision-records); PNG before D85).
    `DynamicImage` carries no metadata, and `image`'s encoders write ICC
    or EXIF only when told to, so the output has none. `image`'s WebP
@@ -2986,6 +2994,13 @@ original file with all its metadata, so they take the full pipeline.
 Pasted paths are read as bytes and follow the file-name policy. Neither
 becomes `AttachmentSource::File`.
 
+*Built 2026-12-22* (`kyubi-ui`'s `workspace/pasted.rs`): a picture or a
+file pasted into the composer, and a file dropped on the timeline, open
+the review panel. A pasted picture has no name to keep. A Windows
+screenshot arrives as a bitmap and is made a PNG before the pipeline
+sees it. GPUI 0.3.0 gives no copied file on Linux, only the text beside
+it (its X11 and Wayland clipboards, read 2026-12-22).
+
 ### The pre-send review panel
 
 Opening an attachment runs the processing step and shows a panel before
@@ -3004,22 +3019,27 @@ toggles original quality and another keeps the name. An item that is not
 clean needs its own explicit confirmation, or is refused when
 `privacy.attachments.unstrippable` is `refuse`.
 
-*Built 2026-12-07 (M6 R5-A):* `kyubi-ui`'s review dialog
-(`workspace/attachment_review.rs`; its keys are in
-[ui-and-keyboard.md](ui-and-keyboard.md#composer)) shows the sending
-account, the name, `body` and `filename` from the core's `outbound_name`
-and `body_and_filename`, the MIME type and size, and each kind of thing
-the parse of what would be uploaded found. `alt-c` confirms every
-finding at once. Not shown yet ([TODO.md](../TODO.md)): whether the room
-is encrypted, dimensions and duration, the thumbnail and blurhash (not
-generated yet), and what was removed beside what remains. Since
-2026-12-12 `privacy.attachments.strip`, `.original_quality`,
-`.keep_filenames` and `.review` are registered and read for the room
-with `.unstrippable` when an item is prepared: the step runs under the
-room's `strip`, and the dialog's original-quality and keep-name toggles
-start from the room's values and replace them for one send.
-`privacy.attachments.review` is not applied yet: the dialog opens for
-every file.
+*Built 2026-12-07 (M6 R5-A), rebuilt 2026-12-22:* `kyubi-ui`'s review
+dialog (`workspace/attachment_review.rs`; its keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#composer)) shows a small picture
+made of the bytes that would be uploaded, the sending account, the name
+from the core's `outbound_name`, the MIME type, dimensions and size, and
+each kind of thing the parse of what would be uploaded found, in words.
+The event's `body` is the caption, or the name when there is none, so
+neither is listed again. `alt-c` confirms every finding at once, and
+does nothing while none is shown. Of an animation the picture is one
+still, and a picture over the preview's bounds is not shown; a line says
+so. While a send is under way, or waits for the answer to the send-as
+question, nothing in the dialog can be changed, so what goes is what it
+shows. Not shown yet ([TODO.md](../TODO.md)): whether the room is
+encrypted, a duration, the thumbnail and blurhash (not generated), and
+what was removed beside what remains. Since 2026-12-12
+`privacy.attachments.strip`, `.original_quality`, `.keep_filenames` and
+`.review` are registered and read for the room with `.unstrippable` when
+an item is prepared: the step runs under the room's `strip`, and the
+dialog's original-quality and keep-name toggles start from the room's
+values and replace them for one send. `privacy.attachments.review` is
+not applied yet: the dialog opens for every file.
 
 ### Core and shell
 
@@ -3063,14 +3083,12 @@ needs nothing done, what a video with nothing found and
 coding segments, and that an upright image gets no orientation block.
 Since 2026-12-07 `kyubi-media` calls them: its processing step sniffs an
 item, parses it into the inventory, asks `attachment_action` and strips
-by the keep lists, while a re-encode stops before the scaled size and
-the output format, which are specified and proved since 2026-12-12 and
-not asked yet (AT-20 to AT-23; the owner answered their readings,
-[Q260](open-questions.md#for-the-user), on 2026-12-13 with
-[D85](architecture.md#decision-records), which changes AT-22 and AT-23
-first). The ffmpeg routes are built in `kyubi-media` since 2026-12-12
-(row 48), and the account actor gives them no ffmpeg until the re-encode
-is built and [Q300](open-questions.md#for-the-user) is answered
+by the keep lists. Since 2026-12-22 it re-encodes as well
+([D290](architecture.md#decision-records)): it asks for the scaled size
+and the output format (AT-20 to AT-23, AT-32) and for the samples to
+clear and the kept name (component 96). The ffmpeg routes are built in
+`kyubi-media` since 2026-12-12 (row 48), and the account actor gives
+them no ffmpeg until [Q300](open-questions.md#for-the-user) is answered
 ([TODO.md](../TODO.md)). Since 2026-12-07 the account actor runs the
 processing step on an attached file
 (`kyubi_matrix::account::attachments::prepare`) and the one upload path

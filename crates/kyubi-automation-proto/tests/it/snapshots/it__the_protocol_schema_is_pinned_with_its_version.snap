@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 44,
+  "protocol_version": 45,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1068,8 +1068,21 @@ expression: schema
                   "null"
                 ]
               },
+              "room": {
+                "description": "`room:<k>` for the editor of a room or a space, where a list or a\npanel names it too (protocol 44).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "resetting": {
+                "description": "Whether it asks before it resets everything the room sets of its\nown (protocol 44).",
+                "type": "boolean",
+                "default": false
+              },
               "targets": {
-                "description": "The scopes it can edit: `application`, `profile:<name>`,\n`account`.",
+                "description": "The scopes it can edit: `application`, `profile:<name>` and\n`account`, or `room` or `space` alone (protocol 44).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SettingsTargetSnapshot"
@@ -2820,7 +2833,7 @@ expression: schema
             "type": "string"
           },
           "done": {
-            "description": "What the processing step did: `stripped`, `as_is`, `ask` or\n`refused`.",
+            "description": "What the processing step did: `stripped`, `re_encoded`, `as_is`,\n`ask` or `refused`.",
             "type": [
               "string",
               "null"
@@ -2876,6 +2889,32 @@ expression: schema
             "format": "uint64",
             "minimum": 0
           },
+          "width": {
+            "description": "The width the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "height": {
+            "description": "The height the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "animated": {
+            "description": "Whether the picture to upload has more than one frame.",
+            "type": "boolean"
+          },
+          "pictured": {
+            "description": "Whether the dialog shows a picture of what would be uploaded.",
+            "type": "boolean"
+          },
           "caption_chars": {
             "description": "How many characters the caption holds.",
             "type": "integer",
@@ -2891,6 +2930,8 @@ expression: schema
           "keep_name",
           "original_quality",
           "sending",
+          "animated",
+          "pictured",
           "caption_chars"
         ]
       },
