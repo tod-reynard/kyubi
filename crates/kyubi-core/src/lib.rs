@@ -94,6 +94,9 @@
 //! draft is shown, stored and mirrored ([`completion`]). For slash commands:
 //! what the text behind a command's name says by its table of flags, what the
 //! word at the caret is, and whom a word or a pattern names ([`command`]).
+//! For what a file gives away: which files are looked at for metadata, which
+//! are downloaded for that, which of the values found reach the window, and
+//! when the user is warned or a message marked ([`exposure`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -158,6 +161,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
+pub mod exposure;
 
 pub mod gate;
 

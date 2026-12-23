@@ -7811,3 +7811,48 @@ impl fmt::Debug for crate::saved_layouts::Named {
         }
     }
 }
+
+// What a file gives away (MX-1 to MX-8): kinds, settings, a size and counts.
+// No value a file holds comes to the core, so none can be written here.
+debug_variants!(crate::exposure::TraceKind {
+    Place,
+    Time,
+    Serial,
+    Person,
+    Software,
+    Thumbnail,
+    Other,
+    Camera,
+    Lens,
+    Exposure
+});
+debug_variants!(crate::exposure::CheckOwn {
+    Never,
+    Downloaded,
+    Fetch
+});
+debug_variants!(crate::exposure::Look { No, Here, Fetch });
+
+impl fmt::Debug for crate::exposure::LookFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookFacts")
+            .field("own", &self.own)
+            .field("asked", &self.asked)
+            .field("check_own", &self.check_own)
+            .field("mark", &self.mark)
+            .field("may_delete", &self.may_delete)
+            .field("image", &self.image)
+            .field("size", &self.size)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("looked", &self.looked)
+            .field("places", &self.places)
+            .field("others", &self.others)
+            .finish()
+    }
+}

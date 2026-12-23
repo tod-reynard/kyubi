@@ -124,6 +124,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [125. What a file gives away](#125-what-a-file-gives-away)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -226,6 +227,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-8 | Of somebody else's file only the camera, the lens and the exposure are shown as values; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch` and up to a declared 8 MiB; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -563,6 +565,7 @@ existing one:
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| Whether a message's file is looked at for metadata, or downloaded for it; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
 
 #### Decisions without a section yet
 
@@ -31452,6 +31455,172 @@ lists themselves, beside the specification function.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 125. What a file gives away
+
+**Purpose.** "Kyubi names the *kind* of what a file holds, and shows the
+value only where it does little harm or where the file is the user's
+own" ([D580](architecture.md#decision-records)). It warns the user of
+their own files, may download the account's own pictures to look at them
+([D581](architecture.md#decision-records)), and marks messages for a
+moderator who turned that on ([D582](architecture.md#decision-records)).
+Which value is shown, which file is looked at or downloaded, and when
+kyubi says something of a file by itself are choices over plain data, so
+under D15 the core makes them: `kyubi-core::exposure`, specified on
+2026-12-23 by the verus-specifier (ledger entry "What a file gives
+away"). Not proved yet: the bodies are stubs. The missing numbers below
+125 belong to other branches.
+
+*Sketch (as frozen):*
+
+```rust
+pub const OWN_FETCH_BYTES: u64 = 8 * 1024 * 1024;
+pub enum TraceKind { Place, Time, Serial, Person, Software, Thumbnail, Other, Camera, Lens, Exposure }
+pub enum CheckOwn { Never, Downloaded, Fetch }
+pub struct LookFacts { pub own: bool, pub asked: bool, pub check_own: Option<CheckOwn>,
+    pub mark: Option<bool>, pub may_delete: bool, pub image: bool, pub size: Option<u64> }
+pub enum Look { No, Here, Fetch }
+pub struct Tally { pub looked: usize, pub places: usize, pub others: usize }
+pub fn value_shown(kind: TraceKind, own: bool) -> (r: bool);
+pub fn look(facts: &LookFacts) -> (r: Look);
+pub fn warns(own: bool, check_own: Option<CheckOwn>, hidden: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn may_tell(own: bool, sender_known: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn tally(files: &[Vec<TraceKind>]) -> (r: Tally);
+```
+
+No text and no value reaches the core, only which kinds a file holds.
+
+**The callers** are written in the same feature. The account's actor
+asks `look` for a message that is drawn, `value_shown` for each thing
+found before it goes to the window, and `tally` for the dashboard; the
+window draws what `warns`, `marks` and `may_tell` say. What they supply,
+assumed and not proved:
+
+- `own` is whether the *panel's* account sent the message. A message of
+  another account of the same profile is somebody else's (D11).
+- `asked` holds while the user has this message's details open.
+- `check_own` and `mark` are the two settings as read for the message's
+  room and account, `None` where they cannot be read, never their
+  defaults in place of that.
+- `may_delete` is the power to delete the messages of *others* in this
+  room, not of the account's own.
+- `image` is an image message, `m.image`, and nothing else.
+- `size` is what the event declares (`info.size`). It can be false; on
+  an own message another client of the user's wrote it.
+- `kinds` are those found in the file itself, never in a thumbnail of
+  it, and of a file that holds only what D580 does not name (its
+  orientation, resolution, colour profile or format version) the list is
+  empty. A list may name a kind twice and in any order.
+- A message still being sent is read from the account's own store. The
+  shell treats `Fetch` as `Here` for it, since there is nothing to
+  download yet.
+
+**Properties.**
+
+- MX-1. Which values are shown. Every value of an own file; of anybody
+  else's the camera, the lens and the exposure, and nothing else. Second
+  statements: two literal clauses of `value_shown`, one that names the
+  three kinds shown and one that names the seven held back.
+- MX-2. Which files are looked at. An own file, unless `check_own` is
+  `never`; somebody else's where `mark_exposed` is on and the account
+  may delete it; and any file whose details the user has open. No other
+  file is. Second statements: the literal clause of `look` on `No`,
+  exactly when it is given, and
+  `lemma_mx2_no_file_is_looked_at_for_nothing`, a relation to MX-4 and
+  MX-5: without being asked for, a file is looked at exactly when, for
+  something it may hold, a warning or a mark would follow.
+- MX-3. Which files are downloaded for it. An own one that is an image
+  message, under `check_own` `fetch`, whose declared size is known and
+  at most 8 MiB; nobody else's, whatever the facts say. Every other file
+  that is looked at is so only if this computer has it whole. Second
+  statements: the literal clause of `look` on `Fetch`, with the limit as
+  a number; `lemma_mx3_asking_downloads_nothing`, that opening the
+  details changes `No` into `Here` and nothing else; and
+  `lemma_mx3_looks_in_values`, seventeen inputs with their answers.
+- MX-4. The warning. Exactly for an own file that holds anything, the
+  camera, the lens and the exposure included, unless the user hid the
+  line or `check_own` is `never`. A `check_own` that cannot be read
+  counts as `downloaded`. Second statements: the literal clause of
+  `warns`, which names the three readings that warn;
+  `lemma_mx4_warnings_in_values`; and
+  `lemma_mx4_unread_is_as_downloaded`, that the two are answered alike
+  by `warns` and by `look`.
+- MX-5. The mark. Exactly where `mark_exposed` was read as on and the
+  account may delete the messages of others, for somebody else's file
+  with a kind that is named without its value. The camera, the lens and
+  the exposure alone give none. Second statements: the literal clause of
+  `marks`, which names the seven kinds;
+  `lemma_mx5_a_mark_says_that_something_is_held_back`, the relation to
+  MX-1 for each kind, and that two lists together are marked when one of
+  them is; and `lemma_mx5_marks_in_values`.
+- MX-6. Telling the sender. Exactly for somebody else's file that holds
+  anything, when the sender is known. Second statements: the literal
+  clause of `may_tell`, by when it is not offered, and
+  `lemma_mx6_a_friend_is_told_what_kyubi_would_warn_of`, the relation
+  that the same kinds in an own file would be warned of, and that no
+  message has both.
+- MX-7. The tally. Every file counts once under `looked`; one with a
+  place counts under `places` alone, whatever else it holds; one with
+  anything else under `others`; one with nothing under neither. Second
+  statements: the literal clauses of `tally` on `looked`, on the sum,
+  and on when each count is none or all; `lemma_mx7_two_parts_add_up`;
+  and `lemma_mx7_a_tally_in_values`.
+- MX-8. Totality. The six functions have no precondition and never
+  panic, whatever the lists hold.
+
+The stubs of the frozen spec answer `false`, `No` and zeros, and each
+fails its literal clauses.
+
+**Readings chosen**, where D580 to D582 are silent:
+
+- **A `check_own` that cannot be read counts as `downloaded`.** That
+  makes no request, and a warning only the user sees gives nothing away.
+  It holds where the shell's read fails as a whole. A single layer that
+  cannot be read is the settings resolver's: if the setting is
+  registered with a safety order, such a layer counts as the order's
+  least value ([D147](architecture.md#decision-records)), before the
+  core is asked.
+- **`never` is silent.** With it there is no warning, also when the user
+  has opened the details of an own message, which then show what the
+  file holds.
+- **An undeclared size is not downloaded**, unlike for a preview (PI-3):
+  the SDK reads a body whole before its size is known, and nobody asked
+  for this download. A size of 0 is a known size, as in RF-2.
+- **The limit is 8 MiB and includes it.** It is a constant of its own; a
+  change of the previews' limit does not change it.
+- **Marks are for the messages of others.** Of an own file every value
+  is shown, so it holds no kind that D580 names without one.
+- **Videos of others and of the account's own are looked at where they
+  are here**, for the marks and the warnings alike. Only the download is
+  for pictures alone, as D581 says.
+- **A hidden line does not stop the look.** The dashboard's tally still
+  counts the file.
+- **The sender may be told of the camera alone.** The user has the
+  details open and decides whether it is worth a message.
+- **A sender who is another of the user's own accounts may be told like
+  anybody else**: the core is not told whose the sender is.
+- **A place decides the tally.** D581 counts "how many hold a place and
+  how many only something else".
+
+**Not proved.**
+
+- What the shell supplies, above: above all that `own` is the panel's
+  account, and that nothing is asked with the thumbnail's kinds.
+- That the shell reads and downloads as `look` says, and that a value
+  `value_shown` refuses stays in the actor, and out of every log,
+  snapshot, notification and `Debug` output (D580).
+- Reading the files: which parser finds what, which kind a tag is given,
+  and that everything not read is named as `Other`.
+- The network's part of D581: that `media_loads` (EG-24, EG-27) is asked
+  before a download, that a picture is downloaded once, one at a time
+  for each account, after the random delay of `timing::delay_in`, and
+  that a declared size is true.
+- That the draft names no value, and that nothing is sent by it.
+- That the dashboard passes every own file it looked at once, and never
+  claims that the rest are clean.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -31666,6 +31835,7 @@ island lands.
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| What a file gives away | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of what a file gives away"), for neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-7. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

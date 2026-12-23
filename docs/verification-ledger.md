@@ -54076,3 +54076,123 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the loop walks back from the last message and stops at the
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, What a file gives away, not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  a new component, MX-1 to MX-8, in a new module, `kyubi-core::exposure`
+  (`value_shown`, `look`, `warns`, `marks`, `may_tell`, `tally`), for
+  [D580, D581 and D582](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of what a file
+  gives away"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `exposure.rs` 577 lines, 390 without blank and comment
+  lines: eleven specification functions, ten lemmas with empty bodies
+  and six exec functions, all stubs. In `fmt.rs` 45 lines of `Debug`.
+
+- **Effort**: one session, with Verus on CI. The first run was well
+  formed (`on-ci` 51314735960): the module alone, 13 verified and 11
+  errors in 1.3 s, all of them postconditions of the six stubs and of
+  five of the ten lemmas; the other five lemmas verify with empty bodies
+  already. Each stub but that of `tally` fails both its clause on the
+  specification function and a literal one, and that of `tally` the one
+  on `looked` and the one on `places`. Clippy with warnings denied and
+  rustdoc passed in the same run. The API scan (677 files, 0 findings)
+  and verusfmt 0.7.4, which laid out two lemmas otherwise, ran in
+  51316307728.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MX-1: two literal clauses of `value_shown`, on
+  what is shown and on what is held back. MX-2: the literal clause of
+  `look` on `No`, and `lemma_mx2_no_file_is_looked_at_for_nothing`.
+  MX-3: the literal clause of `look` on `Fetch`,
+  `lemma_mx3_asking_downloads_nothing` and `lemma_mx3_looks_in_values`.
+  MX-4: the literal clause of `warns`, `lemma_mx4_warnings_in_values`
+  and `lemma_mx4_unread_is_as_downloaded`. MX-5: the literal clause of
+  `marks`, `lemma_mx5_a_mark_says_that_something_is_held_back` and
+  `lemma_mx5_marks_in_values`. MX-6: the literal clause of `may_tell`
+  and `lemma_mx6_a_friend_is_told_what_kyubi_would_warn_of`. MX-7: the
+  literal clauses of `tally` on `looked`, on the sum and on when a count
+  is none or all, `lemma_mx7_two_parts_add_up` and
+  `lemma_mx7_a_tally_in_values`. MX-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stubs. Misreadings, applied to the specification
+  function and the body together: (1) MX-1, the software counts as
+  harmless, or the serial number as part of the camera: the clauses of
+  `value_shown`; (2) MX-1, the exposure is held back: the same; (3)
+  MX-2, a `check_own` that cannot be read counts as `never`: the clauses
+  of `look` on `No` and of `warns`, and
+  `lemma_mx4_unread_is_as_downloaded`; (4) MX-2, the mark's setting or
+  the power to delete is enough: the clause on `No`, and
+  `lemma_mx2_no_file_is_looked_at_for_nothing`; (5) MX-2, a `mark` that
+  cannot be read counts as on: the clauses on `No` and of `marks`; (6)
+  MX-2, an own file is looked at under `never` where marks are on: the
+  clause on `No`; (7) MX-3, a picture of undeclared size is downloaded:
+  the clause on `Fetch`; (8) MX-3, the limit excludes 8 MiB, or is
+  8,000,000 bytes: the clause on `Fetch`, and the values; (9) MX-3, a
+  video is downloaded too: the clause on `Fetch`; (10) MX-3, a file the
+  user asks about is downloaded, an own one or anybody's: the clause on
+  `Fetch`, and `lemma_mx3_asking_downloads_nothing`; (11) MX-3,
+  `downloaded` read as "download it": the clause on `Fetch`; (12) MX-4,
+  the camera, the lens and the exposure alone give no warning: the
+  clause of `warns`; (13) MX-5, they do give a mark: the clause of
+  `marks`; (14) MX-5, an own message is marked too: the clause of
+  `marks`; (15) MX-5, a file is marked only when all it holds is held
+  back: the clause of `marks`; (16) MX-6, the user is offered to write
+  to themselves: the clause of `may_tell`; (17) MX-7, a file with a
+  place and something else counts in both: the clauses of `tally`, and
+  the values; (18) MX-7, kinds are counted and not files: the clauses on
+  `places` and `looked`, and the values; (19) MX-7, `looked` leaves out
+  the files with nothing: the clause on `looked`. Slips, the body alone:
+  (20) `marks` looks at the first kind only; (21) `value_shown` with
+  `own` turned round; (22) `Here` and `Fetch` exchanged; (23) `tally`
+  leaves out the last file; (24) `tally` counts under `places` only a
+  file whose first kind is a place; (25) `warns` ignores `hidden`.
+
+- **Second check**: none yet: an item of [TODO.md](../TODO.md), "The
+  property test of what a file gives away", for neither Verus role
+  (D77); its row is in verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D580 to D582, Q870,
+  D147 and the brief of the session that builds the shell. A script
+  outside the tree, not committed, held a transcription of the
+  specification functions against the literal clauses and the relations,
+  over every combination of the facts with six sizes, every set of the
+  ten kinds, and every list of up to four files of six shapes (34,150
+  inputs): they agree on each, and each of fourteen misreadings tried in
+  it, among them (1) to (5), (7) to (10), (12), (14), (16) and (17),
+  breaks at least one. It is the specifier's own and no second check. On
+  the high-stakes list (MX-1 to MX-3). Not audited yet (D89). Not read
+  by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 125 lists under *Not proved*.
+
+- **Notes**: for the prover. `marks` needs a loop with "no kind held
+  back among the first `i`", and one lemma that ties the `exists` of
+  `spec_marks` to the seven `contains`. The lemma of MX-2 needs a
+  witness, a list of one place. `lemma_mx7_two_parts_add_up` goes by
+  induction on the second part, whose `drop_last` meets that of the sum
+  with `=~=`; the ends of each count follow by induction from the end of
+  the list.

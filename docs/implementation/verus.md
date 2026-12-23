@@ -72,12 +72,13 @@ and time is never read.
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
 `membership`, `switcher`, `space_order`, `moderation`, `profiles`,
-`saved_layouts`, `wrong_account`, `command`, plus `trusted`. The names
-for components 8 to 18 are **proposed**. A new decision gets its own
-module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, and completion (component 108) is `completion`'s.
+`saved_layouts`, `wrong_account`, `command`, `exposure`, plus `trusted`.
+The names for components 8 to 18 are **proposed**. A new decision gets
+its own module, or a fold into an existing one as verification.md
+proposes, never a helper in the shell crate that needed it. Kept sends
+(component 99) are `send_queue`'s. Message edits and forwarding
+(component 93) are `message_edit`'s, and completion (component 108) is
+`completion`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -229,8 +230,9 @@ From
   `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
-  (wrong-account guards), `CL-` (the command language). The ranges are
-  in the [summary table](../verification.md#summary).
+  (wrong-account guards), `CL-` (the command language), `MX-` (what a
+  file gives away). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1579,8 +1581,10 @@ that every other statement named. What that means in kyubi:
   95 (joining and leaving a room), 115 (moderation) and 96 (what a
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names). A
-  new component that decides what leaves the machine, what is shown in
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
+  125 (what a file gives away: MX-1, which values are shown, and MX-2
+  and MX-3, which files are looked at and downloaded for it). A new
+  component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it

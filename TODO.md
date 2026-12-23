@@ -5571,6 +5571,24 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] The property test of what a file gives away
+      ([verification.md](docs/verification.md#125-what-a-file-gives-away)),
+      by neither Verus role and by an agent that has not read
+      `exposure`'s specification functions (D77). Its expected values
+      come from the text of D580 to D582. What it covers is in
+      verification.md, *Property tests in the shell*, "What a file gives
+      away". Done when it stands in `kyubi-matrix` and passes on the
+      proved bodies.
+
+- [ ] Prove component 125, what a file gives away
+      ([verification.md](docs/verification.md#125-what-a-file-gives-away),
+      D580 to D582). `kyubi-core::exposure` is specified and frozen with
+      stub bodies (2026-12-23), so the gate fails. Intended outcome: the
+      spec audited (D89), the bodies and lemmas proved, and, since the
+      component is on the high-stakes list, the owner has read the
+      top-level statements of `value_shown` and `look`. Done then, with
+      a ledger entry for each.
+
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
       D460 to D462). `kyubi-core::command` is proved, and the composers
