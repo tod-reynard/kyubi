@@ -21,7 +21,7 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Comma
 use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::storage::AcctId;
+use kyubi_matrix::storage::{AcctId, StoreError};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings};
@@ -635,8 +635,8 @@ fn the_palette_switches_profiles(cx: &mut TestAppContext) {
 }
 
 /// Quitting with several profiles connected closes the window at once and
-/// stops each profile's accounts together, the profiles at different
-/// moments within the core's bound (PF-10); a second quit changes nothing.
+/// stops each profile's accounts together, each profile at the moment the
+/// core makes of its own draw (PF-10); a second quit changes nothing.
 #[gpui::test]
 fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{}")]);
@@ -646,6 +646,18 @@ fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
     let (default, _) = connected(&stage, cx, "default", &[&one[0], &one[1]]);
     let (work, _) = connected(&stage, cx, "work", &[&other]);
     no_saves(&[&default, &work], cx);
+    // Two draws of the OS can give the same delay, once in 10,001 quits, so
+    // the quit gets its draws from here; that the stage's own differ is
+    // asked of the whole numbers.
+    let mut draws = [5_000, 2_000].into_iter();
+    let mut own = stage.update(cx, |stage, _| {
+        let draws = move || draws.next().ok_or(StoreError::Random);
+        std::mem::replace(&mut stage.seeds, Box::new(draws))
+    });
+    let (Ok(first), Ok(second)) = (own(), own()) else {
+        panic!("the OS gives randomness");
+    };
+    assert_ne!(first, second, "each profile gets a draw of its own");
     cx.simulate_keystrokes("ctrl-q");
     let mut at = [None, None, None];
     let step = 5;
@@ -664,7 +676,7 @@ fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
         panic!("every account stops within the bound: {at:?}");
     };
     assert_eq!(a, b, "one profile's together");
-    assert_ne!(a, c, "the profiles apart");
+    assert_eq!((a, c), (3_000, 0), "the profiles as far apart as drawn");
     assert_eq!(
         [one[0].stops(), one[1].stops(), other.stops()],
         [1, 1, 1],

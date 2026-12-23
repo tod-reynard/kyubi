@@ -22,6 +22,9 @@ conflict alone. In the documents of RECORDS:
 - each side changed other rows of a table, whose first cells stay: each row is
   as the side that changed it has it (D225).
 
+An entry with a heading that both sides added, word for word, stands once,
+wherever each put it; one heading over two texts is a conflict (B174).
+
 In LISTS, documents that list the verified components or the actions in
 sentences and tables, in rows of a record's table, and in the comments of Rust
 code: both sides added words, and took none out.
@@ -50,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from collections import Counter
 from functools import partial
 from pathlib import Path
 
@@ -146,6 +150,43 @@ def added(ours: str, theirs: str) -> str:
             bodies.append((first if first[0][0] < second[0][0] else second).pop(0)[1])
         bodies += [e for _, e in first + second]
     return "\n" * lead + "\n\n".join(bodies) + "\n" * tail
+
+
+def sections(text: str) -> list[str]:
+    """The text cut before each heading; a line of a code block is none."""
+    parts, fenced = [""], False
+    for line in text.splitlines(keepends=True):
+        fenced ^= line.lstrip().startswith("```")
+        if not fenced and re.match(r"#{1,6} ", line):
+            parts.append("")
+        parts[-1] += line
+    return parts
+
+
+def once(ours: str, theirs: str, merged: str) -> str:
+    """The merged text, in which an entry that both sides brought stands once.
+    Two features may carry one entry, such as that of a check that failed for
+    both, and git keeps both copies where they are at different places."""
+
+    def heads(text: str) -> Counter[str]:
+        return Counter(part.partition("\n")[0] for part in sections(text)[1:])
+
+    mine, other, both = heads(ours), heads(theirs), heads(merged)
+    twice = {head for head, n in both.items() if n > max(mine[head], other[head])}
+    if not twice:
+        return merged
+    kept: list[str] = []
+    seen: dict[str, str] = {}
+    for part in sections(merged):
+        head, body = part.partition("\n")[0], part.strip()
+        if head not in twice:
+            kept.append(part)
+        elif head not in seen:
+            seen[head] = body
+            kept.append(part)
+        elif seen[head] != body:
+            raise Unsettled("one heading over two texts")
+    return "".join(kept).rstrip("\n") + "\n"
 
 
 def lines(ours: str, theirs: str) -> str:
@@ -389,7 +430,10 @@ def merge(path: str, ours: bytes, base: bytes, theirs: bytes, landed: str = "our
         reworded = True
         return words(mine, before, other, kind)
 
-    text = HUNK.sub(settle, diff3(ours, base, theirs)).encode("utf-8")
+    joined = HUNK.sub(settle, diff3(ours, base, theirs))
+    if path in RECORDS:
+        joined = once(ours.decode(), theirs.decode(), joined)
+    text = joined.encode("utf-8")
     return tidy(text, kind) if kind == ".rs" or reworded else text
 
 
