@@ -3951,6 +3951,37 @@ Not built: threads that no panel shows, rooms open in another window,
 and rooms the user has not joined, which are reached through "Create or
 join" in the palette ([TODO.md](../TODO.md)).
 
+### Key badges
+
+Holding `ctrl`, `alt` or `cmd`, alone or together, for
+`keyboard.key_badges_delay_ms` (default 500) shows on every control on
+screen the rest of its key: with `alt` held, `b` on the bottom dock's
+button and `1` to `9` on the tabs
+([D861](architecture.md#decision-records)). `keyboard.key_badges` turns
+them off.
+
+- **What has a badge.** Every element whose tooltip names a key, since
+  `kyubi-ui`'s `key_tip` gives both, and the tabs, spaces and rooms that
+  a digit chooses. The binding is the one a press would run now: it is
+  looked up where the focus is, and an element that belongs to a panel
+  or dialog without the focus has none.
+- **What it says.** What is left to press: `b` for `alt-b`, and for a
+  sequence such as `ctrl-w v` both keys, `w v`. A key that needs `shift`
+  as well is dim and starts with `⇧`, and shows only where the element
+  has no key with the held modifiers alone. On Linux a chord bound to
+  the character a US layout types for a shifted digit counts as `shift`
+  with that digit
+  ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)).
+- **When.** `shift` alone shows none. A further modifier pressed while
+  the delay runs does not start it again, and one pressed or let go
+  while badges are on screen changes them at once. A key or a mouse
+  button pressed meanwhile hides them, or keeps them from coming, until
+  `ctrl`, `alt` and `cmd` are all let go. They go when the window is no
+  longer the active one.
+- **They take nothing.** No focus, no key and no click. They are not in
+  the accessibility tree, where each control already carries its
+  shortcut; the snapshot lists them with hint mode's labels.
+
 ### Hint mode
 
 **Built 2026-12-20** ([D122](architecture.md#decision-records), which

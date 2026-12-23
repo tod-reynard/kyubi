@@ -10615,3 +10615,40 @@ and, on macOS, spaces (`cmd-1` … `cmd-9`).
 
 Reason: the owner's choice, after using the app. The keys that are
 easiest to reach go to what is switched most.
+
+### D861. While a modifier is held, everything on screen with a key for it shows that key (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the keys to show up while a modifier
+is held, after a delay that can be set, with an off switch of its own so
+that a delay of zero means at once; and for everything on screen that
+has a binding with that modifier, not the numbered lists alone. Holding
+`alt` puts `b` on the bottom dock's button and `1` to `9` on the tabs.
+The marks are **key badges**: hint mode (D122) labels what can be
+pressed with letters of its own and takes the keys, and a badge shows
+the binding there is and takes nothing.
+
+- **Any control whose tooltip names a key has a badge** (D170), with no
+  further work: both are given by one call. The tabs, spaces and rooms
+  that a digit chooses (D860) have one too. The key is read from the
+  keymap in force where the focus is, so a rebound key shows as rebound,
+  and a key that would act elsewhere, on another panel or behind a
+  dialog, shows nothing.
+- **The keys that need `shift` as well** show dimmer, with `⇧` before
+  the key, on what has no key with the held modifiers alone. The owner
+  asked whether they should; the coordinator proposed this answer.
+  Holding `shift` too makes them bright and takes the others away.
+- **Proposed: `shift` alone shows nothing,** since it is held to type
+  capitals and to select.
+- **Proposed: a key or a mouse button pressed with the modifier ends
+  it** until the modifiers are let go, so that `ctrl-c` shows nothing,
+  and the badges go once one of them was used. A window that is not the
+  active one shows none, so `alt-tab` leaves none behind.
+- **The settings** are `keyboard.key_badges`, on by default, and
+  `keyboard.key_badges_delay_ms`, proposed as 500 and at most 5000.
+- **What shows is the core's** (component 154): from the held modifiers
+  and an element's bindings which badge it has, and from what the window
+  hears when badges are on screen.
+
+Reason: the owner's choice. Keys that are only written in tooltips and
+the palette are learnt one at a time; these are read off the screen at
+the moment of need.
