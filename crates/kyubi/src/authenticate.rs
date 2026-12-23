@@ -71,6 +71,9 @@ pub(crate) fn open(
     harness: Option<&[String]>,
     from: &KeySource,
 ) -> Result<Arc<dyn SecretStore>, String> {
+    if !dirs.data.try_exists().unwrap_or(true) {
+        return Err("Kyubi has stored nothing here yet; start it first".to_owned());
+    }
     if harness.is_none() {
         let _findings = folders::check(dirs)?;
     }

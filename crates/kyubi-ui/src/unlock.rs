@@ -344,6 +344,7 @@ pub fn open_window(
             ..WindowOptions::default()
         },
         move |window, cx| {
+            window.set_window_title("Kyubi");
             let view = cx.new(|cx| {
                 let mut view = Unlock::new(ask, data, Box::new(done), window, cx);
                 view.said = note.map(SharedString::new_static);
@@ -899,7 +900,11 @@ impl Render for Unlock {
             .role(Role::Dialog)
             .aria_label(heading)
             .accessibility_id("kyubi.unlock")
-            .key_context("Unlock")
+            .key_context(if self.focus.is_focused(window) {
+                "Unlock plain"
+            } else {
+                "Unlock"
+            })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &actions::Submit, window, cx| {
                 this.submit(window, cx);

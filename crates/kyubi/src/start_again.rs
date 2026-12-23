@@ -13,6 +13,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use kyubi_ui::at_rest::Again;
@@ -57,13 +58,27 @@ fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString>
     next
 }
 
+/// The program to start: this one's file, or the one that took its place in
+/// an update meanwhile. Linux marks a file that was replaced or deleted by
+/// adding to its name; with none in its place, the running one still starts.
+fn program(running: PathBuf) -> PathBuf {
+    if !cfg!(target_os = "linux") || running.exists() {
+        return running;
+    }
+    let named = running.to_string_lossy();
+    match named.strip_suffix(" (deleted)").map(PathBuf::from) {
+        Some(newer) if newer.exists() => newer,
+        _ => PathBuf::from("/proc/self/exe"),
+    }
+}
+
 /// Starts the next kyubi, which waits until this process has ended.
 ///
 /// # Errors
 ///
 /// When the system starts no process; nothing changed then.
 pub(crate) fn start(again: Again) -> io::Result<()> {
-    let mut next = Command::new(std::env::current_exe()?)
+    let mut next = Command::new(program(std::env::current_exe()?))
         .args(arguments(std::env::args_os().skip(1), again))
         .stdin(Stdio::piped())
         .spawn()?;
@@ -86,6 +101,19 @@ pub(crate) fn wait() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An update replaces the file while kyubi runs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_updated_program_is_the_new_one() {
+        let running = std::env::current_exe().expect("this test's file");
+        assert_eq!(program(running.clone()), running);
+        let mut marked = running.clone().into_os_string();
+        marked.push(" (deleted)");
+        assert_eq!(program(marked.into()), running);
+        let gone = PathBuf::from("/nowhere/kyubi (deleted)");
+        assert_eq!(program(gone), PathBuf::from("/proc/self/exe"));
+    }
 
     #[test]
     fn the_arguments_stay_and_the_reason_is_the_last_one() {

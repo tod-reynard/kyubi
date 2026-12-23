@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The ffmpeg routes of the processing step
-//! ([D51, D52](../../../docs/architecture.md#decision-records),
+//! ([D51, D637](../../../docs/architecture.md#decision-records),
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#video-audio-documents-and-archives)):
 //! no ffmpeg, a `tor` account, an ffmpeg found on `PATH` and approved, and
 //! the configured one.
@@ -41,8 +41,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-/// A new, empty directory of this test run, standing in for the private
-/// directory the account actor makes owner-only.
+/// A new, empty directory of this test run.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "kyubi-media-ffmpeg-{}-{}-{name}",
@@ -51,13 +50,6 @@ fn scratch(name: &str) -> PathBuf {
     ));
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir
-}
-
-fn is_empty(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .expect("the scratch directory")
-        .next()
-        .is_none()
 }
 
 fn settings(ffmpeg: Option<Ffmpeg>, policy: NetworkPolicy) -> Settings {
@@ -75,7 +67,7 @@ fn settings(ffmpeg: Option<Ffmpeg>, policy: NetworkPolicy) -> Settings {
 /// An ffmpeg that cannot start: a run that reached it would fail with
 /// [`MediaError::Ffmpeg`].
 fn absent(dir: &Path) -> Ffmpeg {
-    Ffmpeg::new(dir.join("no-such-ffmpeg"), dir.to_path_buf())
+    Ffmpeg::new(dir.join("no-such-ffmpeg"))
 }
 
 /// The ffmpeg on this process's `PATH`, as kyubi would offer it, or `None`
@@ -140,11 +132,10 @@ fn without_ffmpeg_or_on_tor_a_video_is_asked_about() {
             "asked about (Tor: {tor})"
         );
     }
-    assert!(is_empty(&dir), "no input file was written");
 }
 
 /// A run asked for directly on a Tor account is refused before anything is
-/// written or started.
+/// started.
 #[test]
 fn a_run_for_a_tor_account_is_refused() {
     let dir = scratch("tor");
@@ -159,14 +150,13 @@ fn a_run_for_a_tor_account_is_refused() {
             Err(MediaError::FfmpegRefused)
         );
     }
-    assert!(is_empty(&dir), "no input file was written");
 }
 
 /// A direct account with an ffmpeg given runs it where the core says: a
 /// video is stripped through it. An ffmpeg that cannot start fails the
-/// step, and a HEIC image's input file is deleted whatever the outcome.
+/// step.
 #[test]
-fn a_given_ffmpeg_that_cannot_start_fails_the_step_and_leaves_no_file() {
+fn a_given_ffmpeg_that_cannot_start_fails_the_step() {
     let dir = scratch("absent");
     let video = process(
         &read("clip.mp4"),
@@ -182,7 +172,6 @@ fn a_given_ffmpeg_that_cannot_start_fails_the_step_and_leaves_no_file() {
         absent(&dir).still_to_png(&ftyp_heic, NetworkPolicy::Direct),
         Err(MediaError::Ffmpeg)
     );
-    assert!(is_empty(&dir), "the input file was deleted");
 }
 
 /// The setting's three readings, and the value an approval writes.
@@ -237,9 +226,8 @@ fn an_approved_path_ffmpeg_strips_a_video() {
     let FfmpegPath::Program(program) = approved else {
         panic!("an approved path is a program");
     };
-    let dir = scratch("video");
-    for (file, mime) in [("clip.mp4", MimeKey::Mp4), ("clip.mov", MimeKey::QuickTime)] {
-        let ffmpeg = Ffmpeg::new(program.clone(), dir.clone());
+        for (file, mime) in [("clip.mp4", MimeKey::Mp4), ("clip.mov", MimeKey::QuickTime)] {
+        let ffmpeg = Ffmpeg::new(program.clone());
         let prepared = Prepared::new(read(file), &settings(Some(ffmpeg), NetworkPolicy::Direct))
             .expect("stripped through ffmpeg");
         assert_eq!(prepared.done(), Done::Processed, "{file}");
@@ -271,12 +259,11 @@ fn an_approved_path_ffmpeg_strips_a_video() {
         }
         assert_eq!(examine(&bytes).sniffed.mime, Some(mime), "{file}");
     }
-    assert!(is_empty(&dir), "a video writes no input file");
 }
 
-/// The configured ffmpeg converts an AVIF image to PNG through a private
-/// input file, which is gone afterwards, and the PNG goes through the image
-/// pipeline: it is sent as a JPEG, as opaque as the video frame it was.
+/// The configured ffmpeg converts an AVIF image to PNG, both through pipes,
+/// and the PNG goes through the image pipeline: it is sent as a JPEG, as
+/// opaque as the video frame it was.
 #[test]
 fn a_configured_ffmpeg_makes_an_avif_image_a_jpeg() {
     let Some(program) = installed("a_configured_ffmpeg_makes_an_avif_image_a_jpeg") else {
@@ -291,7 +278,7 @@ fn a_configured_ffmpeg_makes_an_avif_image_a_jpeg() {
         return;
     };
     assert_eq!(examine(&bytes).sniffed.mime, Some(MimeKey::Avif));
-    let ffmpeg = Ffmpeg::new(program, dir.clone());
+    let ffmpeg = Ffmpeg::new(program);
     let png = ffmpeg
         .still_to_png(&bytes, NetworkPolicy::Direct)
         .expect("one PNG frame");
@@ -299,7 +286,6 @@ fn a_configured_ffmpeg_makes_an_avif_image_a_jpeg() {
         png.starts_with(b"\x89PNG\r\n\x1a\n"),
         "PNG on standard output"
     );
-    assert!(is_empty(&dir), "the input file was deleted");
     let (sent, outcome) =
         process(&bytes, &settings(Some(ffmpeg), NetworkPolicy::Direct)).expect("re-encoded");
     assert_eq!(sent.mime, Some(MimeKey::Jpeg));
@@ -307,18 +293,15 @@ fn a_configured_ffmpeg_makes_an_avif_image_a_jpeg() {
         panic!("a still image is re-encoded");
     };
     assert!(inventory.parse_ok && inventory.findings.is_empty());
-    assert!(is_empty(&dir), "the input file was deleted");
 }
 
-/// Bytes ffmpeg cannot read as HEIC fail the run, and the input file is
-/// deleted all the same.
+/// Bytes ffmpeg cannot read as HEIC fail the run.
 #[test]
-fn a_failed_conversion_leaves_no_input_file() {
-    let Some(program) = installed("a_failed_conversion_leaves_no_input_file") else {
+fn a_failed_conversion_fails_the_step() {
+    let Some(program) = installed("a_failed_conversion_fails_the_step") else {
         return;
     };
-    let dir = scratch("broken");
-    let ffmpeg = Ffmpeg::new(program, dir.clone());
+    let ffmpeg = Ffmpeg::new(program);
     let broken = [
         0, 0, 0, 24, b'f', b't', b'y', b'p', b'h', b'e', b'i', b'c', 0, 0, 0, 0, b'm', b'i', b'f',
         b'1', b'h', b'e', b'i', b'c', 0, 0, 0, 8, b'm', b'e', b't', b'a',
@@ -331,5 +314,4 @@ fn a_failed_conversion_leaves_no_input_file() {
         ffmpeg.remux(Container::Mp4, &broken, NetworkPolicy::Direct),
         Err(MediaError::Ffmpeg)
     );
-    assert!(is_empty(&dir), "the input file was deleted");
 }

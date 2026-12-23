@@ -782,6 +782,8 @@ fn keyring_of(
     if source == RootSource::PlatformDefaults || !own {
         return Ok(Ok(keyring));
     }
+    // The first thing that is written there may be the key's name.
+    folders::make_one(&dirs.data).map_err(|e| format!("could not create Kyubi's folder: {e}"))?;
     match keyring.of_installation(&dirs.data) {
         Err(e @ (StoreError::File(..) | StoreError::BadName)) => Err(format!(
             "it could not be told which key in the keyring is this folder's: {e}"

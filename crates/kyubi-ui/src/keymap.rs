@@ -1050,6 +1050,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::unlock::actions::Submit,
                 "UnlockPassphrase > Input",
             ),
+            // A form with no field: enter presses its main button.
+            all("enter", crate::unlock::actions::Submit, "Unlock && plain"),
             all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
             all("escape", crate::unlock::actions::Back, "Unlock"),
             all("secondary-o", crate::unlock::actions::AddKeyFile, "Unlock"),

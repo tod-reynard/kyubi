@@ -362,7 +362,9 @@ fn a_lost_passphrase_puts_the_accounts_aside(cx: &mut TestAppContext) {
     assert_eq!(form(&shown, cx), Form::Enter);
     assert!(key_file_exists(dir.path()).expect("a look"));
     press(actions::StartOver, cx);
-    press(actions::Submit, cx);
+    // A form without a field takes enter for its main button.
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
     assert_eq!(form(&shown, cx), Form::PutAside);
     assert!(!key_file_exists(dir.path()).expect("a look"));
     let text = said(&shown, cx).expect("the folder's name");
@@ -373,6 +375,7 @@ fn a_lost_passphrase_puts_the_accounts_aside(cx: &mut TestAppContext) {
         .expect("the folder it names");
     let _store = PassphraseStore::open(&aside.path(), "seven paper cranes").expect("still opens");
     assert_eq!(shown.opened.get(), 0);
-    press(actions::Submit, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
     assert_eq!(shown.with.get(), "started over");
 }
