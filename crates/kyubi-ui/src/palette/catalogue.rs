@@ -276,6 +276,13 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         GO,
         ANYWHERE,
+        "notifications::ToggleInbox",
+        "Show or hide the inbox",
+        "notifications notification center toggle",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
         "notifications::OpenNextUnread",
         "Go to the next unread room",
         "mention notification catch up",
@@ -335,6 +342,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "workspace::ToggleLog",
+        "Show or hide the log",
+    ),
     one(APP, ANYWHERE, "features::Open", "See which features are on"),
     one(
         APP,

@@ -540,6 +540,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.log": {
+      "type": "boolean",
+      "title": "Show the log button",
+      "description": "A button that shows the log and hides it again.",
+      "markdownDescription": "A button that shows the log and hides it again.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.status_bar.shown": {
       "type": "boolean",
       "title": "Show the status bar",
@@ -2397,6 +2407,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.log": {
+          "type": "boolean",
+          "title": "Show the log button",
+          "description": "A button that shows the log and hides it again.",
+          "markdownDescription": "A button that shows the log and hides it again.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "status_bar.shown": {
           "type": "boolean",
           "title": "Show the status bar",
@@ -2793,6 +2813,16 @@ expression: s
               "title": "Show keys",
               "description": "A few keys that lead on from where the keyboard is.",
               "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "log": {
+              "type": "boolean",
+              "title": "Show the log button",
+              "description": "A button that shows the log and hides it again.",
+              "markdownDescription": "A button that shows the log and hides it again.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

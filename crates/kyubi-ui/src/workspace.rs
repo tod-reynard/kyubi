@@ -4174,6 +4174,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &actions::ToggleLog, w, cx| {
+                this.toggle_view(ViewKind::Log, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
                 this.focus_log_filter(w, cx);
             }))

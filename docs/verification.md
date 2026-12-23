@@ -30646,7 +30646,8 @@ name with the outcome "verified"). The mutation pass
 count of accounts and what is said when are proposed values of D420.
 `view_press`, BA-10 and BA-11, was specified on 2026-12-23 by the
 verus-specifier (ledger entry "The status bar (a press on a view's
-button)"), and is neither audited nor proved.
+button)"), audited the same day with no WRONG, and proved the same day
+(the entry of that name with the outcome "verified").
 
 *Sketch (as frozen):*
 
@@ -30705,12 +30706,12 @@ same change):
 It carries the answer out so. `Open` is what the view's "open" action
 does. `Hide(d)` is `Layout::set_dock_visibility(d, Hidden)`, which is
 refused for the centre alone (LT-23), and BA-10 never names it. `Leave`
-is `Layout::toggle_dock_focus`, which from a dock always goes to the
-centre (LT-21). Focus is in that dock then: a dock that hides itself, or
-is drawn as one that does, is drawn only while it holds the focus
-(LT-23, LT-27). So whether the keyboard is there is not asked. "Focus"
-is the layout's, which a menu or the palette over the window does not
-move.
+is `Layout::focus_dock(Centre)`, which goes to the centre from wherever
+the focus is (LT-21). Focus is in that dock then: a dock that hides
+itself, or is drawn as one that does, is drawn only while it holds the
+focus (LT-23, LT-27). So whether the keyboard is there is not asked.
+"Focus" is the layout's, which a menu or the palette over the window
+does not move.
 
 The time is counted by the shell (`Workspace::time_message`): while the
 window is active, and from the start again when it becomes active or the
