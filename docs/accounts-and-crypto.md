@@ -286,9 +286,10 @@ stateDiagram-v2
     [*] --> Starting: registry entry, session restored
     Locked --> Starting: unlocked
     Starting --> WaitingForTor: network policy tor
-    WaitingForTor --> Syncing: bridge ready
-    Starting --> Syncing: direct or proxy
+    WaitingForTor --> Starting: bridge ready
+    Starting --> Syncing: sync runs
     Starting --> Unsupported: no MSC4186 (D13)
+    Syncing --> WaitingForTor: bridge down
     Syncing --> Offline: network error
     Offline --> Syncing: retry
     Syncing --> Error: another error
@@ -297,7 +298,7 @@ stateDiagram-v2
     Syncing --> Paused: user pauses
     Paused --> Starting: user resumes
     Syncing --> SoftLoggedOut: UnknownToken, soft_logout
-    SoftLoggedOut --> Syncing: re-authenticated, same device
+    SoftLoggedOut --> Starting: re-authenticated, same device
     Syncing --> SignedOut: UnknownToken, hard
     SignedOut --> [*]: removed or logged in again as a new device
 ```
@@ -325,12 +326,13 @@ them since 2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
-diagram and that section differ, the section lists the reading and
-[Q192](open-questions.md#for-the-user) asks: a ready bridge and a login
-after a soft sign-out lead to `Starting`, not straight to `Syncing`; a
-helper that exits sends a running `tor` account back to `WaitingForTor`
-([Restart](privacy-and-security.md#restart)); and a pause is taken from
-every state but the signed-out two.
+diagram and that section differ, the section decides
+([Q192](open-questions.md#for-the-user)). Since 2026-12-23 the diagram
+shows that a ready bridge and a login after a soft sign-out lead to
+`Starting`, and that a helper that exits sends a running `tor` account
+back to `WaitingForTor` ([Restart](privacy-and-security.md#restart)). It
+does not show that a pause is taken from every state but the signed-out
+two.
 
 Since 2026-12-07 a restored account starts where the core's `at_restore`
 says, and its restore asks `after_bridge` and `after_server_check`

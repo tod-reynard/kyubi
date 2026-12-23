@@ -1796,9 +1796,9 @@ characters) for display and for the CLI.
 A layer, or a key of it, that could not be read may have held the
 stricter value. So it counts as holding the safest value of each
 [security-ordered](#safety-orders) setting that it may set and that
-could not be read ([D147](architecture.md#decision-records), proposed).
-The safest value is the least of the setting's safety order: the safe
-value of a boolean, the first variant of an enum and the empty set of an
+could not be read ([D147](architecture.md#decision-records)). The safest
+value is the least of the setting's safety order: the safe value of a
+boolean, the first variant of an enum and the empty set of an
 allow-list. An order without a least value (`lower`, `higher`,
 `superset`) gives none; no registered setting has one.
 
