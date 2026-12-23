@@ -276,6 +276,227 @@ pub closed spec fn spec_after(now: Selection, act: Act, next: Selection) -> bool
     }
 }
 
+/// Which of a row's two answers a new choice is laid over.
+#[derive(Clone, Copy)]
+enum Base {
+    /// Neither: no row stays chosen.
+    Nothing,
+    /// The rows chosen now.
+    Chosen,
+    /// The rows chosen beside the open range.
+    Beside,
+}
+
+/// Which of the rows `base` names.
+spec fn spec_kept(base: Base, rows: Seq<Row>) -> Seq<bool> {
+    match base {
+        Base::Nothing => spec_none(rows),
+        Base::Chosen => spec_chosen(rows),
+        Base::Beside => spec_beside(rows),
+    }
+}
+
+/// Whether the place `k` is in the range `drawn`, where there is one.
+spec fn spec_in(drawn: Option<(usize, usize)>, k: int) -> bool {
+    drawn matches Some((a, b)) && spec_between(a as int, b as int, k)
+}
+
+/// The range of the one place `at`, where there is one.
+spec fn spec_one(at: Option<usize>) -> Option<(usize, usize)> {
+    match at {
+        Some(at) => Some((at, at)),
+        None => None,
+    }
+}
+
+/// The place, where `rows` has a row at it.
+fn listed(place: Option<usize>, rows: &[Row]) -> (r: Option<usize>)
+    ensures
+        r == spec_listed(place, rows@),
+{
+    match place {
+        Some(at) if at < rows.len() => Some(at),
+        _ => None,
+    }
+}
+
+/// Whether any row is chosen.
+fn any(rows: &[Row]) -> (r: bool)
+    ensures
+        r == spec_any(rows@),
+{
+    let mut k: usize = 0;
+    while k < rows.len()
+        invariant
+            k <= rows@.len(),
+            forall|j: int| 0 <= j < k ==> !(#[trigger] rows@[j]).chosen,
+        decreases rows@.len() - k,
+    {
+        if rows[k].chosen {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// The rows of `base` and those of the range `drawn`, chosen; with `open`,
+/// the rows of `base` are beside that range.
+fn paint(rows: &[Row], base: Base, drawn: Option<(usize, usize)>, open: bool) -> (r: Vec<Row>)
+    ensures
+        r@ == Seq::new(
+            rows@.len(),
+            |k: int|
+                Row {
+                    chosen: spec_kept(base, rows@)[k] || spec_in(drawn, k),
+                    beside: open && spec_kept(base, rows@)[k],
+                },
+        ),
+{
+    let mut r: Vec<Row> = Vec::with_capacity(rows.len());
+    let mut k: usize = 0;
+    while k < rows.len()
+        invariant
+            k <= rows@.len(),
+            r@.len() == k,
+            forall|j: int|
+                0 <= j < k ==> #[trigger] r@[j] == (Row {
+                    chosen: spec_kept(base, rows@)[j] || spec_in(drawn, j),
+                    beside: open && spec_kept(base, rows@)[j],
+                }),
+        decreases rows@.len() - k,
+    {
+        let kept = match base {
+            Base::Nothing => false,
+            Base::Chosen => rows[k].chosen,
+            Base::Beside => rows[k].beside,
+        };
+        let within = match drawn {
+            Some((a, b)) => (a <= k && k <= b) || (b <= k && k <= a),
+            None => false,
+        };
+        r.push(Row { chosen: kept || within, beside: open && kept });
+        k += 1;
+    }
+    r
+}
+
+/// The range of the one place `at`.
+fn one(at: Option<usize>) -> (r: Option<(usize, usize)>)
+    ensures
+        r == spec_one(at),
+{
+    let place = at?;
+    Some((place, place))
+}
+
+/// LS-1. The row at `at` alone, or none.
+fn alone(now: &Selection, at: Option<usize>) -> (next: Selection)
+    ensures
+        spec_alone(*now, at, next),
+{
+    let rows = paint(&now.rows, Base::Nothing, one(at), false);
+    assert(now.rows@.len() == now.rows.len());
+    assert(rows@ =~= Seq::new(
+        now.rows@.len(),
+        |k: int| Row { chosen: at == Some(k as usize), beside: false },
+    ));
+    Selection { rows, cursor: at, start: None, marking: false }
+}
+
+/// The rows of `spec_toggled`. Written out in `toggled` itself, the closure
+/// is encoded otherwise than in a specification function (`k == at` compares
+/// integers there and boxed values here), and the solver takes the two for
+/// different ones.
+spec fn spec_turned(now: Selection, at: usize) -> Seq<Row> {
+    Seq::new(
+        now.rows@.len(),
+        |k: int| Row { chosen: now.rows@[k].chosen != (k == at), beside: false },
+    )
+}
+
+/// LS-2. The row at `at` turned over.
+fn toggled(now: &Selection, at: usize) -> (next: Selection)
+    requires
+        at < now.rows@.len(),
+    ensures
+        spec_toggled(*now, at, next),
+{
+    let mut rows = paint(&now.rows, Base::Chosen, None, false);
+    rows.set(at, Row { chosen: !now.rows[at].chosen, beside: false });
+    assert(rows@ =~= spec_turned(*now, at));
+    Selection { rows, cursor: Some(at), start: None, marking: true }
+}
+
+/// LS-3 to LS-5. A range open from `from` to `to`, beside the rows of
+/// `base`.
+fn drawn(now: &Selection, from: usize, to: usize, base: Base, marking: bool) -> (next: Selection)
+    ensures
+        spec_drawn(from, to, spec_kept(base, now.rows@), marking, next),
+{
+    let rows = paint(&now.rows, base, Some((from, to)), true);
+    let ghost beside = spec_kept(base, now.rows@);
+    assert(rows@ =~= Seq::new(
+        beside.len(),
+        |k: int|
+            Row { chosen: beside[k] || spec_between(from as int, to as int, k), beside: beside[k] },
+    ));
+    Selection { rows, cursor: Some(to), start: Some(from), marking }
+}
+
+/// The selection with the rows of `base` marked, and with them the row at
+/// `also`; no range is open.
+fn marked(now: &Selection, base: Base, also: Option<usize>, cursor: Option<usize>) -> (next:
+    Selection)
+    ensures
+        next.rows@ == Seq::new(
+            now.rows@.len(),
+            |k: int|
+                Row {
+                    chosen: spec_kept(base, now.rows@)[k] || spec_in(spec_one(also), k),
+                    beside: false,
+                },
+        ),
+        next.cursor == cursor,
+        next.start is None,
+        next.marking,
+{
+    Selection { rows: paint(&now.rows, base, one(also), false), cursor, start: None, marking: true }
+}
+
+/// LS-6 and LS-9. The chosen rows kept as marked ones.
+fn settled(now: &Selection) -> (next: Selection)
+    ensures
+        spec_settled(*now, next),
+{
+    let next = marked(now, Base::Chosen, None, now.cursor);
+    assert(next.rows@ =~= Seq::new(
+        now.rows@.len(),
+        |k: int| Row { chosen: now.rows@[k].chosen, beside: false },
+    ));
+    next
+}
+
+/// The selection as it is.
+fn same(now: &Selection) -> (next: Selection)
+    ensures
+        spec_same(*now, next),
+{
+    Selection { rows: now.rows.clone(), cursor: now.cursor, start: now.start, marking: now.marking }
+}
+
+/// LS-3. Where a range drawn to `to` starts.
+fn range_from(now: &Selection, to: usize) -> (r: usize)
+    ensures
+        r == spec_from(*now, to),
+{
+    match (listed(now.start, &now.rows), listed(now.cursor, &now.rows)) {
+        (Some(start), _) => start,
+        (None, Some(cursor)) => cursor,
+        (None, None) => to,
+    }
+}
+
 /// The selection after an act.
 ///
 /// - LS-1: a click chooses its row alone.
@@ -326,8 +547,67 @@ pub fn after(now: &Selection, act: Act) -> (next: Selection)
         act matches Act::Relist { .. } ==> forall|k: int|
             0 <= k < next.rows@.len() ==> (#[trigger] next.rows@[k]).chosen == now.rows@[k].chosen,
 {
-    // The frozen spec's stub.
-    Selection { rows: Vec::new(), cursor: now.cursor, start: now.start, marking: now.marking }
+    let len = now.rows.len();
+    let cursor = listed(now.cursor, &now.rows);
+    let start = listed(now.start, &now.rows);
+    match act {
+        Act::Alone(at) if at < len => alone(now, Some(at)),
+        Act::Toggle(at) if at < len => toggled(now, at),
+        Act::To(at) if at < len => drawn(now, range_from(now, at), at, Base::Nothing, false),
+        Act::AddTo(at) if at < len => drawn(now, range_from(now, at), at, Base::Chosen, true),
+        Act::Move(at) if at < len => match start {
+            Some(from) => drawn(now, from, at, Base::Beside, now.marking),
+            None => if now.marking && any(&now.rows) {
+                Selection { cursor: Some(at), start: None, ..same(now) }
+            } else {
+                alone(now, Some(at))
+            },
+        },
+        Act::Range => match (start, cursor) {
+            (Some(_), _) => if now.marking {
+                let next = marked(now, Base::Beside, None, now.cursor);
+                assert(next.rows@ =~= Seq::new(
+                    now.rows@.len(),
+                    |k: int| Row { chosen: now.rows@[k].beside, beside: false },
+                ));
+                next
+            } else {
+                alone(now, cursor)
+            },
+            (None, Some(at)) => {
+                let base = if now.marking {
+                    Base::Chosen
+                } else {
+                    Base::Nothing
+                };
+                drawn(now, at, at, base, now.marking)
+            },
+            (None, None) => same(now),
+        },
+        Act::Mark => match (start, cursor) {
+            (Some(_), _) => settled(now),
+            (None, Some(at)) => if now.marking {
+                toggled(now, at)
+            } else {
+                let next = marked(now, Base::Chosen, Some(at), Some(at));
+                assert(next.rows@ =~= Seq::new(
+                    now.rows@.len(),
+                    |k: int| Row { chosen: now.rows@[k].chosen || k == at, beside: false },
+                ));
+                next
+            },
+            (None, None) => same(now),
+        },
+        Act::Clear => alone(now, cursor),
+        Act::All if len > 0 => drawn(now, 0, len - 1, Base::Nothing, false),
+        Act::Relist { start_left, sorted } => if start_left || (start.is_some() && (sorted
+            || cursor.is_none())) {
+            settled(now)
+        } else {
+            same(now)
+        },
+        _ => same(now),
+    }
 }
 
 /// LS-10. Whether the panel follows the newest record: the table is sorted
@@ -342,6 +622,19 @@ pub closed spec fn spec_follows(now: Selection, by_time: bool, newest: Option<us
         now.rows@.len(),
         |k: int| k == at,
     )
+}
+
+/// LS-10, read row by row: a row chosen beside the newest one, or the newest
+/// one not chosen, ends the following.
+proof fn lemma_not_alone(now: Selection, by_time: bool, newest: usize, k: int)
+    requires
+        0 <= k < now.rows@.len(),
+        now.rows@[k].chosen != (k == newest),
+    ensures
+        !spec_follows(now, by_time, Some(newest)),
+{
+    let one = Seq::new(now.rows@.len(), |k: int| k == newest);
+    assert(spec_chosen(now.rows@)[k] != one[k]);
 }
 
 /// Whether the panel goes on to the newest record when one arrives.
@@ -361,8 +654,33 @@ pub fn follows(now: &Selection, by_time: bool, newest: Option<usize>) -> (follow
             0 <= k < now.rows@.len() ==> (#[trigger] now.rows@[k]).chosen == (Some(k as usize)
                 == newest),
 {
-    // The frozen spec's stub.
-    false
+    if !by_time || now.start.is_some() || now.marking {
+        return false;
+    }
+    let (Some(cursor), Some(at)) = (now.cursor, newest) else {
+        return false;
+    };
+    if cursor != at || at >= now.rows.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < now.rows.len()
+        invariant
+            newest == Some(at),
+            k <= now.rows@.len(),
+            forall|j: int| 0 <= j < k ==> (#[trigger] now.rows@[j]).chosen == (j == at),
+        decreases now.rows@.len() - k,
+    {
+        if now.rows[k].chosen != (k == at) {
+            proof {
+                lemma_not_alone(*now, by_time, at, k as int);
+            }
+            return false;
+        }
+        k += 1;
+    }
+    assert(spec_chosen(now.rows@) =~= Seq::new(now.rows@.len(), |k: int| k == at));
+    true
 }
 
 /// LS-11. The row the cursor stands on after a new listing: its own where
@@ -394,8 +712,113 @@ pub fn rests(now: &Selection) -> (at: Option<usize>)
         at is None ==> forall|k: int|
             0 <= k < now.rows@.len() ==> !(#[trigger] now.rows@[k]).chosen,
 {
-    // The frozen spec's stub.
-    now.cursor
+    let own = listed(now.cursor, &now.rows);
+    if own.is_some() {
+        return own;
+    }
+    let mut k: usize = 0;
+    while k < now.rows.len()
+        invariant
+            spec_listed(now.cursor, now.rows@) is None,
+            k <= now.rows@.len(),
+            forall|j: int| 0 <= j < k ==> !(#[trigger] now.rows@[j]).chosen,
+        decreases now.rows@.len() - k,
+    {
+        if now.rows[k].chosen {
+            return Some(k);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// LS-11 in values: of four rows with those at 1 and 3 chosen, a cursor that
+/// is no longer listed goes to 1, the first of them, and one on 2 stays.
+pub proof fn lemma_ls11_the_first_left(gone: Selection, there: Selection, at: Option<usize>)
+    requires
+        gone.rows@.len() == 4,
+        !gone.rows@[0].chosen,
+        gone.rows@[1].chosen,
+        !gone.rows@[2].chosen,
+        gone.rows@[3].chosen,
+        there.rows@ == gone.rows@,
+        there.cursor == Some(2usize),
+    ensures
+        gone.cursor is None && spec_rests(gone, at) ==> at == Some(1usize),
+        gone.cursor == Some(9usize) && spec_rests(gone, at) ==> at == Some(1usize),
+        spec_rests(there, at) ==> at == Some(2usize),
+{
+    assert(gone.rows@[1].chosen);
+}
+
+/// What a list of at most four places holds.
+proof fn lemma_holds()
+    ensures
+        forall|places: Seq<int>, k: int|
+            places.len() <= 4 ==> (#[trigger] places.contains(k) <==> {
+                ||| places.len() > 0 && places[0] == k
+                ||| places.len() > 1 && places[1] == k
+                ||| places.len() > 2 && places[2] == k
+                ||| places.len() > 3 && places[3] == k
+            }),
+{
+}
+
+/// LS-5, LS-6 and LS-9 in the cases the values below leave out. A range that
+/// ends leaves the rows beside it where rows were marked, and the cursor's
+/// row alone where none was; every row is a range from the first to the
+/// last; with marks but nothing chosen a move chooses its row alone; and a
+/// new listing ends a range whose cursor's row is gone, and leaves one open
+/// that has both its ends under the same sort.
+pub proof fn lemma_ls_ranges_end(
+    now: Selection,
+    at: usize,
+    ended: Selection,
+    all: Selection,
+    moved: Selection,
+    listed: Selection,
+)
+    requires
+        0 < now.rows@.len(),
+        at < now.rows@.len(),
+        spec_after(now, Act::Range, ended),
+        spec_after(now, Act::All, all),
+        spec_after(now, Act::Move(at), moved),
+        spec_after(now, Act::Relist { start_left: false, sorted: false }, listed),
+    ensures
+        spec_listed(now.start, now.rows@) is Some && now.marking ==> ended.start is None && (forall|
+            k: int,
+        |
+            0 <= k < now.rows@.len() ==> (#[trigger] ended.rows@[k]).chosen == now.rows@[k].beside),
+        spec_listed(now.start, now.rows@) is Some && !now.marking ==> ended.start is None && (
+        forall|k: int|
+            0 <= k < now.rows@.len() ==> (#[trigger] ended.rows@[k]).chosen == (spec_listed(
+                now.cursor,
+                now.rows@,
+            ) == Some(k as usize))),
+        all.start == Some(0usize),
+        all.cursor == Some((now.rows@.len() - 1) as usize),
+        forall|k: int| 0 <= k < now.rows@.len() ==> (#[trigger] all.rows@[k]).chosen,
+        now.start is None && !spec_any(now.rows@) ==> forall|k: int|
+            0 <= k < now.rows@.len() ==> (#[trigger] moved.rows@[k]).chosen == (k == at),
+        spec_listed(now.start, now.rows@) is Some && spec_listed(now.cursor, now.rows@) is None
+            ==> listed.start is None,
+        spec_listed(now.start, now.rows@) is Some && spec_listed(now.cursor, now.rows@) is Some
+            ==> listed.start == now.start,
+{
+    let len = now.rows.len();
+    assert(len == now.rows@.len());
+    assert forall|k: int| 0 <= k < now.rows@.len() implies (#[trigger] all.rows@[k]).chosen by {
+        assert(spec_none(now.rows@).len() == now.rows@.len());
+        assert(spec_between(0, now.rows@.len() - 1, k));
+    }
+    if now.start is None && !spec_any(now.rows@) {
+        assert forall|k: int| 0 <= k < now.rows@.len() implies (#[trigger] moved.rows@[k]).chosen
+            == (k == at) by {
+            assert(!now.rows@[k].chosen);
+            assert((k as usize) as int == k);
+        }
+    }
 }
 
 /// LS-10 in cases, on a table sorted by time whose newest record is at
@@ -428,6 +851,8 @@ pub proof fn lemma_ls10_what_follows(
         !spec_follows(marked, true, Some(last)),
         !spec_follows(off, true, Some(last)),
 {
+    assert(now.rows@.len() == now.rows.len());
+    assert(spec_chosen(click.rows@) =~= Seq::new(now.rows@.len(), |k: int| k == last));
 }
 
 /// Seven rows of which those at `places` are chosen, for the statements in
@@ -466,6 +891,7 @@ pub proof fn lemma_ls_clicks_in_values(
         spec_chosen(both0.rows@) =~= spec_only_these(seq![0int, 1, 2, 5]),
         spec_chosen(shift3.rows@) =~= spec_only_these(seq![2int, 3]),
 {
+    lemma_holds();
 }
 
 /// LS-5 and LS-6 on seven rows, by the keys alone, the cursor on 1: moving
@@ -509,6 +935,8 @@ pub proof fn lemma_ls_keys_in_values(
         spec_chosen(kept.rows@) =~= spec_only_these(seq![1int, 4, 5]) && kept.start is None,
         spec_chosen(cleared.rows@) =~= spec_only_these(seq![5int]),
 {
+    lemma_holds();
+    assert(marked.rows@[1].chosen);
 }
 
 /// LS-2, as a relation: a second click with `ctrl` on the same row undoes
@@ -590,6 +1018,8 @@ pub proof fn lemma_ls9_a_range_ends_with_its_rows(
         spec_chosen(listed.rows@) =~= spec_chosen(now.rows@),
         spec_chosen(moved.rows@) =~= spec_chosen(now.rows@),
 {
+    let k = choose|k: int| 0 <= k < now.rows@.len() && (#[trigger] now.rows@[k]).chosen;
+    assert(listed.rows@[k].chosen);
 }
 
 } // verus!

@@ -56430,3 +56430,62 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: what section 59 lists under *Not proved*.
+
+### 2026-12-23, The log table's selection, verified
+
+- **Component and properties**:
+  [59. The log table's selection](verification.md#59-the-log-tables-selection),
+  LS-1 to LS-11, against the spec of the entry above. Proved: all
+  eleven, the exec functions and the lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` at a reasoning-effort setting
+  of 8. LS-1 to LS-10 as the verus-prover, a subagent that had not
+  written the spec; LS-11 and the two lemmas added below by the session
+  that wrote it.
+
+- **Size**: `log_select.rs`, 1,025 lines formatted, from about 600.
+
+- **Effort**: one session, in a cloud container. For LS-1 to LS-10 five
+  runs of the module (14, 24, 25 and 27 verified with 10, 3, 2 and 2
+  errors, then 28 and none), seven of single functions and 19 that
+  trimmed assertions. LS-11 went through the first time, and
+  `lemma_ls_ranges_end` the second. The gate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`)
+  on the final text: 7,665 verified, 0 errors. The heaviest function,
+  `after`, takes 0.84 million of the resource limit's units.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as listed in section 59. The prover named the
+  cases that no statement covered a second time; `lemma_ls_ranges_end`
+  states them. The audit of LS-11 named the word "first", which only the
+  specification function said; `lemma_ls11_the_first_left` says it in
+  values.
+
+- **Mutants**: planned, as in the entry above (D84). The auditor ran
+  three wrong bodies of `rests` (the cursor as it was, never moved, and
+  always the first chosen row): all refused.
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a closure whose body holds
+  `!= (k == at)` is not recognised as the same closure in a
+  specification function; the way round is in
+  [implementation/verus.md](implementation/verus.md).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: LS-11 was audited on its own by the verus-auditor
+  (Claude Fable 5.2, a subagent): nothing wrong, one weakness, closed as
+  said under *Second statements*.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 59 lists under *Not proved*.

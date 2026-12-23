@@ -1152,6 +1152,18 @@ pub(crate) const ROWS: &[Row] = &[
         "log::SelectRange",
         "Start or end a range of records",
     ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::Mark",
+        "Mark the record, or take its mark off",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::ClearMarks",
+        "Take every mark off the records",
+    ),
     each(LOG, IN_LOG, "log::SortBy", log_columns),
     one(LOG, IN_LOG, "log::ReverseSort", "Reverse the log's order"),
     one(

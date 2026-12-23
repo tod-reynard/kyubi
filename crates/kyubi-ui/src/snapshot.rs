@@ -724,11 +724,16 @@ pub enum ModelSnap {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnap>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The selected range's first and last record in the table's order,
+        /// The open range's first and last record in the table's order,
         /// while one is.
         range: Option<(u64, u64)>,
+        /// How many records are selected.
+        chosen: usize,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are.
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -761,6 +766,8 @@ pub struct LogRowSnap {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take.
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view.

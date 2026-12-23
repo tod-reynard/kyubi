@@ -2667,7 +2667,7 @@ expression: schema
                 }
               },
               "selected": {
-                "description": "The selected record's number.",
+                "description": "The number of the record the keys are on.",
                 "type": [
                   "integer",
                   "null"
@@ -2676,7 +2676,7 @@ expression: schema
                 "minimum": 0
               },
               "range_start": {
-                "description": "The first record of the selected range in the table's order, while\nthere is one.",
+                "description": "The first record of the open range in the table's order, while\nthere is one.",
                 "type": [
                   "integer",
                   "null"
@@ -2685,13 +2685,23 @@ expression: schema
                 "minimum": 0
               },
               "range_end": {
-                "description": "The last record of the selected range, while there is one.",
+                "description": "The last record of the open range, while there is one.",
                 "type": [
                   "integer",
                   "null"
                 ],
                 "format": "uint64",
                 "minimum": 0
+              },
+              "chosen": {
+                "description": "How many records are selected (protocol 61).",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "marking": {
+                "description": "Whether records were marked, so that the keys leave the selected\nones as they are (protocol 61).",
+                "type": "boolean"
               },
               "follow": {
                 "description": "Whether the panel follows the newest record.",
@@ -2732,6 +2742,8 @@ expression: schema
               "kept",
               "dropped",
               "rows",
+              "chosen",
+              "marking",
               "follow",
               "detail",
               "sort_column",
@@ -4862,6 +4874,10 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "chosen": {
+            "description": "Whether it is selected, for a copy to take (protocol 61).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4869,7 +4885,8 @@ expression: schema
           "level",
           "target",
           "name",
-          "fields"
+          "fields",
+          "chosen"
         ]
       },
       "AccountSnapshot": {

@@ -206,7 +206,7 @@ attempt, successful or not, is recorded in
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
-| 59 | The log table's selection | `kyubi-core::log_select` | LS-1 to LS-11 | A click chooses a row of the log viewer's table alone, `ctrl` adds or removes one row and changes no other, `shift` draws a range from one start, both together draw it beside the chosen rows; the keys do the same; a new listing changes nothing of what is chosen ([D157](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 59 | The log table's selection | `kyubi-core::log_select` | LS-1 to LS-11 | A click chooses a row of the log viewer's table alone, `ctrl` adds or removes one row and changes no other, `shift` draws a range from one start, both together draw it beside the chosen rows; the keys do the same; a new listing changes nothing of what is chosen, and leaves the keys on a row while any is ([D157](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
@@ -25452,8 +25452,11 @@ to take, after a click, a key or a new listing
 [ui-and-keyboard.md](ui-and-keyboard.md#logviewer)). It is a decision
 over plain data, so under [D15](architecture.md#decision-records) it is
 the core's, in `kyubi-core::log_select`. It replaces the shell's
-`keep_range` and the range that stood in the shell since D108. Specified
-and frozen on 2026-12-23 (ledger entry "The log table's selection").
+`keep_range` and the range that stood in the shell since D108.
+
+**Verified**, 2026-12-23: LS-1 to LS-11, against the spec frozen the
+same day (ledger entries "The log table's selection, not verified", the
+specification, and "The log table's selection, verified", the proof).
 
 *Sketch (as frozen):*
 
@@ -25521,7 +25524,8 @@ says, asked with the answer to `Relist`.
   cursor's row is no longer listed; otherwise it stays open.
 - LS-10. Following. The panel follows the newest record exactly while
   the table is sorted by time and that record's row is the only one
-  chosen and the cursor's, with no range open and nothing marked. The
+  chosen and the cursor's, with no range open and nothing marked, unless
+  the user stopped it (`log::ToggleFollow`), which the shell keeps. The
   shell then answers a new record with LS-1 on its row.
 - LS-11. The cursor after a new listing. It stays on its row while that
   is listed, chosen or not; else it goes to the first chosen row in the
@@ -25533,14 +25537,16 @@ says, asked with the answer to `Relist`.
   a run of clicks on seven rows as in a file list; for LS-2
   `lemma_ls2_twice_is_nothing`; for LS-3
   `lemma_ls3_a_range_is_drawn_anew`.
-- LS-5 and LS-6: `lemma_ls_keys_in_values`, a run by the keys alone.
+- LS-5, LS-6 and LS-9: `lemma_ls_keys_in_values`, a run by the keys
+  alone, and `lemma_ls_ranges_end`, the cases that run leaves out.
 - LS-7: `lemma_ls7_no_row_no_change`.
 - LS-8: the clause on the length, and the signature.
 - LS-9: the literal clause of `after`, and
   `lemma_ls9_a_range_ends_with_its_rows`.
 - LS-10: the literal clauses of `follows`, and
   `lemma_ls10_what_follows`.
-- LS-11: the literal clauses of `rests`.
+- LS-11: the literal clauses of `rests`, and
+  `lemma_ls11_the_first_left`.
 
 **Readings chosen**, where D157 and ui-and-keyboard.md are silent:
 
@@ -25556,10 +25562,14 @@ says, asked with the answer to `Relist`.
 - **A new row between a range's ends is not chosen** when it is listed,
   but the range covers it once it is drawn again.
 - **The cursor's row need not be chosen.** The view draws the cursor
-  apart from the choice.
+  apart from the choice, and a new listing leaves it on its row, chosen
+  or not.
+- **A cursor whose row is dropped goes to the first chosen row**, not to
+  the nearest. Where none is chosen it is nowhere, and the next move
+  starts at the table's last row, as before.
 
-**Cost.** One pass over the rows an act; the ring holds up to 4,096
-records.
+**Cost.** One pass over the rows an act, or two for a move among marked
+rows; the ring holds up to 4,096 records.
 
 **Not proved.** That the shell gives the rows as the table lists them
 and the right act for each click and key, that a copy takes the chosen

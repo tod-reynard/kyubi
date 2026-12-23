@@ -1171,6 +1171,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             range_start,
             range_end,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -1186,6 +1188,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.map(|s| s.to_string()))
                 .attr_opt("range_start", range_start.map(|s| s.to_string()))
                 .attr_opt("range_end", range_end.map(|s| s.to_string()))
+                .attr("chosen", chosen.to_string())
+                .flag("marking", *marking)
                 .flag("follow", *follow)
                 .flag("detail", *detail)
                 .attr_opt("field", field.clone())
@@ -1203,7 +1207,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("level", row.level.clone())
                         .attr_opt("account", row.account.clone())
                         .attr("target", row.target.clone())
-                        .attr("fields", row.fields.join(" ")),
+                        .attr("fields", row.fields.join(" "))
+                        .flag("chosen", row.chosen),
                 );
             }
             panel.child(list)

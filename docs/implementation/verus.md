@@ -1851,6 +1851,12 @@ skill's own gotchas cover Verus in general.
     `new()` with no arguments: name the constructor for what it makes
     (`SettingsMemo::unasked`). And rustdoc refuses a public item whose
     doc comment links to a private function.
+15. **Two closures alike in text are not always one sequence.** A
+    `Seq::new(n, |k: int| ..)` in a proof whose body holds
+    `!= (k == at)` did not count as the same one written in a
+    specification function, even under `=~=` (met 2026-12-23, pinned
+    release). Give the sequence its own private specification function
+    with the same parameters and compare with that (`log_select`).
 
 ## Worked example: a change to `split`
 

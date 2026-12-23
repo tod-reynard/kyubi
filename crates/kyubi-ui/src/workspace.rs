@@ -28,6 +28,7 @@ use kyubi_core::layout::{
     NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, SidebarAnswer,
     SidebarEdit, Visibility,
 };
+use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::{Move, PageMove};
@@ -4182,10 +4183,19 @@ impl Render for Workspace {
                 this.sort_log(log_view::Press::Reverse, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::SelectAll, _, cx| {
-                this.select_all_log(cx);
+                this.select_log_by_key(log_select::Act::All, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
-                this.select_log_to(a.seq, cx);
+                this.select_log_to(a.seq, a.beside, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::MarkRecord, _, cx| {
+                this.mark_log(a.seq, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::Mark, _, cx| {
+                this.select_log_by_key(log_select::Act::Mark, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ClearMarks, _, cx| {
+                this.select_log_by_key(log_select::Act::Clear, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
                 this.select_log_field(a.field, cx);
@@ -4202,7 +4212,7 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
-                this.log_range(cx);
+                this.select_log_by_key(log_select::Act::Range, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleDetail, _, cx| {
                 this.toggle_log_detail(cx);

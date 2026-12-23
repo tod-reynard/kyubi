@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 13: B49, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 14: B49, B109, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 4: B58, B81, B211, B407 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -7626,6 +7626,26 @@ found is answered under I or V, which would have come before it.
   `a_draft_cut_short_is_written_at_the_end`.
 - **Fixed by**: this entry's commit: a draft stays in the store's line
   until its write has ended, and the end of the account writes the rest.
+
+### B109. 2026-12-23, the log says a receipt was sent when none was
+
+- **Found by**: the owner, reading the log viewer.
+- **Where**: `kyubi-matrix`'s `account/receipts.rs`, unverified shell.
+- **What goes wrong**: every automatic receipt or typing notice that was
+  carried out without an error was logged as `account.receipt_sent`,
+  also where no request went out, because the receipt would not have
+  moved on or typing notices are off. Only a field, `sent: false`, said
+  so. The end of a typing notice, which is a request, had `sent: false`
+  too. What was sent was right throughout.
+- **Since**: the first automatic receipts (D61).
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they held what a command
+  reports against the requests the mock server received, and not only
+  the requests.
+- **Regression test**: `receipts::sent_is_said_of_requests_alone`.
+- **Fixed by**: this entry's commit: `account.receipt_sent` is logged of
+  requests alone, and `account.receipt_not_needed`, at `debug`, of the
+  rest.
 
 ### B491. 2026-12-23, a refused edit of the layout names itself in code
 
