@@ -147,6 +147,14 @@ fn route(values: Values) -> RoomSettingsLookups {
 }
 
 impl Rooms {
+    /// Ends a test: drops the mock homeserver in a fresh poll. Its drop
+    /// waits for a lock inside one poll, and never gets it once the test has
+    /// used that poll's tokio budget up.
+    async fn end(self) {
+        tokio::task::yield_now().await;
+        drop(self);
+    }
+
     fn gate(&self, values: Option<Values>) -> ReadOnly {
         ReadOnly::new(
             self.client.clone(),
@@ -362,6 +370,7 @@ async fn a_read_only_room_refuses_every_write_and_its_neighbour_none() {
     });
     assert_eq!((retry, without), (refused.clone(), refused));
     assert_eq!(r.writes().await, 0, "the gate itself sends nothing");
+    r.end().await;
 }
 
 /// A `[thread]` block that turns the setting on holds a reply in a thread
@@ -402,6 +411,7 @@ async fn a_thread_block_refuses_in_threads_alone() {
         done
     }));
     assert_eq!(vote, refused);
+    r.end().await;
 }
 
 /// The setting's default is off: an actor with no settings store refuses
@@ -420,6 +430,7 @@ async fn an_unreadable_setting_refuses_and_no_store_means_off() {
     let (gone, _) = RoomSettingsLookups::channel();
     let gate = ReadOnly::new(r.client.clone(), r.keys.clone(), r.acct, Some(gone));
     all(&writes_in(&r, &gate, r.quiet).await, &unread);
+    r.end().await;
 }
 
 /// An edit of a space writes in the space and in the child, so either being
@@ -445,6 +456,7 @@ async fn a_space_edit_asks_for_both_rooms() {
         });
         assert_eq!(answer.is_ok(), want);
     }
+    r.end().await;
 }
 
 /// A space the user set read-only as a space is read-only itself, not only
@@ -478,6 +490,7 @@ async fn a_space_is_asked_about_as_a_space_too() {
         ])));
         all(&writes_in(&r, &gate, space).await, want);
     }
+    r.end().await;
 }
 
 /// A new room and a new direct chat have no room to ask about: the
@@ -501,6 +514,7 @@ async fn a_new_room_asks_for_the_account() {
         ));
         assert_eq!((room, chat), (want.clone(), want));
     }
+    r.end().await;
 }
 
 /// Joining, leaving, verifying, and what only the account itself sees are
@@ -539,4 +553,5 @@ async fn joining_leaving_and_verifying_go_on() {
         ];
         assert!(answers.iter().all(Result::is_ok), "{answers:?}");
     }
+    r.end().await;
 }
