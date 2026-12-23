@@ -681,6 +681,8 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
+    /// The background tasks (D680).
+    Tasks(crate::workspace::TasksSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.

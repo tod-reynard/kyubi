@@ -538,6 +538,7 @@ impl Workspace {
             room,
             ask,
             confirmed,
+            stop: None,
             done,
         });
         if self

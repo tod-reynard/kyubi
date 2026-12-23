@@ -12,7 +12,8 @@
 //! once the user agreed. A new topic or name goes through the one checked path
 //! of the Manage view (D470), asked first in the same way where it is about
 //! several rooms. `rooms::Cancel` closes the question, or stops what
-//! has not been sent for.
+//! has not been sent for. What was agreed to is a background task
+//! (`tasks.rs`, D680), which goes on when the question or its panel closes.
 //!
 //! A room's name is other people's text and is drawn as such. An address is
 //! drawn and is in no label, snapshot or log (D92).
@@ -27,14 +28,16 @@ use gpui::{
 };
 use kyubi_core::ids::MatrixUri;
 use kyubi_core::moderation::EditRefusal;
+use kyubi_core::tasks::Item;
 use kyubi_feature_api::command_line::{Named, Parsed};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::membership::{
-    ChangeMembership, MembershipAsk, MembershipChange, MembershipOutcome, membership_reply,
+    ChangeMembership, MembershipAsk, MembershipChange, MembershipError, MembershipOutcome,
+    membership_reply,
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::moderation::{ModerationCommand, stopper};
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand, Stop, Way, stopper};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
@@ -48,6 +51,7 @@ use super::navigator_view::id_text;
 use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::{About, What, failed_item, with_ways};
 use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
 use crate::assets::MONO;
@@ -80,7 +84,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 
 /// What is done to the rooms of a question.
 #[derive(Clone, PartialEq, Eq)]
-enum Act {
+pub(super) enum Act {
     Join,
     Leave,
     /// Changes the topic, or takes it away.
@@ -111,7 +115,7 @@ impl Act {
 
 /// A room of a question.
 #[derive(Clone, PartialEq, Eq)]
-enum Which {
+pub(super) enum Which {
     /// One the account has.
     Room(RoomKey),
     /// One it may not have, by the link that names it and the address as it
@@ -182,8 +186,10 @@ struct Question {
     dry: bool,
     rooms: Vec<(Which, Fate)>,
     stage: Stage,
-    /// Set to send nothing more.
+    /// Set to ask nothing more about what leaving would lose.
     stopped: Rc<Cell<bool>>,
+    /// The background task it became, or the one it asks about again.
+    task: Option<u64>,
 }
 
 impl Question {
@@ -219,6 +225,8 @@ pub(super) struct RoomCommandsUi {
     last: u64,
     carried: Option<Carried>,
     chat: Option<Chat>,
+    /// Runs that join, leave or change rooms, for the idle signal.
+    runs: usize,
     /// The panels of commands that wait for one answer: a room that is
     /// changed or joined without a question, or a chat that is looked for.
     /// One may be gone by then.
@@ -236,8 +244,16 @@ impl RoomCommandsUi {
         let busy = self
             .question
             .as_ref()
-            .is_some_and(|q| matches!(q.stage, Stage::Checking | Stage::Acting));
-        usize::from(busy) + usize::from(self.carried.is_some()) + self.waiting.len()
+            .is_some_and(|q| q.stage == Stage::Checking);
+        usize::from(busy) + self.runs + usize::from(self.carried.is_some()) + self.waiting.len()
+    }
+
+    /// The background task that the question of panel `panel` goes on as.
+    pub(super) fn task(&self, panel: u64) -> Option<u64> {
+        let question = self.question.as_ref()?;
+        question
+            .task
+            .filter(|_| question.panel == panel && question.stage == Stage::Acting)
     }
 
     /// Forgets the removed account `account`.
@@ -262,17 +278,12 @@ impl RoomCommandsUi {
         self.chat.take_if(|c| !live.contains(&c.panel));
     }
 
-    /// Closes the question, and has nothing more sent for it.
+    /// Closes the question, and asks nothing more for it. What was agreed to
+    /// goes on.
     fn stop(&mut self) {
         if let Some(question) = self.question.take() {
             question.stopped.set(true);
         }
-    }
-
-    /// Whether rooms are joined, left or changed right now.
-    fn acts(&self) -> bool {
-        let question = self.question.as_ref();
-        question.is_some_and(|q| q.stage == Stage::Acting && !q.stopped.get())
     }
 
     /// The command that waited in `panel` has its answer.
@@ -333,39 +344,87 @@ fn counted(n: usize) -> String {
     format!("{n} {}", if n == 1 { "room" } else { "rooms" })
 }
 
-/// What became of a leave, in the question's words.
-fn left(outcome: Option<MembershipOutcome>) -> Fate {
-    match outcome {
-        Some(Ok(MembershipChange::Asks {
-            notice,
-            members_known,
-        })) => Fate::Warned(warnings(notice, members_known)),
-        Some(Ok(_)) => Fate::Done,
-        Some(Err(error)) => Fate::Failed(error.to_string()),
-        None => Fate::Failed("the account has stopped".to_owned()),
+/// What became of a room, in the question's words and as a step of its
+/// background task; `None` where the account stopped before it answered.
+type Outcome = Option<(Fate, Item)>;
+
+/// An answer that is awaited about one room of a question.
+enum Awaited {
+    /// The account has stopped.
+    Nobody,
+    /// It has the room already.
+    Joined,
+    Join(tokio::sync::oneshot::Receiver<Result<(), Failure>>),
+    Leave(tokio::sync::oneshot::Receiver<MembershipOutcome>),
+    Change(tokio::sync::mpsc::UnboundedReceiver<(usize, EditAnswer)>),
+}
+
+impl Awaited {
+    /// The answer; with `agreed` a request went out for it.
+    async fn outcome(self, agreed: bool) -> Outcome {
+        match self {
+            Self::Nobody => None,
+            Self::Joined => Some((Fate::Done, Item::Done)),
+            Self::Join(answer) => Some(match answer.await.ok()? {
+                Ok(()) => (Fate::Done, Item::Done),
+                Err(failure) => (Fate::Failed(failure.to_string()), failed_item(failure)),
+            }),
+            Self::Leave(answer) => Some(left(answer.await.ok()?)),
+            Self::Change(mut answers) => {
+                let (_, answer) = answers.recv().await?;
+                Some(changed(&answer, agreed))
+            }
+        }
     }
 }
 
-/// What became of a change of a room's settings, in the question's words;
-/// with `agreed` it was sent, and otherwise only asked about.
-fn changed(answer: Option<&EditAnswer>, agreed: bool) -> Fate {
-    let why = match answer {
-        Some(EditAnswer::Ready) => return Fate::Listed,
-        Some(EditAnswer::Done) => return Fate::Done,
-        // Somebody else made the same change meanwhile.
-        Some(EditAnswer::Refused(EditRefusal::Unchanged)) if agreed => return Fate::Done,
-        Some(EditAnswer::Refused(EditRefusal::Unchanged)) => "it is like that already".to_owned(),
-        Some(EditAnswer::Refused(EditRefusal::NotInRoom)) => "you are not in this room".to_owned(),
-        Some(EditAnswer::Refused(EditRefusal::Level(level))) => {
-            format!("it takes power level {level}")
+/// What became of a leave.
+fn left(outcome: MembershipOutcome) -> (Fate, Item) {
+    match outcome {
+        Ok(MembershipChange::Asks {
+            notice,
+            members_known,
+        }) => (Fate::Warned(warnings(notice, members_known)), Item::Failed),
+        Ok(_) => (Fate::Done, Item::Done),
+        Err(error) => {
+            let item = match error {
+                MembershipError::Unclear => Item::Unclear,
+                MembershipError::Stopped => Item::NotSent,
+                _ => Item::Failed,
+            };
+            (Fate::Failed(error.to_string()), item)
         }
-        Some(EditAnswer::Failed(failure)) => failure.to_string(),
-        // The other answers are of other changes.
-        Some(_) => "it could not be changed".to_owned(),
-        None => "the account has stopped".to_owned(),
-    };
-    Fate::Failed(why)
+    }
 }
+
+/// What became of a change of a room's settings; with `agreed` it was sent,
+/// and otherwise only asked about.
+fn changed(answer: &EditAnswer, agreed: bool) -> (Fate, Item) {
+    let (why, item) = match answer {
+        EditAnswer::Ready => return (Fate::Listed, Item::Failed),
+        EditAnswer::Done => return (Fate::Done, Item::Done),
+        // Somebody else made the same change meanwhile.
+        EditAnswer::Refused(EditRefusal::Unchanged) if agreed => {
+            return (Fate::Done, Item::Done);
+        }
+        EditAnswer::Refused(EditRefusal::Unchanged) => {
+            ("it is like that already".to_owned(), Item::Refused)
+        }
+        EditAnswer::Refused(EditRefusal::NotInRoom) => {
+            ("you are not in this room".to_owned(), Item::Refused)
+        }
+        EditAnswer::Refused(EditRefusal::Level(level)) => {
+            (format!("it takes power level {level}"), Item::Refused)
+        }
+        EditAnswer::Failed(failure) => (failure.to_string(), failed_item(*failure)),
+        // The other answers are of other changes.
+        _ => ("it could not be changed".to_owned(), Item::Failed),
+    };
+    (Fate::Failed(why), item)
+}
+
+/// Said of a room whose account stopped before it was asked for.
+const STOPPED: &str = "the account has stopped";
 
 impl Workspace {
     /// Carries out a command about rooms from the focused panel, bound to
@@ -383,13 +442,6 @@ impl Workspace {
         let panel = self.layout.focused_panel().raw();
         if self.question_waits(panel) {
             self.refuse(LINK_WAITS, cx);
-            return false;
-        }
-        if self.room_commands.acts() {
-            self.refuse(
-                "Refused: the last one is still under way; wait for it or stop it",
-                cx,
-            );
             return false;
         }
         if self.room_commands.waiting.contains(&panel) {
@@ -491,7 +543,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(mut answers) = self.ask_to_change(account, room, &act, true) else {
+        let (_steers, stop) = stopper();
+        let Some(mut answers) = self.ask_to_change(account, room, &act, Some(stop)) else {
             return self.refuse("Refused: the account has stopped", cx);
         };
         let panel = self.layout.focused_panel().raw();
@@ -500,7 +553,10 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let answer = answers.recv().await;
-            let fate = changed(answer.as_ref().map(|(_, answer)| answer), true);
+            let fate = answer.map_or_else(
+                || Fate::Failed(STOPPED.to_owned()),
+                |(_, answer)| changed(&answer, true).0,
+            );
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.room_commands.answered(panel);
                 this.status = None;
@@ -524,27 +580,27 @@ impl Workspace {
         .detach();
     }
 
-    /// Asks `account`'s actor to change `room` as `act` says, or with
-    /// `agreed` false what would become of that. `None` where it has
+    /// Asks `account`'s actor to change `room` as `act` says, steered by
+    /// `stop`, or without one what would become of that. `None` where it has
     /// stopped.
     fn ask_to_change(
         &self,
         account: usize,
         room: RoomKey,
         act: &Act,
-        agreed: bool,
+        stop: Option<Stop>,
     ) -> Option<tokio::sync::mpsc::UnboundedReceiver<(usize, EditAnswer)>> {
         let edit = act.edit()?;
         let (answers, come) = tokio::sync::mpsc::unbounded_channel();
-        let (_stopper, stop) = stopper();
+        let dry = stop.is_none();
         let command = Command::Moderation(ModerationCommand::Edit {
             changes: vec![RoomChange {
                 room,
                 edit,
                 agreed: None,
             }],
-            dry: !agreed,
-            stop,
+            dry,
+            stop: stop.unwrap_or_else(|| stopper().1),
             answers,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -755,6 +811,7 @@ impl Workspace {
             rooms,
             stage: Stage::Asked,
             stopped: Rc::default(),
+            task: None,
         });
         self.data_revision += 1;
         // The question takes the keys from the composer, where the command
@@ -784,11 +841,15 @@ impl Workspace {
         }
     }
 
-    /// `rooms::Cancel`: closes the focused panel's question and stops what
-    /// has not been sent for.
+    /// `rooms::Cancel`: closes the focused panel's question, or while
+    /// requests go out stops those that have not.
     pub(super) fn cancel_rooms(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         if !self.room_commands.asks(panel.raw()) {
+            return;
+        }
+        if let Some(task) = self.room_commands.task(panel.raw()) {
+            self.end_task(task, cx);
             return;
         }
         self.room_commands.stop();
@@ -797,9 +858,51 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Asks again about the rooms that the background task `task` did not
+    /// reach, which leaves the list once the user agrees.
+    pub(super) fn ask_about_the_rest(
+        &mut self,
+        task: u64,
+        account: usize,
+        act: Act,
+        rooms: Vec<Which>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel().raw();
+        if self.question_waits(panel) {
+            return self.refuse(LINK_WAITS, cx);
+        }
+        let joins = act == Act::Join;
+        let rooms = rooms.into_iter().map(|which| (which, Fate::Listed));
+        self.ask_rooms_about(panel, account, act, rooms.collect(), false, window, cx);
+        if let Some(question) = self.room_commands.question.as_mut() {
+            question.task = Some(task);
+        }
+        if !joins {
+            self.run_rooms(false, window, cx);
+        }
+    }
+
+    /// Closes the question of panel `panel` while its requests go out, which
+    /// they do from the background tasks then.
+    pub(super) fn leave_rooms_question(
+        &mut self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.room_commands.task(panel).is_some() {
+            self.room_commands.stop();
+            self.data_revision += 1;
+            self.keys_to_composer(panel, window, cx);
+        }
+    }
+
     /// Asks the account about each room of the question in turn: with
-    /// `agreed` it joins or leaves them, and without it tells what leaving
-    /// would lose. The next request goes out once the last was answered.
+    /// `agreed` it joins, leaves or changes them, as a background task, and
+    /// without it tells what that would do. The next request goes out once
+    /// the last was answered.
     fn run_rooms(&mut self, agreed: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(question) = self.room_commands.question.as_mut() else {
             return;
@@ -819,97 +922,189 @@ impl Workspace {
             .filter(|(_, (_, fate))| !matches!(fate, Fate::Failed(_)))
             .map(|(n, (which, _))| (n, which.clone()))
             .collect();
+        let before = question.task.filter(|_| agreed);
         self.data_revision += 1;
         cx.notify();
+        if !agreed {
+            Self::check_rooms(id, account, act, rooms, stopped, window, cx);
+            return;
+        }
+        // What is asked about again is this task's from here on.
+        if let Some(before) = before {
+            self.drop_task(before, cx);
+        }
+        let (mut stopper, mut stop) = stopper();
+        let mut ways = stopper.ways();
+        let steps = rooms.iter().map(|(_, which)| About::Room(which.clone()));
+        let steps = steps.collect();
+        let what = What::Rooms(act.clone());
+        let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
+        if let Some(question) = self.room_commands.question.as_mut() {
+            question.task = Some(task);
+        }
+        self.room_commands.runs += 1;
         cx.spawn_in(window, async move |this, cx| {
-            let mut done = 0;
-            let mut failed = 0;
-            let mut skipped = 0;
-            for (n, which) in rooms {
-                if stopped.get() {
-                    skipped += 1;
-                    continue;
-                }
-                let fate = match (&act, which) {
-                    (Act::Leave, Which::Room(room)) => {
-                        let Ok(answer) = this.update(cx, |this, cx| {
-                            this.mark_room(id, n, Fate::Sent, cx);
-                            this.ask_to_leave(account, room, agreed)
-                        }) else {
-                            return;
-                        };
-                        let outcome = match answer {
-                            Some(answer) => answer.await.ok(),
-                            None => None,
-                        };
-                        if matches!(outcome, Some(Ok(MembershipChange::Left))) {
-                            let _closed = this.in_place(cx, |this, window, cx| {
-                                this.close_room((account, room), window, cx);
-                            });
+            let (mut done, mut failed, mut skipped) = (0, 0, 0);
+            let mut gone = false;
+            for (step, (n, which)) in rooms.iter().enumerate() {
+                let outcome = if gone {
+                    None
+                } else if stop.may_go().await {
+                    let asked = this.update(cx, |this, _| {
+                        this.ask_about_room(account, &act, which, Some(stop.step(step)))
+                    });
+                    let Ok(awaited) = asked else {
+                        return;
+                    };
+                    let work = awaited.outcome(true);
+                    match &mut ways {
+                        Some(ways) => {
+                            with_ways(ways, work, |new| {
+                                let _updated = this.update(cx, |this, cx| {
+                                    for (_, way) in &new {
+                                        let fate = match way {
+                                            Way::Out => Fate::Sent,
+                                            Way::PutOff => Fate::Listed,
+                                        };
+                                        this.mark_room(id, *n, fate, cx);
+                                    }
+                                    this.task_ways(task, &new, cx);
+                                });
+                            })
+                            .await
                         }
-                        left(outcome)
+                        None => work.await,
                     }
-                    (Act::Topic(_) | Act::Name(_), Which::Room(room)) => {
-                        let Ok(answer) = this.update(cx, |this, cx| {
-                            this.mark_room(id, n, Fate::Sent, cx);
-                            this.ask_to_change(account, room, &act, agreed)
-                        }) else {
-                            return;
-                        };
-                        let answer = match answer {
-                            Some(mut answers) => answers.recv().await,
-                            None => None,
-                        };
-                        changed(answer.as_ref().map(|(_, answer)| answer), agreed)
-                    }
-                    // A room it has is joined already.
-                    (Act::Join, Which::Room(_)) => Fate::Done,
-                    (_, Which::Link { href, .. }) => {
-                        let Ok(answer) = this.update(cx, |this, cx| {
-                            this.mark_room(id, n, Fate::Sent, cx);
-                            this.follow_link(account, href, true)
-                        }) else {
-                            return;
-                        };
-                        let outcome = match answer {
-                            Some(answer) => answer.await.ok(),
-                            None => None,
-                        };
-                        match outcome {
-                            Some(Ok(LinkTarget::Room { .. })) => Fate::Done,
-                            Some(Ok(_)) => Fate::Failed("it was not joined".to_owned()),
-                            Some(Err(error)) => Fate::Failed(error.to_string()),
-                            None => Fate::Failed("the account has stopped".to_owned()),
-                        }
-                    }
+                } else {
+                    let text = Failure::Stopped.to_string();
+                    Some((Fate::Failed(text), Item::NotSent))
                 };
-                match fate {
-                    Fate::Done => done += 1,
-                    Fate::Failed(_) => failed += 1,
-                    _ => {}
+                let Some((fate, item)) = outcome else {
+                    // The account stopped: nothing more is asked of it.
+                    gone = true;
+                    failed += 1;
+                    let _updated = this.update(cx, |this, cx| {
+                        this.mark_room(id, *n, Fate::Failed(STOPPED.to_owned()), cx);
+                    });
+                    continue;
+                };
+                match item {
+                    Item::Done => done += 1,
+                    Item::NotSent => skipped += 1,
+                    _ => failed += 1,
                 }
-                let _marked = this.update(cx, |this, cx| this.mark_room(id, n, fate, cx));
+                let leaves = match (&act, which, item) {
+                    (Act::Leave, Which::Room(room), Item::Done) => Some(*room),
+                    _ => None,
+                };
+                let _updated = this.in_place(cx, |this, window, cx| {
+                    let why = match &fate {
+                        Fate::Failed(why) => Some(sentence(why)),
+                        _ => None,
+                    };
+                    this.task_heard(task, step, item, why, cx);
+                    this.mark_room(id, *n, fate, cx);
+                    if let Some(room) = leaves {
+                        this.close_room((account, room), window, cx);
+                    }
+                });
             }
-            let _ended = this.in_place(cx, |this, window, cx| {
-                this.rooms_ended(id, &act, agreed, [done, failed, skipped], window, cx);
+            let _updated = this.in_place(cx, |this, window, cx| {
+                this.room_commands.runs = this.room_commands.runs.saturating_sub(1);
+                this.task_gone(task, cx);
+                this.rooms_ended(id, &act, [done, failed, skipped], window, cx);
             });
         })
         .detach();
     }
 
-    /// Asks `account`'s actor to leave `room`, or with `agreed` false what
-    /// leaving it would lose.
+    /// Asks what the act would do to each room of question `id`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the question's parts and gpui's two"
+    )]
+    fn check_rooms(
+        id: u64,
+        account: usize,
+        act: Act,
+        rooms: Vec<(usize, Which)>,
+        stopped: Rc<Cell<bool>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            for (n, which) in rooms {
+                if stopped.get() {
+                    return;
+                }
+                let asked = this.update(cx, |this, cx| {
+                    this.mark_room(id, n, Fate::Sent, cx);
+                    this.ask_about_room(account, &act, &which, None)
+                });
+                let Ok(awaited) = asked else {
+                    return;
+                };
+                let fate = awaited
+                    .outcome(false)
+                    .await
+                    .map_or_else(|| Fate::Failed(STOPPED.to_owned()), |(fate, _)| fate);
+                let _updated = this.update(cx, |this, cx| this.mark_room(id, n, fate, cx));
+            }
+            let _updated = this.update(cx, |this, cx| {
+                if let Some(question) = this.room_commands.of(id) {
+                    question.stage = Stage::Asked;
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks `account`'s actor to carry out `act` on one room, steered by
+    /// `stop`, or without one what that would do.
+    fn ask_about_room(
+        &self,
+        account: usize,
+        act: &Act,
+        which: &Which,
+        stop: Option<Stop>,
+    ) -> Awaited {
+        let awaited = match (act, which) {
+            (Act::Leave, Which::Room(room)) => {
+                self.ask_to_leave(account, *room, stop).map(Awaited::Leave)
+            }
+            (Act::Topic(_) | Act::Name(_), Which::Room(room)) => self
+                .ask_to_change(account, *room, act, stop)
+                .map(Awaited::Change),
+            // A room it has is joined already.
+            (Act::Join, Which::Room(_)) => Some(Awaited::Joined),
+            (_, Which::Link { href, .. }) => stop.and_then(|stop| {
+                let (done, answer) = tokio::sync::oneshot::channel();
+                let href = href.clone();
+                let command = Command::Links(LinkCommand::Join { href, stop, done });
+                let model = self.accounts.get(account).filter(|m| !m.removed)?;
+                let sent = model.handle.command(command).is_ok();
+                sent.then_some(Awaited::Join(answer))
+            }),
+        };
+        awaited.unwrap_or(Awaited::Nobody)
+    }
+
+    /// Asks `account`'s actor to leave `room`, steered by `stop`, or without
+    /// one what leaving it would lose.
     fn ask_to_leave(
         &self,
         account: usize,
         room: RoomKey,
-        agreed: bool,
+        stop: Option<Stop>,
     ) -> Option<tokio::sync::oneshot::Receiver<MembershipOutcome>> {
         let (done, answer) = membership_reply();
         let command = Command::ChangeMembership(ChangeMembership {
             room,
             ask: MembershipAsk::Leave,
-            confirmed: agreed,
+            confirmed: stop.is_some(),
+            stop,
             done,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -925,12 +1120,11 @@ impl Workspace {
         }
     }
 
-    /// Every room of question `id` was asked about, or the rest was stopped.
+    /// Every room of question `id` has its answer, or the rest was stopped.
     fn rooms_ended(
         &mut self,
         id: u64,
         act: &Act,
-        agreed: bool,
         [done, failed, skipped]: [usize; 3],
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -938,12 +1132,6 @@ impl Workspace {
         self.data_revision += 1;
         cx.notify();
         let open = self.room_commands.of(id);
-        if !agreed {
-            if let Some(question) = open {
-                question.stage = Stage::Asked;
-            }
-            return;
-        }
         let verb = match act {
             Act::Join => "Joined",
             Act::Leave => "Left",
@@ -960,21 +1148,18 @@ impl Workspace {
         if skipped > 0 {
             let _ok = write!(said, ", stopped before {}", counted(skipped));
         }
-        if failed > 0 {
+        if failed > 0 || skipped > 0 {
+            // Not all that was agreed to was done.
             self.status = Some(StatusLine::failed(said));
             if let Some(question) = open {
                 question.stage = Stage::Finished;
             }
             return;
         }
-        if skipped > 0 {
-            // Not all that was agreed to was done.
-            self.status = Some(StatusLine::failed(said));
-            return;
-        }
         self.notice = Some(said.into());
         if open.is_some_and(|q| q.panel == self.layout.focused_panel().raw()) {
-            self.cancel_rooms(window, cx);
+            let panel = self.layout.focused_panel().raw();
+            self.leave_rooms_question(panel, window, cx);
         } else if self.room_commands.of(id).is_some() {
             self.room_commands.stop();
         }
@@ -1275,6 +1460,9 @@ impl Workspace {
             };
             answers.push(Answer::strong("confirm", verb.to_owned(), actions::Confirm));
         }
+        if let Some(task) = question.task.filter(|_| question.stage == Stage::Acting) {
+            answers.extend(self.task_answers(task));
+        }
         let cancel = match question.stage {
             Stage::Acting => "Stop",
             Stage::Finished => "Close",
@@ -1317,6 +1505,13 @@ impl Workspace {
                     .child(crate::emoji::text(text))
             }))
             .child(list)
+            .children(
+                question
+                    .task
+                    .filter(|_| question.stage == Stage::Acting)
+                    .and_then(|task| self.task_note(task))
+                    .map(|note| self.question_note(note)),
+            )
             .child(self.answers(p, &base, answers, &[]))
             .into_any_element(),
         )

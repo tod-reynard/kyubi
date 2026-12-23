@@ -1961,6 +1961,7 @@ mod features;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).

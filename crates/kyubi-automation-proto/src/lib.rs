@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1237,6 +1237,19 @@ pub enum PanelModel {
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
     },
+    /// The background tasks (D680): nobody and no room by name
+    /// (protocol 64).
+    Tasks {
+        /// The tasks that are listed, in order.
+        tasks: Vec<TaskSnapshot>,
+        /// The selected row's position among the tasks and the steps that
+        /// are listed.
+        selected: Option<usize>,
+        /// How many tasks go on.
+        active: usize,
+        /// How many ended with a part not done and were not looked at since.
+        missed: usize,
+    },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
     /// (protocol 22).
@@ -1363,6 +1376,36 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One background task.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TaskSnapshot {
+    /// Its number: what `tasks::Select` and the other actions take.
+    pub task: u64,
+    /// `acct:<n>`; none for a message that goes out through several.
+    pub account: Option<String>,
+    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
+    pub kind: String,
+    /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
+    /// `cancelled` or `cut_off`.
+    pub state: String,
+    /// Whether it waits because the homeserver asked for a pause.
+    pub put_off: bool,
+    /// How many steps it has.
+    pub steps: usize,
+    /// How many were done.
+    pub done: usize,
+    /// How many were refused or failed.
+    pub not_done: usize,
+    /// How many may be done, since no answer came.
+    pub unclear: usize,
+    /// How many were never sent.
+    pub not_sent: usize,
+    /// Whether its steps are listed.
+    pub open: bool,
+    /// What it offers now: `pause`, `go_on`, `cancel` and `try_again`.
+    pub offers: Vec<String>,
 }
 
 /// One row of the inbox.

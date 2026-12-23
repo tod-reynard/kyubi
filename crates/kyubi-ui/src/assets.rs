@@ -185,6 +185,12 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A list with check marks: the background tasks.
+    Tasks => "lucide/list-checks",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
+    /// A triangle to the right: go on.
+    Play => "lucide/play",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.

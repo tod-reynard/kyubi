@@ -116,6 +116,7 @@ fn a_new_tab_lists_what_opens_and_opens_a_room_in_its_place(cx: &mut TestAppCont
             ("notifications", None, None, "Inbox"),
             ("settings", None, None, "Settings"),
             ("account_manager", None, None, "Accounts"),
+            ("tasks", None, None, "Background tasks"),
             ("log", None, None, "Log"),
             ("features", None, None, "Features"),
         ],

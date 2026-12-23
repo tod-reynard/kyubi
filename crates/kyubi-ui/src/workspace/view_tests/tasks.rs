@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the background tasks (`tasks.rs`, D680 to D682): a command
+//! on several people is listed with its counts, pauses, goes on, is
+//! cancelled and asked again about the rest, by key and by mouse; its
+//! question may close meanwhile; and nothing of a removed account stays.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::OpenKind;
+use kyubi_core::moderation::Act;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Stop, Way};
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::storage::AcctId;
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::super::acting::{Target, Wanted};
+use super::super::tasks::TasksSnap;
+use super::super::{ActingSnap, PanelKind, Workspace};
+use super::{click, workspace};
+use crate::snapshot::ModelSnap;
+use crate::views::ViewKind;
+
+/// A command under way: what the account was told, and how it answers.
+struct Run {
+    batch: Batch,
+    stop: Stop,
+    answers: UnboundedSender<(usize, Answer)>,
+}
+
+/// An account that says of everybody that the act can be done, and leaves
+/// each run to the test.
+struct Steered {
+    acct: AcctId,
+    runs: Arc<Mutex<Vec<Run>>>,
+}
+
+impl AccountHandle for Steered {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::Moderation(ModerationCommand::Plan { batch, answers, .. }) => {
+                for at in 0..batch.pairs.len() {
+                    let _sent = answers.send((at, Answer::Ready));
+                }
+            }
+            Command::Moderation(ModerationCommand::Act {
+                batch,
+                stop,
+                answers,
+                ..
+            }) => lock(&self.runs).push(Run {
+                batch,
+                stop,
+                answers,
+            }),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        lock(&self.runs).len()
+    }
+}
+
+fn lock(runs: &Mutex<Vec<Run>>) -> MutexGuard<'_, Vec<Run>> {
+    runs.lock().expect("nobody panicked")
+}
+
+struct Shown<'a> {
+    workspace: Entity<Workspace>,
+    cx: &'a mut VisualTestContext,
+    runs: Arc<Mutex<Vec<Run>>>,
+}
+
+impl<'a> Shown<'a> {
+    /// Room 1 of the account, open.
+    fn new(cx: &'a mut TestAppContext) -> Self {
+        let runs = Arc::<Mutex<Vec<Run>>>::default();
+        let handle = Steered {
+            acct: AcctId::new_random(),
+            runs: Arc::clone(&runs),
+        };
+        let (workspace, cx) = workspace(cx, Arc::new(handle));
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        Self {
+            workspace,
+            cx,
+            runs,
+        }
+    }
+
+    /// Lifts the bans of the `people` of room 1, as a command with `--yes`
+    /// does.
+    fn unban(&mut self, people: std::ops::Range<u64>) {
+        let targets = people.map(|user| Target {
+            room: RoomKey(1),
+            user: UserKey(user),
+            name: Some(format!("Person {user}")),
+            id: Some(format!("@user{user}:example.org")),
+        });
+        let wanted = Wanted {
+            account: 0,
+            act: Act::Unban,
+            targets: targets.collect(),
+            reason: String::new(),
+            pattern: false,
+            yes: true,
+            choose: false,
+            dry: false,
+            typed: None,
+        };
+        self.workspace
+            .update_in(self.cx, |ws, w, cx| ws.act_on_people(wanted, w, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, end: &str) {
+        click(self.cx, end);
+    }
+
+    /// Run `run` sends the request of step `at`.
+    fn goes_out(&mut self, run: usize, at: usize) {
+        lock(&self.runs)[run].stop.tell(at, Way::Out);
+        self.cx.run_until_parked();
+    }
+
+    /// The homeserver answers for step `at` of run `run`.
+    fn answers(&mut self, run: usize, at: usize, answer: Answer) {
+        let sent = lock(&self.runs)[run].answers.send((at, answer));
+        sent.expect("somebody listens");
+        self.cx.run_until_parked();
+    }
+
+    /// The last answers of run `run` have come.
+    fn ends(&mut self, run: usize) {
+        lock(&self.runs).remove(run);
+        self.cx.run_until_parked();
+    }
+
+    fn asked_to_stop(&self, run: usize) -> bool {
+        lock(&self.runs)[run].stop.asked()
+    }
+
+    fn question(&mut self) -> Option<ActingSnap> {
+        let workspace = &self.workspace;
+        self.cx
+            .update(|_, cx| workspace.read(cx).snapshot(cx).acting)
+    }
+
+    /// The tasks as `state: done of steps`, whatever is on screen.
+    fn tasks(&mut self) -> Vec<String> {
+        let snap = self.snap();
+        let line = |task: &super::super::tasks::TaskSnap| {
+            format!("{}: {} of {}", task.state, task.done, task.steps)
+        };
+        snap.tasks.iter().map(line).collect()
+    }
+
+    fn snap(&mut self) -> TasksSnap {
+        let workspace = &self.workspace;
+        self.cx.update(|_, cx| workspace.read(cx).tasks_snap())
+    }
+
+    /// Opens the view by its keys, and has the keys in it.
+    fn open_view(&mut self) {
+        self.keys("escape space o t");
+        let workspace = &self.workspace;
+        self.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panel = ws.layout.focused_panel();
+            assert_eq!(ws.panel_kind(panel), PanelKind::View(ViewKind::Tasks));
+            let model = ws.panel_model(panel, cx);
+            assert!(matches!(model, Some(ModelSnap::Tasks(_))), "it has a model");
+        });
+    }
+
+    fn status(&mut self) -> Option<String> {
+        let workspace = &self.workspace;
+        self.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            ws.status.as_deref().map(str::to_owned)
+        })
+    }
+}
+
+/// A command on several people goes to the background, and is paused, goes
+/// on and is cancelled there by key. What was done stays done, and asking
+/// again is about the rest alone.
+#[gpui::test]
+fn a_command_is_steered_by_key(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(2..6);
+    assert_eq!(w.question().map(|q| q.stage), Some("acting"));
+    w.goes_out(0, 0);
+    w.answers(0, 0, Answer::Done);
+    w.keys("b");
+    assert!(w.question().is_none(), "the question gives way");
+    assert!(!w.asked_to_stop(0), "the work goes on");
+
+    w.open_view();
+    assert_eq!(w.tasks(), ["running: 1 of 4"]);
+    w.goes_out(0, 1);
+    w.keys("j p");
+    assert_eq!(w.tasks(), ["pausing: 1 of 4"]);
+    w.answers(0, 1, Answer::Done);
+    assert_eq!(w.tasks(), ["paused: 2 of 4"]);
+    let busy = w
+        .workspace
+        .read_with(w.cx, |ws, _| ws.busy_and_data_revision().0);
+    assert_eq!(
+        busy, 1,
+        "only the account's own count, which this one keeps"
+    );
+    w.keys("p");
+    assert_eq!(w.tasks(), ["running: 2 of 4"]);
+
+    w.goes_out(0, 2);
+    w.keys("x");
+    assert!(w.asked_to_stop(0));
+    assert_eq!(w.tasks(), ["cancelling: 2 of 4"]);
+    w.answers(0, 2, Answer::Done);
+    w.answers(0, 3, Answer::Failed(Failure::Stopped));
+    w.ends(0);
+    assert_eq!(w.tasks(), ["cancelled: 3 of 4"]);
+    assert_eq!(w.snap().tasks[0].not_sent, 1);
+
+    w.keys("r");
+    let again = w.question().expect("it is asked again");
+    let listed: Vec<u64> = again.listed.iter().map(|(_, user, _)| *user).collect();
+    assert_eq!((again.stage, listed), ("asked", vec![5]));
+    assert_eq!(w.tasks(), ["cancelled: 3 of 4"], "nothing began yet");
+    w.keys("y");
+    assert_eq!(lock(&w.runs)[0].batch.pairs.len(), 1);
+    assert_eq!(w.tasks(), Vec::<String>::new(), "one person is quick");
+    w.cx.executor().advance_clock(Duration::from_secs(6));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 0 of 1"], "unless the server is slow");
+}
+
+/// Everything works by mouse alone: the arrow lists the steps, and the
+/// buttons pause, cancel and clear.
+#[gpui::test]
+fn a_command_is_steered_by_mouse(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(2..5);
+    w.click(".acting.background");
+    w.open_view();
+    let id = w.snap().tasks[0].id;
+    w.click(&format!(".task.{id}.fold"));
+    assert!(w.snap().tasks[0].open);
+    let rows = w.workspace.read_with(w.cx, |ws, _| ws.tasks.rows().len());
+    assert_eq!(rows, 4);
+    w.click(&format!(".task.{id}.step.2"));
+    assert_eq!(w.snap().selected, Some(3));
+    w.click(&format!(".task.{id}.fold"));
+    assert_eq!(w.snap().selected, Some(0), "from a step to its task");
+
+    w.click(&format!(".task.{id}.pause"));
+    assert_eq!(w.tasks(), ["paused: 0 of 3"]);
+    w.click(".pause_all");
+    assert_eq!(w.tasks(), ["running: 0 of 3"]);
+    w.click(&format!(".task.{id}.cancel"));
+    for at in 0..3 {
+        w.answers(0, at, Answer::Failed(Failure::Stopped));
+    }
+    w.ends(0);
+    assert_eq!(w.tasks(), ["cancelled: 0 of 3"]);
+    w.click(&format!(".task.{id}.clear"));
+    assert_eq!(w.tasks(), Vec::<String>::new());
+}
+
+/// Two commands run beside each other, "Pause all" pauses both, and "Clear
+/// finished" leaves what goes on.
+#[gpui::test]
+fn several_tasks_are_steered_at_once(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(2..4);
+    w.unban(4..7);
+    assert_eq!(
+        lock(&w.runs).len(),
+        2,
+        "the first goes on in the background"
+    );
+    w.keys("b");
+    w.open_view();
+    w.keys("shift-p");
+    assert_eq!(w.tasks(), ["paused: 0 of 2", "paused: 0 of 3"]);
+    w.keys("shift-p");
+    for at in 0..2 {
+        w.answers(0, at, Answer::Done);
+    }
+    w.ends(0);
+    let mut tasks = w.tasks();
+    tasks.sort();
+    assert_eq!(tasks, ["done: 2 of 2", "running: 0 of 3"]);
+    w.keys("shift-d");
+    assert_eq!(w.tasks(), ["running: 0 of 3"]);
+    w.keys("shift-d");
+    assert_eq!(w.status().as_deref(), Some("Refused: no task has ended"));
+}
+
+/// An account that stops cuts its tasks off, and says so; removed, it takes
+/// them with it.
+#[gpui::test]
+fn an_account_takes_its_tasks_with_it(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(2..5);
+    w.goes_out(0, 0);
+    w.ends(0);
+    assert_eq!(w.tasks(), ["cut_off: 0 of 3"]);
+    let task = w.snap();
+    assert_eq!((task.tasks[0].unclear, task.tasks[0].not_sent), (1, 2));
+    assert_eq!(task.missed, 1, "nobody has seen it");
+    w.keys("escape");
+    w.open_view();
+    w.cx.update(|window, _| window.refresh());
+    w.cx.run_until_parked();
+    assert_eq!(w.snap().missed, 0, "it is on screen");
+    w.keys("shift-d");
+    assert_eq!(
+        w.tasks(),
+        ["cut_off: 0 of 3"],
+        "it stays until it is answered"
+    );
+    w.workspace
+        .update_in(w.cx, |ws, _, cx| ws.account_removed(0, cx));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), Vec::<String>::new());
+    let gone = w
+        .workspace
+        .read_with(w.cx, |ws, _| ws.tasks.holds_nothing_of(0));
+    assert!(gone);
+}
+
+/// The question of a command says that it is paused, and its keys steer it
+/// there too.
+#[gpui::test]
+fn a_question_pauses_its_command(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(2..5);
+    w.keys("p");
+    assert_eq!(w.tasks(), ["paused: 0 of 3"]);
+    let note = w.workspace.read_with(w.cx, |ws, _| {
+        let id = ws.tasks.rows()[0].task;
+        ws.task_note(id)
+    });
+    assert_eq!(note.as_deref(), Some("Paused."));
+    w.keys("p");
+    assert_eq!(w.tasks(), ["running: 0 of 3"]);
+    w.keys("escape");
+    assert!(w.asked_to_stop(0));
+}

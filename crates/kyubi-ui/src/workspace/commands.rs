@@ -272,6 +272,26 @@ impl Workspace {
             &["notifications::MarkRead"],
         );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
+        let task = self.task_offers(None);
+        let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {
+            task.as_ref().is_some_and(|(offers, _)| of(offers))
+        };
+        needs(offers(|o| o.hold || o.go_on), &["tasks::TogglePause"]);
+        needs(offers(|o| o.end), &["tasks::Cancel"]);
+        needs(offers(|o| o.again), &["tasks::TryAgain"]);
+        needs(task.as_ref().is_some_and(|t| t.1), &["tasks::Clear"]);
+        let row = self.tasks.selected_row().is_some();
+        needs(
+            row,
+            &["tasks::OpenSelected", "tasks::Unfold", "tasks::Fold"],
+        );
+        let (pauses, goes_on, clears) = self.tasks.offered();
+        needs(pauses || goes_on, &["tasks::TogglePauseAll"]);
+        needs(clears, &["tasks::ClearFinished"]);
+        needs(
+            self.goes_to_background(panel.raw()),
+            &["tasks::ToBackground"],
+        );
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
