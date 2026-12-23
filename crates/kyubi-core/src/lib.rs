@@ -124,6 +124,9 @@
 //! are downloaded for that, which of the values found reach the window, and
 //! when the user is warned or a message marked ([`exposure`]).
 //!
+//! For the quote over a reply: when the message it answers is asked of the
+//! homeserver, what came of it, and what is shown ([`replied`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -273,6 +276,8 @@ pub mod redact;
 pub mod registry;
 
 pub mod renderer;
+
+pub mod replied;
 
 pub mod rich_text;
 

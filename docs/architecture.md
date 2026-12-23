@@ -11331,6 +11331,108 @@ the selected setting's section only.
 Where a heading lies against the line is pixel geometry and stays in the
 shell (EX-1).
 
+### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
+that is not loaded" over a reply. Until this record the quote over a
+reply was filled from the messages its own panel had loaded and from
+nowhere else: matrix-sdk-ui leaves the rest to
+`Timeline::fetch_details_for_event`, which nothing called. The same
+words also stood over a deleted message, one that could not be
+decrypted, and a poll, all of which were loaded.
+
+- **Where it is looked for.** Among the panel's loaded messages; then in
+  the messages the account keeps on this device, which asks nobody; then
+  at the account's own homeserver
+  (`GET /rooms/{roomId}/event/{eventId}`).
+- **The homeserver is asked only for what is on screen** (**proposed**):
+  for a reply that a list has drawn in its view, or the message that the
+  draft of a composer on screen answers. Opening a room therefore asks
+  for the few replies one sees, and scrolling past asks for no more. The
+  request takes its account's turn in the queue of D332, and an account
+  has one such request on its way at a time.
+- **Once.** What came of it holds for every panel of the account, and is
+  kept in memory until the account stops. A request that failed is made
+  again when the user presses *Try again*, and once each time the
+  account comes back online while the reply is on screen (**proposed**).
+  One that the homeserver refused, since the message does not exist or
+  the account may not see it, is not made again.
+- **What is found is treated as any other message.** It is decrypted
+  with the account's own keys, and again when a missing key arrives. One
+  that the account cannot decrypt is offered to the key pool (D46) as a
+  row of a timeline is, and the pool's text is marked as the pool's. The
+  text of a spoiler is not shown (B441). The newest valid edit stands
+  (MS-9). Requests go through the account's own client, on its route,
+  and end with it under "require Tor" (D322).
+- **What happens to it later.** When the homeserver reports that it was
+  deleted, the text goes at once, and an answer that was already on its
+  way does not bring it back. A valid edit replaces the text.
+- **Not matrix-sdk-ui's own way.** `fetch_details_for_event` (0.20.1)
+  works for one timeline at a time, leaves a sticker that is a reply
+  "pending" for ever, shows the message of an ignored person, does not
+  say why a request failed in a form it keeps, and learns of no later
+  deletion or key.
+- **The core decides** (`kyubi_core::replied`,
+  [verification.md §139](verification.md#139-the-message-a-reply-answers)):
+  when a homeserver is asked, for which rows, what an answer changes,
+  and what the quote shows.
+
+What it tells the homeserver: that a reply to this message was on screen
+at about that time, which loading pages of messages does not say. No
+other host is asked and no other member learns of it. Whether that wants
+a setting is [Q980](open-questions.md#for-the-user).
+
+Reason: a reply without what it answers often cannot be understood, and
+the message is nearly always one request away.
+
+### D691. A quote says why it shows no text (accepted as a feature; the words are proposed)
+
+| What came of it | The quote over the reply |
+|---|---|
+| Still looking, or not asked for yet | "Loading the message…" |
+| Found | The sender and the text on one line; for a poll its question; for a message without text what it is, such as "A shared location" |
+| Deleted | "This message was deleted" |
+| Found, and no account may show its text | The sender, and "This message can't be decrypted" |
+| From somebody the account ignores | "A message from someone you ignore", without the name |
+| Refused by the homeserver | "This message does not exist, or this account may not see it" |
+| Failed | "The message could not be loaded", and a *Try again* button |
+
+*Try again* is `timeline::LoadReplied`, with a key, a palette entry and
+a menu entry. It is there only after a failure. The quotes in timeline,
+thread and event panels and in the pinned list are the same. Search
+results show no quotes.
+
+Being deleted wins over everything else, and being ignored over all but
+that, so that neither a kept text nor another account's keys show what
+should not be shown.
+
+Reason: "not loaded" sounds like a fault that waiting will mend, and was
+said of messages that no waiting brings back.
+
+### D692. A stored draft answers its message as soon as that is found (accepted as a feature; the choices listed as proposed are proposed)
+
+[D412](#decision-records) kept a stored draft's reply target until the
+room's timeline had loaded the message, and refused to send until then,
+which for an old message meant until somebody scrolled there. The rest
+of D412 stands.
+
+- **The message is looked for as in D690**, and the composer shows its
+  sender as soon as it is found. The draft can then be sent as the reply
+  it is, though the timeline has not loaded the message.
+- **While it is looked for, nothing is sent**, since the message would
+  go out as no reply. The composer says that the message is being
+  loaded.
+- **Where it is not found, or was deleted, or its sender is ignored**,
+  the draft is not sent either, and the composer says why
+  (**proposed**). `escape` drops the reply target and keeps the text;
+  after a failure *Try again* is there too.
+- **One that cannot be decrypted can be answered**, as a row of the
+  timeline that cannot be decrypted can. One that another account's keys
+  decrypted asks first (D46).
+
+Reason: the draft was written as an answer, and its author should not
+have to go and find the message again to send it.
+
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
 The owner asked on 2026-12-23 for one place for all that waits on

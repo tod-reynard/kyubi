@@ -137,6 +137,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
   - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
+  - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -252,7 +253,9 @@ attempt, successful or not, is recorded in
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -35099,6 +35102,261 @@ a message with n reactions costs O(n log n).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 139. The message a reply answers
+
+**Purpose.** Over a reply stands what it answers. Until
+[D690](architecture.md#decision-records) the quote was filled from the
+panel's loaded messages alone, and said "A message that is not loaded"
+for all the rest, a deleted message and a poll included. D690 has the
+account look for the message, on the device and then at its own
+homeserver; D691 says what the quote shows; and D692 lets a stored draft
+answer the message as soon as it is found. When the homeserver is asked,
+for which rows, what an answer changes, what the quote shows and what
+becomes of the draft are choices over plain data, so under D15 the core
+makes them: `kyubi-core::replied`. It decides what is asked of a
+homeserver and whose text is shown, so it belongs on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+**Status.** Specified and frozen on 2026-12-23 (ledger entry "The
+message a reply answers, not verified"); not audited and not proved. The
+shell that calls it is being written at the same time, in `kyubi-matrix`
+and `kyubi-ui`.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Found { Readable, Undecryptable, Deleted }
+pub enum Answer { Found(Found), Refused, Failed }
+pub enum Stage {
+    Looking, NotAsked, Asked { again: bool }, Readable, Undecryptable, Deleted, Refused, Failed,
+}
+pub enum Input {
+    Device(Option<Found>), Turn { busy: bool }, Press { busy: bool }, Answer(Answer),
+    Online, Deleted, Key,
+}
+pub struct Replied { stage: Stage }               // private; one a message and account
+pub struct Quoted { pub number: u64, pub stage: Stage }
+pub enum QuoteShown { Loading, Own, Pooled, Undecryptable, Deleted, Ignored, Refused, Failed }
+pub enum DraftStep { Send, AskFirst, Wait, Refuse }
+
+impl Replied {
+    pub fn looking() -> Replied;
+    pub fn stage(&self) -> Stage;
+    pub fn step(&mut self, input: Input) -> bool; // whether the homeserver is asked now
+}
+pub fn quotes_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, waiting: &[u64]) -> Vec<u64>;
+pub fn still_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, number: u64) -> bool;
+pub fn quote_shown(stage: Stage, ignored: bool, standing: RowStanding) -> QuoteShown;
+pub fn draft_step(quote: QuoteShown, confirm: ConfirmRead, confirmed: bool) -> DraftStep;
+```
+
+`Screen` is [component 36](#36-timeline-list)'s, `RowStanding` and
+`ConfirmRead` are [component 3](#3-key-pool-policy)'s.
+
+**When the shell asks.** It keeps one `Replied` for each message that a
+reply or a draft of one account answers, shared by all panels of the
+account, until the account stops.
+
+1. The first time something names the message: `Replied::looking()`. The
+   shell looks among the loaded rows and in the store, and gives what it
+   finds as `Device`, `Device(None)` when neither has it or the store
+   could not be read. A panel that loads the message later gives
+   `Device` again, at whatever stage.
+2. After a layout: `quotes_to_ask` with the list's rows, what is on
+   screen and the numbers that already wait for a turn, in any panel of
+   the account. If it names any, the account takes one turn of D332's
+   queue for them all. A composer on screen whose draft answers a
+   message is a list of one row, on screen.
+3. When that turn comes, and again after the answer to each request, the
+   shell takes the next waiting number and asks `still_to_ask` with the
+   lists as they are then. `false` from all of them drops the number,
+   and a later layout names it again. `true` from one gives
+   `Turn { busy }`.
+4. `Press { busy }` in the handler of *Try again* itself. `busy` is
+   whether another request of the account for such a message is out. It
+   is read from the request, never from the stages: a message may be
+   found on the device while its request is out.
+5. Where `step` answers `true`, one request goes in the same step, and
+   what comes of it is given once as `Answer`, also when it was
+   abandoned (`Failed`).
+6. `Online` for every message of the account, at each step of the
+   account's state for which `send_queue::switches_on` answers `true`.
+7. `Deleted` when a sync brings the redaction, never for one that was
+   only sent from here; `Key` when the account's own client decrypted
+   the message after a key came.
+
+**Properties to prove** (proposed, D690 to D692).
+
+- RP-1. Once. Over any sequence of inputs the homeserver is asked at
+  most `1 + p + r` times, with `p` the presses of *Try again* and `r`
+  the account's returns, and at most once more than requests failed. A
+  failure alone brings no further request: between two requests, or with
+  the second, there is a press or a return.
+
+- RP-2. One at a time. Between two requests for a message the first one
+  failed. And none goes while another request of the account for such a
+  message is out.
+
+- RP-3. What a request needs. The device was looked at before and did
+  not hold the message; and the message's turn came while it is on
+  screen, or the user pressed.
+
+- RP-4. A failure is no dead end. After it a press asks at once; or,
+  while another request is out, brings the message back to those that
+  wait for a turn. The account's return brings it back too, also a
+  return while the request was still out. A return and a turn never add
+  up to more than one request.
+
+- RP-5. Deleted is final. A message is deleted exactly when the sync,
+  the device or the homeserver once said so, whatever was said before or
+  after; and nobody is asked for it any more.
+
+- RP-6. What was found stays. A message that was not deleted can be read
+  exactly when it was once found so, or a key came after it was found
+  undecryptable; and it is undecryptable exactly when it was found as
+  that and as nothing better. A late refusal, failure or older answer
+  changes nothing. A message that was found or refused is never asked
+  for again, by no press and no return.
+
+- RP-7. Which quotes are asked for. Exactly the messages that a row on
+  screen answers, that are at `NotAsked` and do not wait for a turn yet;
+  each once; in the order of the rows, by the first row on screen that
+  answers them.
+
+- RP-8. Whether one is still to be asked for when its turn comes:
+  exactly when a row on screen answers it and it is at `NotAsked`. So a
+  message that was scrolled past while it waited is not asked for.
+
+- RP-9. What the quote shows. D691's table: that the message was deleted
+  before everything; that its sender is ignored before all but that; and
+  else what came of the looking. For a message the account cannot
+  decrypt, the text of the pool exactly where `row_standing` (KS-33) is
+  `Pooled`, told apart from the account's own.
+
+- RP-10. *Try again* is offered exactly for `Failed`: the request
+  failed, and the sender is not known to be ignored. Wherever it is
+  offered, a press does something.
+
+- RP-11. The stored draft (D692). It waits while the message is being
+  loaded. It is sent, as the reply it is, where the message was found,
+  decrypted or not; but asks first where the pool's text is shown, until
+  the user confirms, unless the room's `key_pool.confirm` was read as
+  `allow` (KS-24, KS-41). It is refused where the message was deleted,
+  refused by the homeserver or could not be loaded, or its sender is
+  ignored, confirmed or not.
+
+- RP-12. Totality. No function has a precondition or panics, for any
+  sequence of inputs, any rows and any `screen`, also one that ends
+  before it begins or past the last row.
+
+Second statements (D77), each written apart from the spec function its
+contract names:
+
+- RP-1: `lemma_rp1_once` and
+  `lemma_rp1_a_failure_alone_brings_no_request`, over any run;
+  `lemma_rp1_rp3_rp5_by_example` and `lemma_rp1_rp4_by_example`, 13 runs
+  with the number of their requests.
+- RP-2: `lemma_rp2_never_two_at_once`; the clause of `step` that says
+  when it asks, where `busy` is false in each case; the clause for a
+  press while the request is out.
+- RP-3: `lemma_rp3_a_request_needs`; the same clause of `step`; the
+  clause for a stage `Looking`.
+- RP-4: `lemma_rp4_there_is_a_way_on`; the five clauses of `step` on a
+  failure, a return and a press; `lemma_rp1_rp4_by_example`.
+- RP-5: `lemma_rp5_deleted_is_final`, both ways, over the inputs and not
+  the stages; two clauses of `step`.
+- RP-6: `lemma_rp6_what_was_found_stays`, both ways, over the inputs;
+  `lemma_rp6_found_or_refused_is_not_asked_again`; the clauses of `step`
+  on what is found and on what changes nothing; `lemma_rp6_by_example`.
+- RP-7: the three clauses of `quotes_to_ask`: which, each once, and in
+  which order; `lemma_rp7_rp8_by_example`.
+- RP-8: the clause of `still_to_ask`; `lemma_rp7_rp8_by_example`.
+- RP-9: eight clauses of `quote_shown`, one for each answer;
+  `lemma_rp9_the_pools_text_as_in_a_row`, which ties it to
+  `row_provenance` and to what the account's own client answered.
+- RP-10: the clause for `Failed`; `lemma_rp10_try_again_does_something`.
+- RP-11: four clauses of `draft_step`, one for each answer;
+  `lemma_rp11_a_draft_by_what_came_of_the_message`, which leaves the
+  quote out.
+- RP-12: the signatures, which have no `requires`.
+
+What the library delivers, as read in matrix-sdk 0.20.1's `room/mod.rs`
+on 2026-12-23:
+
+- `Room::event` sends one `GET /rooms/{roomId}/event/{eventId}`. A
+  homeserver answers 404 `M_NOT_FOUND` or 403 for an event that does not
+  exist or that the user may not see: `Refused`. Every other error is
+  `Failed`, a 404 with another code included.
+- It tries to decrypt what comes. Where that fails it answers the
+  `m.room.encrypted` event itself and no error: `Undecryptable`.
+- A redacted event is not decrypted, and comes back redacted, one of
+  type `m.room.encrypted` too. So the shell asks whether the event is
+  redacted before it asks whether it is encrypted.
+- It does not compare the event's ID with the one asked for. The shell
+  does, and another event counts as `Failed`: else a homeserver could
+  have another message of the room, one it cannot read itself, shown as
+  what was answered.
+
+Readings chosen, where D690 to D692 are silent:
+
+1. **A return allows one more request, whenever its turn comes.** D690
+   says "once each time the account comes back online while the reply is
+   on screen". A reply that was off screen at that moment is asked for
+   when it is next on screen, instead of saying "could not be loaded"
+   until a press. The bound of RP-1 is the same, and no request goes for
+   what is off screen.
+2. **A return while the request is out counts**, once, and only if that
+   request then fails: it may still have been made over the connection
+   that was lost.
+3. **A press also counts at `NotAsked`**, though no button is there:
+   when the account comes back between the drawing of the button and the
+   click, the click still does what it says. While the request for the
+   message is out it does nothing, and is not remembered.
+4. **A press while another request is out waits for its turn**, and the
+   quote says "Loading the message…" meanwhile. D690 allows an account
+   one such request at a time and makes no exception for a press.
+5. **A return never asks by itself.** It brings the message back to
+   those that wait, so that what several accounts ask when a network
+   comes back takes D332's turns (D11).
+6. **A refusal is final but for what the device brings**: a loaded copy
+   is shown, and a redaction in a sync makes it deleted.
+7. **A message found undecryptable is not asked for at the homeserver.**
+   It would send the same event.
+8. **"Come back online" is a step into `Syncing` from any other state**,
+   the first of a run included, as for kept sends (SQ-4).
+9. **Being ignored wins also over a failure**, literally as D691 says,
+   and then there is no *Try again*. The sender of a message that was
+   not found is not known, so the shell passes `false` for it.
+10. **An undecryptable message that stands as the account's own** (it
+    refused the sender, or its answer is not known since a key came)
+    says that it cannot be decrypted, whatever the pool holds, as its
+    row would.
+11. **After a failure the draft is refused, not waiting**, since nothing
+    happens until a press or a return. What the composer says is what
+    the quote shows.
+12. **`key_pool.confirm` is an argument of `draft_step`.** No reply in
+    the shell reads that setting yet (KS-41); until one does, the shell
+    passes `Unresolved`, which asks as KS-24 does.
+
+**Not proved.** That the shell gives each input when it happened and as
+its documentation says: in particular one `Answer` for each request;
+`busy` read from the request; `Turn` only after `still_to_ask`; the same
+number for the same message throughout an account, and never one number
+for two. That it starts from `looking()` only once a message and
+account, and drops it with the account (D322). That a message whose key
+came while its request was out is tried once more: `Key` counts only
+after it was found, so the shell reads such a message's own decryption
+again after it records the answer (as KS-44 does for a row). That it
+keeps no text of a deleted or replaced message, takes the newest valid
+edit (MS-9), and covers spoilers (B441). That a confirmation is for this
+message and no other. That a deletion the homeserver never reports, as
+in a gap of the sync that nobody loads, is noticed: a kept text then
+stays until the account stops.
+
+**Effort.** Small: a state machine of eight stages and seven inputs, two
+inductions over runs, one list. Every lemma and body was tried on a copy
+that was thrown away; the ledger entry gives what was measured.
+
 ### 148. Where a closed panel goes
 
 **Purpose.** The owner asked on 2026-12-23 that a tab moved out of the
@@ -35432,6 +35690,7 @@ island lands.
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
+| The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

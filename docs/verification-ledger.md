@@ -58573,6 +58573,135 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-23, The message a reply answers, not verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  a new component, RP-1 to RP-12, in a new module, `kyubi-core::replied`
+  (`Replied` with `looking`, `stage` and `step`; `quotes_to_ask`,
+  `still_to_ask`, `quote_shown` and `draft_step`). Specified and frozen;
+  not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D690 to D692
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `replied.rs`, 1,066 lines by `wc -l`: 19 specification
+  functions, ten of them for the second statements alone, 15 lemmas,
+  eight types, and seven exec functions, of which `looking` and `stage`
+  are written, since each is its contract, and five are stubs. `Debug`
+  for the types in `fmt.rs`.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. Two runs failed on syntax: a struct literal at the end of a
+  clause wants parentheses, and `x matches P || y` reads `||` as part of
+  the pattern. Then the whole crate with `--no-cheating` and
+  `--check-toolchain` gave 8,039 verified and 18 errors, all in the new
+  module: the five stubs and 13 lemmas with empty bodies.
+  `lemma_rp10_try_again_does_something` and
+  `lemma_rp11_a_draft_by_what_came_of_the_message` need no hint. Clippy
+  with warnings denied, rustdoc, verusfmt 0.7.4 and the API scan passed.
+  In a copy outside the tree, thrown away, a body for each stub and a
+  proof for each lemma went through with no assumption at the default
+  resource limit (46 verified, 0 errors, 46 s in all), so the
+  specification can be met. That copy changed the text twice: the clause
+  on the order of `quotes_to_ask` did not follow from itself, since its
+  trigger stood below an inner quantifier, and now names `comes_first`;
+  and one lemma of 19 runs in values ran out of its limit and is now
+  three.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: listed for each property in section 139. RP-1
+  to RP-6 have lemmas over any run of inputs, told by the inputs and not
+  the stages; RP-7 to RP-11 a literal clause for each answer; and four
+  lemmas give runs and lists in values.
+
+- **Mutants**: planned for the independent mutation pass (D84), but for
+  those marked *, which the specifier ran on the copy with bodies and
+  which Verus rejected at the place named. Misreadings, applied to the
+  specification function and the body together: (1)* RP-4, a return
+  while the request is out is not kept: the clause of `step`,
+  `lemma_rp4_there_is_a_way_on` and the examples; (2)* RP-2, a press
+  while the request is out is remembered as a right to another: the
+  examples, and since then the clause on a press while asked; (3)* RP-6,
+  a late undecryptable copy takes back what could be read:
+  `lemma_rp6_what_was_found_stays` and its examples, and since then the
+  clause on it; (4)* RP-6, a key counts before the message was found:
+  the same; (5) RP-1, a turn asks again after a failure, so that
+  scrolling retries: the clause on when `step` asks, `lemma_rp1_once`;
+  (6) RP-1, a second look at the device that finds nothing starts the
+  message again: the clause on `Device(None)`, `lemma_rp1_once`; (7)
+  RP-3, a turn asks before the device has answered: the clause for
+  `Looking`, `lemma_rp3_a_request_needs`; (8) RP-4, a return asks by
+  itself: the clause on when `step` asks; (9) RP-5, an answer on its way
+  brings a deleted message back: the clause on `Deleted`,
+  `lemma_rp5_deleted_is_final`; (10) RP-6, a refusal is treated as a
+  failure: the clause on `Refused`,
+  `lemma_rp6_found_or_refused_is_not_asked_again`; (11) RP-4, a press
+  while another request is out is lost: its clause; (12) RP-7, a message
+  that a row above the screen answers too is left out: the clause on
+  which; (13) RP-7, the numbers in the order of their last row, or
+  newest first: the clause on the order; (14) RP-7, the row at `end`
+  counts as on screen: the clause on which; (15) RP-9, ignored before
+  deleted: two clauses of `quote_shown`; (16) RP-9, a hidden result of
+  the pool is shown, or the pool's text wherever the pool has it: the
+  clause for `Pooled`, `lemma_rp9_the_pools_text_as_in_a_row`; (17)
+  RP-9, the pool's text passed as the account's own: the clause for
+  `Own`; (18) RP-10, *Try again* also after a refusal: the clause for
+  `Failed`; (19) RP-11, an undecryptable message cannot be answered, or
+  a failure makes the draft wait: the clauses of `draft_step`; (20)
+  RP-11, a confirmation also sends to a message that was deleted since:
+  the clause for `Refuse`. Slips, the body alone: (21) `step` answers
+  `true` without a change of the stage; (22) `busy` not read; (23)
+  `again` left set by the second request; (24) a repeated number found
+  only when its two rows are neighbours; (25) `first` not read; (26)
+  `waiting` not read; (27) `confirmed` not read; (28) `confirm` not
+  read.
+
+- **Second check**: missing, a `TODO.md` item ("The property test of the
+  message a reply answers"), for neither Verus role (D77). The row in
+  verification.md's *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D690, D691, D692,
+  D46, D80, D322, D332 and D412, the brief of the session that wrote
+  them, `Room::event` in matrix-sdk 0.20.1's source, and the shell that
+  exists: the quote and the waiting draft in `timeline_view.rs` and
+  `drafts.rs`, the pool's row in `rows.rs`, and the queue's caller
+  `page_turns.rs`. The brief proposed the inputs; `busy` was added for
+  D690's one request at a time, `still_to_ask` for what is scrolled past
+  while it waits, and `confirm` for D80. Each stub fails its contract.
+  Not audited yet (D89). It belongs on the high-stakes list; the owner
+  has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: five bodies and 13 lemmas, the verus-prover's;
+  what section 139 lists under *Not proved*.
+
+- **Notes**: for the prover. RP-1 goes by one induction: the requests
+  made plus one where the stage still allows one without a press or a
+  return (`Looking`, `NotAsked`, `Asked { again: true }`) stay within
+  the bound. RP-1's second lemma and RP-2 share an induction from the
+  first request on, and RP-5 and RP-6 one over the whole run, for
+  `was_deleted`, `was_readable` and "found undecryptable" together. An
+  example goes push by push, each run in an `assert .. by` of its own.
+  `lemma_rp9_the_pools_text_as_in_a_row` is one call of key_pool's
+  `lemma_ks33_a_row_waits_exactly_while_nothing_shows_it`. A function
+  must not be named `has`, a keyword of Verus.
+
 ### 2026-12-23, Timing schedule (the queue of turns), verified
 
 - **Component and properties**:

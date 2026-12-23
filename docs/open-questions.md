@@ -5319,6 +5319,17 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): (a): the image is shown
   with a mark that says it is not encrypted.
 
+- **Q980. A setting not to ask for replied-to messages.** Since D690
+  Kyubi asks the account's own homeserver for the message that a reply
+  on screen answers, when this device does not have it. That tells the
+  homeserver, and nobody else, that the reply was on screen at about
+  that time. Loading a page of messages does not say which of them were
+  looked at; the read receipt says it for a room's newest message, also
+  when it is private. Should there be a setting that leaves such a quote
+  at "not loaded" until one presses a button? Recommended: no setting
+  until somebody asks for one, since the homeserver already learns which
+  rooms are open and what is read to the end. Built without it.
+
 - **Q470. A line above the unread messages.** matrix-sdk-ui can put a
   read marker among a timeline's rows, and since D185 it does, because
   one switch turns on both it and the receipts. It stands after the
