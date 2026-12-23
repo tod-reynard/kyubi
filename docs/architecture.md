@@ -8103,6 +8103,43 @@ side waits for ten minutes and neither side is told why. The rule is in
 the core because a reading one message too long cancels what it should
 help.
 
+### D396. An account asks for its own user's devices once more after it comes online (accepted)
+
+When a sync connection begins, matrix-sdk asks for the keys of every
+user it tracks beside the first request, and that request's answer names
+no changes. A device that is added between the two answers is in
+neither, and the account does not know of it until its user's devices
+change again (bug B457): it never shows a verification request from that
+device and sends it no room keys.
+
+- **What is asked.** Five seconds after an account has come online, in
+  the sense of [D393](#decision-records), it asks for its own user's
+  keys once, whatever its device reads as and whether or not it holds
+  the self-signing key. A new return within the wait begins the wait
+  anew, and one while a request is out has another follow, since the
+  request may have been answered before the gap ended.
+- **One rule with D393.** `kyubi_core::identity_reset::own_keys_step`
+  decides both, so that no two requests are out at a time and none runs
+  beside an identity reset. For a device that reads as unverified and
+  could sign itself, the question is the first of D393's two. Only for
+  such a device does the account sign after the answer; the core says so
+  with the request.
+- **What it costs.** One request for each return of the connection,
+  which any client may make at any time. The first request of the short
+  syncs' connection ([D394](#decision-records)) would have closed the
+  gap for every tracked user, but a second connection at each start sets
+  kyubi apart from a plain SDK client (D23).
+- **What stays.** Another user's device that is added in the same gap is
+  known once that user's devices change again. And the wait is a guess:
+  the SDK does not say when the encryption's sync had its first answer,
+  only when the room list's had, which is asked for at the same time and
+  is the larger one.
+
+Reason: the gap was 0.2 to 0.7 seconds against a server on the same
+machine and is longer over Tor, and a user who sets up a second device
+has both running. The request that is lost there is the one they are
+waiting for.
+
 ### D400. High contrast is a setting of its own beside light and dark (accepted)
 
 `appearance.contrast` is `normal` or `high`, for a profile, and
