@@ -769,7 +769,7 @@ impl Workspace {
                         .flex_wrap()
                         .gap_x(scaled(16.))
                         .gap_y(scaled(6.))
-                        .when(draft.sending, |d| d.opacity(0.5))
+                        .when(draft.sending, |d| d.opacity(t.fade(0.5)))
                         .children(self.review_toggles(p, &base, draft, &caption)),
                 )
                 .child(
