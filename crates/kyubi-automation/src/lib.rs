@@ -2545,7 +2545,12 @@ mod copy_tests {
             assert!(probe.outcomes.borrow().is_empty(), "{prefix} copied later");
         }
         let _answer = send(cx, &probe, keys("f8"), fixture());
+        // The list of pending keys opens and holds the sequence, until a key
+        // that is not part of it lets the shorter binding act.
         wait(cx);
+        assert!(probe.outcomes.borrow().is_empty(), "f8 waits");
+        let _answer = send(cx, &probe, keys("escape"), fixture());
+        cx.run_until_parked();
         assert_eq!(*probe.outcomes.borrow(), [Ok(Copied::Made)]);
     }
 

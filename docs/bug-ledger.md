@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 73: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B347 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 75: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B346, B347, B349 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 40: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B290 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 8: B2, B4, B39, B222, B250, B252, B253, B254 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -4757,6 +4757,32 @@ found is answered under I or V, which would have come before it.
   in the default identity colours whatever `appearance.expand_palette`
   says.
 
+### B346. 2026-12-23, the list of pending keys sometimes does not open on Windows
+
+- **Wrong**: after `g`, or any key that begins a longer sequence, the
+  overlay that lists what may follow should open after 300 ms. On
+  Windows it now and then never did, and the sequence ran out a second
+  later. A timer woke the overlay, which then read a second clock to ask
+  whether the 300 ms were over. Windows may fire a timer a little early:
+  5 of 300 thread-pool timers of 300 ms fired up to 0.23 ms early on the
+  CI machine (on-ci run 51222107596, 2026-12-23). The overlay counted
+  whole milliseconds, so 299.9 was too early, and nothing asked again.
+- **Found by**: `gui-windows` on master (run 51213287486), whose
+  accessibility check waited ten seconds for the overlay; the same
+  commit had passed before it landed.
+- **Would have been found by**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with timers that fire a random
+  moment before their time by the clock, judged by the overlay being
+  open whenever keys have been pending for longer than its delay. The
+  test platform's timers are exact, so no view test can see it.
+- **Regression test**:
+  `palette_tests::the_pending_keys_are_listed_when_the_delay_is_over`
+  holds the overlay to the timer alone: under the test platform's clock,
+  which the old code did not read, it never opened.
+- **Fixed by**: this entry's commit. The timer's end is the delay's end,
+  and no clock is read beside it. The announcer's timer reads one too,
+  and asks again when it is woken early.
+
 ### B347. 2026-12-22, the space rail does not show what the pointer is over
 
 - **Found by**: the workspace walk ([W](#checks-the-entries-call-for))
@@ -4795,6 +4821,23 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a reader's press does what the
   button does on Linux, and gives a maximized window its size back,
   which GPUI's `zoom_window` does not do on Windows.
+
+### B349. 2026-12-23, high contrast draws a picture's options faint while it sends
+
+- **Wrong**: the review of a picture draws its options at half strength
+  while the picture is being sent, also in the high-contrast themes,
+  which draw nothing fainter than its token
+  ([D400](architecture.md#decision-records)). The review and the themes
+  were built side by side and landed in one run.
+- **Found by**: searching the landing's commit for faint drawing.
+- **Would have been found by**: a check of every frame, in a
+  high-contrast theme, that no element that holds text is drawn at less
+  than full strength ([W](#checks-the-entries-call-for)). In its place a
+  test reads the sources: an element's `opacity` takes the theme's word
+  (`Tokens::fade`). It is written for what is known, so another way to
+  draw faint escapes it.
+- **Regression test**: `a11y::tests::a_faded_element_asks_the_theme`.
+- **Fixed by**: this entry's commit.
 
 ### B99. 2026-12-22, a restored room settings editor is opened a second time instead of focused
 

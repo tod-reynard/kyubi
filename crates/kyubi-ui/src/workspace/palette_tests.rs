@@ -762,6 +762,29 @@ fn the_contrast_entry_saves_it_and_draws_in_it(cx: &mut TestAppContext) {
     }
 }
 
+/// The overlay of pending keys opens when its delay is over, on the timer's
+/// word alone (B346), and keeps the sequence from running out while it is
+/// open; its hints go with the sequence.
+#[gpui::test]
+fn the_pending_keys_are_listed_when_the_delay_is_over(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let after = |ms: u64, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).which_key.read(cx).hints())
+    };
+    assert_eq!(after(400, cx), None, "nothing is pending");
+    cx.simulate_keystrokes("g");
+    assert_eq!(after(299, cx), None, "too early");
+    let hints = after(1, cx).expect("the hints");
+    assert!(hints.iter().any(|(key, _)| key == "t"), "{hints:?}");
+    assert!(hints.iter().all(|(_, label)| !label.is_empty()));
+    assert_eq!(after(5000, cx), Some(hints), "the sequence waits");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(after(0, cx), None, "the sequence ended");
+}
+
 /// `appearance.contrast` follows the system unless it names a contrast
 /// (D401): a change of the system's draws the window again, and is nothing
 /// to a window that asked for one itself.
