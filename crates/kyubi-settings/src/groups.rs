@@ -182,9 +182,9 @@ impl IconStroke {
 }
 
 impl Default for IconStroke {
-    /// D210: a fifth thicker than Lucide draws its icons.
+    /// D601: as the icon set draws them.
     fn default() -> Self {
-        Self(120)
+        Self(100)
     }
 }
 
