@@ -183,6 +183,8 @@ struct Inline {
     link: bool,
     mention: bool,
     spoiler: bool,
+    /// The label that stands for a masked spoiler ([`SPOILER_LABEL`]).
+    labelled: bool,
     /// Inside a superscript or a subscript.
     small: bool,
     colour: Option<Rgb>,
@@ -313,6 +315,50 @@ impl Block {
         seen
     }
 
+    /// The block with [`SPOILER_LABEL`] in place of each spoiler's text, so
+    /// that a masked spoiler says what it is and not how long it is (D400).
+    /// A style, a link or a pill keeps what of it lies outside the spoilers.
+    fn labelled(&self) -> Self {
+        let mut out = Self::new(self.kind, self.indent);
+        out.language.clone_from(&self.language);
+        out.fold.clone_from(&self.fold);
+        for piece in copied_pieces(0, self.text.len(), &self.spoilers) {
+            let start = out.text.len();
+            if piece.masked {
+                out.text.push_str(SPOILER_LABEL);
+                let label = start..out.text.len();
+                let masked = Inline {
+                    spoiler: true,
+                    labelled: true,
+                    ..Inline::default()
+                };
+                out.styles.push((label.clone(), masked));
+                out.spoilers.push(label);
+                continue;
+            }
+            let from = piece.from..piece.to;
+            out.text
+                .push_str(self.text.get(from.clone()).unwrap_or_default());
+            // Where a stretch of the old text stands in the new one, if any
+            // of it is in this piece.
+            let moved = |r: &Range<usize>| {
+                let (first, last) = (r.start.max(from.start), r.end.min(from.end));
+                (first < last).then(|| start + first - from.start..start + last - from.start)
+            };
+            let styles = self.styles.iter();
+            out.styles
+                .extend(styles.filter_map(|(r, s)| Some((moved(r)?, *s))));
+            let links = self.links.iter();
+            out.links
+                .extend(links.filter_map(|(r, place)| Some((moved(r)?, *place))));
+            out.pills.extend(self.pills.iter().filter_map(&moved));
+            let syntax = self.syntax.iter();
+            out.syntax
+                .extend(syntax.filter_map(|(r, class)| Some((moved(r)?, *class))));
+        }
+        out
+    }
+
     /// Appends what is shown of the text at `range` to `out`: each masked
     /// spoiler it takes in, whole or in part, as [`SPOILER_MASK_TEXT`], and
     /// the rest as [`Block::push_said`] has it. Which part is which the core
@@ -356,14 +402,25 @@ pub(super) struct Prepared {
     shortened: bool,
     /// How many `details` the message holds (D139).
     details: usize,
+    /// The blocks with [`SPOILER_LABEL`] in place of each spoiler, where the
+    /// theme is a high-contrast one and the message holds a spoiler (D400).
+    labelled: Option<Vec<Block>>,
 }
 
 impl Prepared {
-    /// What the stretch `range` of block `at` is copied as, with its
-    /// masked spoilers as text only where the row's are `revealed`.
+    /// The blocks a row draws while its spoilers are `revealed` or masked.
+    fn drawn(&self, revealed: bool) -> &[Block] {
+        match &self.labelled {
+            Some(labelled) if !revealed => labelled,
+            _ => &self.blocks,
+        }
+    }
+
+    /// What the stretch `range` of block `at`, as it is drawn, is copied as,
+    /// with its masked spoilers as text only where the row's are `revealed`.
     fn said(&self, at: usize, range: &Range<usize>, revealed: bool) -> String {
         let mut out = String::new();
-        if let Some(block) = self.blocks.get(at) {
+        if let Some(block) = self.drawn(revealed).get(at) {
             block.push_shown(&mut out, range, revealed);
         }
         out
@@ -379,6 +436,10 @@ impl Prepared {
 /// label, while nothing has read its body: before its parse is in, when
 /// the sanitizer kept nothing of it, and in a view that draws no rich text.
 pub(super) const SPOILER_PENDING_TEXT: &str = "Message with a spoiler";
+
+/// What a masked spoiler shows in a high-contrast theme (D400), padded as a
+/// pill's text is.
+const SPOILER_LABEL: &str = "\u{a0}Spoiler\u{a0}";
 
 /// What stands for a masked spoiler in a row's label and snapshot text.
 const SPOILER_MASK_TEXT: &str = "(spoiler)";
@@ -506,7 +567,7 @@ impl Workspace {
     /// sends what it holds.
     pub(super) fn masked_body(&self, row: &TimelineRow, body: &str) -> String {
         masked_row(row.source.as_deref(), body, |h| {
-            cached(h, background(&self.tokens))
+            cached(h, reading(&self.tokens))
         })
     }
 
@@ -521,7 +582,7 @@ impl Workspace {
     /// followed, since the fallback never follows a URL from an unknown
     /// event.
     pub(super) fn fallback_formatted(&self, html: &Arc<str>, revealed: bool) -> String {
-        formatted_text(cached(html, background(&self.tokens)), revealed)
+        formatted_text(cached(html, reading(&self.tokens)), revealed)
     }
 
     /// Whether panel `p` reveals row `key`'s spoilers.
@@ -581,10 +642,10 @@ impl Workspace {
         let Some(fallback) = row.fallback.as_deref() else {
             return;
         };
-        let background = background(&self.tokens);
+        let theme = reading(&self.tokens);
         for (_, html) in fallback.text.iter().filter(|(plain, _)| !plain) {
-            if cached(html, background).is_none() {
-                parse_in_background(Arc::clone(html), background, (account, room, row.key), cx);
+            if cached(html, theme).is_none() {
+                parse_in_background(Arc::clone(html), theme, (account, room, row.key), cx);
             }
         }
     }
@@ -944,6 +1005,7 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
         links,
         shortened,
         details: folds,
+        labelled: None,
     }
 }
 
@@ -1092,22 +1154,19 @@ fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl
     .inset_0()
 }
 
-/// The parsed and sanitized rich text of one HTML body, against one
-/// background, or `None` when the sanitizer keeps nothing.
-pub(super) fn prepare(html: &str, background: Rgb) -> Option<Prepared> {
+/// The parsed and sanitized rich text of one HTML body for one theme, or
+/// `None` when the sanitizer keeps nothing.
+pub(super) fn prepare(html: &str, theme: Theme) -> Option<Prepared> {
     let input = crate::html::tokens(html);
-    let rich = sanitize(
-        &input,
-        Limits::standard(),
-        Theme {
-            background,
-            high_contrast: false,
-        },
-    );
+    let rich = sanitize(&input, Limits::standard(), theme);
     if rich.is_empty() {
         return None;
     }
-    Some(prepare_tokens(&input, rich.tokens(), rich.shortened()))
+    let mut prepared = prepare_tokens(&input, rich.tokens(), rich.shortened());
+    if theme.high_contrast && prepared.has_spoilers() {
+        prepared.labelled = Some(prepared.blocks.iter().map(Block::labelled).collect());
+    }
+    Some(prepared)
 }
 
 /// Where a body stands in the cache.
@@ -1123,8 +1182,9 @@ enum Slot {
 /// in use, and where its body stands.
 type Cached = (Arc<str>, Slot);
 
-/// A cache key: the address of a row's HTML and the background.
-type CacheKey = (usize, [u8; 3]);
+/// A cache key: the address of a row's HTML, the theme's background and
+/// whether it is a high-contrast theme.
+type CacheKey = (usize, [u8; 3], bool);
 
 thread_local! {
     /// Prepared bodies, by the address of the row's HTML, so a frame does
@@ -1134,16 +1194,18 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-fn cache_key(html: &Arc<str>, background: Rgb) -> CacheKey {
+fn cache_key(html: &Arc<str>, theme: Theme) -> CacheKey {
+    let Rgb { red, green, blue } = theme.background;
     (
         Arc::as_ptr(html).cast::<u8>() as usize,
-        [background.red, background.green, background.blue],
+        [red, green, blue],
+        theme.high_contrast,
     )
 }
 
 /// Where `html`'s body stands, if it was asked for.
-fn cached(html: &Arc<str>, background: Rgb) -> Option<Slot> {
-    let key = cache_key(html, background);
+fn cached(html: &Arc<str>, theme: Theme) -> Option<Slot> {
+    let key = cache_key(html, theme);
     PREPARED.with_borrow(|cache| cache.get(&key).map(|(_, slot)| slot.clone()))
 }
 
@@ -1158,8 +1220,8 @@ pub(super) fn forget_prepared() {
 /// Puts `slot` in the cache for `html`. Rows that are gone hold the
 /// cache's copy of their HTML alone, and go first when it is full; a body
 /// being parsed is held by its task too.
-fn store(html: &Arc<str>, background: Rgb, slot: Slot) {
-    let key = cache_key(html, background);
+fn store(html: &Arc<str>, theme: Theme, slot: Slot) {
+    let key = cache_key(html, theme);
     PREPARED.with_borrow_mut(|cache| {
         if cache.len() > 1024 && !cache.contains_key(&key) {
             cache.retain(|_, (held, _)| Arc::strong_count(held) > 1);
@@ -1172,33 +1234,33 @@ fn store(html: &Arc<str>, background: Rgb, slot: Slot) {
 /// spot when the cache has no answer yet: a row never drawn, or one whose
 /// background parse has not reported. That parse's answer, when it comes,
 /// is the same.
-fn prepared_now(html: &Arc<str>, background: Rgb) -> Option<Arc<Prepared>> {
-    if let Some(Slot::Done(done)) = cached(html, background) {
+fn prepared_now(html: &Arc<str>, theme: Theme) -> Option<Arc<Prepared>> {
+    if let Some(Slot::Done(done)) = cached(html, theme) {
         return done;
     }
-    let done = prepare(html, background).map(Arc::new);
-    store(html, background, Slot::Done(done.clone()));
+    let done = prepare(html, theme).map(Arc::new);
+    store(html, theme, Slot::Done(done.clone()));
     done
 }
 
-/// Parses `html` against `background` on the background executor and
+/// Parses `html` for `theme` on the background executor and
 /// puts the answer in the cache, then has the workspace measure the row
 /// (`account`, `room`, `key`) again. The body is marked as being parsed
 /// first, so a frame drawn meanwhile asks for it no second time.
 fn parse_in_background(
     html: Arc<str>,
-    background: Rgb,
+    theme: Theme,
     (account, room, key): (usize, RoomKey, RowKey),
     cx: &mut Context<'_, Workspace>,
 ) {
-    store(&html, background, Slot::Pending);
+    store(&html, theme, Slot::Pending);
     let task = cx.background_spawn({
         let html = Arc::clone(&html);
-        async move { prepare(&html, background).map(Arc::new) }
+        async move { prepare(&html, theme).map(Arc::new) }
     });
     cx.spawn(async move |this, cx| {
         let done = task.await;
-        store(&html, background, Slot::Done(done));
+        store(&html, theme, Slot::Done(done));
         let _drawn = this.update(cx, |ws, cx| {
             ws.rich_text_ready(account, room, key);
             cx.notify();
@@ -1207,9 +1269,12 @@ fn parse_in_background(
     .detach();
 }
 
-/// The theme's background as the sanitizer reads it.
-fn background(t: &Tokens) -> Rgb {
-    crate::theme::to_rgb(t.surface)
+/// The theme as the sanitizer reads it.
+fn reading(t: &Tokens) -> Theme {
+    Theme {
+        background: crate::theme::to_rgb(t.surface),
+        high_contrast: t.high_contrast,
+    }
 }
 
 /// The colour a kept `Rgb` is drawn in.
@@ -1318,8 +1383,13 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
     }
     if inline.small {
         // A superscript or subscript inside a line: GPUI draws one size a
-        // text, so it is set apart by being fainter (D136).
-        style.fade_out = Some(0.35);
+        // text, so it is set apart by being fainter (D136), or by the muted
+        // colour where nothing is faint (D400).
+        if t.high_contrast {
+            style.color = Some(t.text_muted);
+        } else {
+            style.fade_out = Some(0.35);
+        }
     }
     if let Some(colour) = inline.colour {
         style.color = Some(hsla(colour));
@@ -1331,7 +1401,10 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
         style.color = Some(t.accent);
         style.font_weight = Some(FontWeight::SEMIBOLD);
     }
-    if inline.spoiler {
+    if inline.labelled {
+        style.color = Some(t.text);
+        style.background_color = Some(t.spoiler);
+    } else if inline.spoiler {
         if revealed {
             // Shown, on a background that still says it was a spoiler.
             style.background_color = Some(t.selection);
@@ -1426,12 +1499,12 @@ impl Workspace {
         let Some(html) = row.source.as_deref().and_then(rich_html) else {
             return plain(text);
         };
-        let background = background(t);
-        let rich = match cached(html, background) {
+        let theme = reading(t);
+        let rich = match cached(html, theme) {
             Some(Slot::Done(Some(rich))) => rich,
             Some(Slot::Done(None) | Slot::Pending) => return plain(text),
             None => {
-                parse_in_background(Arc::clone(html), background, (account, room, row.key), cx);
+                parse_in_background(Arc::clone(html), theme, (account, room, row.key), cx);
                 return plain(text);
             }
         };
@@ -1440,7 +1513,7 @@ impl Workspace {
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
-        for (at, block) in rich.blocks.iter().enumerate() {
+        for (at, block) in rich.drawn(revealed).iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
                 continue;
             }
@@ -1730,7 +1803,7 @@ impl Workspace {
         row: &TimelineRow,
         cx: &App,
     ) -> RichSnap {
-        let parsed = |html: &Arc<str>| match cached(html, background(&self.tokens)) {
+        let parsed = |html: &Arc<str>| match cached(html, reading(&self.tokens)) {
             Some(Slot::Done(done)) => done,
             Some(Slot::Pending) | None => None,
         };
@@ -1874,7 +1947,7 @@ impl Workspace {
         const NONE: &str = "Refused: the message has no details to open";
         let found = self.message_row(action.panel, action.row)?;
         let html = self.row_html(found).ok_or(NONE)?;
-        let count = prepared_now(&html, background(&self.tokens)).map_or(0, |rich| rich.details);
+        let count = prepared_now(&html, reading(&self.tokens)).map_or(0, |rich| rich.details);
         match action.details {
             _ if count == 0 => Err(NONE),
             Some(d) if d >= count => Err("Refused: the message has no such details"),
@@ -1899,7 +1972,7 @@ impl Workspace {
             Shows::Event(_) => None,
         };
         let html = self.row_html(found).or_else(fallback).ok_or(NONE)?;
-        match prepared_now(&html, background(&self.tokens)) {
+        match prepared_now(&html, reading(&self.tokens)) {
             Some(rich) if rich.has_spoilers() => Ok(found),
             _ => Err(NONE),
         }
@@ -1988,7 +2061,7 @@ impl Workspace {
         let html = self
             .row_html(found)
             .ok_or("Refused: the message has no links")?;
-        let rich = prepared_now(&html, background(&self.tokens))
+        let rich = prepared_now(&html, reading(&self.tokens))
             .ok_or("Refused: the message has no links")?;
         let href = rich
             .links
@@ -2074,14 +2147,17 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_core::rich_text::Rgb;
+    use kyubi_core::rich_text::{Rgb, Theme};
 
     use super::{BlockKind, DETAILS_LABEL, Fold, prepare};
 
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
+    const WHITE: Theme = Theme {
+        background: Rgb {
+            red: 255,
+            green: 255,
+            blue: 255,
+        },
+        high_contrast: false,
     };
 
     fn texts(html: &str) -> Vec<(String, usize)> {
@@ -2570,6 +2646,78 @@ mod tests {
         let plain = source("the end: <b>he was dead</b>");
         assert_eq!(masked_row(Some(&plain), caption, |_| None), caption);
         assert_eq!(plain_body(&row(plain), caption), caption);
+    }
+
+    /// Under a high-contrast theme a masked spoiler shows its label, and not
+    /// how long its text is; what is around it keeps its styles and links,
+    /// and a link inside it is gone until the spoiler is revealed (D400).
+    #[test]
+    fn a_high_contrast_theme_labels_its_spoilers() {
+        let html = "a <b>bold</b> <span data-mx-spoiler>he <a href=\"https://in.example\">was\
+                    </a> dead</span> and <a href=\"https://out.example\">out</a>\
+                    <p>no secret</p>";
+        let high = Theme {
+            high_contrast: true,
+            ..WHITE
+        };
+        let plain = prepare(html, WHITE).expect("kept");
+        assert!(plain.labelled.is_none());
+        let rich = prepare(html, high).expect("kept");
+        let texts = |blocks: &[super::Block]| -> Vec<String> {
+            blocks.iter().map(|b| b.text.clone()).collect()
+        };
+        assert_eq!(texts(rich.drawn(true)), texts(&plain.blocks));
+        let masked = rich.drawn(false);
+        let label = super::SPOILER_LABEL;
+        assert_eq!(
+            texts(masked),
+            [format!("a bold {label} and out"), "no secret".to_owned()]
+        );
+        let block = &masked[0];
+        let over = |r: &std::ops::Range<usize>| block.text.get(r.clone()).unwrap_or_default();
+        assert_eq!(block.spoilers.iter().map(over).collect::<Vec<_>>(), [label]);
+        assert_eq!(
+            block
+                .links
+                .iter()
+                .map(|(r, place)| (over(r), *place))
+                .collect::<Vec<_>>(),
+            [("out", 1)]
+        );
+        let bold: Vec<&str> = block
+            .styles
+            .iter()
+            .filter(|(_, s)| s.bold)
+            .map(|(r, _)| over(r))
+            .collect();
+        assert_eq!(bold, ["bold"]);
+        // The styles are in the text's order and none lies over another.
+        assert!(block.styles.windows(2).all(|w| w[0].0.end <= w[1].0.start));
+        let whole = 0..block.text.len();
+        assert_eq!(rich.said(0, &whole, false), "a bold (spoiler) and out");
+        assert_eq!(
+            rich.said(0, &(0..plain.blocks[0].text.len()), true),
+            "a bold he was dead and out"
+        );
+    }
+
+    /// A high-contrast theme drops the colours a sender chose.
+    #[test]
+    fn a_high_contrast_theme_drops_a_messages_colours() {
+        let html = "<span data-mx-color=\"#8a1c1c\">red</span>";
+        let coloured = |high_contrast| {
+            let theme = Theme {
+                high_contrast,
+                ..WHITE
+            };
+            let rich = prepare(html, theme).expect("kept");
+            rich.blocks[0]
+                .styles
+                .iter()
+                .any(|(_, s)| s.colour.is_some())
+        };
+        assert!(coloured(false));
+        assert!(!coloured(true));
     }
 
     #[test]

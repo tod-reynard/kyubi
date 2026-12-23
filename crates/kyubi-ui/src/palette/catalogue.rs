@@ -179,6 +179,7 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
+    each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
         APP,
         ANYWHERE,
@@ -1008,6 +1009,21 @@ fn theme_modes(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(mode, title)| filled(SetMode { mode }, title))
     .collect()
+}
+
+/// The contrast that is not in use, and the system's.
+fn contrasts(offer: &Offer) -> Vec<Filled> {
+    use appearance::{Contrast, SetContrast};
+    let (contrast, title) = if offer.tokens.high_contrast {
+        (Contrast::Normal, "Use the theme of normal contrast")
+    } else {
+        (Contrast::High, "Use the high-contrast theme")
+    };
+    let contrast_of = |contrast, title| filled(SetContrast { contrast }, title);
+    vec![
+        contrast_of(contrast, title),
+        contrast_of(Contrast::System, "Use the system's contrast"),
+    ]
 }
 
 fn browse_accounts(offer: &Offer) -> Vec<Filled> {

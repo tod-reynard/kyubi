@@ -89,6 +89,7 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
+        ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
@@ -202,6 +203,7 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(application, expected);
     for key in [
         "appearance.mode",
+        "appearance.contrast",
         "appearance.focus_border",
         "appearance.expand_palette",
         "appearance.emoji",

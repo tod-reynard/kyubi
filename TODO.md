@@ -863,8 +863,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the navigator's filter kept between runs (its folds and browsed
     space are kept per account since 2026-12-20, D118, 5db513b8f; a
     removed account's entry goes with it);
-  - the high-contrast themes, with the sender names' rule for them
-    ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
 
@@ -1255,11 +1253,15 @@ What M6 built is under Done. What is left of the rules in
       node no bounds (gpui-pre 0.3.14, `window/a11y.rs`), and
       AccessKit's fallback, the root window bounds, stays empty because
       nothing in the gpui-pre crates calls `a11y_update_window_bounds`,
-      which would call `set_root_window_bounds`. Proposed: report it
-      upstream (the uncalled bounds update in GPUI, and Orca's clipping
-      by an unhelpful rectangle); an upstream report is the owner's to
-      send. Done when the `orca-linux` workflow's flat review speaks
-      timeline rows, with a pin that carries the fix.
+      which would call `set_root_window_bounds`. gpui 0.3.0, the pin, is
+      the same (read 2026-12-22). GPUI's main branch now gives the root
+      node the window's content area as its bounds
+      ([`begin_frame`](https://github.com/zed-industries/gpui/blob/main/crates/gpui/src/window/a11y.rs),
+      read 2026-12-22, still versioned 0.3.0), so there is nothing to
+      report to GPUI and this waits for its next release. That Orca
+      clips by an unhelpful rectangle could still be reported to Orca;
+      that is the owner's to send. Done when the `orca-linux` workflow's
+      flat review speaks timeline rows, with a pin that carries the fix.
 
 ## Verified core
 
@@ -4936,8 +4938,8 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-dark` and `kyubi-light` since 2026-12-16. Left for the
       shell: run the check in the user theme loader (converting each
       token to an opaque colour and showing findings as diagnostics
-      while still loading) and cover the high-contrast built-in themes
-      once added. Since D140 (2026-12-21, specified, audited and proved
+      while still loading). The test covers the two high-contrast themes
+      since 2026-12-22 (D400). Since D140 (2026-12-21, specified, audited and proved
       again; ledger entries of that day) the account colours are gone
       from the pairs, 29 in all. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.

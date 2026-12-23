@@ -580,7 +580,7 @@ impl Workspace {
                 .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
-                .border_color(t.warning.opacity(0.45))
+                .border_color(t.faint(t.warning, 0.45))
                 .bg(t.warning.opacity(0.1))
                 .text_size(scaled(12.5))
                 .child(icon(Icon::ShieldWarning, 14.).text_color(t.warning))

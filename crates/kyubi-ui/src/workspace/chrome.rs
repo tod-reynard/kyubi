@@ -777,9 +777,9 @@ impl Workspace {
             room,
         ) {
             Frame::Clear => transparent_black(),
-            Frame::Accent => quiet_frame(t.border, t.accent),
-            Frame::Neutral => quiet_frame(t.border, t.text),
-            Frame::Identity(seed) => quiet_frame(t.border, t.hashed(seed)),
+            Frame::Accent => quiet_frame(t, t.accent),
+            Frame::Neutral => quiet_frame(t, t.text),
+            Frame::Identity(seed) => quiet_frame(t, t.hashed(seed)),
         }
     }
 }

@@ -32,6 +32,8 @@ use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
 const MODE_KEY: &str = "appearance.mode";
+/// The setting [`Workspace::set_contrast`] writes.
+const CONTRAST_KEY: &str = "appearance.contrast";
 
 /// The directions a tab or a group is moved in, in the catalogue's order.
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
@@ -85,7 +87,7 @@ impl Workspace {
         let browsing = self.browses_an_account();
         let (mutable, muted) = self.quiet_offer();
         Offer {
-            mode: self.mode,
+            tokens: self.tokens.clone(),
             query: query.map(str::to_owned),
             listing,
             places: if listing == Listing::Places {
@@ -368,13 +370,43 @@ impl Workspace {
             appearance::Mode::Light => ("light", "Using the light theme"),
             appearance::Mode::Dark => ("dark", "Using the dark theme"),
         };
+        self.save_theme(MODE_KEY, value, said, window, cx);
+    }
+
+    /// `appearance::SetContrast`: saves the themes' contrast in the settings
+    /// file of the window's profile, and draws in it (D400).
+    pub(super) fn set_contrast(
+        &mut self,
+        contrast: appearance::Contrast,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (value, said) = match contrast {
+            appearance::Contrast::Normal => ("normal", "Using the theme of normal contrast"),
+            appearance::Contrast::High => ("high", "Using the high-contrast theme"),
+            appearance::Contrast::System => ("system", "Using the system's contrast"),
+        };
+        self.save_theme(CONTRAST_KEY, value, said, window, cx);
+    }
+
+    /// Saves `value` as the theme's setting `key` in the settings file of the
+    /// window's profile, unless something above the files holds it, and draws
+    /// in it; the status line says `said`, or why it was not saved.
+    fn save_theme(
+        &mut self,
+        key: &str,
+        value: &str,
+        said: &'static str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !cx.has_global::<SettingsGlobal>() {
             self.status = Some("Refused: no settings are loaded".into());
             cx.notify();
             return;
         }
         let settings = &cx.global::<SettingsGlobal>().0;
-        if let Some(holder) = held_by(settings, self.window_profile(), MODE_KEY) {
+        if let Some(holder) = held_by(settings, self.window_profile(), key) {
             self.status = Some(format!("Refused: {holder} holds the theme").into());
             cx.notify();
             return;
@@ -382,7 +414,7 @@ impl Workspace {
         let edit = SettingsEdit {
             target: Target::Profile(self.window_profile().to_owned()),
             condition: None,
-            key: MODE_KEY.to_owned(),
+            key: key.to_owned(),
             op: EditOp::Set(value.into()),
         };
         let wrote = cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&edit));

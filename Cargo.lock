@@ -4870,9 +4870,11 @@ name = "kyubi"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.13.13",
  "blake3",
  "directories",
  "embed-resource",
+ "futures-util",
  "getrandom 0.4.3",
  "gpui",
  "gpui_platform",
@@ -5154,6 +5156,7 @@ name = "kyubi-platform"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "objc2-app-kit 0.3.2",
  "windows 0.62.2",
 ]
 

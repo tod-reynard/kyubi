@@ -86,7 +86,10 @@ impl gpui::Render for Tip {
         }
         div()
             .debug_selector(|| "tip".to_owned())
+            .relative()
             .child(self.0.clone())
+            // It may lie over two panels' edge.
+            .child(crate::paint::overlay_mark())
             .into_any_element()
     }
 }
@@ -373,7 +376,7 @@ impl Workspace {
             .when(!syncing, |d| d.child(edge))
             .child(
                 self.account_avatar(i, 26., Element::AccountRailAvatar)
-                    .when(!syncing, |d| d.opacity(0.6))
+                    .when(!syncing && !t.high_contrast, |d| d.opacity(0.6))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
             // The browsed account is joined to what is under it.
@@ -676,6 +679,8 @@ impl Workspace {
             .justify_center()
             .child(
                 div()
+                    // GPUI repaints a hover only of an element with an ID.
+                    .id("tile")
                     .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
                     .when(selected, |d| d.bg(t.selection))

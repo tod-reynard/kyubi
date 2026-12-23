@@ -742,7 +742,7 @@ impl Workspace {
                         .items_center()
                         .text_size(scaled(12.))
                         .line_height(scaled(14.))
-                        .text_color(self.tokens.text_muted.opacity(HINT))
+                        .text_color(self.tokens.faint(self.tokens.text_muted, HINT))
                         .child(
                             div()
                                 .flex_1()
@@ -775,7 +775,7 @@ impl Workspace {
             .into_iter()
             .filter_map(|(range, colour)| {
                 let style = HighlightStyle {
-                    color: Some(colour?.opacity(HINT)),
+                    color: Some(self.tokens.faint(colour?, HINT)),
                     ..HighlightStyle::default()
                 };
                 Some((drawn.moved_range(&range?), style))
@@ -807,7 +807,7 @@ impl Workspace {
             .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(colour.opacity(0.45))
+            .border_color(t.faint(colour, 0.45))
             .bg(colour.opacity(0.1))
             .text_size(scaled(11.5))
             .font_weight(FontWeight::MEDIUM)

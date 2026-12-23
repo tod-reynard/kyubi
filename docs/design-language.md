@@ -56,8 +56,10 @@ The values are the tokens of
 [kyubi-dark.toml](design/themes/kyubi-dark.toml) and
 [kyubi-light.toml](design/themes/kyubi-light.toml).
 gpui-component's own theme is set from the same tokens, so its inputs
-and tooltips match. The high-contrast themes are specified in
-[design/themes/](design/themes/) and not yet built in `theme.rs`.
+and tooltips match. The two high-contrast themes are built from their
+files in [design/themes/](design/themes/) too, and `appearance.contrast`
+chooses them ([D400](architecture.md#decision-records)). A test holds
+every token of the four to its file.
 
 Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
 are Source Code Pro ([D97](architecture.md#decision-records)), and so is
@@ -201,9 +203,9 @@ zones, named window layouts, threads in the tree, the space rail's `+`
 create/join button and popover, the rail's buttons for direct messages,
 threads and invites and its wide form, the updated nine-tails monochrome
 mark and sentence-cased `Kyubi` titlebar label in `crates/kyubi-ui`, the
-verification shields in the member list, the high-contrast themes, and
-the screens for the plans in [docs/plans/](plans/README.md).
-[TODO.md](../TODO.md) tracks them under "Design language".
+verification shields in the member list, and the screens for the plans
+in [docs/plans/](plans/README.md). [TODO.md](../TODO.md) tracks them
+under "Design language".
 
 ## The proposals
 

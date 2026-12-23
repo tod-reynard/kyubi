@@ -6839,3 +6839,70 @@ day.
 Reason: a message that reads one way in the room and another in its
 thread is a surprise, and a spoiler in a thread could not be read at
 all.
+
+### D400. High contrast is a setting of its own beside light and dark (accepted)
+
+`appearance.contrast` is `normal` or `high`, for a profile, and
+`appearance.mode` goes on choosing light or dark. The two together name
+one of the four built-in themes. The palette offers the contrast that is
+not in use (`appearance::SetContrast`), and the settings editor both.
+
+- **Not a theme's name.** `appearance.light_theme` and
+  `appearance.dark_theme`, which come with theme files, would make a
+  person who needs high contrast set two things, by names they would
+  have to know. They will name the themes of normal contrast.
+- **Room for the system's answer.** If kyubi comes to read the operating
+  system's high-contrast setting (Q62), `system` becomes a third value.
+  Nothing else changes.
+- **More than colours.** Under `high` nothing is drawn fainter than its
+  token (`Tokens::faint`), the colours a sender chose are left out, and
+  a masked spoiler shows the word "Spoiler" in place of its text. The
+  two blocks of near-equal colour that hide a spoiler otherwise cannot
+  be told from the page by everyone who needs this theme.
+- **Names keep their colours.** The identity colours of both themes,
+  grown or not, have 7:1 on every background a message has, so the rule
+  that names fall back to plain text does not apply to them. A test
+  holds this.
+
+Reason: the design had the two themes and their values since D98 and
+nothing drew them. The owner asked on 2026-12-22 for the unbuilt parts
+of the design to be built; the shape of the setting is this record's.
+
+### D401. Contrast follows the operating system by default (accepted)
+
+`appearance.contrast` gets `system`, and it is the default. It uses the
+high-contrast themes exactly when the operating system reports that the
+user wants high contrast: a contrast theme on Windows, "Increase
+contrast" on macOS, `contrast` of the desktop's settings portal on
+Linux. `normal` and `high` go on deciding alone. A system that cannot
+say, such as a desktop without a portal, means normal contrast. The core
+decides (AP-3 to AP-6,
+[verification.md §12](verification.md#12-appearance-resolution)). This
+answers Q62.
+
+- **When a change is noticed.** The Linux portal says so at once. GPUI
+  0.3.0 passes neither Windows' nor macOS's notice on, so there kyubi
+  asks again whenever one of its windows becomes active or turns light
+  or dark. A person who turns contrast on with kyubi in front, by a
+  keyboard shortcut, sees it at once if that also changes light to dark
+  or back, as Windows' default contrast theme does, and otherwise once
+  they come back to the window.
+- **Tried in the running app on 2026-12-22.** On Linux with a stand-in
+  for the portal: at the start, on each change, and on the way back from
+  `normal`. On Windows Server 2025 (on-ci run 51166453035), by turning
+  the default contrast theme on and off: at the start, on each change
+  without a switch of windows, and `normal` stays normal. Not tried on
+  macOS.
+- **kyubi's own colours.** A Windows contrast theme has colours of the
+  user's choosing, and kyubi draws its own two themes instead of them.
+  Taking them over needs theme files first.
+- **The palette** offers the contrast that is not in use and "Use the
+  system's contrast", so choosing one by hand can be undone.
+- **No new code to trust.** `ashpd` 0.13, `windows` and `objc2-app-kit`
+  are in the build through GPUI already. The Windows call is in
+  `kyubi-platform` (D35). The portal is asked over the session bus, as
+  GPUI asks it for light or dark, so nothing leaves the machine.
+
+Reason: a person who needs high contrast has told their system already,
+and should not have to find the setting in an interface they cannot read
+well.

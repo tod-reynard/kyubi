@@ -6017,9 +6017,11 @@ document in brackets at the end of an entry is the one that raised it.
     move real focus.
   - **What is left.** Flat review needs extents on the root: GPUI
     calling `a11y_update_window_bounds` (or bounding its root node), or
-    an Orca that does not clip by an unhelpful rectangle. That is an
-    upstream report in [TODO.md](../TODO.md#accessibility). No code
-    depends on this answer, so it has no D-record.
+    an Orca that does not clip by an unhelpful rectangle. GPUI's main
+    branch bounds its root node since (read 2026-12-22), and the pin,
+    0.3.0, does not, so this waits for the next release
+    ([TODO.md](../TODO.md#accessibility)). No code depends on this
+    answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -6105,7 +6107,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a
-  user-chosen theme only? [ui-and-keyboard.md]
+  user-chosen theme only? Since 2026-12-22 the user can choose it
+  (`appearance.contrast`, D400); a third value, `system`, would read the
+  OS setting. *Answered 2026-12-22:* kyubi reads it itself on each
+  platform and follows it by default
+  ([D401](architecture.md#decision-records)). GPUI 0.3.0 and
+  gpui-component 1.0.0 do not read it either. [ui-and-keyboard.md]
 
 - **Q63. Stable poll aggregation.** matrix-sdk-ui 0.20 aggregates only
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes

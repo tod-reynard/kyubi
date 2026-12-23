@@ -433,7 +433,7 @@ fn the_focused_frame_takes_its_room_s_colour(cx: &mut TestAppContext) {
         assert_eq!(ws.panel_kind(panel), PanelKind::Timeline(0, RoomKey(2)));
         let t = ws.tokens.clone();
         ws.focus_border = FocusBorder::Room;
-        let quiet = |colour| quiet_frame(t.border, colour);
+        let quiet = |colour| quiet_frame(&t, colour);
         assert_eq!(
             ws.group_frame(focus, Some(panel)),
             quiet(t.hashed(OTHER_ROOM))

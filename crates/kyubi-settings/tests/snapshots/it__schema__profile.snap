@@ -36,6 +36,31 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.contrast": {
+      "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "type": "string",
+      "enum": [
+        "system",
+        "normal",
+        "high"
+      ],
+      "enumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "markdownEnumDescriptions": [
+        "Follow the operating system's high-contrast setting.",
+        "The ordinary light and dark themes.",
+        "The high-contrast light and dark themes."
+      ],
+      "title": "Contrast",
+      "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.emoji": {
       "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
       "type": "string",
@@ -1453,6 +1478,31 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "contrast": {
+          "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "type": "string",
+          "enum": [
+            "system",
+            "normal",
+            "high"
+          ],
+          "enumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "markdownEnumDescriptions": [
+            "Follow the operating system's high-contrast setting.",
+            "The ordinary light and dark themes.",
+            "The high-contrast light and dark themes."
+          ],
+          "title": "Contrast",
+          "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "emoji": {
           "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
           "type": "string",

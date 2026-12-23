@@ -46,6 +46,7 @@ struct Row {
 
 /// The overlay's state.
 pub struct WhichKey {
+    tokens: Tokens,
     rows: Option<Vec<Row>>,
     started: Option<Instant>,
     timer: Option<Task<()>>,
@@ -53,8 +54,8 @@ pub struct WhichKey {
 }
 
 impl WhichKey {
-    /// Starts observing the window's pending input.
-    pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    /// Starts observing the window's pending input, to draw in `tokens`.
+    pub fn new(tokens: Tokens, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let subscription = cx.observe_pending_input(window, |this: &mut Self, window, cx| {
             if window.pending_input_keystrokes().is_some() {
                 if this.started.is_none() {
@@ -79,11 +80,25 @@ impl WhichKey {
             this.refresh(window, cx);
         });
         Self {
+            tokens,
             rows: None,
             started: None,
             timer: None,
             _subscription: subscription,
         }
+    }
+
+    /// Draws in `tokens` from now on: the workspace's, whose settings choose
+    /// the theme.
+    pub fn draw_in(&mut self, tokens: Tokens, cx: &mut Context<'_, Self>) {
+        self.tokens = tokens;
+        cx.notify();
+    }
+
+    /// The colours it draws in.
+    #[cfg(test)]
+    pub(crate) fn tokens(&self) -> &Tokens {
+        &self.tokens
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -204,11 +219,11 @@ impl WhichKey {
 }
 
 impl Render for WhichKey {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         let Some(rows) = &self.rows else {
             return div().into_any_element();
         };
-        let t = Tokens::for_mode(crate::current_mode(window, cx));
+        let t = &self.tokens;
         div()
             .id("which-key")
             // A pending key sequence is a status a screen reader can read
