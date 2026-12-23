@@ -9487,15 +9487,6 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
-- [ ] Decide what a mention in a message to several rooms does. Q407's
-      answer and [D132](docs/architecture.md#decision-records) keep
-      mentions and `@room` as mentions in every room; D410, proposed
-      later, sends them as names that call nobody, since a link tells
-      the other rooms of a person they may not know. The code follows
-      D410, while the picker still warns that `@room` may notify a room.
-      Done when the owner has chosen, a record says so, and the picker's
-      words and the sends agree, with a test of each.
-
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
@@ -10383,6 +10374,17 @@ to a verified rule begins with the verus-specifier.
       seconds.
 
 ## Done
+
+- [x] A mention in a message to several rooms stays one (2026-12-23,
+      [D236](docs/architecture.md#decision-records), as Q407 was
+      answered). The picker and the question say whom it notifies, and a
+      flag asks first. Evidence: `kyubi-ui`'s `view_tests::broadcast`
+      (`a_mention_stays_one_in_the_rooms_of_two_accounts`,
+      `a_typed_room_mention_is_text`,
+      `a_flag_asks_before_it_notifies_anyone`,
+      `a_mention_that_cannot_be_carried_is_not_sent`), and
+      `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
+      for what reaches the homeserver.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are

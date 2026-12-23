@@ -5590,9 +5590,9 @@ at all follows the media settings, as
 ### Sending to several rooms
 
 **Decided**
-([D132, D230, D231, D232](architecture.md#decision-records)), built on
-2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
-`broadcast_view.rs`).
+([D132, D230, D231, D232, D236](architecture.md#decision-records)),
+built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
+`broadcast_tree.rs` and `broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -5622,6 +5622,13 @@ checkbox, and ticking it under a second account moves it there.
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
 
+**Mentions** stay mentions in every room
+([D236](architecture.md#decision-records)): a person is notified in the
+rooms they are in and is a link in the others. The picker and the
+question say how many people the message mentions and in how many rooms
+`@room` may notify everyone, and the row of a room where it will not
+says that.
+
 | Keys, in the filter field | Action |
 |---|---|
 | `up` / `down` | previous / next row (`broadcast::SelectPrev`, `SelectNext`) |
@@ -5637,12 +5644,13 @@ Plain `enter` does nothing, so the key that sends one message never
 sends many.
 
 **The question** comes when more than one account would send, when a
-flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, or the file with
-its name, type, size and small picture, names every account with its
-number of rooms and their names, and says what gives the accounts away
-as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
-goes back (`broadcast::Decline`), to the picker with its ticks or to the
+flag picks a room of another account than the composer's, when a message
+sent with a flag mentions a person or `@room`, or when a room's
+`composer.confirm_send` asks. It shows the text, or the file with its
+name, type, size and small picture, names every account with its number
+of rooms and their names, and says what gives the accounts away as one
+person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
+back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts

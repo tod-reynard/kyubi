@@ -148,6 +148,53 @@ impl std::fmt::Debug for DraftText {
     }
 }
 
+impl DraftText {
+    /// Whether it notifies a whole room (`@room`), where the sender may.
+    /// The word typed out is text, and notifies nobody.
+    pub fn calls_room(&self) -> bool {
+        self.mentions.iter().any(|m| m.to == MentionTo::Everyone)
+    }
+
+    /// How many people it mentions, each once.
+    pub fn people(&self) -> usize {
+        let mut people: Vec<&MentionTo> = Vec::new();
+        for DraftMention { to, .. } in &self.mentions {
+            let person = match to {
+                MentionTo::User(_) => true,
+                MentionTo::Link(href) => linked_user(href).is_some(),
+                _ => false,
+            };
+            if person && !people.contains(&to) {
+                people.push(to);
+            }
+        }
+        people.len()
+    }
+
+    /// Whether it names a person or a room by a key, which only the account
+    /// it was written for can read.
+    pub fn has_keys(&self) -> bool {
+        self.mentions
+            .iter()
+            .any(|m| matches!(m.to, MentionTo::User(_) | MentionTo::Room(_)))
+    }
+
+    /// The same text, with what belongs to one account as its name, which
+    /// mentions nobody: a key, and a custom emoji of the account's packs.
+    #[must_use]
+    pub fn for_any_account(mut self) -> Self {
+        for DraftMention { to, .. } in &mut self.mentions {
+            if matches!(
+                to,
+                MentionTo::User(_) | MentionTo::Room(_) | MentionTo::Emoji(_)
+            ) {
+                *to = MentionTo::Nobody;
+            }
+        }
+        self
+    }
+}
+
 impl From<String> for DraftText {
     fn from(text: String) -> Self {
         Self {
@@ -186,10 +233,7 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
                 resolved.mentions.user_ids.insert(user);
                 href
             }),
-            MentionTo::Room(key) => match keys.room_id(*key).and_then(|id| client.get_room(&id)) {
-                Some(room) => room_link(&room).await,
-                None => None,
-            },
+            MentionTo::Room(key) => joined_link(client, keys, *key).await,
             MentionTo::Everyone => {
                 resolved.mentions.room = true;
                 None
@@ -211,6 +255,30 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
         resolved.mentions.user_ids.remove(own);
     }
     resolved
+}
+
+/// `draft` as any account can send it: whom it mentions by this account's
+/// keys as links, since another account's keys name other people (D236). A
+/// person or a room without a link stays as a name, and so does a custom
+/// emoji (D512).
+pub(crate) async fn carried(client: &Client, keys: &Keys, mut draft: DraftText) -> DraftText {
+    for mention in &mut draft.mentions {
+        let href = match &mention.to {
+            MentionTo::User(key) => keys.user_id(*key).and_then(|user| user_link(&user)),
+            MentionTo::Room(key) => joined_link(client, keys, *key).await,
+            _ => None,
+        };
+        if let Some(href) = href {
+            mention.to = MentionTo::Link(href);
+        }
+    }
+    draft.for_any_account()
+}
+
+/// The link to the room `key` names, if the account has it.
+async fn joined_link(client: &Client, keys: &Keys, key: RoomKey) -> Option<String> {
+    let room = client.get_room(&keys.room_id(key)?)?;
+    room_link(&room).await
 }
 
 /// The `matrix.to` link to a person, or `None` where the core's parser does

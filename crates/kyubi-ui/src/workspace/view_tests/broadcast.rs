@@ -31,6 +31,8 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
 use super::super::broadcast::{BroadcastRunSnap, BroadcastSnap, actions};
+use super::super::broadcast_view::calls;
+use super::super::draft_text;
 use super::super::layouts::ROOMS_DROPPED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::attaching::picture;
@@ -42,6 +44,8 @@ pub(super) struct Account {
     keys: Keys,
     rooms: Mutex<Vec<BroadcastRoom>>,
     pub(super) sends: Mutex<Vec<BroadcastSend>>,
+    /// Whether it does not say whom a message mentions.
+    silent: AtomicBool,
     /// The rooms that ask before a send.
     asks: Mutex<Vec<RoomKey>>,
     /// Whether something is found in the files it is given.
@@ -78,6 +82,7 @@ impl Account {
             keys,
             rooms: Mutex::new(rooms),
             sends: Mutex::new(Vec::new()),
+            silent: AtomicBool::new(false),
             asks: Mutex::new(Vec::new()),
             finds: AtomicBool::new(false),
             forgotten: Mutex::new(Vec::new()),
@@ -104,6 +109,11 @@ impl Account {
             .filter_map(|s| rooms.iter().find(|r| r.room == s.room))
             .map(|r| r.name.clone())
             .collect()
+    }
+
+    /// What the one send that is out says.
+    fn body(&self) -> DraftText {
+        self.sends.lock().expect("the sends")[0].body.clone()
     }
 
     /// Ends the one send that is out, and gives it back.
@@ -150,6 +160,17 @@ impl Account {
                 let asks = self.asks.lock().expect("the rooms that ask");
                 let quiet = places.into_iter().filter(|(r, _)| !asks.contains(r));
                 let _told = done.send(quiet.collect());
+            }
+            BroadcastCommand::Carry { mut draft, done } => {
+                if self.silent.load(Ordering::SeqCst) {
+                    return;
+                }
+                for mention in &mut draft.mentions {
+                    if let MentionTo::User(user) = mention.to {
+                        mention.to = MentionTo::Link(link_to(user));
+                    }
+                }
+                let _told = done.send(draft);
             }
             BroadcastCommand::Send(send) => {
                 self.sends.lock().expect("the sends").push(send);
@@ -265,6 +286,40 @@ impl<'a> Home<'a> {
         self.cx.run_until_parked();
     }
 
+    /// Has the first panel's composer hold `draft`.
+    fn hold(&mut self, draft: &DraftText) {
+        let panel = self.panel.raw();
+        self.workspace.update_in(self.cx, |ws, window, cx| {
+            ws.activate_panel(panel, window, cx);
+            let composer = ws.composers[&panel].clone();
+            ws.put_draft(&composer, 0, draft, window, cx);
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+        self.workspace.read_with(self.cx, |ws, cx| {
+            let held = ws.draft_in(&ws.composers[&panel], 0, cx);
+            assert_eq!(held, *draft, "a mention, not text");
+        });
+    }
+
+    /// Begins to send `text`, or what the first panel's composer holds, to
+    /// several rooms.
+    fn ask(&mut self, text: Option<String>, to: Option<Relations>) {
+        let panel = self.panel.raw();
+        self.workspace.update_in(self.cx, |ws, window, cx| {
+            ws.open_broadcast(panel, Broadcast { text, to }, window, cx)
+                .expect("a panel with a composer");
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// Whom the picker or the question says the message notifies.
+    fn calls(&mut self) -> Vec<String> {
+        self.workspace.read_with(self.cx, |ws, _| {
+            calls(ws.broadcasts.flow.as_ref().expect("the picker or question"))
+        })
+    }
+
     pub(super) fn snap(&mut self) -> Option<BroadcastSnap> {
         self.workspace
             .read_with(self.cx, |ws, _| ws.broadcast_snap())
@@ -364,6 +419,33 @@ impl<'a> Home<'a> {
     }
 }
 
+/// What is said of the people `mentioning` mentions.
+const CAROL: &str = "The message mentions one person. A room they are in may notify them; the \
+                     others get a link to them.";
+const EVERYONE_IN_ONE: &str = "@room may notify everyone in 1 room.";
+
+/// A draft that mentions a person and the whole room, with a custom emoji.
+fn mentioning() -> DraftText {
+    let mention = |range, to| DraftMention { range, to };
+    DraftText {
+        text: "ask @Carol @room :wave:".to_owned(),
+        mentions: vec![
+            mention(4..10, MentionTo::User(UserKey(1))),
+            mention(11..16, MentionTo::Everyone),
+            mention(
+                17..23,
+                MentionTo::Emoji("mxc://example.org/wave".to_owned()),
+            ),
+        ],
+        ..DraftText::default()
+    }
+}
+
+/// The link a fake account makes for one of its keys.
+fn link_to(user: UserKey) -> String {
+    format!("https://matrix.to/#/@user{}:example.org", user.0)
+}
+
 const OPEN: Relations = Relations {
     group: false,
     shown: false,
@@ -424,48 +506,54 @@ fn a_message_goes_to_the_ticked_rooms_of_two_accounts(cx: &mut TestAppContext) {
     assert_eq!(home.status().as_deref(), Some("Sent to 3 rooms"));
 }
 
-/// A message with a mention and a custom emoji, broadcast from the composer:
-/// it goes out as the names alone (D512), since whom it names is one of the first account's room,
-/// and the draft leaves every panel of the room for good.
+/// A message that mentions Carol and the whole room, with a custom emoji,
+/// for rooms of two accounts. Before it goes, the picker and the question say
+/// whom it notifies, and the row of a room where the account may not notify
+/// everyone says so. Both accounts send a link to Carol, not the first one's
+/// key, which is somebody else's in the second; the emoji is its name
+/// (D236, D512). The draft leaves every panel of the room for good.
 #[gpui::test]
-fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) {
+fn a_mention_stays_one_in_the_rooms_of_two_accounts(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
-    let draft = DraftText {
-        text: "ask @Carol :wave:".to_owned(),
-        mentions: vec![
-            DraftMention {
-                range: 4..10,
-                to: MentionTo::User(UserKey(1)),
-            },
-            DraftMention {
-                range: 11..17,
-                to: MentionTo::Emoji("mxc://example.org/wave".to_owned()),
-            },
-        ],
-        ..DraftText::default()
-    };
-    let panel = home.panel;
-    home.workspace.update_in(home.cx, |ws, window, cx| {
-        let composer = ws.composers[&panel.raw()].clone();
-        ws.put_draft(&composer, 0, &draft, window, cx);
-        cx.notify();
+    home.two.change("attic", |r| r.may_notify = false);
+    let draft = mentioning();
+    home.hold(&draft);
+    home.ask(None, None);
+    assert_eq!(home.calls(), [EVERYONE_IN_ONE, CAROL]);
+    home.cx.simulate_input("attic");
+    home.keys("tab");
+    assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
+    assert_eq!(home.calls(), [EVERYONE_IN_ONE, CAROL]);
+    let attic = home.two.room("attic");
+    let muted = home.workspace.read_with(home.cx, |ws, _| {
+        let flow = ws.broadcasts.flow.as_ref().expect("the picker");
+        let mutes = flow.targets().iter().filter(|t| flow.mutes_room(**t));
+        mutes
+            .filter_map(|t| flow.room(*t))
+            .map(|(room, _)| room)
+            .collect::<Vec<_>>()
     });
-    home.cx.run_until_parked();
-    home.workspace.update_in(home.cx, |ws, window, cx| {
-        let composer = &ws.composers[&panel.raw()];
-        assert_eq!(ws.draft_in(composer, 0, cx), draft, "a mention, not text");
-        let asked = Broadcast {
-            text: None,
-            to: None,
-        };
-        ws.open_broadcast(panel.raw(), asked, window, cx)
-            .expect("a panel with a composer");
-    });
-    home.cx.run_until_parked();
+    assert_eq!(muted, [attic]);
+
     home.keys("secondary-enter");
-    assert_eq!(home.stage(), None);
-    let sent = home.one.end(home.cx, true);
-    assert_eq!(sent.0, "ask @Carol :wave:");
+    assert_eq!(home.stage(), Some("asking"));
+    assert_eq!(home.calls(), [EVERYONE_IN_ONE, CAROL], "and here again");
+    home.keys("ctrl-enter");
+    for account in [&home.one, &home.two] {
+        let body = account.body();
+        assert_eq!(body.text, draft.text);
+        let to: Vec<_> = body.mentions.into_iter().map(|m| (m.range, m.to)).collect();
+        assert_eq!(
+            to,
+            [
+                (4..10, MentionTo::Link(link_to(UserKey(1)))),
+                (11..16, MentionTo::Everyone),
+                (17..23, MentionTo::Nobody),
+            ]
+        );
+    }
+    home.one.end(home.cx, true);
+    home.two.end(home.cx, true);
     assert_eq!(home.draft(), "");
     home.open(0, "garden");
     home.open(0, "kitchen");
@@ -474,6 +562,54 @@ fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) 
         ws.draft_in(&ws.composers[&panel], 0, cx)
     });
     assert_eq!(shown, DraftText::default(), "it does not come back");
+}
+
+/// `@room` typed as text is text: it notifies nobody, and nothing says it
+/// would.
+#[gpui::test]
+fn a_typed_room_mention_is_text(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.begin("look, @room", None);
+    assert_eq!(home.stage(), Some("picking"));
+    assert_eq!(home.calls(), Vec::<String>::new());
+}
+
+/// A flag shows no list, so a message that notifies somebody asks first,
+/// even through one account; `/broadcast` keeps the mentions of its text.
+#[gpui::test]
+fn a_flag_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.open(0, "garden");
+    let command = "/broadcast --open ";
+    let draft = draft_text::behind(command, mentioning());
+    home.hold(&draft);
+    home.ask(Some(mentioning().text), Some(OPEN));
+    assert_eq!(home.stage(), Some("asking"));
+    assert_eq!(home.accounts(), [(1, 2)]);
+    let everyone = "@room may notify everyone in 2 rooms.";
+    assert_eq!(home.calls(), [everyone, CAROL]);
+    assert!(home.one.out().is_empty());
+    home.keys("ctrl-enter");
+    let carol = &home.one.body().mentions[0];
+    assert_eq!(carol.range, 4..10);
+    assert_eq!(carol.to, MentionTo::Link(link_to(UserKey(1))));
+    assert_eq!(home.draft(), "");
+}
+
+/// If the account does not say whom the message mentions, nothing goes: its
+/// mentions would be names, and notify nobody.
+#[gpui::test]
+fn a_mention_that_cannot_be_carried_is_not_sent(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.one.silent.store(true, Ordering::SeqCst);
+    home.hold(&mentioning());
+    home.ask(None, None);
+    assert_eq!(home.snap(), None);
+    assert_eq!(
+        home.status().as_deref(),
+        Some("Refused: this account did not say whom the message mentions. Try again")
+    );
+    assert_eq!(home.draft(), mentioning().text);
 }
 
 /// The picker by mouse alone, and nothing in the snapshot that names a

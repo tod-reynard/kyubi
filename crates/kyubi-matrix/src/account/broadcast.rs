@@ -87,6 +87,14 @@ pub enum BroadcastCommand {
         /// Answered with those that do not ask.
         done: oneshot::Sender<Vec<(RoomKey, LookupFor)>>,
     },
+    /// The message as every account can send it: whom it mentions by this
+    /// account's keys, as links (D236). Nothing is sent or requested.
+    Carry {
+        /// The message, as this account's composer holds it.
+        draft: DraftText,
+        /// Answered with it.
+        done: oneshot::Sender<DraftText>,
+    },
     /// Send one message to one room or open thread, under the send-as
     /// check, and answer when the server has it or it failed.
     Send(BroadcastSend),

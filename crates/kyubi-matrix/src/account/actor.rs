@@ -90,7 +90,7 @@ use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
-use super::mentions::DraftText;
+use super::mentions::{self, DraftText};
 use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
@@ -4514,6 +4514,17 @@ impl Actor {
                     }
                 }
                 let _answered = done.send(quiet);
+            }
+            BroadcastCommand::Carry { draft, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                self.tasks.push(tokio::spawn(
+                    async move {
+                        let _answered = done.send(mentions::carried(&client, &keys, draft).await);
+                        drop(busy);
+                    }
+                    .in_current_span(),
+                ));
             }
             BroadcastCommand::Send(send) => {
                 let BroadcastSend {

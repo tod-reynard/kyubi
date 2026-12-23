@@ -76,7 +76,7 @@ use super::broadcast_tree::{
 use super::focused_row::PanelRow;
 use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
-use super::{PanelKind, Workspace, move_in, nav_style, slash};
+use super::{PanelKind, Workspace, draft_text, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
 use crate::palette::fold;
 use crate::picture::Picture;
@@ -293,7 +293,12 @@ pub(super) struct Flow {
     origin: Origin,
     composer: AcctRef,
     panel: PanelId,
+    /// What is sent. It never holds a key of the composer's account, which
+    /// would name somebody else to another one.
     text: DraftText,
+    /// The message as the composer's account wrote it, until that account
+    /// has said whom it mentions in a way all of them can send (D236).
+    uncarried: Option<DraftText>,
     /// The file it sends, whose caption is the text.
     file: Option<SeveralFile>,
     /// What the composer held, to clear when the run starts.
@@ -474,10 +479,19 @@ impl Flow {
         })
     }
 
-    /// Whether the message holds `@room`, which notifies a whole room where
-    /// the account may.
+    /// Whether the message notifies whole rooms (`@room`), where the account
+    /// may. A file's caption mentions nobody.
     fn calls_room(&self) -> bool {
-        self.text.text.contains("@room")
+        self.file.is_none() && self.text.calls_room()
+    }
+
+    /// How many people the message mentions.
+    pub(super) fn people(&self) -> usize {
+        if self.file.is_some() {
+            0
+        } else {
+            self.text.people()
+        }
     }
 
     /// Whether `@room` stands in the message and will notify nobody in
@@ -925,20 +939,19 @@ impl Workspace {
         // what the composer holds alone.
         let own_command = slash::split(&held).is_err_and(|typed| typed.name == "broadcast");
         let (text, draft) = match asked.text {
-            Some(text) => {
-                // A command's message is the end of its draft.
-                let from_it = own_command && held.text.ends_with(&text);
-                (text, from_it.then_some(held))
-            }
+            // A command's message is the end of its draft, with whom it
+            // mentions.
+            Some(text) => match draft_text::ending(&held, &text).filter(|_| own_command) {
+                Some(message) => (message, Some(held)),
+                None => (text.into(), None),
+            },
             None => match slash::split(&held) {
-                // A mention goes out as its name and calls nobody: whom it
-                // names is one of this account's room (D410).
                 Ok(message) => {
                     if let Some(why) = self.slipped(&held, account, room, cx) {
                         self.broadcast_says(why, cx);
                         return Ok(());
                     }
-                    (message.text, Some(held))
+                    (message, Some(held))
                 }
                 Err(_) if own_command => {
                     let _ran = self.compose(account, room, &held, window, cx);
@@ -950,7 +963,7 @@ impl Workspace {
                 }
             },
         };
-        if text.trim().is_empty() {
+        if text.text.trim().is_empty() {
             self.broadcast_says("Refused: write the message first", cx);
             return Ok(());
         }
@@ -1040,13 +1053,15 @@ impl Workspace {
             }
         });
         self.broadcasts.next += 1;
+        let text: DraftText = text.into();
         Flow {
             id: self.broadcasts.next,
             profile: self.window_profile().to_owned(),
             origin,
             composer,
             panel,
-            text: text.into(),
+            uncarried: text.has_keys().then(|| text.clone()),
+            text: text.for_any_account(),
             file: None,
             draft: None,
             was_reply: false,
@@ -1158,6 +1173,22 @@ impl Workspace {
                 .detach();
             }
         }
+        if let Some(draft) = flow.uncarried.clone()
+            && let Some(model) = index(flow.composer).and_then(|at| self.accounts.get(at))
+        {
+            let (done, answer) = reply();
+            let asked = Command::Broadcast(BroadcastCommand::Carry { draft, done });
+            if !model.removed && model.handle.command(asked).is_ok() {
+                flow.pending += 1;
+                cx.spawn_in(window, async move |this, cx| {
+                    let carried = answer.await.ok();
+                    let _gone = this.in_place(cx, |this, window, cx| {
+                        this.message_carried(id, round, carried, window, cx);
+                    });
+                })
+                .detach();
+            }
+        }
         self.data_revision += 1;
         cx.notify();
         if flow.pending == 0 {
@@ -1221,6 +1252,25 @@ impl Workspace {
             .collect();
         if let Some(flow) = self.flow_in(id, round) {
             flow.rooms.insert(account, rooms);
+        }
+        self.one_told(id, round, window, cx);
+    }
+
+    /// The composer's account said whom the message mentions, or stopped
+    /// before it did.
+    fn message_carried(
+        &mut self,
+        id: u64,
+        round: u64,
+        carried: Option<DraftText>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(flow) = self.flow_in(id, round).filter(|f| f.pending > 0)
+            && let Some(carried) = carried
+        {
+            flow.text = carried.for_any_account();
+            flow.uncarried = None;
         }
         self.one_told(id, round, window, cx);
     }
@@ -1578,6 +1628,15 @@ impl Workspace {
             self.review_stays(&flow, cx);
             return;
         }
+        if flow.uncarried.is_some() {
+            // Sent now, the mentions would be names and notify nobody.
+            self.close_broadcast(*flow, window, cx);
+            self.broadcast_says(
+                "Refused: this account did not say whom the message mentions. Try again",
+                cx,
+            );
+            return;
+        }
         if flow.lists() {
             flow.stage = Stage::Picking;
             self.tick_early(&mut flow);
@@ -1745,10 +1804,15 @@ impl Workspace {
             Origin::Flag(_) => Some(flow.composer),
             Origin::Again { composer, .. } => *composer,
         };
+        // The picker says who is notified, and a flag shows none: a message
+        // that notifies somebody asks for every room of it (D236).
+        let unseen =
+            matches!(flow.origin, Origin::Flag(_)) && (flow.calls_room() || flow.people() > 0);
         let quiet: Vec<Target> = flow
             .targets()
             .iter()
             .copied()
+            .filter(|_| !unseen)
             .filter(|t| {
                 index(t.account)
                     .zip(flow.known(*t))
