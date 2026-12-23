@@ -58,7 +58,7 @@ impl fmt::Debug for Trace {
 /// What a file holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Traces {
-    /// Each kind once, in the order of [`ORDER`].
+    /// Each kind once, in the order of `ORDER`.
     pub found: Vec<Trace>,
     /// Something in the file was not read, so it may hold more than this.
     pub unread: bool,

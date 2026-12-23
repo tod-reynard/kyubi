@@ -1409,7 +1409,7 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
-### Findings of 2026-12-23
+### Findings of 2026-12-23, what a file gives away
 
 Found by the verus-prover's run on MX-1 to MX-11, at the pinned release;
 the ledger entry is "What a file gives away, verified".

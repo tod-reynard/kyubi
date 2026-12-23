@@ -82,7 +82,7 @@ pub struct SentFile {
     /// Whether the account itself sent the message, by the event's sender.
     pub own: bool,
     /// Whether the event declares a picture of a type kyubi reads metadata
-    /// from, or an image message that declares no type ([`declares_picture`]).
+    /// from, or an image message that declares no type (`declares_picture`).
     pub picture: bool,
 }
 
