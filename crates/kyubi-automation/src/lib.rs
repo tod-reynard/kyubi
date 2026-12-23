@@ -2203,7 +2203,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             removal: manager.removal.as_ref().map(|r| RemovalSnapshot {
                 account: format!("acct:{}", r.account),
                 kind: r.kind.to_owned(),
-                keep_settings: r.keep_settings,
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
             }),

@@ -7148,6 +7148,28 @@ impl fmt::Debug for crate::status_bar::DrawnAccounts {
     }
 }
 
+// A press on a view's button (BA-10 and BA-11): a region and how it is drawn.
+impl fmt::Debug for crate::status_bar::ViewPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ViewPlace")
+            .field("region", &self.region)
+            .field("visibility", &self.visibility)
+            .field("on_screen", &self.on_screen)
+            .field("overlay", &self.overlay)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::status_bar::ViewPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Hide(region) => f.debug_tuple("Hide").field(region).finish(),
+            Self::Leave => f.write_str("Leave"),
+        }
+    }
+}
+
 // Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
@@ -7998,6 +8020,52 @@ impl fmt::Debug for crate::saved_layouts::Named {
             Self::Reserved(at) => f.debug_tuple("Reserved").field(at).finish(),
             Self::Saved(at) => f.debug_tuple("Saved").field(at).finish(),
             Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+// Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
+debug_variants!(crate::sealed_settings::SealedFound {
+    Missing,
+    Opened,
+    Unopened
+});
+debug_variants!(crate::sealed_settings::EditWish { Live, Done, GiveUp });
+debug_variants!(crate::sealed_settings::DiskText {
+    Gone,
+    Unreadable,
+    Same,
+    Good,
+    Bad
+});
+debug_variants!(crate::sealed_settings::EditStep {
+    Wait,
+    Take,
+    Refuse,
+    Rewrite,
+    End
+});
+
+impl fmt::Debug for crate::sealed_settings::PlainFound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Whole { same } => f.debug_struct("Whole").field("same", same).finish(),
+            Self::Broken => f.write_str("Broken"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::sealed_settings::AccountSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Sealed { drop_plain } => f
+                .debug_struct("Sealed")
+                .field("drop_plain", drop_plain)
+                .finish(),
+            Self::Move => f.write_str("Move"),
+            Self::Unread => f.write_str("Unread"),
         }
     }
 }

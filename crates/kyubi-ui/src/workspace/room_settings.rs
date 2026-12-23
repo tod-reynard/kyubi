@@ -16,17 +16,20 @@
 //! The settings are sealed, so the user cannot repair a file that could not
 //! be read: the safest values apply to the account's rooms (D147), the
 //! window says so, and `workspace::DiscardUnreadRoomSettings` starts again
-//! without them.
+//! without them. An account's own settings are sealed too (D620), and
+//! `workspace::DiscardUnreadAccountSettings` does the same for those.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{
-    AnyElement, Context, EntityId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, BorrowAppContext as _, Context, EntityId, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
+    Window, div,
 };
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::room_settings::{Discarded, RoomSettingsError};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::accounts::Lost;
 use kyubi_settings::store::FileId;
 use tokio::sync::oneshot;
 
@@ -95,6 +98,41 @@ const RESET_IN_FILE: &str = "Reset. The account's settings file still sets some 
 const LOST: &str = "An account's room settings could not all be read, so the safest values are \
                     in use. The command \u{201c}Discard unread room settings\u{201d} starts \
                     again without them.";
+
+/// Said when nothing is known of an account's own settings.
+const LOST_OWN: &str = "The settings of an account could not be read, so the safest values are in \
+                        use. The command \u{201c}Discard unread account settings\u{201d} starts \
+                        again without them.";
+
+/// Said when an old plain file, which only the user can judge, is in the way.
+const OLD_FILE: &str = "An account's old settings file cannot be read, so the safest values are \
+                        in use. Repair or delete it: it is in Kyubi's configuration folder, \
+                        under \u{201c}accounts\u{201d}.";
+
+/// Said when an old plain file contradicts the sealed settings.
+const DISAGREE: &str = "An account's old settings file says something else than its settings in \
+                        Kyubi, so the safest values are in use. The command \u{201c}Discard \
+                        unread account settings\u{201d} deletes the old file and keeps the \
+                        settings in Kyubi.";
+
+/// Said when plain settings of accounts that are not here were found.
+const LEFT_UNKNOWN: &str = "Kyubi's configuration folder holds readable settings of accounts \
+                            that are not in Kyubi, such as another computer's or a removed \
+                            account's. If you do not need them, delete their folders under \
+                            \u{201c}accounts\u{201d}.";
+
+/// Said when an old plain file was a link, of which only the link went.
+const LEFT_LINKED: &str = "An account's old settings file was a link. Kyubi took the settings \
+                           over, but the file it led to is still there and can be read.";
+
+/// What to say of an account's lost settings.
+fn lost_own_text(why: Lost) -> &'static str {
+    match why {
+        Lost::NotOpened | Lost::InUse | Lost::Sealed => LOST_OWN,
+        Lost::OldFile => OLD_FILE,
+        Lost::Disagree => DISAGREE,
+    }
+}
 
 /// The accounts, by `acct-id`, whose sealed room settings could not be read
 /// in full.
@@ -412,20 +450,81 @@ impl Workspace {
         lost
     }
 
-    /// Says so when an account's room settings turn out to be lost, once for
-    /// each. Its actor reads them after the window opened, so this runs
-    /// whenever the settings change.
-    pub(super) fn say_lost_rooms(&mut self, cx: &mut Context<'_, Self>) {
-        let lost = self.lost_here(cx);
-        if !lost.is_subset(&self.lost_rooms) {
-            self.notice = Some(match self.notice.take() {
-                None => StatusLine::failed(LOST),
-                Some(said) if said.contains(LOST) => said,
-                Some(said) => StatusLine::failed(format!("{LOST} {said}")),
-            });
-            cx.notify();
+    /// The window's accounts of whose own settings nothing is known, and why.
+    pub(super) fn lost_own(&self, cx: &gpui::App) -> BTreeMap<String, Lost> {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            return BTreeMap::new();
+        };
+        let live = self.accounts.iter().filter(|a| !a.removed);
+        let live: BTreeSet<_> = live.map(|a| a.acct.to_string()).collect();
+        let known = settings.0.accounts().map(|(acct, _)| acct);
+        known
+            .filter(|acct| live.contains(*acct))
+            .filter_map(|acct| Some((acct.to_owned(), settings.0.account_lost(acct)?)))
+            .collect()
+    }
+
+    /// Says so when an account's own settings, or those of its rooms, turn
+    /// out to be lost, once for each. Its actor reads those of the rooms
+    /// after the window opened, so this runs whenever the settings change.
+    pub(super) fn say_lost(&mut self, cx: &mut Context<'_, Self>) {
+        let (rooms, own) = (self.lost_here(cx), self.lost_own(cx));
+        let settings = cx.try_global::<SettingsGlobal>();
+        let left = settings.map_or_default(|s| s.0.left_plain());
+        let known = std::mem::replace(&mut self.left_plain, left);
+        let lost_own = own
+            .iter()
+            .filter(|(acct, _)| !self.lost_accounts.contains_key(*acct));
+        let texts: BTreeSet<&str> = lost_own.map(|(_, why)| lost_own_text(*why)).collect();
+        let others = [
+            (left.unknown > known.unknown, LEFT_UNKNOWN),
+            (left.linked && !known.linked, LEFT_LINKED),
+            (!rooms.is_subset(&self.lost_rooms), LOST),
+        ];
+        // The last one said stands first.
+        for (new, text) in others
+            .into_iter()
+            .chain(texts.into_iter().map(|t| (true, t)))
+        {
+            if new {
+                self.notice = Some(match self.notice.take() {
+                    None => StatusLine::failed(text),
+                    Some(said) if said.contains(text) => said,
+                    Some(said) => StatusLine::failed(format!("{text} {said}")),
+                });
+                cx.notify();
+            }
         }
-        self.lost_rooms = lost;
+        self.lost_rooms = rooms;
+        self.lost_accounts = own;
+    }
+
+    /// `workspace::DiscardUnreadAccountSettings`: sets aside the settings of
+    /// the window's accounts that could not be read, so that the profile's
+    /// apply again, and deletes old plain files that contradict sealed ones.
+    /// Settings that open when they are tried once more stay.
+    pub(super) fn discard_lost_own(&mut self, cx: &mut Context<'_, Self>) {
+        let lost = self.lost_own(cx);
+        if lost.is_empty() {
+            self.refuse("Refused: the settings of every account are read", cx);
+            return;
+        }
+        let known = cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            lost.keys()
+                .map(|acct| settings.0.discard_account(acct))
+                .collect::<Vec<_>>()
+        });
+        self.status = Some(if known.iter().any(Result::is_err) {
+            StatusLine::failed("The account settings could not be discarded")
+        } else if known.iter().any(|known| matches!(known, Ok(false))) {
+            StatusLine::failed(OLD_FILE)
+        } else if lost.values().all(|why| *why == Lost::Disagree) {
+            "The old settings file was deleted; the settings in Kyubi are in use".into()
+        } else {
+            "What could not be read of the account settings was set aside".into()
+        });
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// `workspace::DiscardUnreadRoomSettings`: sets the room settings that
@@ -481,16 +580,17 @@ impl Workspace {
 mod tests {
     use std::sync::Arc;
 
-    use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
+    use gpui::{Entity, TestAppContext, VisualTestContext};
     use kyubi_matrix::account::actor::{AccountHandle, ActorGone};
     use kyubi_matrix::storage::AcctId;
+    use kyubi_settings::accounts::{AccountVault as _, Held, MemoryVault, SealedText};
     use kyubi_settings::rooms::RoomsText;
     use kyubi_settings::schema::FileFormat;
-    use kyubi_settings::store::{Options, Settings};
+    use kyubi_settings::store::{AccountInfo, Options, Settings};
 
     use super::super::preset_tests::account_one;
     use super::*;
-    use crate::actions::DiscardUnreadRoomSettings;
+    use crate::actions::{DiscardUnreadAccountSettings, DiscardUnreadRoomSettings};
 
     /// An actor that discards its room settings when told to.
     struct Discarding(AcctId, Discarded);
@@ -550,7 +650,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the settings load");
+        .expect("the settings load")
+        .with_memory_accounts();
         cx.update(|cx| {
             gpui_component::init(cx);
             cx.set_global(SettingsGlobal(settings));
@@ -586,6 +687,107 @@ mod tests {
         });
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.contains("in use again"));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An account whose own settings do not open is spoken of once, takes
+    /// none of the profile's looser values, and has its settings again once
+    /// they are discarded.
+    #[gpui::test]
+    fn lost_account_settings_are_said_and_discarded_when_asked(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("kyubi-lost-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the config directory");
+        let mut settings = Settings::load(Options {
+            config: dir.clone(),
+            machine_policy: None,
+            env: kyubi_core::network::EnvFindings {
+                whonix_workstation_file: false,
+                whonix_marker_file: false,
+                tails_version_file: false,
+                tor_socks_vars: false,
+            },
+            new_file_format: FileFormat::Jsonc,
+        })
+        .expect("the settings load");
+        let vault = Arc::new(MemoryVault::default());
+        settings
+            .open_accounts(Arc::<MemoryVault>::clone(&vault))
+            .expect("the vault opens");
+        let acct = AcctId::new_random();
+        let name = acct.to_string();
+        settings.set_account(
+            &name,
+            AccountInfo {
+                profile: "default".to_owned(),
+                network: kyubi_core::egress::NetworkPolicy::Direct,
+            },
+        );
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            cx.set_global(SettingsGlobal(settings));
+        });
+        let (ws, cx) = cx.add_window_view(Workspace::new);
+        ws.update(cx, |ws, _| {
+            let mut model = account_one();
+            model.acct = acct;
+            ws.accounts.push(model);
+        });
+        let before = said(&ws, cx).0;
+        cx.dispatch_action(DiscardUnreadAccountSettings);
+        assert!(said(&ws, cx).1.starts_with("Refused"));
+
+        vault.put(&name, Held::Unread);
+        for _again in 0..2 {
+            cx.update(|_, cx| {
+                cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                    settings.0.refresh_accounts().expect("read again");
+                });
+            });
+            let now = said(&ws, cx).0;
+            assert!(now.starts_with(LOST_OWN), "{now}");
+            assert_eq!(now.matches(LOST_OWN).count(), 1, "said once");
+            assert!(now.ends_with(&before));
+        }
+        cx.dispatch_action(DiscardUnreadAccountSettings);
+        assert!(said(&ws, cx).1.contains("set aside"));
+        assert!(vault.read(&name) == Held::Missing);
+
+        // An old plain file that does not parse is the user's to repair.
+        let old = dir.join("accounts").join(&name);
+        std::fs::create_dir_all(&old).expect("the old directory");
+        std::fs::write(old.join("settings.jsonc"), "{ \"composer").expect("the old file");
+        cx.update(|_, cx| {
+            cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                settings.0.refresh_accounts().expect("read again");
+            });
+        });
+        cx.dispatch_action(DiscardUnreadAccountSettings);
+        assert_eq!(said(&ws, cx).1, OLD_FILE);
+        assert!(old.join("settings.jsonc").exists());
+
+        // One that contradicts what is sealed goes, and Kyubi's own stay.
+        let sealed = Held::Text(SealedText::new(FileFormat::Jsonc, "{ /* sealed */ }"));
+        vault.put(&name, sealed.clone());
+        std::fs::write(old.join("settings.jsonc"), "{}").expect("the old file");
+        let read = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                    settings.0.refresh_accounts().expect("read again");
+                });
+            });
+        };
+        read(cx);
+        cx.dispatch_action(DiscardUnreadAccountSettings);
+        assert!(
+            said(&ws, cx)
+                .1
+                .starts_with("The old settings file was deleted")
+        );
+        assert!(!old.exists() && vault.read(&name) == sealed);
+        std::fs::create_dir_all(&old).expect("the old directory");
+        std::fs::write(old.join("settings.jsonc"), "{}").expect("the old file");
+        read(cx);
+        assert!(said(&ws, cx).0.starts_with(DISAGREE));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 }

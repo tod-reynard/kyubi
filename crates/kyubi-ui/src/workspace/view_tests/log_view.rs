@@ -654,7 +654,8 @@ fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> R
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     let reloads = Rc::new(Reloads {
         reloaded: RefCell::default(),
         fail: std::cell::Cell::new(false),

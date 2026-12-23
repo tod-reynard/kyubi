@@ -25,8 +25,6 @@ pub enum ScopeFilter {
     Application,
     /// Every profile's file.
     Profile,
-    /// Every account's file.
-    Account,
     /// The two policy files.
     Policy,
 }
@@ -37,7 +35,6 @@ impl ScopeFilter {
         match word {
             "application" => Some(Self::Application),
             "profile" => Some(Self::Profile),
-            "account" => Some(Self::Account),
             "policy" => Some(Self::Policy),
             _ => None,
         }
@@ -48,7 +45,6 @@ impl ScopeFilter {
             (self, id),
             (Self::Application, FileId::Application)
                 | (Self::Profile, FileId::Profile(_))
-                | (Self::Account, FileId::Account(_) | FileId::Rooms(_))
                 | (Self::Policy, FileId::UserPolicy | FileId::MachinePolicy)
         )
     }

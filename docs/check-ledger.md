@@ -5806,6 +5806,30 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `text::a_text_comes_back_as_it_was_typed` leaves a line behind, bug
+
+- **Check**: a new property test of `kyubi-settings`, in a cloud
+  container.
+- **Change under test**: accounts' settings kept as text in a sealed
+  file (D620, D621), not landed.
+- **What failed**: a text with the comment `/*/*/` did not come back as
+  it was once a value had been set and removed again.
+- **Cause**: the planner of an edit took `/*/` for a whole comment.
+- **Bug**: B620.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, verusfmt and rustdoc of sealed settings, slip
+
+- **Check**: `check.yml` on the branch, on CI.
+- **Change under test**: D620.
+- **What failed**: verusfmt's layout of two `match` arms, and two links
+  in `kyubi-settings` whose target rustdoc already knew.
+- **Cause**: neither tool had run in the container.
+- **Bug**: none.
+- **Follow-up**: this entry's commit; both run there now.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `a_thread_from_a_zoomed_room_halves_it` finds no fix, slip
 
 - **Check**: `kyubi-ui`'s new view test, on its first runs.
@@ -5924,3 +5948,31 @@ Backfilled on 2026-12-19 (issue 2).
   private function without the argument has a contract that does not
   need it. The module verified again.
 - **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::every_lint_exception_is_a_sanctioned_site`, and rustdoc
+  with warnings denied, in the cloud container before the landing.
+- **Change under test**: the lock of sealed settings that gives up after
+  two seconds (D620).
+- **What failed**: its `thread::sleep` was not on the list of sanctioned
+  sites, and its documentation linked to a private constant.
+- **Cause**: neither is part of clippy.
+- **Bug**: none.
+- **Follow-up**: the site is on the list and in
+  [rust.md](implementation/rust.md#sanctioned-sites).
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `image_packs::rooms_that_share_packs_share_the_request` under load, open
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container
+  with eight tests at a time on four cores, before a landing.
+- **Change under test**: D620, which touches nothing the test uses.
+- **What failed**: "the events come: Elapsed", its wait for the actor's
+  events ended.
+- **Cause**: not found; it takes two to five seconds alone and passed
+  five times in a row.
+- **Bug**: none known.
+- **Follow-up**: none; whoever sees it again should look at its wait.
+- **Model**: Claude Opus 5.6 in Claude Code.

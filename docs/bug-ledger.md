@@ -69,7 +69,7 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 10: B6, B80, B127, B212, B215, B220, B302, B320, B321, B611 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 10: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 13: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 14: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 4: B24, B25, B26, B551 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -8095,6 +8095,46 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-ui`'s
   `view_tests::room_sidebar::a_thread_from_a_zoomed_room_halves_it`.
 - **Fixed by**: this entry's commit: a zoomed room's thread gets half.
+
+### B620. 2026-12-23, a comment that begins `/*/` is taken for a whole one
+
+- **Found by**: a new property test of settings text (random JSONC, TOML
+  and YAML texts, edited and changed back); it never reached a user that
+  we know of.
+- **Where**: `kyubi-settings`' `edit::skip_trivia`, unverified shell.
+- **What goes wrong**: in a settings file, `/*/` opens a comment and
+  does not close it. The planner of an edit took it for a whole comment,
+  so it read what follows as text of the file. It then left behind a
+  line it should have removed. The check after each edit refuses a text
+  that says something else, so no setting was changed by it.
+- **Since**: the first edits of settings files that keep comments.
+- **Would have caught it first**: a round trip over random texts with
+  random comments ([F](#checks-the-entries-call-for)): a value that is
+  set and removed again leaves the text as it was. It exists since this
+  entry (`text::a_text_comes_back_as_it_was_typed`).
+- **Regression test**: `kyubi-settings`'
+  `jsonc::tests::a_comment_that_starts_with_a_slash_is_skipped_whole`.
+- **Fixed by**: this entry's commit.
+
+### B621. 2026-12-23, on Windows `<data>` is in the folder that roams
+
+- **Found by**: the `shell-reviewer`, on the way through the change that
+  seals accounts' settings (D620).
+- **Where**: the `kyubi` crate, `directories` in `main.rs`, unverified
+  shell.
+- **What goes wrong**: `<data>` is `ProjectDirs::data_dir`, which on
+  Windows is under the roaming AppData folder. The design says
+  `data_local_dir`
+  ([privacy-and-security.md](privacy-and-security.md#saved-files)). In a
+  domain with roaming profiles, the sealed files and the encrypted
+  stores are copied to a server, though their keys are not.
+- **Since**: the first start with a data directory.
+- **Would have caught it first**: a list of the directories each OS
+  gives, checked on that OS against the design's, which must not hold a
+  path under the roaming folder. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: not fixed. Existing data has to move, which
+  [TODO.md](../TODO.md) plans.
 
 ### B630. 2026-12-23, an error of a database's move holds the page key
 
