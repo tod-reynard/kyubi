@@ -3968,7 +3968,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
-| The composer of a room or a thread | attach a file (in a room), send to several rooms |
+| The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
 
 - **An entry is a named action** with its key beside it, which a key or
   the palette also reaches. The menu decides nothing: what the action
@@ -5176,9 +5176,11 @@ handling, and stable accessibility IDs.
 Built 2026-12-22 ([D411](architecture.md#decision-records)). One picker
 serves the composers and reactions: a grid of every emoji by category,
 with a filter over names and short codes, over the panel that asked. It
-opens with `secondary-e` or the smiling face beside a composer's text
-field, and with `+` on a selected message, its row button or its menu,
-for a reaction.
+opens with `secondary-e`, the smiling face beside a composer's text
+field or the composer's menu, and with `+` on a selected message, its
+row button or its menu, for a reaction. In a panel too narrow for the
+text field and every button, the smiling face goes first and the button
+that attaches a file next; their keys and the menu stay.
 
 Context `EmojiPicker > Input`; the filter has the keys while the picker
 is open.

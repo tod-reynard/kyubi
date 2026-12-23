@@ -5333,3 +5333,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, bug
+
+- **Check**: the `gui` tier in CI's `gui-windows`, on a landing (run
+  51268412995); `gui-linux`, on a wider screen, passed.
+- **Change under test**: the composer's emoji button (D411).
+- **What failed**: "the composer is labelled": hint mode had no label
+  for the composer of a narrow panel.
+- **Cause**: the text field had no width left. Read from the code and
+  measured in a view test, not on the runner.
+- **Bug**: B359.
+- **Follow-up**: a view test draws the composer at every width from 200
+  pixels up, so that the next button is caught before a landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
