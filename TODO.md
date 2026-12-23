@@ -4928,6 +4928,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Done when the owner has chosen, a record says so, and the picker's
       words and the sends agree, with a test of each.
 
+- [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
+      *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
+      waits for, and fixes events shown twice; the bump touches files
+      that many unlanded features change. *Intended outcome:* kyubi is
+      on 0.21, sends the HTTP/2 pings a plain SDK client sends (D23), or
+      a D-record says why not, and has lost the workarounds the plan
+      lists. *Done* when the plan's table is worked off, its checks pass
+      and Q64 is answered. Start once the landing queue is short.
+
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool

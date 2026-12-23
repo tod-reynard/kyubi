@@ -152,9 +152,9 @@ weekly, arti monthly). Treat recall as stale:
   For `tor` or `tor-external` accounts, an unreachable bridge surfaces
   an error; never retry over another route or build a fallback client.
 - **Two workspaces stay apart**
-  ([D5](docs/architecture.md#decision-records)). Never add `matrix-sdk`
-  or `rusqlite` 0.41 dependents to `tor/`, and never add `arti-client`
-  or `tor-*` crates to the root workspace.
+  ([D5, D761](docs/architecture.md#decision-records)). Never add
+  `matrix-sdk` to `tor/`, and never add `arti-client` or `tor-*` crates
+  to the root workspace.
 - **Logic goes in the verified core**
   ([D15](docs/architecture.md#decision-records)). If a shell function
   could decide over plain data after input conversion, put it in

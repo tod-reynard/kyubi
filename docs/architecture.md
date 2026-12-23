@@ -111,9 +111,8 @@ Four boundaries shape everything else:
    so no view can fetch a URL
    ([privacy-and-security.md](privacy-and-security.md)).
 4. **Tor runs in its own process.** `kyubi-tor` embeds arti behind a
-   local SOCKS5 bridge. It is a separate Cargo workspace because arti
-   0.48 and matrix-sdk 0.20 link incompatible `libsqlite3-sys` versions
-   (D5).
+   local SOCKS5 bridge. It is a separate Cargo workspace, because arti
+   and matrix-sdk each bring a SQLite of their own (D5, D761).
 
 ## Crate map
 
@@ -11274,6 +11273,34 @@ an issue, not of a release that has the fix, and would come from the
 owner's account. Dependabot's version updates open a pull request for
 each release, where nearly all of these waits are for one certain
 change.
+
+### D761. The Tor helper keeps its own workspace after arti 0.49 (accepted)
+
+D5 named arti's next range for rusqlite as the time to look at the two
+workspaces again. arti 0.49.0 (2026-12-01) has it: its `tor-dirmgr`
+takes rusqlite below 0.43, so one Cargo graph would resolve, with
+matrix-sdk 0.20 as with 0.21. `tor/` moves to arti 0.49 on 2026-12-23,
+and D5 stands, for these reasons in place of its first:
+
+- **The helper stays a process of its own**, because arti still ends the
+  process on an obsolete consensus (Q6), so a shared graph would save
+  build time alone.
+- **The two need different SQLites.** Since D630 the root workspace's is
+  patched to encrypt, and asks the core for a key at each new
+  connection. arti's directory cache has no key and needs none, since it
+  holds only what every Tor client downloads.
+
+`tor/` may hold whichever rusqlite arti takes. What stays forbidden is
+matrix-sdk in `tor/`, and arti in the root workspace.
+
+What the bump changes in Tor's behaviour, read in the sources of the
+crates at 0.48.0 and 0.49.0 on 2026-12-23. The TLS code is the same but
+for one lint. The list of directory authorities and of fallback
+directories is newer. An open channel to a relay is used again only
+where its address still fits what the consensus lists, so a relay that
+moved gets a new connection. A directory request may take 60 s without
+an answer, where it was 10 s. These are arti's own defaults, which kyubi
+does not change, so that it looks like other clients on arti.
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
