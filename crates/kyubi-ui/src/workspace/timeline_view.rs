@@ -1537,7 +1537,7 @@ impl Workspace {
                     let above = (!run.head).then(|| {
                         let above = drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
                         let beside = !drawn_rows.runs.get(above)?.head;
-                        let notes = self.row_notes(Reader::Eye, rows.get(above)?).len();
+                        let notes = self.row_notes(p, Reader::Eye, rows.get(above)?).len();
                         beside.then_some(notes)
                     });
                     let above = above.map(Option::unwrap_or_default);
@@ -1820,7 +1820,7 @@ impl Workspace {
         let baseline = self.head_baseline.below_top();
         // D138: the row's notes as icons.
         let notes = self
-            .row_notes(Reader::Eye, r)
+            .row_notes(p, Reader::Eye, r)
             .iter()
             .map(|note| note.element(view, p, key, t))
             .collect::<Vec<_>>();
@@ -2144,7 +2144,7 @@ impl Workspace {
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
         // the buttons reach into both.
-        let own = self.row_notes(Reader::Eye, r).len();
+        let own = self.row_notes(p, Reader::Eye, r).len();
         let marks = match above {
             None => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
             Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),

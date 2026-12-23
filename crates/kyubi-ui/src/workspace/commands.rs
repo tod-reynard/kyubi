@@ -431,6 +431,11 @@ impl Workspace {
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        let (sent, warned, tells) = self.file_facts_offered();
+        needs(sent, &["media::ShowDetails"]);
+        needs(warned, &["media::HideWarning"]);
+        needs(tells, &["media::TellSender"]);
+        needs(self.has_exposed(), &["media::ShowExposed"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

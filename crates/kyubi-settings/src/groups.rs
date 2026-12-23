@@ -922,6 +922,22 @@ pub enum MediaAutoload {
     All,
 }
 
+/// Whether kyubi looks for metadata in the files you sent. Variants are
+/// listed from the safest, the one that asks the homeserver for nothing.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckOwnMedia {
+    /// Never look.
+    Never,
+    /// Look at files that are on this computer anyway.
+    #[default]
+    Downloaded,
+    /// Also download pictures you sent to look at them.
+    Fetch,
+}
+
 /// # Media and avatars
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.media", order = 605)]
@@ -938,6 +954,28 @@ pub struct Media {
     /// homeserver and never this computer.
     #[setting(safe = false, sync = "default", tags = ["privacy", "network"], keywords = ["images", "avatars", "remote"])]
     pub autoload_other_servers: bool,
+
+    /// # Check your own media for metadata
+    /// Look for a location, a serial number, the camera and the like in the
+    /// files you sent, from other apps too, and warn you under the message.
+    /// `downloaded` looks at what is on this computer anyway, such as what
+    /// you sent from here, and asks your homeserver for nothing. The timeline
+    /// mostly has a small copy of the others, which holds none of this.
+    /// `fetch` downloads each of those of up to 8 MiB once, after a random
+    /// wait of up to five minutes. Your homeserver then sees a whole file
+    /// fetched that was drawn as a small copy, a pattern that can help it
+    /// recognise kyubi.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["exif", "metadata", "location", "gps", "photos"])]
+    pub check_own: CheckOwnMedia,
+
+    /// # Mark messages whose media gives something away
+    /// In rooms where you may delete other people's messages, note which
+    /// messages hold a file with a location, a time, a name, a serial number
+    /// or other hidden data. The note says what kind of thing it is and
+    /// never what it says, and only you see it. It covers only files that
+    /// are on this computer whole.
+    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["exif", "metadata", "moderator", "location"])]
+    pub mark_exposed: bool,
 }
 
 impl Default for Media {
@@ -945,6 +983,8 @@ impl Default for Media {
         Self {
             autoload: MediaAutoload::default(),
             autoload_other_servers: true,
+            check_own: CheckOwnMedia::default(),
+            mark_exposed: false,
         }
     }
 }

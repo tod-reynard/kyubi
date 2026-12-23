@@ -2069,6 +2069,32 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the message's file gives away (D580, protocol 64); none for a
+    /// row without a file that was sent.
+    #[serde(default)]
+    pub metadata: Option<MetadataSnapshot>,
+}
+
+/// What the window shows of what a message's file gives away, by kind and
+/// never by what it says (D580 to D582, protocol 64).
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MetadataSnapshot {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: String,
+    /// Whether the details are open: `…row.<k>.metadata`.
+    pub open: bool,
+    /// Whether the account's own file is warned of: `…row.<k>.exposed`
+    /// while the details are closed.
+    pub warned: bool,
+    /// Whether the head has a moderator's note: `…row.<k>.exposes`.
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names, such as `place` or `camera`.
+    pub kinds: Vec<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

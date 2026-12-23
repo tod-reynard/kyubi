@@ -1171,6 +1171,31 @@ pub struct RichSnap {
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).
     pub file: Option<&'static str>,
+    /// What the message's file gives away, by kind (D580); none for a row
+    /// without a file that was sent.
+    pub metadata: Option<MetadataSnap>,
+}
+
+/// What the window shows of what a message's file gives away
+/// (ui-and-keyboard.md, Metadata of files): kinds, never what they say.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MetadataSnap {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: &'static str,
+    /// Whether the details are open in this panel.
+    pub open: bool,
+    /// Whether the core says to warn of it: it is the account's own, and
+    /// the warning is not hidden (D581).
+    pub warned: bool,
+    /// Whether the head has a moderator's note about it (D582).
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names.
+    pub kinds: Vec<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

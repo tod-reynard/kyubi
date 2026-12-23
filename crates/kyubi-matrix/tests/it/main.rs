@@ -43,8 +43,12 @@ mod downloads;
 mod edit_account;
 #[path = "../event_panel.rs"]
 mod event_panel;
+#[path = "../exposure_properties.rs"]
+mod exposure_properties;
 #[path = "../facts.rs"]
 mod facts;
+#[path = "../file_facts.rs"]
+mod file_facts;
 #[path = "../filter.rs"]
 mod filter;
 #[path = "../focused.rs"]

@@ -2025,7 +2025,8 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich("timeline", (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        self.with_media(p, place, row, true, text)
+        let body = self.with_media(p, place, row, true, text);
+        self.with_file_facts(p, place, row, body)
     }
 
     /// What a row of thread or event panel `p`, whose view is named `view`,
@@ -2045,7 +2046,8 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich(view, (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        self.with_media(p, place, row, false, text)
+        let body = self.with_media(p, place, row, false, text);
+        self.with_file_facts(p, place, row, body)
     }
 
     /// The drawn text of `row` in the colour of its kind: a notice, which
@@ -2610,6 +2612,7 @@ impl Workspace {
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             image: self.preview_state((account, room), row),
             file: self.file_state((account, room), row),
+            metadata: self.metadata_snap(p, (account, room), row),
             spoilers: rich
                 .as_ref()
                 .or(fallback.as_ref())

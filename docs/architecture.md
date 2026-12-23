@@ -10619,10 +10619,11 @@ only where it does little harm or where the file is the user's own.
   software, a small copy of the picture, other data, the camera, the
   lens and the exposure. What says nothing of anybody is not named:
   orientation, resolution, colour profile, format versions
-  (**proposed**). The core gives each EXIF tag its kind from a table:
-  the camera, the lens and the exposure are closed lists of named tags,
-  and a tag that is in no list is other data, so a value kyubi does not
-  know is never one that is shown.
+  (**proposed**); a profile inside the EXIF block itself, which cameras
+  do not write, counts as other data. The core gives each EXIF tag its
+  kind from a table: the camera, the lens and the exposure are closed
+  lists of named tags, and a tag that is in no list is other data, so a
+  value kyubi does not know is never one that is shown.
 - **Values.** Of somebody else's file the camera, the lens and the
   exposure are shown, with a note that they can tell which phone or
   camera was used and can link pictures of one person. Every other kind
@@ -10639,13 +10640,17 @@ only where it does little harm or where the file is the user's own.
   parsers that already read what the user sends. XMP, IPTC, comments and
   text chunks are named as other data and not read (**proposed**), and
   the panel says that they may hold more. A file whose metadata cannot
-  be read counts as holding other data, never as clean. Audio, documents
-  and archives are not covered yet ([TODO.md](../TODO.md)).
+  be read counts as holding other data, never as clean, and so does one
+  whose block names more than 4,096 entries or 1 MiB of values, which is
+  not read (B580). Audio, documents and archives are not covered yet
+  ([TODO.md](../TODO.md)).
 - **Others' files are never fetched for this.** Somebody else's file is
   read only when it is on this computer whole: opened in the viewer,
-  saved, or previewed from the file itself. A thumbnail carries none of
-  this, and the panel then says that the picture has to be opened first.
-  The account's own pictures may be fetched to be checked (D581).
+  previewed from the file itself, or saved while its details are open
+  (what is saved is not kept by the account, D300). A thumbnail carries
+  none of this, and the panel then says that the picture has to be
+  opened first. The account's own pictures are fetched to be checked
+  only where the user wants it (D581).
 - **Values stay in the window.** They are in no log, snapshot,
   notification or `Debug` output, and nothing about them is written to
   disk. The account's actor applies the rule, so a value that may not be
@@ -10672,30 +10677,35 @@ showing nothing, since then nobody warns anybody.
 - **The setting.** `privacy.media.check_own`, for a profile, an account
   or a room: `never`; `downloaded`, which looks at files that are here
   anyway; `fetch`, which also downloads the account's own pictures to
-  look at them. The default is `fetch` (**proposed**: a working choice
-  of 2026-12-23 that the owner has not confirmed,
-  [Q870](open-questions.md#for-the-user)): the timeline mostly gets a
-  thumbnail, which carries nothing, so without the download the warning
-  would miss most of the photos it is for.
+  look at them. The default is `downloaded`, the owner's answer of
+  2026-12-23 ([Q870](open-questions.md#for-the-user)): kyubi downloads
+  nothing by itself only to check it. The timeline mostly gets a
+  thumbnail, which carries nothing, so most photos sent from other
+  clients are not checked. The owner wants a button in the privacy
+  dashboard that downloads and checks them; it is not built yet
+  ([TODO.md](../TODO.md)).
 - **What the download shows.** The homeserver has the file already, but
   it sees the whole of it fetched by a client that drew only a
   thumbnail, and that is a habit by which kyubi can be recognised (D23).
-  To soften it, a picture is fetched once and kept in the account's
-  media cache, one at a time for each account, and each waits a random
-  time of half a minute to five minutes first (**proposed**), so that
-  neither the thumbnail's request nor a screenful of pictures is
+  To soften it, under `fetch` a picture is fetched once and kept in the
+  account's media cache, one at a time for each account, and each waits
+  a random time of half a minute to five minutes first (**proposed**),
+  so that neither the thumbnail's request nor a screenful of pictures is
   followed by a burst. After the wait the rules are asked again, since
-  the setting, the room or the message may have changed. A picture whose
-  fetch failed, or that the cache has dropped since, is not fetched
-  again until kyubi starts anew. The pattern is weaker for it and not
-  gone, and the setting's description says so. A fetch follows the rules
-  of a preview: `media_loads` without a click, and at most 8 MiB, both
-  as the event declares and as it arrives; one that declares no size is
-  not fetched. A picture is an image message, or a file message that
+  the setting or the room may have changed. A picture whose fetch
+  failed, or that the cache has dropped since, is not fetched again
+  until the account starts anew. What was sent from this computer is
+  read from the copy kept here, and nothing is fetched for a message
+  that was deleted meanwhile. The pattern is weaker for it and not gone,
+  and the setting's description says so. A fetch follows the rules of a
+  preview: `media_loads` without a click, and at most 8 MiB, both as the
+  event declares and as it arrives; one that declares no size is not
+  fetched. A picture is an image message, or a file message that
   declares an image type, which is how a client sends an original,
   unless it declares a type kyubi does not read for this: it reads JPEG,
   PNG, WebP, HEIC and AVIF. An image message that declares no type
-  counts.
+  counts. A sticker does not: it is mostly a pack's, and sent many
+  times.
 - **Deleting** is the ordinary question before a deletion (D250). The
   details say that whoever has saved the file keeps it.
 - **Telling the sender.** `media::TellSender` opens the direct chat with

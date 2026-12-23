@@ -81,6 +81,7 @@ use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
+use super::file_facts::{FileAnswer, FileLooks, FileWant};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::held::{self, Held, HeldSends};
@@ -281,6 +282,13 @@ pub enum Command {
     LoadPreviews {
         /// The previews, and the room each is shown in.
         wants: Vec<PreviewWant>,
+    },
+    /// Look at the files of messages the UI draws for what they give away
+    /// (D580). Each is looked at only as `kyubi_core::exposure::look` says,
+    /// and is answered with [`AccountEvent::FileFacts`], also when it is not.
+    LookAtFiles {
+        /// The files, the room each is shown in, and whether the user asked.
+        wants: Vec<FileWant>,
     },
     /// Read the image packs a room's custom emoji and stickers come from
     /// (`super::image_packs`, D511). Answered with
@@ -1047,6 +1055,17 @@ pub enum AccountEvent {
         room: RoomKey,
         /// The image, or why there is none.
         answer: PreviewAnswer,
+    },
+    /// What came of a look at a file the UI asked for with
+    /// [`Command::LookAtFiles`]. It comes again when an own picture that
+    /// waited to be downloaded was.
+    FileFacts {
+        /// Which.
+        file: FileKey,
+        /// The room it was asked for in.
+        room: RoomKey,
+        /// What it gives away, or why that is not known.
+        answer: FileAnswer,
     },
     /// A verification flow moved on.
     Verification {
@@ -2165,6 +2184,15 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
     );
+    let file_looks = FileLooks::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        events.clone(),
+        busy.clone(),
+        options.room_settings.clone(),
+        &downloads,
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     let mut gate = GateInputs::new(
         recovered_rx,
@@ -2233,6 +2261,7 @@ pub async fn start_prepared(
             previews,
             packs,
             downloads,
+            file_looks,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
@@ -2379,6 +2408,8 @@ struct Actor {
     packs: Packs,
     /// The files the user saves or views.
     downloads: Downloads,
+    /// What the files the UI draws give away.
+    file_looks: FileLooks,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -2692,6 +2723,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::LookAtFiles { wants } => actor.file_looks.look(wants),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -3428,6 +3460,7 @@ async fn serve(mut actor: Actor) {
     actor.previews.stop().await;
     actor.packs.stop().await;
     actor.downloads.stop().await;
+    actor.file_looks.stop().await;
     actor.gate.stop_all().await;
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of

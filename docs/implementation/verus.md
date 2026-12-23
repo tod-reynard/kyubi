@@ -1366,6 +1366,32 @@ ledger entry is "Message text, all but one clause proved".
   `char` into its code, so the text is written out as `u32` literals,
   and `reveal_strlit` with `=~=` says that the string has those codes.
 
+### Findings of 2026-12-23, what a file gives away
+
+Found by the verus-prover's run on MX-1 to MX-11, at the pinned release;
+the ledger entry is "What a file gives away, verified".
+
+- **A field of a type with an invariant takes no `push` in place.**
+  Verus refuses `self.queued.push(id)` ("this function should be marked
+  `no_unwind`"), and with it every method of the field that takes
+  `&mut self` and may unwind, also where the invariant would hold after
+  it. Swap the list out with `core::mem::swap` against an empty one,
+  change the local and assign it back. The invariant is checked at the
+  swap and at each assignment, so clear or set the other fields in an
+  order that keeps it (`exposure::Checks`).
+- **verusfmt 0.7.4 cannot parse a range beside another pattern.** A
+  match arm `0x9003 | 0x9010..=0x9012` stops it ("Expected one of:
+  COMMENT, pipe_str, if_str"); the numbers written out, a range alone in
+  its arm, and ranges inside `matches!` pass. Clippy's
+  `manual_range_patterns` does not ask for the range where the numbers
+  of an arm have gaps.
+- **A run of many calls needs one lemma about `take`.** For a state
+  machine folded over a `Seq` of calls, a lemma that relates
+  `calls.take(n + 1)` to `calls.take(n)` and `calls[n]`, called once for
+  each place, proves the values after sixteen calls with no state
+  written out between them (`exposure::lemma_mx10_a_queue_in_values`,
+  3.7 million rlimit units).
+
 ### Findings of 2026-12-23
 
 Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
