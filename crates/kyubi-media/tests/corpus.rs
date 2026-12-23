@@ -29,7 +29,7 @@ use kyubi_core::attachment::{
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
-use kyubi_media::{Done, MediaError, Prepared, Settings, examine};
+use kyubi_media::{Done, Prepared, Settings, examine};
 
 /// The strings `scripts/media-corpus.sh` writes into the files' metadata.
 const SEEDS: [&[u8]; 6] = [
@@ -71,7 +71,7 @@ const fn entry(file: &'static str, mime: Option<MimeKey>, parse: Parse, still: b
     }
 }
 
-use FindingKind::{Device, Embedded, Location, Person, Software, Thumbnail, Time};
+use FindingKind::{Device, Embedded, Location, Person, Software, Thumbnail, Time, Unknown};
 
 /// What `scripts/media-corpus.sh` wrote. The kinds are those of the
 /// metadata it added: a place (`Location`), the camera and its serial
@@ -171,13 +171,13 @@ const CORPUS: [Entry; 20] = [
     entry(
         "document.pdf",
         Some(MimeKey::Pdf),
-        Parse::Finds(&[Person, Software, Time, Embedded]),
+        Parse::Finds(&[Person, Software, Time, Embedded, Unknown]),
         false,
     ),
     entry(
         "archive.zip",
         Some(MimeKey::Zip),
-        Parse::Finds(&[Time, Embedded]),
+        Parse::Finds(&[Time, Embedded, Unknown]),
         false,
     ),
     entry("notes.txt", Some(MimeKey::Text), Parse::Clean, false),
@@ -223,6 +223,8 @@ fn every_setting() -> Vec<Settings> {
                     strip,
                     original_quality,
                     unstrippable,
+                    max_dimension: 2048,
+                    jpeg_quality: 85,
                     ffmpeg: None,
                     policy: NetworkPolicy::Direct,
                 });
@@ -267,26 +269,17 @@ fn the_parse_of_each_file_finds_what_was_put_into_it() {
 fn no_permit_for_an_unclean_or_unparsable_item_without_a_confirmation() {
     for e in &CORPUS {
         for settings in every_setting() {
-            let prepared = match Prepared::new(read(e.file), &settings) {
-                Ok(prepared) => prepared,
-                Err(error) => {
-                    // A still image's re-encode stops where the core has no
-                    // decision: nothing to upload.
-                    assert!(
-                        e.still_image
-                            && settings.strip
-                            && !settings.original_quality
-                            && error == MediaError::Undecided,
-                        "{}: only a still image's re-encode stops, with Undecided",
-                        e.file
-                    );
-                    continue;
-                }
-            };
+            let prepared = Prepared::new(read(e.file), &settings).expect("the step runs");
+            assert_eq!(
+                prepared.done() == Done::ReEncoded,
+                e.still_image && settings.strip && !settings.original_quality,
+                "{}: a still image is re-encoded, and nothing else",
+                e.file
+            );
             let inventory = prepared.inventory();
             let upload = upload(&prepared);
             let policy = settings.unstrippable;
-            let as_is = prepared.done() != Done::Processed;
+            let as_is = !matches!(prepared.done(), Done::Processed | Done::ReEncoded);
             let seeded = matches!(e.parse, Parse::Finds(kinds) if !kinds.is_empty());
             let unconfirmed = attachment_permit(&upload, inventory, &[], policy);
 
@@ -320,7 +313,10 @@ fn no_permit_for_an_unclean_or_unparsable_item_without_a_confirmation() {
             );
             if let Ok(permit) = confirmed {
                 assert_eq!(permit.item(), prepared.item());
-                assert_eq!(permit.name(), format!("{}.{}", stem(e), ext(e)));
+                assert_eq!(
+                    permit.name(),
+                    format!("{}.{}", stem(e), ext(prepared.sniffed().mime))
+                );
             }
         }
     }
@@ -334,6 +330,8 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
         strip: true,
         original_quality: true,
         unstrippable: Unstrippable::Refuse,
+        max_dimension: 2048,
+        jpeg_quality: 85,
         ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
@@ -362,6 +360,51 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
     assert!(stripped >= 12, "{stripped} files were stripped");
 }
 
+/// Under the default settings every still image of the corpus is sent as a
+/// JPEG or a WebP of its pixels alone: none of the strings the script wrote,
+/// nothing for the re-parse to find, a size within the bound, and a permit
+/// under `refuse`.
+#[test]
+fn a_re_encode_leaves_the_pixels_alone() {
+    let settings = Settings {
+        strip: true,
+        original_quality: false,
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: 40,
+        jpeg_quality: 85,
+        ffmpeg: None,
+        policy: NetworkPolicy::Direct,
+    };
+    for e in CORPUS.iter().filter(|e| e.still_image) {
+        let prepared = Prepared::new(read(e.file), &settings).expect("re-encoded");
+        assert_eq!(prepared.done(), Done::ReEncoded, "{}", e.file);
+        assert!(clean(prepared.inventory()), "{}", e.file);
+        assert!(
+            attachment_permit(
+                &upload(&prepared),
+                prepared.inventory(),
+                &[],
+                Unstrippable::Refuse
+            )
+            .is_ok(),
+            "{}: a clean picture needs no confirmation",
+            e.file
+        );
+        let (width, height) = prepared.dimensions().expect("an image has a size");
+        assert!(width.max(height) <= 40, "{}: {width} by {height}", e.file);
+        let bytes = prepared.into_bytes();
+        for seed in SEEDS {
+            assert!(
+                !contains(&bytes, seed),
+                "{}: {} survives the re-encode",
+                e.file,
+                String::from_utf8_lossy(seed)
+            );
+        }
+        assert!(clean(&examine(&bytes).inventory), "{}", e.file);
+    }
+}
+
 /// The camera photo, stripped under original quality, keeps its
 /// orientation as kyubi's own block, and its re-parse is clean: it gets the
 /// permit under `refuse`.
@@ -371,6 +414,8 @@ fn the_stripped_camera_photo_keeps_its_orientation_and_is_clean() {
         strip: true,
         original_quality: true,
         unstrippable: Unstrippable::Refuse,
+        max_dimension: 2048,
+        jpeg_quality: 85,
         ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
@@ -396,6 +441,8 @@ fn each_item_has_its_own_handle_and_hides_its_bytes() {
         strip: false,
         original_quality: false,
         unstrippable: Unstrippable::Ask,
+        max_dimension: 2048,
+        jpeg_quality: 85,
         ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
@@ -430,8 +477,8 @@ fn stem(e: &Entry) -> &'static str {
     }
 }
 
-fn ext(e: &Entry) -> &'static str {
-    match e.mime {
+fn ext(mime: Option<MimeKey>) -> &'static str {
+    match mime {
         Some(MimeKey::Jpeg) => "jpg",
         Some(MimeKey::Png) => "png",
         Some(MimeKey::Gif) => "gif",
@@ -462,6 +509,6 @@ const fn kind_name(kind: FindingKind) -> &'static str {
         Software => "Software",
         Thumbnail => "Thumbnail",
         Embedded => "Embedded",
-        FindingKind::Unknown => "Unknown",
+        Unknown => "Unknown",
     }
 }

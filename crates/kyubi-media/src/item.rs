@@ -12,16 +12,17 @@
 //! and only [`Prepared::new`] builds one, from the bytes the user gave and
 //! the processing step's answer, so the inventory the permit reads and the
 //! bytes the upload sends come from the same run of [`crate::process()`]:
-//! the processed bytes and their re-parse after a strip, the item's own
-//! bytes and inventory when it was left as it is. Nothing outside this
+//! the processed bytes and their parse after a strip or a re-encode, the
+//! item's own bytes and inventory when it was left as it is. Nothing outside this
 //! crate can pair one item's inventory with another's bytes. The handle is
 //! unique in the process.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use kyubi_core::attachment::{Inventory, Sniffed};
+use kyubi_core::attachment::{Inventory, Sniffed, kept_name};
 
-use crate::process::{Outcome, Settings, process};
+use crate::decode::{ImageFormat, dimensions};
+use crate::process::{Outcome, Settings, animated, process};
 use crate::{MediaError, sniff};
 
 /// The next handle; 0 is never given out.
@@ -32,6 +33,9 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub enum Done {
     /// Stripped; the bytes are the processed ones.
     Processed,
+    /// Decoded and written again as a JPEG or a lossless WebP; the bytes and
+    /// the type are the new ones.
+    ReEncoded,
     /// Left as it is, with nothing found.
     AsIs,
     /// Left as it is; each finding needs the user's confirmation.
@@ -45,6 +49,8 @@ pub struct Prepared {
     item: u64,
     sniffed: Sniffed,
     done: Done,
+    dimensions: Option<(u32, u32)>,
+    animated: bool,
     bytes: Vec<u8>,
     inventory: Inventory,
 }
@@ -75,6 +81,10 @@ impl Prepared {
                 bytes: out,
                 inventory,
             } => (Done::Processed, out, inventory),
+            Outcome::ReEncoded {
+                bytes: out,
+                inventory,
+            } => (Done::ReEncoded, out, inventory),
             Outcome::AsIs { inventory } => (Done::AsIs, bytes, inventory),
             Outcome::Ask { inventory } => (Done::Ask, bytes, inventory),
             Outcome::Refused { inventory } => (Done::Refused, bytes, inventory),
@@ -83,6 +93,8 @@ impl Prepared {
             item: NEXT.fetch_add(1, Ordering::Relaxed),
             sniffed,
             done,
+            dimensions: ImageFormat::of(sniffed.mime).and_then(|format| dimensions(format, &bytes)),
+            animated: animated(sniffed.mime, &bytes),
             bytes,
             inventory,
         })
@@ -94,7 +106,8 @@ impl Prepared {
         self.item
     }
 
-    /// The type sniffed from the bytes the user gave.
+    /// The type of the bytes to upload: the one sniffed from what the user
+    /// gave, or after a re-encode the one it was written as.
     #[must_use]
     pub const fn sniffed(&self) -> Sniffed {
         self.sniffed
@@ -113,6 +126,38 @@ impl Prepared {
         &self.inventory
     }
 
+    /// The width and height the image to upload is drawn at, read from its
+    /// bytes; `None` for anything but a JPEG, PNG, WebP or GIF.
+    #[must_use]
+    pub const fn dimensions(&self) -> Option<(u32, u32)> {
+        self.dimensions
+    }
+
+    /// Whether the image to upload has more than one frame, as its bytes say.
+    #[must_use]
+    pub const fn animated(&self) -> bool {
+        self.animated
+    }
+
+    /// The original file name `original` as it stands for the bytes to
+    /// upload, when the user keeps it: after a re-encode the core gives it
+    /// the extension of the format written (`kept_name`, component 96), and
+    /// otherwise it is unchanged. The one place that decides this, so that
+    /// the review dialog, the permit and the upload hold one name.
+    #[must_use]
+    pub fn kept_name(&self, original: &str) -> String {
+        match (self.done, self.sniffed.mime) {
+            (Done::ReEncoded, Some(mime)) => kept_name(original, mime),
+            _ => original.to_owned(),
+        }
+    }
+
+    /// The bytes to upload.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// The size of the bytes to upload.
     #[must_use]
     pub const fn len(&self) -> usize {
@@ -125,7 +170,7 @@ impl Prepared {
         self.bytes.is_empty()
     }
 
-    /// The MIME type the upload declares: the sniffed type's.
+    /// The MIME type the upload declares: that of [`Self::sniffed`].
     #[must_use]
     pub const fn mime_type(&self) -> &'static str {
         sniff::mime_type(self.sniffed.mime)

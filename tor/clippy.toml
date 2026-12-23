@@ -24,6 +24,9 @@ disallowed-methods = [
   { path = "futures_executor::block_on", reason = "stalls or deadlocks an executor; .await or spawn" },
   { path = "tokio::runtime::Handle::block_on", reason = "panics inside a runtime and freezes the UI; use gpui_tokio" },
   { path = "tokio::task::block_in_place", reason = "panics on a current-thread runtime and blocks a worker; restructure as async or spawn_blocking", allow-invalid = true },  # needs tokio's rt-multi-thread feature
+  # Making a PNG decoder unpacks the file's colour profile, a thousand times
+  # larger than in the file at worst (B140, B234).
+  { path = "image::codecs::png::PngDecoder::new", reason = "it has no limits; make it with_limits" },
   # Process environment: unsafe in edition 2024 and racy once threads run.
   { path = "std::env::set_var", reason = "pass configuration explicitly; Command::env for children" },
   { path = "std::env::remove_var", reason = "pass configuration explicitly; Command::env for children" },

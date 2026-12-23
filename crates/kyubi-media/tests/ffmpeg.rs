@@ -65,6 +65,8 @@ fn settings(ffmpeg: Option<Ffmpeg>, policy: NetworkPolicy) -> Settings {
         strip: true,
         original_quality: false,
         unstrippable: Unstrippable::Ask,
+        max_dimension: 2048,
+        jpeg_quality: 85,
         ffmpeg,
         policy,
     }
@@ -274,18 +276,16 @@ fn an_approved_path_ffmpeg_strips_a_video() {
 
 /// The configured ffmpeg converts an AVIF image to PNG through a private
 /// input file, which is gone afterwards, and the PNG goes through the image
-/// pipeline up to the encode, which waits on AT-22 and AT-23 changing for
-/// D85.
+/// pipeline: it is sent as a JPEG, as opaque as the video frame it was.
 #[test]
-fn a_configured_ffmpeg_converts_an_avif_image_up_to_the_encode() {
-    let Some(program) = installed("a_configured_ffmpeg_converts_an_avif_image_up_to_the_encode")
-    else {
+fn a_configured_ffmpeg_makes_an_avif_image_a_jpeg() {
+    let Some(program) = installed("a_configured_ffmpeg_makes_an_avif_image_a_jpeg") else {
         return;
     };
     let dir = scratch("avif");
     let Some(bytes) = avif(&program, &dir) else {
         skip(
-            "a_configured_ffmpeg_converts_an_avif_image_up_to_the_encode",
+            "a_configured_ffmpeg_makes_an_avif_image_a_jpeg",
             "this ffmpeg has no AV1 encoder",
         );
         return;
@@ -300,11 +300,13 @@ fn a_configured_ffmpeg_converts_an_avif_image_up_to_the_encode() {
         "PNG on standard output"
     );
     assert!(is_empty(&dir), "the input file was deleted");
-    let step = process(&bytes, &settings(Some(ffmpeg), NetworkPolicy::Direct));
-    assert!(
-        matches!(step, Err(MediaError::Undecided)),
-        "the converted image stops before the encode"
-    );
+    let (sent, outcome) =
+        process(&bytes, &settings(Some(ffmpeg), NetworkPolicy::Direct)).expect("re-encoded");
+    assert_eq!(sent.mime, Some(MimeKey::Jpeg));
+    let Outcome::ReEncoded { inventory, .. } = outcome else {
+        panic!("a still image is re-encoded");
+    };
+    assert!(inventory.parse_ok && inventory.findings.is_empty());
     assert!(is_empty(&dir), "the input file was deleted");
 }
 

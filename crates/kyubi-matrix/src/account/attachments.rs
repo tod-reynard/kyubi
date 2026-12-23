@@ -9,8 +9,8 @@
 //!
 //! An attachment goes out in two commands. `PrepareAttachment` reads the
 //! room's attachment settings (`privacy.attachments.strip`,
-//! `.original_quality`, `.keep_filenames`, `.unstrippable` and `.review`,
-//! `room_attachments`), runs `kyubi-media`'s processing step under them
+//! `.original_quality`, `.keep_filenames`, `.unstrippable`, `.review`,
+//! `.max_dimension` and `.jpeg_quality`, `room_attachments`), runs `kyubi-media`'s processing step under them
 //! on the bytes the user gave, on a
 //! blocking thread, keeps the [`Prepared`] item under its handle together
 //! with the room and the original name, and answers with a [`Review`]: what
@@ -31,7 +31,10 @@
 //! `filename` otherwise, so the name goes in as the file name and the
 //! permit's `body` as a caption exactly when the permit has a `filename`.
 //! The source is always `AttachmentSource::Data`, never a path. The MIME
-//! type is the sniffed type's (`kyubi_media::mime_type`).
+//! type is the sniffed type's (`kyubi_media::mime_type`), and the size and,
+//! for a picture, the width and height in `info` are measured from the bytes
+//! that are uploaded
+//! ([D290](../../../docs/architecture.md#decision-records)).
 //!
 //! A failed re-parse gets no permit, whatever was confirmed: the core's
 //! reading of AT-6, which [Q141](../../../docs/open-questions.md#for-the-user)
@@ -53,10 +56,16 @@ use kyubi_core::send::SendPermit;
 pub use kyubi_media::{Done, MediaError};
 use kyubi_media::{Prepared, Settings};
 use matrix_sdk::Client;
+use matrix_sdk::attachment::{
+    AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+};
+use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
 use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
+use tokio::sync::Semaphore;
 
 use super::actor::SendError;
+use super::previews::PreviewPixels;
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
@@ -108,9 +117,13 @@ impl std::fmt::Debug for AttachmentSend {
 pub struct Review {
     /// The handle a send names.
     pub item: u64,
-    /// The type sniffed from the bytes; the panel asks the core's
-    /// `outbound_name` and `body_and_filename` with it.
+    /// The type of the bytes to upload: sniffed from the file, or the one a
+    /// re-encode wrote. The panel asks the core's `outbound_name` and
+    /// `body_and_filename` with it.
     pub sniffed: Sniffed,
+    /// The original name as the permit takes it: that of a re-encoded
+    /// picture says the format that is sent (`Prepared::kept_name`).
+    pub name: String,
     /// What the processing step did.
     pub done: Done,
     /// What the parse of the bytes to upload found.
@@ -119,6 +132,13 @@ pub struct Review {
     pub parse_ok: bool,
     /// The size of the bytes to upload.
     pub len: usize,
+    /// The width and height the upload declares, of a picture.
+    pub dimensions: Option<(u32, u32)>,
+    /// Whether the picture to upload has more than one frame.
+    pub animated: bool,
+    /// A small picture of the bytes to upload, when kyubi decodes them: of
+    /// an animation, one still picture.
+    pub picture: Option<Arc<PreviewPixels>>,
     /// The MIME type the upload declares.
     pub mime_type: &'static str,
     /// Whether original quality was asked for: the panel's toggle, or the
@@ -138,6 +158,7 @@ impl std::fmt::Debug for Review {
             .field("findings", &self.findings.len())
             .field("parse_ok", &self.parse_ok)
             .field("len", &self.len)
+            .field("dimensions", &self.dimensions)
             .field("mime_type", &self.mime_type)
             .field("original_quality", &self.original_quality)
             .field("room", &self.room)
@@ -193,6 +214,7 @@ impl From<NotClean> for NotSent {
 /// One prepared item, kept until it is sent or discarded.
 struct Held {
     room: RoomKey,
+    /// The original name, as [`Review::name`] gave it to the panel.
     name: String,
     prepared: Prepared,
 }
@@ -281,15 +303,30 @@ pub const KEEP_FILENAMES: &str = "privacy.attachments.keep_filenames";
 pub const UNSTRIPPABLE: &str = "privacy.attachments.unstrippable";
 /// `privacy.attachments.review`: when the review panel appears.
 pub const REVIEW: &str = "privacy.attachments.review";
+/// `privacy.attachments.max_dimension`: the longest edge of a re-encoded
+/// picture.
+pub const MAX_DIMENSION: &str = "privacy.attachments.max_dimension";
+/// `privacy.attachments.jpeg_quality`: the quality a JPEG is written at.
+pub const JPEG_QUALITY: &str = "privacy.attachments.jpeg_quality";
 
 /// The keys [`room_attachments`] reads, in the order of its conversion.
-const KEYS: [&str; 5] = [
+const KEYS: [&str; 7] = [
     STRIP,
     ORIGINAL_QUALITY,
     KEEP_FILENAMES,
     UNSTRIPPABLE,
     REVIEW,
+    MAX_DIMENSION,
+    JPEG_QUALITY,
 ];
+
+/// The longest edge a re-encode may be asked for, in pixels: the setting's
+/// own bound, and the largest side `kyubi-media` decodes.
+const LARGEST_DIMENSION: u32 = 16_384;
+
+/// The side of the picture the review panel shows, in pixels: what it is
+/// drawn at on a display scaled to 300 %.
+const PICTURE_SIDE: u32 = 640;
 
 /// When the review panel appears, as `privacy.attachments.review` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,17 +350,24 @@ pub struct RoomAttachments {
     pub unstrippable: Unstrippable,
     /// `privacy.attachments.review`.
     pub review: ReviewWhen,
+    /// `privacy.attachments.max_dimension`, 1 to 16,384.
+    pub max_dimension: u32,
+    /// `privacy.attachments.jpeg_quality`, 1 to 100.
+    pub jpeg_quality: u8,
 }
 
 impl RoomAttachments {
     /// The registered defaults (configuration.md): the strip on, original
-    /// quality and kept names off, `ask`, and the review for every file.
+    /// quality and kept names off, `ask`, the review for every file, and
+    /// pictures of at most 2048 pixels a side at quality 85.
     pub const DEFAULTS: Self = Self {
         strip: true,
         original_quality: false,
         keep_filenames: false,
         unstrippable: Unstrippable::Ask,
         review: ReviewWhen::Always,
+        max_dimension: 2048,
+        jpeg_quality: 85,
     };
 
     /// Converts the resolved values of `KEYS`, in that order; `None` when
@@ -336,6 +380,8 @@ impl RoomAttachments {
             keep_filenames,
             unstrippable,
             review,
+            max_dimension,
+            jpeg_quality,
         ] = values
         else {
             return None;
@@ -346,6 +392,9 @@ impl RoomAttachments {
                 .as_ref()
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
+        };
+        let number = |value: &Option<serde_json::Value>| {
+            value.as_ref()?.as_u64().and_then(|n| u32::try_from(n).ok())
         };
         Some(Self {
             strip: flag(strip)?,
@@ -361,6 +410,11 @@ impl RoomAttachments {
                 "when-unclean" => ReviewWhen::WhenUnclean,
                 _ => return None,
             },
+            max_dimension: number(max_dimension)
+                .filter(|side| (1..=LARGEST_DIMENSION).contains(side))?,
+            jpeg_quality: number(jpeg_quality)
+                .and_then(|quality| u8::try_from(quality).ok())
+                .filter(|quality| (1..=100).contains(quality))?,
         })
     }
 }
@@ -387,20 +441,15 @@ pub(super) async fn room_attachments(
     RoomAttachments::from_values(&values)
 }
 
-/// The settings the processing step takes beside an item: the room's
-/// `strip` and `unstrippable`, original quality as the review panel's
-/// toggle says or, before the user touched it, as the room's setting says,
-/// and no ffmpeg.
+/// The settings the processing step takes beside an item: the room's, with
+/// original quality as the review panel's toggle says or, before the user
+/// touched it, as the room's setting says, and no ffmpeg.
 ///
-/// ffmpeg is held back although `kyubi-media` can run it: its HEIC and
-/// AVIF output stops at the re-encode, which waits on AT-22 and AT-23
-/// changing for D85, the owner's answer to
-/// [Q260](../../../docs/open-questions.md#for-the-user), so such an image
-/// would fail where without ffmpeg it is offered as a plain file; and a
-/// video whose `moov` box follows its media cannot be read from a pipe
-/// ([Q300](../../../docs/open-questions.md#for-the-user)). Until the
-/// re-encode is built and Q300 is answered the actor gives no ffmpeg, as it did before ffmpeg was built
-/// (TODO.md, "HEIC and AVIF through the user's ffmpeg").
+/// ffmpeg is held back although `kyubi-media` can run it: nothing reads
+/// `privacy.attachments.ffmpeg_path` or asks the user about a program found
+/// on `PATH` yet, and a video whose `moov` box follows its media cannot be
+/// read from a pipe ([Q300](../../../docs/open-questions.md#for-the-user);
+/// TODO.md, "HEIC and AVIF through the user's ffmpeg").
 #[must_use]
 pub fn settings(
     room: RoomAttachments,
@@ -411,10 +460,17 @@ pub fn settings(
         strip: room.strip,
         original_quality: original_quality.unwrap_or(room.original_quality),
         unstrippable: room.unstrippable,
+        max_dimension: room.max_dimension,
+        jpeg_quality: room.jpeg_quality,
         ffmpeg: None,
         policy,
     }
 }
+
+/// One processing step runs at a time in the process: the largest picture
+/// takes over a gigabyte while it is decoded and converted, and several at
+/// once could take the machine's memory.
+static STEP: Semaphore = Semaphore::const_new(1);
 
 /// Runs the processing step on `attachment` on a blocking thread, keeps the
 /// item for `room` and answers with what the review panel shows.
@@ -427,22 +483,77 @@ pub(super) async fn prepare(
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
-    let prepared = tokio::task::spawn_blocking(move || Prepared::new(bytes, &settings))
+    let turn = STEP
+        .acquire()
         .await
-        .map_err(|_stopped| PrepareError::Stopped)??;
+        .map_err(|_closed| PrepareError::Stopped)?;
+    let (prepared, picture) = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        let prepared = Prepared::new(bytes, &settings)?;
+        let picture = picture(&prepared);
+        Ok::<_, MediaError>((prepared, picture))
+    })
+    .await
+    .map_err(|_stopped| PrepareError::Stopped)??;
+    let name = prepared.kept_name(&name);
     let review = Review {
         original_quality,
         room: resolved,
         item: prepared.item(),
         sniffed: prepared.sniffed(),
+        name: name.clone(),
         done: prepared.done(),
         findings: prepared.inventory().findings.clone(),
         parse_ok: prepared.inventory().parse_ok,
         len: prepared.len(),
+        dimensions: prepared.dimensions(),
+        animated: prepared.animated(),
+        picture,
         mime_type: prepared.mime_type(),
     };
     items.keep(room, name, prepared);
     Ok(review)
+}
+
+/// A small picture made of the bytes `prepared` uploads, so the review panel
+/// shows what is sent and not the file it was made from. `None` for what
+/// kyubi does not decode, and for a picture too large to.
+fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
+    prepared.dimensions()?;
+    let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
+    Some(Arc::new(PreviewPixels {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    }))
+}
+
+/// What the event's `info` declares of `item` beside its MIME type: its size
+/// and, of a picture, the width and height it is drawn at, all measured from
+/// the bytes that are uploaded (D290). matrix-sdk takes the shape that goes
+/// with the top-level type and drops any other.
+fn declared(item: &Prepared) -> AttachmentInfo {
+    let size = UInt::try_from(item.len()).ok();
+    match item.mime_type().split('/').next() {
+        Some("image") => {
+            let (width, height) = item.dimensions().unzip();
+            AttachmentInfo::Image(BaseImageInfo {
+                width: width.map(UInt::from),
+                height: height.map(UInt::from),
+                size,
+                ..BaseImageInfo::default()
+            })
+        }
+        Some("video") => AttachmentInfo::Video(BaseVideoInfo {
+            size,
+            ..BaseVideoInfo::default()
+        }),
+        Some("audio") => AttachmentInfo::Audio(BaseAudioInfo {
+            size,
+            ..BaseAudioInfo::default()
+        }),
+        _ => AttachmentInfo::File(BaseFileInfo { size }),
+    }
 }
 
 /// Uploads one prepared item to `room` and queues its media event, under
@@ -479,6 +590,7 @@ pub async fn upload(
         .filename()
         .map(|_| TextMessageEventContent::plain(permit.body()));
     let config = AttachmentConfig {
+        info: Some(declared(&item)),
         caption,
         ..AttachmentConfig::default()
     };

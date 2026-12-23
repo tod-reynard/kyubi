@@ -1594,8 +1594,8 @@ pub struct FailedInviteSnapshot {
 pub struct AttachmentReviewSnapshot {
     /// `preparing`, `ready` or `failed`.
     pub stage: String,
-    /// What the processing step did: `stripped`, `as_is`, `ask` or
-    /// `refused`.
+    /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
+    /// `ask` or `refused`.
     pub done: Option<String>,
     /// The kinds of thing found, in order.
     pub findings: Vec<String>,
@@ -1615,6 +1615,14 @@ pub struct AttachmentReviewSnapshot {
     pub mime_type: Option<String>,
     /// The size of what would be uploaded, in bytes.
     pub len: Option<u64>,
+    /// The width the upload declares, of a picture.
+    pub width: Option<u32>,
+    /// The height the upload declares, of a picture.
+    pub height: Option<u32>,
+    /// Whether the picture to upload has more than one frame.
+    pub animated: bool,
+    /// Whether the dialog shows a picture of what would be uploaded.
+    pub pictured: bool,
     /// How many characters the caption holds.
     pub caption_chars: usize,
 }

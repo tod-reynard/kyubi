@@ -2820,7 +2820,7 @@ expression: schema
             "type": "string"
           },
           "done": {
-            "description": "What the processing step did: `stripped`, `as_is`, `ask` or\n`refused`.",
+            "description": "What the processing step did: `stripped`, `re_encoded`, `as_is`,\n`ask` or `refused`.",
             "type": [
               "string",
               "null"
@@ -2876,6 +2876,32 @@ expression: schema
             "format": "uint64",
             "minimum": 0
           },
+          "width": {
+            "description": "The width the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "height": {
+            "description": "The height the upload declares, of a picture.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "animated": {
+            "description": "Whether the picture to upload has more than one frame.",
+            "type": "boolean"
+          },
+          "pictured": {
+            "description": "Whether the dialog shows a picture of what would be uploaded.",
+            "type": "boolean"
+          },
           "caption_chars": {
             "description": "How many characters the caption holds.",
             "type": "integer",
@@ -2891,6 +2917,8 @@ expression: schema
           "keep_name",
           "original_quality",
           "sending",
+          "animated",
+          "pictured",
           "caption_chars"
         ]
       },

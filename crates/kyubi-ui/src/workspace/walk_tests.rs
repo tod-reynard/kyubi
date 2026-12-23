@@ -1349,6 +1349,30 @@ fn a_press_outside_the_palette_closes_it() {
     end(running);
 }
 
+/// B239, as the walk found it: the panel the palette was opened over
+/// closed under it, and the entries went on naming the keys of that panel's
+/// element, which the next frame no longer had.
+#[test]
+fn the_palette_names_the_keys_of_the_panel_that_has_the_focus() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    // The centre has the keys, which the navigator starts with.
+    take(&mut running, &Step::Press(151, 35));
+    act(&mut running, Box::new(crate::actions::SplitRight));
+    act(&mut running, Box::new(crate::actions::palette::Open));
+    act(&mut running, Box::new(crate::actions::Close));
+    let workspace = running.workspace.clone();
+    let drawn = running.cx.update(|window, cx| {
+        let palette = workspace.read(cx).palette.clone().expect("it stays open");
+        let at = palette.read(cx).runs_at().cloned();
+        at.is_some_and(|at| at.is_rendered(window))
+    });
+    assert!(
+        drawn,
+        "the entries name the keys of an element that is there"
+    );
+    end(running);
+}
+
 /// B71, as the walk found it: in a new-tab panel moved to the right dock,
 /// a room's name did not give way, so the account marker hung out of its
 /// row, its border crossing the row's edge.

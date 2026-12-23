@@ -106,15 +106,21 @@ fn picture_within(
     let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
     let image = prepare_within(format, bytes, bounds)?.into_rgba8();
     let (width, height) = target(image.width(), image.height());
-    // Less than twice the target is left for the cubic, which works in 16
-    // bytes a pixel, too many for a whole photo.
-    let times = (image.width() / width).min(image.height() / height);
+    Ok(shrunk(image, width, height, DRAWN))
+}
+
+/// `image` at `width` by `height` pixels (each at least 1, and no more than
+/// its own), in premultiplied alpha. What is more than twice the target is
+/// averaged down first: `filter` works in 16 bytes a pixel, too many for a
+/// whole photo.
+pub(crate) fn shrunk(image: RgbaImage, width: u32, height: u32, filter: FilterType) -> RgbaImage {
+    let times = (image.width() / width.max(1)).min(image.height() / height.max(1));
     let image = if times > 1 {
         averaged(&image, times)
     } else {
         image
     };
-    Ok(resample(&image, width, height, DRAWN, Fit::Exact))
+    resample(&image, width, height, filter, Fit::Exact)
 }
 
 /// `image` with each square of `times` by `times` pixels made one, their

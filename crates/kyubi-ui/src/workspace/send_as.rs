@@ -211,6 +211,7 @@ impl Workspace {
             PendingSend::Module { .. } => return,
         };
         if model.handle.command(command).is_err() {
+            self.give_back(panel, &pending, cx);
             self.status = Some("Refused: the account has stopped".into());
             cx.notify();
             return;
@@ -243,12 +244,12 @@ impl Workspace {
         if matches!(pending, PendingSend::Text { .. }) {
             self.timeline_ui.entry(panel).or_default().sending = false;
         }
-        if matches!(pending, PendingSend::Attachment { .. }) {
-            self.review_sent(panel, outcome.is_ok());
-            if outcome.is_ok() {
-                // The dialog closed: focus goes back to the panel.
-                self.sync_focus_from(panel, window, cx);
-            }
+        if let PendingSend::Attachment { item, .. } = pending
+            && outcome.is_ok()
+        {
+            self.review_sent(panel, item, true, cx);
+            // The dialog closed: focus goes back to the panel.
+            self.sync_focus_from(panel, window, cx);
         }
         match outcome {
             Ok(()) => {
@@ -262,7 +263,7 @@ impl Workspace {
             Err(SendError::ConfirmSend) => {
                 let slot = &mut self.timeline_ui.entry(panel).or_default().send_confirm;
                 if let Some(refused) = hold_in(slot, pending) {
-                    self.give_reply_back(panel, &refused);
+                    self.give_back(panel, &refused, cx);
                     self.status = Some(SEND_WAITS.into());
                 }
                 // The dialog takes the keys: focus leaves the composer for
@@ -270,7 +271,10 @@ impl Workspace {
                 self.sync_focus_from(panel, window, cx);
             }
             Err(e) => {
-                self.give_reply_back(panel, &pending);
+                self.give_back(panel, &pending, cx);
+                if matches!(pending, PendingSend::Attachment { .. }) {
+                    self.sync_focus_from(panel, window, cx);
+                }
                 self.status = Some(StatusLine::failed(format!("Send failed: {e}")));
             }
         }
@@ -278,17 +282,23 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Sets timeline panel `panel`'s reply target again from a reply that
-    /// did not go out, unless the panel has a target again meanwhile.
-    fn give_reply_back(&mut self, panel: u64, pending: &PendingSend) {
-        if let PendingSend::Text {
-            reply: Some(reply), ..
-        } = pending
-        {
-            let ui = self.timeline_ui.entry(panel).or_default();
-            if ui.reply_to.is_none() {
-                ui.reply_to = Some(*reply);
+    /// Gives timeline panel `panel` back what a send that did not go out
+    /// took: a reply's target, unless the panel has one again meanwhile, and
+    /// the review dialog of an attachment, which can be changed again.
+    fn give_back(&mut self, panel: u64, pending: &PendingSend, cx: &mut Context<'_, Self>) {
+        match pending {
+            PendingSend::Text {
+                reply: Some(reply), ..
+            } => {
+                let ui = self.timeline_ui.entry(panel).or_default();
+                if ui.reply_to.is_none() {
+                    ui.reply_to = Some(*reply);
+                }
             }
+            PendingSend::Attachment { item, .. } => self.review_sent(panel, *item, false, cx),
+            PendingSend::Text { reply: None, .. }
+            | PendingSend::React { .. }
+            | PendingSend::Module { .. } => {}
         }
     }
 
@@ -368,17 +378,20 @@ impl Workspace {
     }
 
     /// `send_as::Cancel`: drops the focused panel's waiting send; its draft
-    /// stays in the composer, and a reply's target is set again.
-    pub(super) fn send_confirm_cancel(&mut self, cx: &mut Context<'_, Self>) {
+    /// stays in the composer, a reply's target is set again, and an
+    /// attachment's review dialog has the keys again.
+    pub(super) fn send_confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         self.thread_send_confirm_cancel(panel);
-        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw())
-            && let Some(PendingSend::Text {
-                reply: Some(reply), ..
-            }) = ui.send_confirm.take()
-            && ui.reply_to.is_none()
+        if let Some(pending) = self
+            .timeline_ui
+            .get_mut(&panel.raw())
+            .and_then(|ui| ui.send_confirm.take())
         {
-            ui.reply_to = Some(reply);
+            self.give_back(panel.raw(), &pending, cx);
+            if matches!(pending, PendingSend::Attachment { .. }) {
+                self.sync_focus(window, cx);
+            }
         }
         self.data_revision += 1;
         cx.notify();

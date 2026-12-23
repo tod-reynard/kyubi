@@ -11,9 +11,8 @@
 //! rounding is worked out here in exact fractions, as the distance of each
 //! whole number from the quotient, and not by the core's formula.
 //!
-//! What is not here: the parts that go through the real decoder and encoder
-//! wait on `kyubi-media`'s re-encode calling the core, and that waits on
-//! Q305 and Q306 (TODO.md).
+//! What goes through the real decoder and encoder is in `pipeline.rs` and
+//! `written.rs`.
 
 use kyubi_core::attachment::{
     Encoding, MimeKey, Pixels, ScaleRefusal, Sniffed, Stem, encoded_as, image_encoding,
