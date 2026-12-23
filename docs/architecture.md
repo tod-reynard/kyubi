@@ -10384,3 +10384,111 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D730. A room that anyone may read can be read before joining it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether a room could be read before its
+invitation is accepted, and then for previews of rooms whose history is
+open to everyone. A room's history visibility decides: only
+`world_readable` lets somebody read who is not a member
+([specification](https://spec.matrix.org/latest/client-server-api/#room-history-visibility),
+read 2026-12-23). A direct chat is made with `shared`, so an invitation
+to one shows nothing, whatever a client does.
+
+- **What it is.** A panel with the room's latest messages, read only,
+  under a head that names the room, its topic, how many are in it and
+  the account that reads, with the way in: *Join*, or *Accept* where the
+  account is invited. It is the event panel's kind of panel (D68), so
+  selecting, copying, links, spoilers and the media viewer work in it as
+  they do there, and nothing that writes is offered.
+- **Where it is offered.** The question before a Matrix link's room is
+  joined; a room of a space in the space browser; the address in the
+  dialog that joins a room; and an invitation. In each a button, a key
+  and a palette entry. On an invitation to a direct chat the button is
+  left out, since it could only say no; the key and the palette entry
+  answer there too (**proposed**).
+- **It says plainly when there is nothing to read.** Four different
+  things keep a preview empty, and each has its own words: only members
+  may read the room; the room is open, but the homeserver gave no
+  messages, most likely because nobody on it has joined; the room is
+  open and has no messages that anyone may read; the request failed. The
+  way in stays offered under each.
+- **What it draws.** Messages, stickers, polls and what else a timeline
+  draws as a message, with the latest edit by the sender applied.
+  Deleted messages, the messages of people the account ignores, and
+  changes of membership or of the room are left out, and so are
+  reactions (**proposed**). An encrypted message says that it cannot be
+  read before joining.
+- **It does not follow the room** (**proposed**). It shows what was
+  there when it was loaded; *Load again* fetches the newest. No
+  homeserver that was tried sends updates for a room that nobody of the
+  account's is in (D731).
+- **Nothing of it stays.** The messages are in memory only, never in the
+  account's store, the search index, the inbox, an unread count or a
+  notification, and go with the panel. A panel does not come back after
+  a restart (D268).
+- **Joining replaces it.** Once the account is in the room, the preview
+  gives its place to the room's timeline.
+
+What may be asked for, which messages are drawn with which text, and
+what the panel says are `kyubi_core::room_preview`'s (component 143 of
+[verification.md](verification.md#143-previews-of-rooms-not-joined)).
+
+Reason: whether to join is easier to judge from what is said in a room
+than from its name, and joining tells everybody in it. A room that is
+open to all already lets the homeserver give its messages to anyone who
+asks.
+
+### D731. What a preview asks the homeserver, and what homeservers allow (accepted; the choices listed as proposed are proposed)
+
+- **Only the user's own act asks.** Nothing is requested, and no button
+  is hidden or shown by asking, until the user chooses the preview, asks
+  for older messages or asks again. The account is the one whose panel
+  or dialog it was chosen in, and the head names it (D11). The other
+  accounts are not asked, nor does the preview say that one of them is
+  in the room.
+- **Two requests, in this order.** The room's summary
+  (`GET /_matrix/client/v1/room_summary/{roomIdOrAlias}`, Matrix 1.15),
+  with the servers the link or the space names; and only where that says
+  that the history is open to everyone, the newest messages
+  (`GET /_matrix/client/v3/rooms/{roomId}/messages`), 20 at a time, with
+  the filter the SDK itself uses. Where the messages are few among other
+  events, up to five such requests follow each other for one act. A
+  preview holds at most 2,000 events (**proposed**).
+- **Not the SDK's own preview call.** matrix-sdk 0.20.1's
+  `Client::get_room_preview` falls back to the public directory and to
+  the room's whole state and member list. Kyubi asks for the summary
+  alone.
+- **No sign of the reader in the room.** No receipt, no typing notice,
+  no membership and no presence. The homeserver learns what the account
+  reads. Where the summary or older messages are not on it, it asks the
+  room's other servers, which learn that somebody on it asked.
+- **Names and pictures** are those in the member events that come with
+  the messages; no profile is asked for. Pictures follow the account's
+  media settings as in a room whose people the user does not know: they
+  wait for a click unless `privacy.media.autoload` is `all`.
+- **A route is the account's own** (D6), as for every request it makes.
+
+What homeservers do, tried on 2026-12-23 with Synapse 1.167.1 (two
+federated servers) and tuwunel 2.1.0, each with an account that had
+never been in the room:
+
+| Room | Synapse | tuwunel |
+|---|---|---|
+| world readable, on the account's homeserver | all messages | all messages |
+| `shared`, not invited | refused (403) | refused (403) |
+| `shared`, invited | refused (403) | an empty page |
+| was `shared`, then opened to all | what was sent since | what was sent since |
+| was open to all, then `shared` | refused (403) | refused (403) |
+| left by the account | up to when it left | later ones too |
+| on another server, nobody of the homeserver's own in it | refused (403), although the summary says it is world readable | not tried |
+| on another server, somebody of the homeserver's own in it | all messages | not tried |
+
+An invitation alone does not make a homeserver take part in a room.
+Synapse's sliding sync gives no updates for a room the account is not
+in.
+
+Reason: a preview tells the homeserver what interests the user, so it is
+asked for and never guessed. The summary is asked first because it says
+why there is nothing to read, which the refusal of the messages does
+not.
