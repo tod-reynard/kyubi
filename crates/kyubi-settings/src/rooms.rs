@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::edit::EditOp;
 use crate::read::{ReadFile, Section, Unread};
 use crate::schema::{FileFormat, Slot, SlotPermit};
 use crate::store::{
@@ -125,7 +126,8 @@ impl Settings {
     /// # Errors
     ///
     /// An edit is refused as [`Settings::write`] refuses it, or is not for a
-    /// room or a space of `account`; or what the account holds could not be
+    /// room or a space of `account`; or it takes away a value that only the
+    /// account's settings file has; or what the account holds could not be
     /// read, or was not given yet.
     pub fn edit_rooms(&self, account: &str, edits: &[Edit]) -> Result<String, WriteError> {
         let mut text = self.rooms_text(account)?;
@@ -134,9 +136,25 @@ impl Settings {
             if checked.file != FileId::Rooms(account.to_owned()) {
                 return Err(WriteError::InvalidTarget);
             }
-            text = self.edited(&checked, &text, FileFormat::Jsonc)?;
+            let after = self.edited(&checked, &text, FileFormat::Jsonc)?;
+            if matches!(edit.op, EditOp::Remove) && after == text && self.set_plainly(account, edit)
+            {
+                return Err(WriteError::InPlainFile);
+            }
+            text = after;
         }
         Ok(text)
+    }
+
+    /// Whether the account's settings file sets what `edit` is about, in a
+    /// plain table from before the values of rooms were sealed.
+    fn set_plainly(&self, account: &str, edit: &Edit) -> bool {
+        let table = edit.target.table();
+        self.occurrences(&edit.key).iter().any(|(file, section)| {
+            matches!(file, FileId::Account(a) if a == account)
+                && section.table == table
+                && section.condition.is_none() == edit.condition.is_none()
+        })
     }
 
     /// The text of an account's room settings without anything that one room

@@ -53,6 +53,9 @@ const INDENT: f32 = 14.;
 /// The width of the chevron column every row of the tree has, empty for a
 /// room, so every avatar of one depth stands at one place (Q345, D105).
 const CHEVRON: f32 = 12.;
+/// The least width of a mark at the end of a row: a count of one digit, and
+/// the column that a dot or the open lock stands in the middle of (D451).
+const MARK: f32 = 18.;
 /// What stands for an account's label while there is no account.
 const NO_ACCOUNT: &str = "no account";
 /// The width of the space rail.
@@ -448,12 +451,9 @@ impl Workspace {
     }
 
     /// An unread count at the end of a row: in the accent where it counts
-    /// mentions, a dot where nothing in the room notifies.
+    /// mentions.
     pub(super) fn count_pill(&self, count: u64, mentions: bool) -> Div {
         let t = &self.tokens;
-        if count == 0 {
-            return self.unread_dot(mentions);
-        }
         let (back, ink) = if mentions {
             (t.highlight_badge, t.on_accent)
         } else {
@@ -461,7 +461,7 @@ impl Workspace {
         };
         div()
             .flex_none()
-            .min_w(scaled(18.))
+            .min_w(scaled(MARK))
             .h(scaled(16.))
             .px(scaled(4.))
             .flex()
@@ -698,7 +698,7 @@ impl Workspace {
                         .top(scaled(2. - out))
                         .right(scaled(5. - out))
                         .child(
-                            self.space_dot(seed, mark.1)
+                            self.own_dot(Element::SpaceRailUnread, seed, mark.1)
                                 .debug_selector(|| format!("navtab-{p}-{key}-unread")),
                         ),
                 )
@@ -706,17 +706,17 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The dot on a space tab with an unread room (D128): in the colour of
-    /// the space's `seed` where `space_rail_unread` is on, and the muted
-    /// grey where it is off or the tab is no space's. A dot for a mention
-    /// keeps the highlight colour and is 9 px across against 7, so it is
-    /// told from a space's own dot by its size whatever the space's hue.
-    fn space_dot(&self, seed: Option<u64>, mentions: bool) -> Div {
+    /// The dot on an unread space or room (D128, D451): in the colour of its
+    /// `seed` where the switch of `element` is on, and the muted grey where
+    /// that is off or the tab is no space's. A dot for a mention keeps the
+    /// highlight colour and is 9 px across against 7, so it is told from an
+    /// own colour's by its size whatever the hue.
+    fn own_dot(&self, element: Element, seed: Option<u64>, mentions: bool) -> Div {
         let t = &self.tokens;
         let (size, colour) = if mentions {
             (9., t.highlight_badge)
         } else {
-            let own = seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed));
+            let own = seed.and_then(|seed| self.identity(element, seed));
             (7., own.unwrap_or(t.text_muted))
         };
         div()
@@ -808,7 +808,8 @@ impl Workspace {
     /// The buttons that change the order of the list and what its rows show
     /// (D175), once there is an account to list the rooms of.
     fn render_list_buttons(&self, p: u64) -> Option<Div> {
-        let style = &self.browsed()?.navigator;
+        self.browsed()?;
+        let style = self.nav_style();
         let rows = match style.rows {
             RoomRows::Compact => Icon::RowsCompact,
             RoomRows::Preview => Icon::RowsPreview,
@@ -819,14 +820,18 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .mr(scaled(-5.))
-                .child(self.icon_button(
-                    format!("kyubi.panel.navigator.{p}.sort"),
-                    Icon::Sort,
-                    nav_style::sort_label(style.sort),
-                    false,
-                    None,
-                    Box::new(navigator::NextSort),
-                ))
+                .child(
+                    div()
+                        .menu_of(Subject::RoomOrder { panel: p })
+                        .child(self.icon_button(
+                            format!("kyubi.panel.navigator.{p}.sort"),
+                            Icon::Sort,
+                            self.sort_label(),
+                            false,
+                            None,
+                            Box::new(navigator::NextSort),
+                        )),
+                )
                 .child(self.icon_button(
                     format!("kyubi.panel.navigator.{p}.rows"),
                     rows,
@@ -1039,16 +1044,53 @@ impl Workspace {
                 d.child(icon(which, CHEVRON).text_color(t.text_muted))
             });
         // The exception is marked: most rooms are encrypted.
-        let unencrypted = (!space && invited.is_none() && !room.is_some_and(|e| e.encrypted))
-            .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
+        let unencrypted =
+            (!space && invited.is_none() && !room.is_some_and(|e| e.encrypted)).then(|| {
+                div()
+                    .debug_selector(|| format!("navigator-{p}-unencrypted-{place}"))
+                    .child(icon(Icon::Unlock, 11.).text_color(t.text_muted))
+            });
         // Muted on this computer for a while (D340).
         let muted = !space && self.room_is_muted(account, row.room);
-        let bell = muted.then(|| icon(Icon::BellOff, 11.).text_color(t.text_muted));
+        let bell = muted.then(|| {
+            div()
+                .debug_selector(|| format!("navigator-{p}-muted-{place}"))
+                .child(icon(Icon::BellOff, 11.).text_color(t.text_muted))
+        });
         // What a folded space hides says so on the space.
         let hidden = if space && !row.open {
             self.space_mark(account, row.room)
         } else {
             (false, false)
+        };
+        let dot = |mentions: bool| {
+            self.own_dot(Element::RoomListUnread, room.map(|_| face.seed), mentions)
+                .debug_selector(|| format!("navigator-{p}-unread-{place}"))
+        };
+        let unread = if hidden.0 || hidden.1 {
+            Some(dot(hidden.1))
+        } else if !badge.unread || space {
+            None
+        } else if badge.count == 0 {
+            Some(dot(badge.mentions > 0))
+        } else {
+            Some(
+                self.count_pill(badge.count, badge.mentions > 0)
+                    .debug_selector(|| format!("navigator-{p}-count-{place}")),
+            )
+        };
+        // The marks of all rows stand in one column at the end, each in its
+        // middle, so a dot, a count of one digit and the open lock line up
+        // from row to row. Where a row has several, each stands in a column
+        // of its own, with what is unread last (D451).
+        let marks = [bell, unencrypted, unread];
+        let in_column = |mark: Div| {
+            div()
+                .flex_none()
+                .min_w(scaled(MARK))
+                .flex()
+                .justify_center()
+                .child(mark)
         };
         let select = navigator::Select { entry: k, under };
         let name = div()
@@ -1179,24 +1221,11 @@ impl Workspace {
                     .flex_col()
                     .justify_center()
                     .gap(scaled(1.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(scaled(7.))
-                            .child(name)
-                            .children(unencrypted)
-                            .children(bell),
-                    )
+                    .child(div().min_w_0().flex().flex_row().items_center().child(name))
                     .children(under_name),
             )
-            .when(hidden.0 || hidden.1, |d| d.child(self.unread_dot(hidden.1)))
             .children(invited.map(|mark| self.word_pill(mark)))
-            .when(badge.unread && !space, |d| {
-                d.child(self.count_pill(badge.count, badge.mentions > 0))
-            })
+            .children(marks.into_iter().flatten().map(in_column))
             .when(open_here, |d| d.child(edge))
             .map(|d| {
                 // A space has no timeline to put anywhere.

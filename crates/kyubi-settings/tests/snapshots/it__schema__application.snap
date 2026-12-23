@@ -297,6 +297,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.identity_colours.room_list_unread": {
+      "type": "boolean",
+      "title": "Room list unread",
+      "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+      "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.identity_colours.space_rail_avatar": {
       "type": "boolean",
       "title": "Space rail avatar",
@@ -972,7 +982,7 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "navigator.sort": {
-      "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "type": "string",
       "enum": [
         "recent",
@@ -990,9 +1000,9 @@ expression: s
         "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
       ],
       "title": "Room order",
-      "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "default": "recent",
-      "x-kyubi-max-scope": "account",
+      "x-kyubi-max-scope": "space",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -2057,6 +2067,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "identity_colours.room_list_unread": {
+          "type": "boolean",
+          "title": "Room list unread",
+          "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+          "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "identity_colours.space_rail_avatar": {
           "type": "boolean",
           "title": "Space rail avatar",
@@ -2452,6 +2472,16 @@ expression: s
               "title": "Room list subspace name",
               "description": "A subspace's name in the room list.",
               "markdownDescription": "A subspace's name in the room list.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "room_list_unread": {
+              "type": "boolean",
+              "title": "Room list unread",
+              "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+              "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -3231,7 +3261,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "sort": {
-          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "type": "string",
           "enum": [
             "recent",
@@ -3249,9 +3279,9 @@ expression: s
             "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
           ],
           "title": "Room order",
-          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "default": "recent",
-          "x-kyubi-max-scope": "account",
+          "x-kyubi-max-scope": "space",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         }

@@ -219,7 +219,7 @@ impl Workspace {
         };
         // The filter ranks the rows itself, over the recent order (D175).
         let order = if query.is_empty() {
-            nav_style::room_order(model.navigator.sort)
+            nav_style::room_order(self.nav_style().sort)
         } else {
             RoomOrder::Recent
         };

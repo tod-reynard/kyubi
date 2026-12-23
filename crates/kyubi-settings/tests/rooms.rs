@@ -21,8 +21,10 @@ use serde_json::{Value, json};
 const ACCT: &str = "acct-a";
 const ROOM: &str = "!r:example.org";
 const SPACE: &str = "!s:example.org";
+const SUBSPACE: &str = "!inside:example.org";
 const AUTOLOAD: &str = "privacy.media.autoload";
 const RECEIPTS: &str = "privacy.receipts.public";
+const SORT: &str = "navigator.sort";
 
 /// The store over an account file with `account`, and nothing else.
 fn load(test: &str, account: &str) -> Settings {
@@ -303,6 +305,83 @@ fn an_edit_is_for_a_room_of_its_account() {
     ));
 }
 
+/// `navigator.sort` in each of two spaces, the second inside the first, as
+/// the navigator asks for it: the space's own value, and the one that
+/// applies.
+fn orders(settings: &Settings) -> Vec<(Option<Value>, Option<Value>)> {
+    let node = |id: &str, children| RoomFacts {
+        id: id.as_bytes().to_vec(),
+        joined_space: true,
+        children,
+        child_level: 50,
+        parents: Vec::new(),
+        settings_parent: None,
+    };
+    let graph = SpaceGraph {
+        rooms: vec![
+            node(SPACE, vec![SUBSPACE.as_bytes().to_vec()]),
+            node(SUBSPACE, Vec::new()),
+        ],
+    };
+    let facts = Facts {
+        direct: false,
+        encrypted: false,
+        join_rule: JoinRule::Invite,
+        membership: Membership::Join,
+        low_priority: false,
+        favourite: false,
+        thread: false,
+    };
+    settings.in_spaces(ACCT, &[(SPACE, facts), (SUBSPACE, facts)], &graph, SORT)
+}
+
+/// D450: a space's own order is the one set on it, sealed or in the
+/// account's plain file. A space inside it takes that order as any setting,
+/// and has none of its own for it.
+#[test]
+fn a_space_s_own_order_is_not_the_one_it_takes() {
+    let name = || Some(json!("name"));
+    let none = [(None, None), (None, None)];
+    let mut settings = load("own-order", "{}");
+    assert_eq!(orders(&settings), none, "not given yet");
+    give(&mut settings, RoomsText::Missing);
+    assert_eq!(orders(&settings), none);
+
+    let set = |target| edit(target, SORT, EditOp::Set(json!("name")));
+    let text = settings
+        .edit_rooms(ACCT, &[set(space())])
+        .expect("a space takes an order");
+    give(&mut settings, RoomsText::Text(text));
+    let taken = "the inner space takes it, and has none of its own";
+    assert_eq!(
+        orders(&settings),
+        [(name(), name()), (None, None)],
+        "{taken}"
+    );
+
+    let refused = settings.edit_rooms(ACCT, &[set(room())]);
+    assert!(refused.is_err(), "a room has no list to order");
+
+    let text = settings
+        .edit_rooms(ACCT, &[edit(space(), SORT, EditOp::Remove)])
+        .expect("the way back");
+    give(&mut settings, RoomsText::Text(text));
+    assert_eq!(orders(&settings), none);
+
+    give(&mut settings, RoomsText::Unread);
+    assert_eq!(orders(&settings), none, "a lost file has no order");
+
+    let plain = format!(r#"{{ "spaces": {{ "{SPACE}": {{ "navigator.sort": "name" }} }} }}"#);
+    let mut settings = load("own-order-plain", &plain);
+    give(&mut settings, RoomsText::Missing);
+    assert_eq!(orders(&settings)[0], (name(), name()));
+    let refused = settings.edit_rooms(ACCT, &[edit(space(), SORT, EditOp::Remove)]);
+    assert!(
+        matches!(refused, Err(WriteError::InPlainFile)),
+        "said, and not a change that changes nothing"
+    );
+}
+
 fn report(settings: &Settings, space: bool) -> RoomReport {
     let (facts, graph) = facts(false);
     let place = if space {
@@ -355,6 +434,9 @@ fn a_report_says_where_a_rooms_values_come_from() {
     let autoload = &space.settings[AUTOLOAD];
     assert_eq!(autoload.own, Some(json!("never")));
     assert!(autoload.layer.is_some());
+    // The order a space's rooms are listed in is no setting of a room (D450).
+    let has_order = |report: &RoomReport| report.settings.contains_key("navigator.sort");
+    assert!(has_order(&space) && !has_order(&room));
     for report in [&room, &space] {
         let said = format!("{report:?}");
         assert!(!said.contains("example.org") && !said.contains(ACCT));

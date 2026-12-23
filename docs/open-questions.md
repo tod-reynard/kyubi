@@ -4461,10 +4461,13 @@ document in brackets at the end of an entry is the one that raised it.
   that holds the pin counts as unreadable, so it holds the safest value
   of every security-ordered setting it may set. It applies after every
   space the pin could have brought, so nothing lost there can have been
-  safer. That reason fails for a setting whose max scope is `space`,
-  which a room's table may not set; none is registered, and a registry
-  test keeps it so. Being built as recommended since 2026-12-22.
-  [configuration.md, verification.md]
+  safer. That reason fails for a security-ordered setting whose max
+  scope is `space`, which a room's table may not set; none is
+  registered, and a registry test keeps it so. (`navigator.sort`, whose
+  max scope is `space` since [D450](architecture.md#decision-records),
+  has no such order: a lost value of it makes nothing less safe.) Being
+  built as recommended since 2026-12-22. [configuration.md,
+  verification.md]
 
 - **Q440. An agent and the unredacted log copy.** Since
   [D155](architecture.md#decision-records) the ring holds the log's

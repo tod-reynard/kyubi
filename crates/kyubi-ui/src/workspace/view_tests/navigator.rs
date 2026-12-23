@@ -833,7 +833,11 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
     );
     cx.update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(store)));
     workspace.update(cx, |ws, cx| {
+        // On another tab than a space's, which would take the order for
+        // itself (D450), with the same rooms for their tree.
+        ws.nav.tab = Tab::Outside;
         if let Some(model) = ws.accounts.get_mut(0) {
+            model.tab_rooms_for = Some(Tab::Outside);
             for list in [&mut model.rooms, &mut model.tab_rooms] {
                 let at = list.iter().position(|r| r.room == RoomKey(1));
                 if let Some(at) = at {
@@ -898,6 +902,82 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
         assert_eq!(style(&workspace, cx), (sort, rows));
     }
     assert_eq!(names(cx), recent);
+
+    // D450: the program starts again and reads the files once more.
+    cx.dispatch_action(nav::NextSort);
+    cx.run_until_parked();
+    let mut store = settings(&dir);
+    store.set_account(
+        &acct,
+        kyubi_settings::store::AccountInfo {
+            profile: "default".to_owned(),
+            network: kyubi_core::egress::NetworkPolicy::Direct,
+        },
+    );
+    cx.update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(store)));
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.navigator = kyubi_settings::groups::Navigator::default();
+        }
+        ws.refresh_markers(cx);
+    });
+    assert_eq!(style(&workspace, cx), ("name", "preview"));
+    assert_eq!(names(cx), by_name);
+    let _left_behind = std::fs::remove_dir_all(&dir);
+}
+
+/// D175: the usual order is kept in the account's own profile, beside what
+/// its file already holds, and is there when the files are read again.
+#[gpui::test]
+fn the_usual_order_is_kept_in_any_profile(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let acct = handle.acct().to_string();
+    let (workspace, cx) = browsing(cx, handle);
+    let dir = std::env::temp_dir().join(format!("kyubi-navigator-kept-{}", std::process::id()));
+    let file = dir.join("profiles").join("work").join("settings.jsonc");
+    std::fs::create_dir_all(file.parent().expect("a profile")).expect("a directory");
+    std::fs::write(
+        &file,
+        "{\n  // mine\n  \"appearance.mode\": \"dark\",\n  \"navigator\": { \"rows\": \"preview\", },\n}\n",
+    )
+    .expect("a file");
+    let start = |cx: &mut VisualTestContext| {
+        let mut store = settings(&dir);
+        store.set_account(
+            &acct,
+            kyubi_settings::store::AccountInfo {
+                profile: "work".to_owned(),
+                network: kyubi_core::egress::NetworkPolicy::Direct,
+            },
+        );
+        cx.update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(store)));
+        workspace.update(cx, |ws, cx| {
+            ws.nav.tab = Tab::Outside;
+            if let Some(model) = ws.accounts.get_mut(0) {
+                model.profile = "work".to_owned();
+                model.navigator = kyubi_settings::groups::Navigator::default();
+            }
+            ws.refresh_markers(cx);
+        });
+    };
+    start(cx);
+    assert_eq!(style(&workspace, cx), ("recent", "preview"));
+    for sort in ["name", "space-order", "recent", "name"] {
+        cx.dispatch_action(nav::NextSort);
+        cx.run_until_parked();
+        assert_eq!(style(&workspace, cx).0, sort);
+        start(cx);
+        assert_eq!(style(&workspace, cx), (sort, "preview"), "read again");
+    }
+    let text = std::fs::read_to_string(&file).expect("the file");
+    assert!(
+        text.contains("// mine") && text.contains("\"dark\""),
+        "{text}"
+    );
+    assert!(
+        !dir.join("profiles").join("default").exists(),
+        "no other profile's file is written"
+    );
     let _left_behind = std::fs::remove_dir_all(&dir);
 }
 
@@ -1071,7 +1151,7 @@ fn the_appearance_setting_chooses_the_theme(cx: &mut TestAppContext) {
     let _left_behind = std::fs::remove_dir_all(&dir);
 }
 
-fn settings(dir: &std::path::Path) -> Settings {
+pub(super) fn settings(dir: &std::path::Path) -> Settings {
     Settings::load(Options {
         config: dir.to_path_buf(),
         machine_policy: None,

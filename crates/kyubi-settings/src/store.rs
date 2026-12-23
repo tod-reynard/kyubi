@@ -1710,6 +1710,75 @@ impl Settings {
         self.values_at(account, place, keys)
     }
 
+    /// What `key` is in each of `spaces`, spaces of `account` with their
+    /// facts, in their order: the space's own value, whether sealed or in a
+    /// plain table of the account's file, and the value that applies there.
+    /// A value taken from a space above it is not its own. Neither for a
+    /// space without an own value, which costs no resolution, and none where
+    /// [`Settings::room_values`] resolves nothing.
+    #[must_use]
+    pub fn in_spaces(
+        &self,
+        account: &str,
+        spaces: &[(&str, core::Facts)],
+        graph: &core::SpaceGraph,
+        key: &str,
+    ) -> Vec<(Option<Value>, Option<Value>)> {
+        let set = if self.rooms.contains_key(account) {
+            self.occurrences(key)
+        } else {
+            Vec::new()
+        };
+        let own_in = |space: &str| {
+            set.iter().any(|(file, section)| {
+                matches!(file, FileId::Account(a) | FileId::Rooms(a) if a == account)
+                    && section.condition.is_none()
+                    && matches!(&section.table, Table::Space(id) if id == space)
+            })
+        };
+        spaces
+            .iter()
+            .map(|(space, facts)| {
+                if own_in(space) {
+                    self.in_space(account, space, *facts, graph, key)
+                } else {
+                    (None, None)
+                }
+            })
+            .collect()
+    }
+
+    /// One space of [`Self::in_spaces`].
+    fn in_space(
+        &self,
+        account: &str,
+        space: &str,
+        facts: core::Facts,
+        graph: &core::SpaceGraph,
+        key: &str,
+    ) -> (Option<Value>, Option<Value>) {
+        let place = Place::Space {
+            id: space,
+            facts,
+            graph,
+        };
+        let Ok(found) = self
+            .stack(&Context::Account { account, place })
+            .and_then(|stack| stack.inspect(key))
+        else {
+            return (None, None);
+        };
+        // The narrowest is applied last.
+        let own = found
+            .layers
+            .into_iter()
+            .rev()
+            .filter(|l| !l.unread && l.conditions.is_empty())
+            .find(|l| matches!(&l.origin, Origin::Space(id) if id == space))
+            .and_then(|l| l.value);
+        (own, Some(found.value))
+    }
+
     /// The effective values of `keys` for one space of `account`, in `keys`
     /// order, as [`Self::room_values`] gives a room's. The space's own
     /// `spaces` table applies; its `rooms` table, which holds what it takes

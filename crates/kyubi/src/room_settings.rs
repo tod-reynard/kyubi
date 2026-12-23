@@ -22,7 +22,8 @@
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
 use kyubi_matrix::account::room_settings::{
-    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven,
+    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, SpaceSetting,
+    SpacesLookup,
 };
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
@@ -61,6 +62,12 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                         let _gone = edit.reply.send(text);
                     }
                 }
+                RoomRequest::Spaces(lookup) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let values = in_spaces(&settings.0, &lookup);
+                        let _gone = lookup.reply.send(values);
+                    }
+                }
                 RoomRequest::Report(request) => report(&request, cx).map_or((), |()| {
                     let _gone = request.reported.send(());
                 }),
@@ -90,6 +97,20 @@ fn values(settings: &Settings, lookup: &RoomLookup) -> Vec<Option<serde_json::Va
         ),
         None => settings.account_values(&lookup.account, &lookup.keys),
     }
+}
+
+/// What a setting is in each of an account's spaces.
+fn in_spaces(settings: &Settings, lookup: &SpacesLookup) -> Vec<SpaceSetting> {
+    let spaces: Vec<_> = lookup
+        .spaces
+        .iter()
+        .map(|(id, facts)| (id.as_str(), *facts))
+        .collect();
+    settings
+        .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
+        .into_iter()
+        .map(|(own, applies)| SpaceSetting { own, applies })
+        .collect()
 }
 
 /// Gives the store an account's room settings. The one error, a schema
@@ -251,6 +272,40 @@ mod tests {
             reply,
         };
         values(settings, &lookup).remove(0)
+    }
+
+    /// The answer for an account's spaces is in the order they were asked
+    /// for, each with its own value and the one that applies.
+    #[test]
+    fn each_space_is_answered_in_its_place() {
+        const SORT: &str = "navigator.sort";
+        let (mut settings, dir) = store("serve-spaces");
+        give(&mut settings, RoomsRead::Missing);
+        let mut own = to(None);
+        own.space = true;
+        own.kind = RoomEditKind::Change(vec![RoomChange {
+            key: SORT.to_owned(),
+            value: Some(json!("name")),
+        }]);
+        let text = edited(&settings, &own).expect("allowed");
+        give(&mut settings, RoomsRead::Text(text));
+        let (reply, _answer) = oneshot::channel();
+        let lookup = SpacesLookup {
+            account: ACCT.to_owned(),
+            spaces: ["!two:example.org", "!one:example.org"]
+                .map(|id| (id.try_into().expect("a room ID"), facts()))
+                .to_vec(),
+            graph: SpaceGraph { rooms: Vec::new() },
+            key: SORT.to_owned(),
+            reply,
+        };
+        let found = in_spaces(&settings, &lookup);
+        let shape: Vec<_> = found.into_iter().map(|f| (f.own, f.applies)).collect();
+        assert_eq!(
+            shape,
+            [(None, None), (Some(json!("name")), Some(json!("name"))),]
+        );
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// A change is made to the text the store holds and applies to its room

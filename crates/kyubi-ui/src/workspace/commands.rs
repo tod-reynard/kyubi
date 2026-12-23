@@ -138,7 +138,7 @@ impl Workspace {
     }
 
     /// Whether the navigator browses an account, not one just removed.
-    fn browses_an_account(&self) -> bool {
+    pub(super) fn browses_an_account(&self) -> bool {
         let account = self.accounts.get(self.nav.account);
         account.is_some_and(|m| !m.removed)
     }
@@ -237,6 +237,10 @@ impl Workspace {
         );
         needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
+        needs(
+            self.usual_order_offered(self.nav.tab),
+            &["navigator::UseUsualOrder"],
+        );
         needs(
             !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],

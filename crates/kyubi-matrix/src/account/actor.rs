@@ -93,7 +93,7 @@ use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
-    RoomSettingsLookups, SealedRooms, read_inputs,
+    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs,
 };
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
@@ -127,6 +127,7 @@ mod resend;
 mod restart;
 mod session;
 mod space_lists;
+mod space_settings;
 mod state;
 pub(super) mod sync;
 
@@ -540,6 +541,14 @@ pub enum Command {
     },
     /// Resolve every watched room's settings again: the settings changed.
     RefreshRoomSettings,
+    /// Report what a setting is in every space the account has joined, as
+    /// [`AccountEvent::SpaceSettings`], now and whenever it may have changed
+    /// (D450). Read from local state only: watching sends nothing. An
+    /// account started without a lookup route reports none.
+    WatchSpaceSetting {
+        /// The setting.
+        key: String,
+    },
     /// Stop watching a room's facts.
     UnwatchRoomFacts {
         /// The room.
@@ -1004,6 +1013,15 @@ pub enum AccountEvent {
         /// Their values for the room's threads, where `[thread]` blocks
         /// hold.
         in_thread: RoomSettingValues,
+    },
+    /// What the setting of [`Command::WatchSpaceSetting`] is in each space
+    /// the account has joined; a space not named here is no longer one. After
+    /// a change of a space's settings it comes before the change's answer.
+    SpaceSettings {
+        /// The setting.
+        key: String,
+        /// Each space, with its own value and the one that applies.
+        values: Vec<(RoomKey, SpaceSetting)>,
     },
     /// An open space browser's hierarchy changed.
     Hierarchy {
@@ -2599,6 +2617,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(result);
             }
             Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
+            Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
                 actor.start_services(module, &services);
@@ -3003,7 +3022,7 @@ async fn serve(mut actor: Actor) {
     actor.avatars.stop().await;
     actor.previews.stop().await;
     actor.downloads.stop().await;
-    actor.gate.stop_all();
+    actor.gate.stop_all().await;
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted
@@ -3196,6 +3215,9 @@ impl Actor {
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
         self.gate.refresh_room_settings();
+        if room.is_space() {
+            self.gate.report_spaces().await;
+        }
         Ok(())
     }
 

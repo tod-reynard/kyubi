@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -580,9 +580,13 @@ pub enum PanelModel {
         #[serde(default)]
         filter: Option<String>,
         /// The order of the rooms: `recent`, `name` or `space-order`, the
-        /// browsed account's `navigator.sort` (protocol 36).
+        /// `navigator.sort` of the browsed account (protocol 36) or of the
+        /// space shown (protocol 50).
         #[serde(default)]
         sort: Option<String>,
+        /// Whether that order is the shown space's own (D450, protocol 50).
+        #[serde(default)]
+        sort_own: bool,
         /// `compact` or `preview`, the browsed account's `navigator.rows`
         /// (protocol 36).
         #[serde(default)]

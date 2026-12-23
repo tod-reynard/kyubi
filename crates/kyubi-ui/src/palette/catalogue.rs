@@ -698,6 +698,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
+    one(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::UseUsualOrder",
+        "Sort this space in the usual order again",
+    ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
     one(
         NAVIGATOR,

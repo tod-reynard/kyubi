@@ -71,7 +71,7 @@ and time is never read.
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
-`switcher`, `profiles`, `wrong_account`, `space_order`, plus `trusted`.
+`switcher`, `space_order`, `profiles`, `wrong_account`, plus `trusted`.
 The names for components 8 to 18 are **proposed**. A new decision gets
 its own module, or a fold into an existing one as verification.md
 proposes, never a helper in the shell crate that needed it. Kept sends
@@ -223,10 +223,10 @@ From
   (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
   an account), `BA-` (the status bar), `MS-` (message search), `QT-`
   (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
-  (the quick switcher's order), `IB-` (the inbox, in `inbox`), `PF-`
-  (profiles), `RF-` (received files), `WR-` (what a re-encoded picture
-  is written with, in `attachment`), `WA-` (wrong-account guards), `SO-`
-  (a space's own room order). The ranges are in the
+  (the quick switcher's order), `SO-` (a space's own room order), `IB-`
+  (the inbox, in `inbox`), `PF-` (profiles), `RF-` (received files),
+  `WR-` (what a re-encoded picture is written with, in `attachment`),
+  `WA-` (wrong-account guards). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID

@@ -21,6 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 use tracing::Instrument as _;
 
+use super::space_settings::SpaceWatch;
 use super::{AccountEvent, Actor, Stepped};
 use crate::account::facts::{self, SendType, ServerFactsData};
 use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
@@ -126,6 +127,8 @@ pub(super) struct GateInputs {
     /// Bumped when the UI says the settings changed: every room watch
     /// resolves its settings again.
     refresh: watch::Sender<u64>,
+    /// The watch of a setting in every space (D450).
+    spaces: Option<SpaceWatch>,
 }
 
 impl GateInputs {
@@ -145,6 +148,7 @@ impl GateInputs {
             services: HashMap::new(),
             lookups: lookups.map(|l| (acct.to_string(), l)),
             refresh: watch::Sender::new(0),
+            spaces: None,
         }
     }
 
@@ -188,8 +192,19 @@ impl GateInputs {
         }
     }
 
-    /// Stops every service and every room watch, when the actor stops.
-    pub(super) fn stop_all(&mut self) {
+    /// Reports the watched setting of every space, if one is watched and what
+    /// was last reported is out of date.
+    pub(super) async fn report_spaces(&self) {
+        if let Some(watch) = &self.spaces {
+            watch.report().await;
+        }
+    }
+
+    /// Stops every service and every watch, when the actor stops.
+    pub(super) async fn stop_all(&mut self) {
+        if let Some(watch) = self.spaces.take() {
+            watch.stop().await;
+        }
         let modules: Vec<&'static str> = self.services.keys().copied().collect();
         for module in modules {
             self.stop_services(module);
@@ -306,6 +321,22 @@ impl Actor {
             .in_current_span(),
         );
         self.gate.room_watches.insert(room, task);
+    }
+
+    /// Watches the setting `key` in every joined space (D450), in the place
+    /// of the one watched before. Nothing without a lookup route.
+    pub(super) fn watch_space_setting(&mut self, key: String) {
+        let Some(lookups) = self.gate.lookups.clone() else {
+            return;
+        };
+        self.gate.spaces = Some(SpaceWatch::start(
+            lookups,
+            key,
+            self.client.clone(),
+            self.keys.clone(),
+            self.events.clone(),
+            self.gate.refresh.subscribe(),
+        ));
     }
 
     /// Starts a module's services, unless they already run.

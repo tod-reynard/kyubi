@@ -39,6 +39,7 @@ pub(super) enum Element {
     RoomListName,
     RoomListAvatar,
     RoomListIndicator,
+    RoomListUnread,
     TabName,
     TabAvatar,
     TabAccountAvatar,
@@ -62,7 +63,7 @@ pub(super) enum Element {
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 32] = [
+    pub(super) const ALL: [Self; 33] = [
         Self::AccountRailAvatar,
         Self::AccountRailPresence,
         Self::AccountRailIndicator,
@@ -76,6 +77,7 @@ impl Element {
         Self::RoomListName,
         Self::RoomListAvatar,
         Self::RoomListIndicator,
+        Self::RoomListUnread,
         Self::TabName,
         Self::TabAvatar,
         Self::TabAccountAvatar,
@@ -113,6 +115,7 @@ impl Element {
             Self::RoomListName => "room_list_name",
             Self::RoomListAvatar => "room_list_avatar",
             Self::RoomListIndicator => "room_list_indicator",
+            Self::RoomListUnread => "room_list_unread",
             Self::TabName => "tab_name",
             Self::TabAvatar => "tab_avatar",
             Self::TabAccountAvatar => "tab_account_avatar",
@@ -152,6 +155,7 @@ impl Element {
             Self::RoomListName => s.room_list_name,
             Self::RoomListAvatar => s.room_list_avatar,
             Self::RoomListIndicator => s.room_list_indicator,
+            Self::RoomListUnread => s.room_list_unread,
             Self::TabName => s.tab_name,
             Self::TabAvatar => s.tab_avatar,
             Self::TabAccountAvatar => s.tab_account_avatar,
@@ -218,6 +222,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         room_list_name: on,
         room_list_avatar: on,
         room_list_indicator: on,
+        room_list_unread: on,
         tab_name: on,
         tab_avatar: on,
         tab_account_avatar: on,
@@ -259,6 +264,7 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::RoomListName => &mut all.room_list_name,
         Element::RoomListAvatar => &mut all.room_list_avatar,
         Element::RoomListIndicator => &mut all.room_list_indicator,
+        Element::RoomListUnread => &mut all.room_list_unread,
         Element::TabName => &mut all.tab_name,
         Element::TabAvatar => &mut all.tab_avatar,
         Element::TabAccountAvatar => &mut all.tab_account_avatar,

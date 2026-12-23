@@ -4313,6 +4313,51 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, clippy and verusfmt on the frozen spec of `space_order`, slip
+
+- **Check**: `check.yml` on Linux, run 51174734684, its jobs `clippy`
+  (`cargo clippy --workspace --all-targets --all-features --locked`,
+  warnings denied) and `lint` (`verusfmt --check` 0.7.4).
+- **Change under test**: the frozen specification of component 113
+  (D450), with stub bodies.
+- **What failed**: `unused_self` on four stubs of `SpaceOrder`, and the
+  layout of `crates/kyubi-core/src/space_order.rs`.
+- **Cause**: a stub that returns a constant reads nothing of its
+  receiver. verusfmt breaks the last call before a comment inside a
+  chain of `&&&`, and it is not installed where the draft was written.
+- **Bug**: none.
+- **Follow-up**: the stubs read a field, and what the comments said of
+  the lemmas' steps is in their doc comments. No contract changed.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, rustdoc on the proved `space_order`, slip
+
+- **Check**: `check.yml` on Linux, run 51181175732, its job `clippy`,
+  the step that builds the documentation with warnings denied.
+- **Change under test**: commit `a295274d`, the proved bodies of
+  component 113 (D450).
+- **What failed**: `rustdoc::redundant_explicit_links` on the link to
+  `write_scope` in `change_place`'s documentation.
+- **Cause**: the stub did not call `write_scope`, so its doc comment
+  spelled the path. The proved body imports the function, and the label
+  alone then resolves.
+- **Bug**: none.
+- **Follow-up**: commit `07a94b9c` takes the path out.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, clippy on the tests of a space's room order, slip
+
+- **Check**: `check.yml` on Linux, run 51189870749, its job `clippy`.
+- **Change under test**: commit `56f636f0`, the interface, actor and
+  tests of a space's own room order (D450).
+- **What failed**: `manual_assert_eq` and `unwrap_in_result`, in the new
+  tests alone.
+- **Cause**: the tests had been run, and clippy had not.
+- **Bug**: none. The review of the same commit found two, B391 and B392.
+- **Follow-up**: the next commit writes `assert_eq!` and moves an
+  `expect` out of a function that returns a `Result`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `kyubi-ctl` against the inbox's panel model, slip
 
 - **Check**: the type check of the automation build
@@ -4588,6 +4633,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it waits for the count, for 5 s at most, as
   `a_fetch_ends_with_its_asker` did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the registry's guard on settings of a space, wrong check
+
+- **Check**: `registry::every_lost_value_has_one_that_stands_in_for_it`
+  in `kyubi-settings`, in the whole test run after a merge of master.
+- **Change under test**: `navigator.sort` may be set as narrowly as a
+  space (D450).
+- **What failed**: the test refused every setting whose max scope is
+  `space`, and this is the first.
+- **Cause**: the check was wider than its reason (Q425). A room's table
+  that lost its pin stands in for the spaces it would have brought with
+  the safest value of each setting that has a safety order. An order of
+  a list has none, and the core names no value to stand in for it. An
+  earlier run of the branch had stopped at the first failing test
+  binary, a known failure without IPv6, and never came to this one.
+- **Bug**: none.
+- **Follow-up**: the test holds for settings with a safety order, and
+  Q425 says so. The whole run uses `--no-fail-fast`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the view tests on Windows, the window's buttons
@@ -4972,20 +5036,3 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, clippy and verusfmt on the frozen spec of `space_order`, slip
-
-- **Check**: `check.yml` on Linux, run 51174734684, its jobs `clippy`
-  (`cargo clippy --workspace --all-targets --all-features --locked`,
-  warnings denied) and `lint` (`verusfmt --check` 0.7.4).
-- **Change under test**: the frozen specification of component 113
-  (D450), with stub bodies.
-- **What failed**: `unused_self` on four stubs of `SpaceOrder`, and the
-  layout of `crates/kyubi-core/src/space_order.rs`.
-- **Cause**: a stub that returns a constant reads nothing of its
-  receiver. verusfmt breaks the last call before a comment inside a
-  chain of `&&&`, and it is not installed where the draft was written.
-- **Bug**: none.
-- **Follow-up**: the stubs read a field, and what the comments said of
-  the lemmas' steps is in their doc comments. No contract changed.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

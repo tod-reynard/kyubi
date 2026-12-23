@@ -46907,6 +46907,231 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the masks. A list that is not rising takes a number of steps that
   grows with the square of its length, which no list of the shell's is.
 
+### 2026-12-22, A space's own room order, not verified
+
+- **Component and properties**:
+  [113. A space's own room order](verification.md#113-a-spaces-own-room-order),
+  a new component, SO-1 to SO-8, in a new module,
+  `kyubi-core::space_order` (`change_place`, `offers_usual` and the
+  state `SpaceOrder`), from [D450](architecture.md#decision-records).
+  Attempted: all eight, specified and frozen with stub bodies. Not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D450 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `space_order.rs`, 568 lines: three public types and one
+  ghost struct, eight closed specification functions, three lemmas whose
+  bodies are empty and suffice, and eight exec functions, of which
+  `unknown` has its real body, a constant, and the others are stubs.
+  `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session. The first Verus run, `check-verus.yml` run
+  51174734655, the whole crate with `--no-cheating`: 5,776 verified, 7
+  errors, each the postconditions of one of the seven stubs, none of
+  names, types or triggers. The three lemmas verified with their empty
+  bodies. `check.yml` run 51174734684 of the same commit failed on
+  clippy (four stubs that did not read `self`) and on the layout of
+  `space_order.rs`; the next commit corrects both and names parts of the
+  lemmas with `let`, with no contract changed.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: each contract starts with the specification
+  function it names. SO-1: three literal clauses of `change_place`.
+  SO-2: three of `offers_usual`, and `lemma_so6_the_way_back_in_values`.
+  SO-3: the clauses of `shown`, `own` and `unknown`, and the three
+  lemmas in values. SO-4: the clauses of `press` and
+  `lemma_so5_two_presses_in_values`. SO-5: the clauses of `answer`, that
+  lemma and the one of SO-6. SO-6: the clauses of `report`, and
+  `lemma_so7_reports_around_an_answer_in_values`. SO-7: the clauses of
+  `answer` and `report`, and that lemma. SO-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings, applied to the body and to the specification
+  function of the same name together, each with the statement meant to
+  refuse it:
+  - (1) SO-1, a change on a space's tab goes to the account's file where
+    that sets the order: the first clause of `change_place`;
+  - (2) SO-1, the profile's file where the account's sets it: its second
+    clause;
+  - (3) SO-2, offered by what is noted, whatever waits: the clause of
+    `offers_usual` on a change that waits, and SO-6's lemma;
+  - (4) SO-3, a space with no own value shows what was reported to
+    apply: the clause of `shown`, and SO-6's lemma;
+  - (5) SO-3, the old order stays on screen while the way back waits:
+    the clause of `shown`, and SO-6's lemma;
+  - (6) SO-3, an own value is shown although another order applies: the
+    clause of `shown`, and SO-7's lemma;
+  - (7) SO-5, an accepted answer to an older change is noted: the clause
+    of `answer` on another ticket, and SO-5's lemma;
+  - (8) SO-5, a refusal of an older change drops the newest: the same;
+  - (9) SO-5, an accepted change goes back to the last report until its
+    own comes: the clause of `answer`, and SO-5's lemma;
+  - (10) SO-5, an accepted value is taken to apply also where a report
+    that came first says otherwise: the clause on `applies`, and SO-7's
+    lemma;
+  - (11) SO-6, a report that comes while a change waits is dropped: the
+    first clause of `report`, and SO-7's lemma;
+  - (12) SO-6, a report ends the waiting: its second clause;
+  - (13) SO-7, said again by every report: the clause that a state with
+    nothing unsaid says nothing, and SO-7's lemma;
+  - (14) SO-7, a report of another value closes what is unsaid: the last
+    clause of `report`, and SO-7's lemma;
+  - (15) SO-7, an order that could not be found out counts as another
+    one: the clauses of `report`, and SO-7's lemma;
+  - (16) SO-7, asking for the same value again closes what is unsaid:
+    SO-7's lemma, its last two lines.
+
+  Slips, the bodies alone:
+  - (17) SO-1, `on_space` negated: the clauses of `change_place`;
+  - (18) SO-2, `offers_usual` answers true for every space: its clauses;
+  - (19) SO-3, `own` answers the noted value while a change waits: its
+    clause;
+  - (20) SO-4, `press` does not count the ticket, or adds 1 at the
+    largest: its clauses, and the overflow check;
+  - (21) SO-5, the ticket compared with the last one given, not with
+    that of the change that waits: the clauses of `answer`;
+  - (22) SO-6, `own` and `applies` swapped in `report`: its first
+    clause;
+  - (23) SO-7, `Overruled` leaves the change unsaid: the clause of
+    `answer`.
+
+- **Second check**: the row "A space's own room order" of
+  *Property tests in the shell*: not built. A `TODO.md` item, "The test
+  of a space's own room order", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D450 and the brief
+  of the session that wrote it. The properties were written before the
+  shell's code; D450's button is not built yet, and `nav_style.rs` as it
+  is was read for the calls. A transcription of the specification in
+  Python, not kept, was run: the literal clauses hold for every state of
+  small tickets and every step, and leave open only what is unsaid after
+  an accepted change whose value was noted already, which two examples
+  of SO-7's lemma then pin; the examples of the three lemmas hold; and
+  in 200,000 random runs against a model of one account that carries
+  changes out in order, refuses one in five and may have a policy, with
+  answers and reports arriving in every order the two channels allow,
+  the space showed what the account held once all had arrived, and
+  `Overruled` was said only over a value the policy did not agree with.
+  Not on the high-stakes list: it decides a convenience of the
+  interface. The audit (D89) came after this entry was written and
+  before the proof; the next entry has it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  does with the answers and what is assumed of the account (section
+  113).
+
+- **Notes**: until the proof lands, the stubs show the usual order for
+  every space, offer no way back and send every change to the profile's
+  file.
+
+### 2026-12-22, A space's own room order, verified
+
+- **Component and properties**:
+  [113. A space's own room order](verification.md#113-a-spaces-own-room-order),
+  SO-1 to SO-8, in `kyubi-core::space_order`, against the spec frozen in
+  `11596f6d`. Proved: all eight, the whole contract of the eight exec
+  functions and the three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Audit (D89): `claude-fable-5-2`, `high`, as the verus-auditor.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D450 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `space_order.rs` grows from 568 to 633 lines. Counted by a
+  script (not committed) over the formatted file, as non-blank,
+  non-comment lines: 128 exec (68 before, the stubs), 118 specification
+  and 94 proof functions (both as frozen), and 80 of contracts of exec
+  functions (78 before). Ratio of the rest to exec about 2.3 to 1. New:
+  one private exec function, `same_value`, which compares two optional
+  orders. No invariant, assertion, lemma or other hint was needed.
+
+- **Effort**: one session, with 11 minutes from the first push to the
+  end of the last run. The proof went through on its first run,
+  `check-verus.yml` run 51181175741 on commit `a295274d`: 5,784
+  verified, 0 errors. No Verus run failed. `check.yml` run 51181175732
+  of the same commit failed on one link in a doc comment
+  ([check-ledger.md](check-ledger.md)). The gate on the final text,
+  `check-verus.yml` run 51182511201 on commit `07a94b9c`: `just verus`
+  for `kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,784 verified, 0 errors, and the erasure build clean; `check.yml` run
+  51182506477 of that commit had the API scan (0 findings), `verusfmt`,
+  clippy and rustdoc clean. The module alone (`on-ci.yml` run
+  51182504856) spends 75 ms in the solver; the heaviest function, SO-7's
+  lemma, takes about 61,000 rlimit units, and `answer` about 35,000.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 23
+  stands as the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `let`-`else` over an optional
+  pair, an `if` in a `match` arm and `Option::unwrap_or` verified as
+  written.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above, and by the verus-auditor
+  before the proof: no WRONG, and three DOUBTs of low weight, each kept
+  as a reading of section 113 with no clause changed.
+  - An own value that something else decides over is announced only
+    after an accepted change (reading 8). Kept: D175 ties the notice to
+    a write, and the button's label shows it otherwise.
+  - A report made before a change but arriving just after its answer is
+    believed until the change's own report comes (readings 2 and 5).
+    Kept: with these inputs, waiting for a report that agrees could wait
+    for ever. The shell, not written yet, is to have the actor send its
+    report before it answers.
+  - Accepting the same value again while what applies is not known shows
+    the usual order (reading 6). Kept: the store never reports an own
+    value it cannot resolve.
+
+  The prover changed no specification function, `requires` or `ensures`,
+  found no statement false, and noticed no slip or misreading that the
+  spec lets through. The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part and
+  what is assumed of the account are in section 113's *Not proved*.
+
+- **Notes**: the bodies follow the specification functions case by case,
+  which is why no hint was needed, and also why the proof says little
+  about a misreading: what guards against one is the second statements,
+  the audit, and the mutation pass and property test still to come.
+
 ### 2026-12-22, The inbox, not verified
 
 - **Component and properties**:
@@ -51574,137 +51799,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. `forwarded_as` asks its inputs in the
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
-
-### 2026-12-22, A space's own room order, not verified
-
-- **Component and properties**:
-  [113. A space's own room order](verification.md#113-a-spaces-own-room-order),
-  a new component, SO-1 to SO-8, in a new module,
-  `kyubi-core::space_order` (`change_place`, `offers_usual` and the
-  state `SpaceOrder`), from [D450](architecture.md#decision-records).
-  Attempted: all eight, specified and frozen with stub bodies. Not
-  audited, not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D450 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model; no subagent was started. Prover: not yet.
-
-- **Size**: `space_order.rs`, 568 lines: three public types and one
-  ghost struct, eight closed specification functions, three lemmas whose
-  bodies are empty and suffice, and eight exec functions, of which
-  `unknown` has its real body, a constant, and the others are stubs.
-  `Debug` impls in `fmt.rs`.
-
-- **Effort**: one session. The first Verus run, `check-verus.yml` run
-  51174734655, the whole crate with `--no-cheating`: 5,776 verified, 7
-  errors, each the postconditions of one of the seven stubs, none of
-  names, types or triggers. The three lemmas verified with their empty
-  bodies. `check.yml` run 51174734684 of the same commit failed on
-  clippy (four stubs that did not read `self`) and on the layout of
-  `space_order.rs`; the next commit corrects both and names parts of the
-  lemmas with `let`, with no contract changed.
-
-- **Exec bugs a failed proof exposed**: none. The bodies are not
-  written.
-
-- **Second statements**: each contract starts with the specification
-  function it names. SO-1: three literal clauses of `change_place`.
-  SO-2: three of `offers_usual`, and `lemma_so6_the_way_back_in_values`.
-  SO-3: the clauses of `shown`, `own` and `unknown`, and the three
-  lemmas in values. SO-4: the clauses of `press` and
-  `lemma_so5_two_presses_in_values`. SO-5: the clauses of `answer`, that
-  lemma and the one of SO-6. SO-6: the clauses of `report`, and
-  `lemma_so7_reports_around_an_answer_in_values`. SO-7: the clauses of
-  `answer` and `report`, and that lemma. SO-8: the signatures.
-
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Misreadings, applied to the body and to the specification
-  function of the same name together, each with the statement meant to
-  refuse it:
-  - (1) SO-1, a change on a space's tab goes to the account's file where
-    that sets the order: the first clause of `change_place`;
-  - (2) SO-1, the profile's file where the account's sets it: its second
-    clause;
-  - (3) SO-2, offered by what is noted, whatever waits: the clause of
-    `offers_usual` on a change that waits, and SO-6's lemma;
-  - (4) SO-3, a space with no own value shows what was reported to
-    apply: the clause of `shown`, and SO-6's lemma;
-  - (5) SO-3, the old order stays on screen while the way back waits:
-    the clause of `shown`, and SO-6's lemma;
-  - (6) SO-3, an own value is shown although another order applies: the
-    clause of `shown`, and SO-7's lemma;
-  - (7) SO-5, an accepted answer to an older change is noted: the clause
-    of `answer` on another ticket, and SO-5's lemma;
-  - (8) SO-5, a refusal of an older change drops the newest: the same;
-  - (9) SO-5, an accepted change goes back to the last report until its
-    own comes: the clause of `answer`, and SO-5's lemma;
-  - (10) SO-5, an accepted value is taken to apply also where a report
-    that came first says otherwise: the clause on `applies`, and SO-7's
-    lemma;
-  - (11) SO-6, a report that comes while a change waits is dropped: the
-    first clause of `report`, and SO-7's lemma;
-  - (12) SO-6, a report ends the waiting: its second clause;
-  - (13) SO-7, said again by every report: the clause that a state with
-    nothing unsaid says nothing, and SO-7's lemma;
-  - (14) SO-7, a report of another value closes what is unsaid: the last
-    clause of `report`, and SO-7's lemma;
-  - (15) SO-7, an order that could not be found out counts as another
-    one: the clauses of `report`, and SO-7's lemma;
-  - (16) SO-7, asking for the same value again closes what is unsaid:
-    SO-7's lemma, its last two lines.
-
-  Slips, the bodies alone:
-  - (17) SO-1, `on_space` negated: the clauses of `change_place`;
-  - (18) SO-2, `offers_usual` answers true for every space: its clauses;
-  - (19) SO-3, `own` answers the noted value while a change waits: its
-    clause;
-  - (20) SO-4, `press` does not count the ticket, or adds 1 at the
-    largest: its clauses, and the overflow check;
-  - (21) SO-5, the ticket compared with the last one given, not with
-    that of the change that waits: the clauses of `answer`;
-  - (22) SO-6, `own` and `applies` swapped in `report`: its first
-    clause;
-  - (23) SO-7, `Overruled` leaves the change unsaid: the clause of
-    `answer`.
-
-- **Second check**: the row "A space's own room order" of
-  *Property tests in the shell*: not built. A `TODO.md` item, "The test
-  of a space's own room order", for neither Verus role.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked by the specifier against D450 and the brief
-  of the session that wrote it. The properties were written before the
-  shell's code; D450's button is not built yet, and `nav_style.rs` as it
-  is was read for the calls. A transcription of the specification in
-  Python, not kept, was run: the literal clauses hold for every state of
-  small tickets and every step, and leave open only what is unsaid after
-  an accepted change whose value was noted already, which two examples
-  of SO-7's lemma then pin; the examples of the three lemmas hold; and
-  in 200,000 random runs against a model of one account that carries
-  changes out in order, refuses one in five and may have a policy, with
-  answers and reports arriving in every order the two channels allow,
-  the space showed what the account held once all had arrived, and
-  `Overruled` was said only over a value the policy did not agree with.
-  Not on the high-stakes list: it decides a convenience of the
-  interface. Not audited yet (D89).
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies, the verus-prover's; what the shell
-  does with the answers and what is assumed of the account (section
-  113).
-
-- **Notes**: until the proof lands, the stubs show the usual order for
-  every space, offer no way back and send every change to the profile's
-  file.

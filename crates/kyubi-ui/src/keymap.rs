@@ -539,6 +539,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n r", navigator::RevealFocused, WS),
         vim("space n m", navigator::ShowDirect, WS),
         vim("space n s", navigator::NextSort, WS),
+        vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),

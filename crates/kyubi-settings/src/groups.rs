@@ -297,6 +297,10 @@ pub struct IdentityColours {
     /// The mark beside the open room in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
+    /// The dot on an unread room, and on a folded subspace with one, in the
+    /// room list. A mention's dot keeps the highlight colour.
+    #[setting(max_scope = "profile", keywords = ["room", "unread", "activity", "dot", "colour"])]
+    pub room_list_unread: bool,
     /// A room's name on its tab.
     #[setting(max_scope = "profile", keywords = ["tab", "name", "colour"])]
     pub tab_name: bool,
@@ -376,6 +380,7 @@ impl Default for IdentityColours {
             room_list_name: true,
             room_list_avatar: true,
             room_list_indicator: true,
+            room_list_unread: true,
             tab_name: true,
             tab_avatar: true,
             tab_account_avatar: true,
@@ -583,8 +588,9 @@ pub enum RoomRows {
 pub struct Navigator {
     /// # Room order
     /// The order rooms are listed in. Subspaces always come after the
-    /// rooms beside them. The button at the top of the list changes it.
-    #[setting(max_scope = "account", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
+    /// rooms beside them. The button at the top of the list changes it, for
+    /// the space shown alone while a space is.
+    #[setting(max_scope = "space", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
     pub sort: RoomSort,
     /// # Room rows
     /// What each row of the list shows. The latest message is read from

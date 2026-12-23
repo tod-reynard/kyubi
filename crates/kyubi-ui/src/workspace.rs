@@ -1216,6 +1216,7 @@ impl Workspace {
             marker: Marker::default(),
             muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
+            space_orders: HashMap::new(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -1235,6 +1236,11 @@ impl Workspace {
         self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
+            // The order each space's rooms are listed in (D450), known
+            // before a space is shown.
+            let _sent = model.handle.command(Command::WatchSpaceSetting {
+                key: nav_style::SORT.to_owned(),
+            });
             self.features
                 .account_added(index, &model.handle, policy, cx);
         }
@@ -2454,7 +2460,8 @@ impl Workspace {
                         })
                         .collect(),
                     filter: self.nav_filter(cx),
-                    sort: browsed.map_or("recent", |m| nav_style::sort_name(m.navigator.sort)),
+                    sort: nav_style::sort_name(self.nav_style().sort),
+                    sort_own: self.nav_order_is_own(),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
                     leaving: self.leaving_snap(panel.raw()),
@@ -4018,6 +4025,10 @@ impl Render for Workspace {
                 this.show_navigator(w, cx);
                 this.next_nav_sort(cx);
             }))
+            .on_action(cx.listener(|this, _: &nav_actions::UseUsualOrder, w, cx| {
+                this.show_navigator(w, cx);
+                this.use_usual_order(cx);
+            }))
             .on_action(cx.listener(|this, a: &nav_actions::SetSort, w, cx| {
                 this.show_navigator(w, cx);
                 this.set_nav_sort(a.sort, cx);
@@ -4986,6 +4997,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                 this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::SpaceSettings { key, values } => {
+                this.space_orders_reported(index, &key, &values, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {

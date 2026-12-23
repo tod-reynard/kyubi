@@ -13,13 +13,15 @@ use std::time::Duration;
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
     Discarded, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError, RoomSettingsLookups,
+    SpaceSetting,
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
 use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use serde_json::json;
-use tokio::sync::oneshot;
+use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use crate::actor_timelines::{Syncs, client_and_writer};
@@ -40,7 +42,8 @@ type Asked = Arc<Mutex<Vec<Option<RoomsRead>>>>;
 
 /// A store whose text after an edit is the first change's key, and which
 /// refuses the key `refused`. It fails when it is given a text that the
-/// account's file does not hold yet.
+/// account's file does not hold yet. The text it was last given is every
+/// space's own value of any setting.
 fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookups, Asked) {
     let (route, mut requests) = RoomSettingsLookups::channel();
     let asked = Asked::default();
@@ -70,6 +73,22 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                         text => Ok(Zeroizing::new(text.to_owned())),
                     };
                     let _gone = edit.reply.send(answer);
+                }
+                RoomRequest::Spaces(lookup) => {
+                    assert!(lookup.spaces.iter().all(|(id, _)| id == SPACE));
+                    let own = log
+                        .lock()
+                        .expect("the log")
+                        .iter()
+                        .flatten()
+                        .last()
+                        .and_then(|given| match given {
+                            RoomsRead::Text(text) => Some(json!(**text)),
+                            _ => None,
+                        });
+                    let applies = own.clone();
+                    let value = SpaceSetting { own, applies };
+                    let _gone = lookup.reply.send(vec![value; lookup.spaces.len()]);
                 }
                 RoomRequest::Report(request) => {
                     assert_eq!(request.account, acct.to_string());
@@ -325,5 +344,140 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         .expect("the actor stops in time")
         .expect("the actor stopped");
     drained.abort();
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// The next report of the watched setting.
+async fn next_report(
+    events: &mut mpsc::UnboundedReceiver<AccountEvent>,
+) -> Vec<(RoomKey, SpaceSetting)> {
+    tokio::time::timeout(STEP, async {
+        loop {
+            let event = events.recv().await.expect("the actor runs");
+            if let AccountEvent::SpaceSettings { key, values } = event {
+                assert_eq!(key, "navigator.sort");
+                return values;
+            }
+        }
+    })
+    .await
+    .expect("a report in time")
+}
+
+/// Answers the room list's sync with what the test puts here, once each.
+struct Later(Arc<Mutex<Option<Value>>>);
+
+impl Respond for Later {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let room_list = serde_json::from_slice::<Value>(&request.body)
+            .is_ok_and(|body| body["conn_id"] == "room-list");
+        let next = room_list
+            .then(|| self.0.lock().ok().and_then(|mut next| next.take()))
+            .flatten();
+        match next {
+            Some(body) => ResponseTemplate::new(200).set_body_json(body),
+            None => ResponseTemplate::new(200)
+                .set_body_json(json!({ "pos": "2" }))
+                .set_delay(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// D450: a watched setting is reported for each joined space, and for no
+/// room, once a sync brings the space; and a change of a space's settings
+/// is reported before it is answered. A change of the settings elsewhere is
+/// reported, and so is that the account left the space.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_space_s_settings_are_reported_before_a_change_is_answered() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    let create = json!({
+        "type": "m.room.create", "state_key": "", "event_id": "$create:hs.test",
+        "sender": "@admin:hs.test", "origin_server_ts": 0,
+        "content": { "room_version": "11", "type": "m.space" },
+    });
+    let later = Arc::new(Mutex::new(Some(json!({
+                "pos": "1",
+                "lists": { "all_rooms": { "count": 2 } },
+                "rooms": {
+                    ROOM: { "name": "Sealed", "initial": true, "required_state": [],
+                        "timeline": [], "bump_stamp": 1, "joined_count": 1 },
+                    SPACE: { "name": "Space", "initial": true, "required_state": [create],
+                        "timeline": [], "bump_stamp": 2, "joined_count": 1 },
+                },
+    }))));
+    server
+        .mock_sliding_sync()
+        .respond_with(Later(Arc::clone(&later)))
+        .mount()
+        .await;
+    let (client, dir, writer) = client_and_writer(&server, "space-settings").await;
+    let (data, acct, key) = (writer.data.clone(), writer.acct, Arc::clone(&writer.key));
+    let (route, _asked) = store(data.clone(), acct, Arc::clone(&key));
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let (handle, mut events) = actor::start_with(acct, client, writer, options)
+        .await
+        .expect("the actor starts");
+    let watch = Command::WatchSpaceSetting {
+        key: "navigator.sort".to_owned(),
+    };
+    handle.command(watch).expect("the actor runs");
+    let (space, before) = loop {
+        let values = next_report(&mut events).await;
+        assert!(values.len() <= 1, "the space, and not the room");
+        if let Some(found) = values.into_iter().next() {
+            break found;
+        }
+    };
+    assert_eq!(before, SpaceSetting::default());
+
+    change(&handle, space, "first").await.expect("changed");
+    let mut last = None;
+    while let Ok(event) = events.try_recv() {
+        if let AccountEvent::SpaceSettings { values, .. } = event {
+            last = values.into_iter().next();
+        }
+    }
+    let (named, now) = last.expect("reported before the answer");
+    assert_eq!(named, space);
+    assert_eq!(now.own, Some(json!("first")));
+
+    // Settings that changed elsewhere are reported too, and once: nothing
+    // the change above left over is reported again.
+    handle
+        .command(Command::RefreshRoomSettings)
+        .expect("the actor runs");
+    let again = next_report(&mut events).await;
+    assert_eq!(again, [(space, now)]);
+
+    // A space the account leaves is named no more.
+    let left = json!({
+        "type": "m.room.member", "state_key": "@alice:hs.test",
+        "event_id": "$left:hs.test", "sender": "@alice:hs.test",
+        "origin_server_ts": 1, "content": { "membership": "leave" },
+    });
+    *later.lock().expect("the answer") = Some(json!({
+        "pos": "3",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": { SPACE: { "membership": "leave", "required_state": [left], "timeline": [] } },
+    }));
+    assert_eq!(next_report(&mut events).await.len(), 0);
+
+    let (done, stopped) = oneshot::channel();
+    handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the actor stops in time")
+        .expect("the actor stopped");
     let _removed = std::fs::remove_dir_all(&dir);
 }
