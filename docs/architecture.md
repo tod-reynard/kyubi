@@ -182,8 +182,8 @@ removable by deleting its crate and its line in `kyubi`'s feature list
   outside the SDK and view tests need fakes. A GPUI-side `cx.spawn` loop
   drains each stream, applies the diffs, for example `ListState::splice`
   for a timeline, and calls `cx.notify()`.
-- **Background work that is neither** (image decoding, search indexing,
-  schema validation of a large file) runs on GPUI's background executor.
+- **Background work that is neither** (image decoding, schema validation
+  of a large file) runs on GPUI's background executor.
 - **Tests.** GPUI's deterministic test dispatcher does not run tokio
   tasks. The UI therefore talks to accounts only through the
   `AccountHandle` trait, so view tests use a fake. `kyubi-matrix` is
@@ -6450,6 +6450,108 @@ Proposed with [D340](#decision-records), on the same day.
 
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
+
+### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
+
+The design asked for a message search over matrix-sdk's search index,
+which was to be new data at rest and so needed its encryption settled
+first (D14). Checked on 2026-12-22 against matrix-sdk 0.20.1 and
+matrix-sdk-search 0.20.1:
+
+- the index on disk keeps each room in a directory named by its room ID
+  (`RoomIndexBuilder`), encrypted or not, which kyubi's rule on
+  identifiers in file names forbids and which tells a thief with the
+  disk every room of the account;
+- the index in memory is lost at each start, and the only way to fill it
+  again, `EventCache::run_search_backfill`, goes on to page through
+  three months of every joined room on the homeserver;
+- its tokenizer splits at spaces and punctuation, so a run of Japanese
+  or Chinese text is one word and nothing inside it is found;
+- kyubi builds matrix-sdk with that search on (`experimental-search`),
+  so every account has been indexing every message in memory for nobody.
+
+So:
+
+- **Nothing new is stored.** A search reads the messages of the
+  account's own event cache, which is already encrypted under the
+  account's store key (D14), decrypts them in memory, and looks through
+  them. What it read is dropped when the search closes.
+- **The feature goes**, and with it tantivy and some forty crates.
+- **What can be found** is what this computer holds: the messages synced
+  or scrolled to. The search says how many messages it looked through
+  and how far back they go, and counts those the account could not
+  decrypt. In one room it loads older messages when asked, which is the
+  request scrolling back makes (egress row 1), ten times at most for one
+  asking.
+- **Nothing is asked of the server otherwise.** The homeserver's own
+  `/search` would learn the query and finds nothing in encrypted rooms,
+  so kyubi does not use it. A result shows its sender's avatar only
+  where the image is here already, and the initials otherwise: fetching
+  it would tell the server whose messages the words typed found.
+- **One account at a time** (D11). A search is of one room, or of every
+  joined room of one account.
+
+The cost is time: every search of all rooms decrypts every stored
+message again. Rooms are read one after another, the most recently
+active first, and what is found shows as it is found (**proposed**). An
+index of kyubi's own, in a file named by a random UUID, stays possible
+if this proves too slow with a large account.
+
+### D361. What a message search finds, and how it is used (accepted; the choices listed as proposed are proposed)
+
+- **Words.** The query is split into words at white space, and a message
+  is found when every word finds it. Case is folded. A word is looked
+  for anywhere in the text, inside other words too, so Japanese works
+  and a part of a link finds the link.
+- **Filters** (**proposed**, after Discord and Slack). A word starting
+  with `from:` finds messages by a sender whose display name, a word of
+  it or user ID begins with the rest. `has:` finds those with an
+  `image`, `video`, `audio`, `file`, `link`, `poll` or `sticker`. The
+  beginning of either is enough, since the search runs while the user
+  types.
+- **What is searched.** The text of messages, captions and file names,
+  stickers' descriptions, and polls' questions and answers. An edited
+  message is searched as its latest edit has it, and only that. A
+  deleted message is not found, and goes from an open search of its room
+  within about a second. A search of every room is as its messages were
+  when its words were typed (**proposed**), since looking again means
+  reading every room.
+- **Order.** The newest first, at most 200 shown (**proposed**), with
+  the number found.
+- **The search is a panel**, a navigation panel like the member list,
+  opened from a room for that room and from anywhere for the account's
+  rooms. `/` in a timeline and `secondary-f` search the room,
+  `secondary-shift-f` all rooms, as in editors, and a button in the
+  timeline's header and the room's menu do it by mouse. The results
+  update as the user types.
+- **Opening a result** selects the message in its room's timeline when
+  that has loaded it, and otherwise opens it with its context in an
+  event panel (D68), as a pinned event opens.
+- **The core decides** which messages a query finds, which of a
+  message's edits stands, which results are kept, what is highlighted
+  and which part of a long message is shown
+  (`kyubi-core::message_search`, verification.md section 103).
+- **The query is content.** It is in no log line and leaves the machine
+  in no request.
+
+### D362. The room info panel (accepted; the choices listed as proposed are proposed)
+
+A panel of (account, room) says what the room is: its avatar, name and
+whole topic, its address and room ID with a button to copy each, how
+many people are in it, whether it is encrypted, who can join, who can
+read its history, the account's own role, and the room's version
+(**proposed**). Beside them stand the ways on: search, members and
+settings. Pinned messages and threads belong to a room's timeline and
+are opened there. The panel opens from the timeline's header, the room's
+menu, the palette and `space o i`, and `i` in the navigator is left to
+its own meaning.
+
+The panel reads the account's store alone, follows the room's state
+while it is open, and sends nothing, but the fetch of the room's avatar
+where no view showed it before (egress row 3). The room ID and address
+are drawn and copied and are in no label, accessibility ID or snapshot
+(D92). Changing the name, topic or avatar is not part of it yet
+([TODO.md](../TODO.md)).
 
 ### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
 

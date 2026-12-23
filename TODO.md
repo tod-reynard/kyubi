@@ -737,6 +737,40 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
 
+- [ ] Late answers that move the focus (B301 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
+      message (`go_to_pinned`) and following a link to a message ask the
+      account where it is and go there when the answer comes, wherever
+      the user is by then. Done when both give up once the panel they
+      were asked from has lost the focus, as `search::Open` and
+      `timeline::GoToUnread` do, each with a view test whose account
+      answers late.
+
+- [ ] What the message search and the room info view leave out
+      ([D360 to D362](docs/architecture.md#decision-records), built
+      2026-12-22). Proposed, each on its own:
+  - a search of every account of the profile at once, whose requests and
+    results keep the accounts apart (D11);
+  - messages only the key pool can decrypt (D46), which a search counts
+    as not decrypted, and stable polls (`m.poll.start`), which it does
+    not read;
+  - `before:`, `after:` and `in:` filters;
+  - an index of kyubi's own if a search of a large account is slow. The
+    time was not measured on one: measure first, on an account with at
+    least 100,000 stored messages;
+  - the paging keys in the list of messages found, and in the source
+    panel;
+  - a session on real accounts, which the automation endpoint refuses to
+    start on (AG-1, AG-2; D156): its snapshot and its accessibility tree
+    would give how many messages a search found with the words redacted,
+    so guesses typed one letter after another would tell what they say.
+    The same holds for the member list's filter;
+  - the place where reading stopped in a thread panel, and the line
+    above the first unread message
+    ([Q470](docs/open-questions.md#for-the-user));
+  - changing a room's name, topic and avatar from room info, where the
+    account may.
+
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
       preparing an attachment waits for the homeserver, so a mute set
@@ -1524,28 +1558,26 @@ What M6 built is under Done. What is left of the rules in
       [D360, D361](docs/architecture.md#decision-records)): the spec of
       `kyubi-core::message_search` (`message_found`, `hit_put`,
       `text_spans`, `excerpt`, `standing_edit` and `loads_on`) was
-      frozen on 2026-12-22 (ledger entry "Message search"), with stubs
-      that find nothing. The verus-auditor audited it that day
+      frozen on 2026-12-22 (ledger entry "Message search"). The
+      verus-auditor audited it that day
       ([D89](docs/architecture.md#decision-records)), and MS-10 was
       amended: a search loads on by what a page brought, by no time a
       sender states, and stops at a page that failed. The shell's caller
-      is `kyubi-matrix`'s `account/search.rs`. Left: the proof by the
-      verus-prover, the `Debug` impls of `Hit`, `Span` and `EditSeen` in
-      `fmt.rs` ([D30](docs/architecture.md#decision-records)), and the
-      independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when the gate
-      passes with the six bodies and every lemma proved, and the
-      mutation pass has run with each survivor fixed or explained.
-
-- [ ] The message search's property test (MS-1 to MS-10;
-      [verification.md](docs/verification.md#property-tests-in-the-shell)),
-      for neither Verus role (D77), in `kyubi-matrix`, written from D360
-      and D361 without reading `message_search`'s specification
-      functions, as the row "Message search" of verification.md's
-      *Property tests in the shell* describes it, the shell's three
-      obligations on white space, joined parts and places included. Done
-      when the test exists, fails on the frozen spec's stubs and passes
-      on the proved bodies.
+      is `kyubi-matrix`'s `account/search.rs`. The six bodies and every
+      lemma are proved, the gate at 5,611 verified and 0 errors, after
+      the verus-specifier restated one literal clause of `text_spans`
+      with its meaning kept (2026-12-22, ledger entry "Message search,
+      verified"); the `Debug` impls are in `fmt.rs`. A verus-specifier
+      ran the 39 planned mutants the same day, and Verus rejected each.
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), by an agent that
+      is neither specifier nor prover, with misreadings of its own; and
+      the proof of `hit_put`, which takes from 4 to over 30 million
+      rlimit units, the default's limit, as unrelated lines of the
+      module change, so that an edit elsewhere can fail the gate: for
+      the verus-prover to split. Done when the mutation pass has run
+      with each survivor fixed or explained, and `hit_put` stays well
+      under the limit when unrelated functions are added to the module.
 
 - [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
       [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
@@ -2392,11 +2424,10 @@ What M6 built is under Done. What is left of the rules in
   timeline panel reads its rows on screen from its list's latest
   layout"; [verification.md §36](docs/verification.md#36-timeline-list),
   TL-15 and reading 44). Two parts of that item wait on other work:
-  - the paging keys (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`) have no
-    actions yet ([Q272](docs/open-questions.md#for-the-user)); once they
-    have, a press while the list's record is stale waits for the next
-    layout and then calls `page_selection` with its screen, as `j` and
-    `k` do;
+  - done 2026-12-22: a press of `ctrl-d`, `ctrl-u`, `pagedown` or
+    `pageup` while the list's record is stale waits for the next layout,
+    as `j` and `k` do
+    (`view_tests::paging::a_paging_key_waits_for_the_layout`);
   - the view test of two accounts' panels shown again by undoing a zoom
     needs a zoom the shell draws: `render` walks the centre's tree
     whatever `zoomed` says (the L2-6 render step of "The layout in the
@@ -4759,18 +4790,18 @@ What M6 built is under Done. What is left of the rules in
       entry "Timeline list (the paging keys)"): the body and the five
       lemmas. The mutants it plans were not run (D84).
 
-      Open for the shell (plan task 7B), once the proof has landed and
-      the owner has answered: four actions (`ctrl-d`, `ctrl-u`,
-      `pagedown`, `pageup`, D25) that ask `page_selection` and do with
-      the answer what the panel does with `move_selection`'s. Every call
-      builds in readings the owner has not confirmed
+      Built in the shell on 2026-12-22, for timelines and event panels:
+      four actions (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`, D25) that
+      ask `page_selection` and do with the answer what the panel does
+      with `move_selection`'s
+      (`view_tests::paging::the_paging_keys_move_by_what_is_on_screen`).
+      They build in readings the owner has not confirmed
       ([Q272](docs/open-questions.md#for-the-user)): that the keys move
       the selection and do not scroll under it, that a page is the rows
       on screen the selection may rest on, that half a page rounds down
       to at least one row, that an unknown screen moves one row, and
       that from no selection a paging key does what `j` or `k` does.
-      Nothing of this function rests on no reading, so no call is built
-      before the answer.
+      An answer that differs changes the specification first.
 
       Open for a test (D77, written from ui-and-keyboard.md and §36's
       properties by an agent that has not read `spec_page_move`): in
@@ -8082,10 +8113,7 @@ What is left:
     place, which the pointer path now reads too (the selected row's, the
     event's until one is selected); tested by
     `view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`.
-    Left: its green run (CI), and paging keys by the screen (`ctrl-d`,
-    `pagedown`), which a timeline panel lacks too until the rows on
-    screen are passed ("The owner's answers to Q158 and Q170 in the core
-    and the timeline");
+    The paging keys were added on 2026-12-22. Left: its green run (CI);
 
   - newer rows than the context brought are never asked for
     (`paginate_forwards`): when to ask is a decision with no core rule,
@@ -9006,10 +9034,8 @@ What is left:
     - rows hold no focus handle, so the selected row does not take GPUI
       focus and `Replace` splices with none (ui-and-keyboard.md,
       Keyboard selection and focusable rows);
-    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action,
-      and `g u` no rule (§36 reading 13); the four paging keys are
-      specified since 2026-12-12 (TL-15 to TL-17) and are the open item
-      "The timeline's paging keys";
+    - done 2026-12-22: `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and
+      `g u` have their actions (§36 reading 13);
     - a page whose rows arrive before its answer stops `g g`'s loading
       until the next move ([Q170](docs/open-questions.md#for-the-user));
     - scrolling, revealing and the tail state run only in a live
@@ -10664,6 +10690,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Message search, room info, paging keys and the first unread
+      message ([D360 to D362](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#search)). Done
+      2026-12-22: a search of a room or of every room of an account over
+      the messages its encrypted event cache holds, with nothing new
+      stored and tantivy gone; a view that says what a room is;
+      `ctrl-d`, `ctrl-u`, `pagedown` and `pageup` in timelines and event
+      panels; and `g u`. `kyubi-core::message_search` (component 103,
+      MS-1 to MS-11) is proved. Automation protocol 43. Tested:
+      `kyubi-matrix`'s `tests/search.rs`, `account/search_tests.rs` and
+      `account/unread_tests.rs`, and `kyubi-ui`'s `view_tests::search`,
+      `unread` and `paging`; and looked at in the running app against a
+      test homeserver, in both appearances.
+
 - [x] Timed mutes, quiet hours and "Did this notify?"
       ([D340 to D342](docs/architecture.md#decision-records), proposed;
       [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
@@ -10938,6 +10978,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       over a message's text selects it for `ctrl-c`, `y` and the menu.
       Tested with the mouse alone in `workspace/mouse_tests.rs`, and
       tried with a real pointer in the app on Linux CI.
+
+- [x] The message search's property test (MS-1 to MS-10;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). Done 2026-12-22:
+      `crates/kyubi-matrix/tests/message_search_rules.rs`, against the
+      standard library's own `split`, `contains`, `starts_with` and
+      sort, and the shell's three obligations in
+      `account/search_tests.rs`. Every test of the core fails on the
+      frozen spec's stubs and passes on the proved bodies.
 
 - [x] The copied text's property test (PC-1 to PC-7;
       [verification.md](docs/verification.md#property-tests-in-the-shell),

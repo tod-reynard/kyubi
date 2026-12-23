@@ -3500,6 +3500,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
 
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` once more, flake
+
+- **Check**: the same end-to-end test in a cloud container, once in
+  seven runs of the mock tier, and in none of six runs alone after it.
+- **Change under test**: the message search (D360) merged with the
+  status bar (D420). Nothing the test runs.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`.
+- **Cause**: inferred, as in the entry before.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: none.
+- **Model**: none; the test's code predates this change.
+
 ### 2026-12-22, the palette's table against the select-text box, slip
 
 - **Check**: `an_action_not_offered_is_reached_otherwise`
@@ -3694,6 +3706,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test gives the parent event and checks first that a
   readable space table reaches the room.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `message_search::hit_put` over its rlimit in copies that do not touch it, environment
+
+- **Check**: Verus, the module alone with the pinned `verus` binary, in
+  the cloud container, while the planned mutants of component 103 ran.
+- **Change under test**: none to `hit_put` or anything it reads: copies
+  of `message_search.rs` with another function changed (mutants 5 and 8
+  to 11), and one with five unrelated specification functions added.
+- **What failed**: "function body check: resource limit (rlimit)
+  exceeded" on `hit_put`; in the copies of mutants 29 and 30 the same on
+  `text_spans`. The module as committed passes, and so does the gate.
+- **Cause**: the solver's context. `hit_put` took from 4.3 to over 30
+  million rlimit units, the default's limit, over 32 copies with
+  unrelated functions added.
+- **Bug**: none.
+- **Follow-up**: `TODO.md`, the item of component 103: the verus-prover
+  splits the proof.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, a view test of the source panel after its scrolling was shared, stale test
+
+- **Check**: the `kyubi-ui` tests in the cloud container.
+- **Change under test**: the room info view takes the source panel's
+  scrolling actions.
+- **What failed**:
+  `view_tests::module_ui::a_long_source_scrolls_by_key`, which pins the
+  refusal's words where neither view has the focus.
+- **Cause**: the change named the room info view in those words.
+- **Bug**: none.
+- **Follow-up**: the test has the new words.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
@@ -3944,6 +3987,27 @@ Backfilled on 2026-12-19 (issue 2).
   poll; 0 of 891 runs hung after that. The other tests over a mock
   server can hang in the same way: `TODO.md`, "Mock servers dropped in a
   fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a test of the unpin that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end`, run
+  in the cloud container on the merge that was about to land.
+- **Change under test**: message search and room info (D360 to D362),
+  merged with threads, spaces, pins and polls (D380 to D382), which
+  brought the test.
+- **What failed**: the test used a whole core without end, in 3 of 24
+  runs with eight at a time.
+- **Cause**: the one of the space edit's test above, by another way: a
+  stack of the hung process shows `wiremock`'s `MockGuard` waiting for
+  its lock in `drop`, inside a poll whose budget tokio had used up. This
+  test drops one guard for each list it serves, several hundred in all.
+- **Bug**: none in kyubi.
+- **Follow-up**: both tests that serve a list under a guard run
+  `tokio::task::unconstrained`, so their polls have no budget to use up;
+  0 of 96 runs of the two hung after that. The rest is in `TODO.md`,
+  "Mock servers dropped in a fresh poll".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a poll asked for again after an outage, wrong check

@@ -95,6 +95,20 @@ actions!(
         SelectOldestRow,
         /// Select the newest row of the timeline and follow its tail again.
         SelectNewestRow,
+        /// Move the selection half a page down the timeline.
+        HalfPageDown,
+        /// Move the selection half a page up the timeline; older rows are
+        /// asked for while it stands near the start.
+        HalfPageUp,
+        /// Move the selection a page down the timeline.
+        PageDown,
+        /// Move the selection a page up the timeline; older rows are asked
+        /// for while it stands near the start.
+        PageUp,
+        /// Select the first message the account had not read when the room
+        /// last came into focus. Where the timeline has not loaded it, open
+        /// an event panel at the last message read.
+        GoToUnread,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -635,6 +649,9 @@ impl AccountModel {
             | AccountEvent::Pins(_)
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
+            // And a search's results and what a room is to their views.
+            | AccountEvent::Search(_)
+            | AccountEvent::RoomInfo(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 

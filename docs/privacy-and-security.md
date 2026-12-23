@@ -2063,6 +2063,7 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link or the navigator's dialog and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
@@ -3149,8 +3150,10 @@ for the installation (D14, **decided**; details **proposed**).
 
 Media goes through matrix-sdk's media store, which is already encrypted.
 kyubi's own files cover what the SDK does not store: decoded and resized
-images, the search index, and attachments kept for offline use
-(**proposed**).
+images, and attachments kept for offline use (**proposed**). The message
+search keeps no file: it reads the messages of the SDK's encrypted event
+cache, and what it read is dropped when the search closes
+([D360](architecture.md#decision-records)).
 
 - Encryption is XChaCha20-Poly1305 through `chacha20poly1305` (0.11.0 on
   crates.io on 2026-11-28), with a random 24-byte nonce per file.

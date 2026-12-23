@@ -49,6 +49,8 @@ mod media;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../message_search_rules.rs"]
+mod message_search_rules;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]
@@ -93,6 +95,8 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../search.rs"]
+mod search;
 #[path = "../send.rs"]
 mod send;
 #[path = "../send_as.rs"]

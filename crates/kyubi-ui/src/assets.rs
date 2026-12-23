@@ -196,6 +196,10 @@ icons! {
     Expand => "lucide/panel-left-open",
     /// A panel with an arrow into it: show icons only.
     Collapse => "lucide/panel-left-close",
+    /// Two sheets, one over the other: copy.
+    Copy => "lucide/copy",
+    /// The letter i in a circle: what a room is.
+    Info => "lucide/info",
     /// A globe: a room that is not encrypted.
     Globe => "lucide/globe",
     /// A warning triangle.

@@ -664,6 +664,71 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::Search {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            query,
+            state,
+            found,
+            looked,
+            unreadable,
+            older,
+            results,
+            selected,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr_opt("room", room.clone())
+                .attr("query", query.clone())
+                .attr("state", state.clone())
+                .attr("found", found.to_string())
+                .attr("looked", looked.to_string())
+                .attr("unreadable", unreadable.to_string())
+                .attr("older", older.clone())
+                .attr_opt("selected", selected.clone());
+            for result in results {
+                let mut item = Node::new("listitem", result.reference.clone())
+                    .with_ref(result.reference.clone())
+                    .attr("room", result.room.clone())
+                    .attr_opt("sender", result.sender.clone())
+                    .attr("time", result.time.to_string())
+                    .attr_opt("has", result.has.clone())
+                    .flag("selected", selected.as_ref() == Some(&result.reference));
+                item.text = Some(result.text.clone());
+                panel = panel.child(item);
+            }
+            panel
+        }
+        PanelModel::RoomInfo {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            state,
+            topic,
+            has_address,
+            joined,
+            invited,
+            encrypted,
+            join_rule,
+            history,
+            role,
+            version,
+        } => panel
+            .attr("account", account.clone())
+            .attr("room", room.clone())
+            .attr("state", state.clone())
+            .attr_opt("topic", topic.clone())
+            .flag("address", *has_address)
+            .attr("joined", joined.to_string())
+            .attr("invited", invited.to_string())
+            .attr_opt("encrypted", encrypted.map(|e| e.to_string()))
+            .attr_opt("join_rule", join_rule.clone())
+            .attr_opt("history", history.clone())
+            .attr_opt("role", role.clone())
+            .attr_opt("version", version.clone()),
         PanelModel::Event {
             account,
             account_label: _,

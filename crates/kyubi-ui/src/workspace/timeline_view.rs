@@ -552,6 +552,22 @@ impl Workspace {
                     .children(joined.then(|| self.threads_button(p, account)).flatten())
                     .children(joined.then(|| {
                         button(
+                            "search",
+                            Icon::Search,
+                            "Search messages",
+                            false,
+                            Box::new(super::search::actions::InRoom),
+                        )
+                    }))
+                    .child(button(
+                        "info",
+                        Icon::Info,
+                        "Room info",
+                        false,
+                        Box::new(super::room_info::actions::Open),
+                    ))
+                    .children(joined.then(|| {
+                        button(
                             "members",
                             Icon::Members,
                             "Members",

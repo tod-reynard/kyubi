@@ -1920,6 +1920,9 @@ mod log_view;
 mod new_tab;
 mod settings;
 
+/// The search view and the room info view.
+mod search;
+
 /// The quick switcher (`view_tests/switcher.rs`, D370).
 mod switcher;
 
@@ -1956,6 +1959,9 @@ mod announcements;
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
+
+/// The jump to the first unread message (`unread.rs`).
+mod unread;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

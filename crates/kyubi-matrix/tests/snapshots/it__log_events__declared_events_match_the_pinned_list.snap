@@ -51,6 +51,9 @@ account.members_failed warn reason:string
 account.member_chat_found info 
 account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
+account.search_run info scope:string,looked:number,found:number,unreadable:number
+account.search_older info pages:number,brought:boolean,ok:boolean
+account.search_failed warn stage:string
 account.focus_opened info context:number
 account.focus_failed warn stage:string
 account.report_sent info subject:string
