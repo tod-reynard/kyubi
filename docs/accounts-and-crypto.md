@@ -46,6 +46,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [What each account owns](#what-each-account-owns)
   - [Building an account's Client](#building-an-accounts-client)
   - [Store configuration with many accounts](#store-configuration-with-many-accounts)
+  - [One kyubi per data directory](#one-kyubi-per-data-directory)
 - [Account lifecycle](#account-lifecycle)
   - [States](#states)
   - [Adding an account](#adding-an-account)
@@ -270,9 +271,18 @@ answered).
 
 The SDK's default cross-process store lock
 (`CrossProcessLockConfig::MultiProcess`, holder `"main"`) stays as it
-is. kyubi runs one process per data directory and takes a
-single-instance lock on `<data>` at startup, so two kyubi processes
-never sync the same account.
+is.
+
+### One kyubi per data directory
+
+kyubi runs one process per data directory. At startup, before it reads
+the settings or asks for a key, it takes the operating system's lock on
+`<data>/kyubi.lock` and holds it until its accounts have ended, so two
+kyubi processes never sync the same account or write over each other's
+account list ([D790](architecture.md#decision-records), built
+2026-12-23: `kyubi_platform::hold_instance`). A start that finds the
+lock held waits eight seconds for a kyubi that may be quitting, then
+says that kyubi is already running and ends.
 
 ## Account lifecycle
 

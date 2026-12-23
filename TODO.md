@@ -3598,23 +3598,6 @@ What M6 built is under Done. What is left of the rules in
       taken, the release check fails on a binary holding the builder's
       home path.
 
-- [ ] kyubi's single-instance lock on `<data>` (from "The automation
-      endpoint and `kyubi-ctl`", now under Done).
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#store-configuration-with-many-accounts)
-      has kyubi take a single-instance lock on `<data>` at startup, so
-      two processes never sync one account, and `kyubi-ctl` is to judge
-      an instance alive from it
-      ([testing-and-automation.md](docs/testing-and-automation.md#shape),
-      Liveness). The lock is neither designed nor built (no code takes
-      it, 2026-12-12), so the bare scan counts an instance alive when
-      its endpoint answers `hello`
-      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
-      `keys.enc` does without it (D392): its writers hold a lock of
-      their own. The registry `accounts.enc` does not: a second process
-      writes it from the copy it read at its start. Done when kyubi
-      takes the lock, a test shows a second process on the same `<data>`
-      refused, and `kyubi-ctl`'s liveness reads the lock.
-
 - [ ] verify-heavy's Windows workaround rests on a private cargo
       variable. `just verify-heavy` sets
       `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` on Windows
@@ -5935,6 +5918,21 @@ to a verified rule begins with the verus-specifier.
       `allow_parking` since. It passed with 50 seeds on Windows and on
       Linux in each of the 25 landing runs completed from 2026-12-22 to
       2026-12-23.
+
+- [x] kyubi's single-instance lock on `<data>` (from "The automation
+      endpoint and `kyubi-ctl`"). Built 2026-12-23
+      ([D790](docs/architecture.md#decision-records), B800): kyubi takes
+      the operating system's lock on `<data>/kyubi.lock` before it reads
+      the settings or a key and holds it until its accounts have ended
+      (`kyubi_platform::hold_instance`), and a second start waits eight
+      seconds, says that kyubi is running and ends with code 2. Tested:
+      `a_second_kyubi_is_refused_and_touches_nothing` runs the binary on
+      a data directory another process holds, and `instance` in
+      `kyubi-platform` kills the holding process. `kyubi-ctl` judges an
+      instance alive from the lock and removes the file a crash left
+      (`a_file_a_crash_left_is_no_instance`). Left: on Linux, a kyubi
+      started from the desktop says why it ends on standard error only,
+      until a second start hands over to the open window.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are
@@ -10419,7 +10417,7 @@ to a verified rule begins with the verus-specifier.
       the release binary lacks the sentinel, and the automation
       binary, the positive control, has it. The bare scan's liveness
       asks the
-      endpoint for `hello`, until the single-instance lock is designed.
+      endpoint for `hello` (and, since D790, the single-instance lock).
       The decisions `kyubi-ctl` makes over plain data are the core's by
       D15. Specified 2026-12-07 as `kyubi-core::ctl`
       ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
