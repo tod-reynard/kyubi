@@ -109,7 +109,9 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]).
+//! ([`command_search`]). For received pictures and video, which a confined
+//! process of its own decodes: when it may be given a file, which of its
+//! answers are believed, and when it is asked or started again ([`decoding`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -172,6 +174,8 @@ pub mod ctl;
 pub mod custom_event;
 
 pub mod database;
+
+pub mod decoding;
 
 pub mod device_name;
 

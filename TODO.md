@@ -5629,6 +5629,20 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-9,
+      component 153;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::decoding`'s specification functions (D77), in
+      `kyubi-media`, written from
+      [D841 and D850](docs/architecture.md#decision-records) and the
+      prose of [§153](docs/verification.md#153-the-decoding-process).
+      What they cover is in the row "The decoding process": each
+      decision over every input or at its edges, and that every size
+      `kyubi-media` makes for the sides kyubi asks for is a size the
+      core accepts. Done when they fail on the frozen spec's stub bodies
+      and pass on the proved ones.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the

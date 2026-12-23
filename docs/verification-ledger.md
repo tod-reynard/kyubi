@@ -58061,3 +58061,117 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, The decoding process, not verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-1 to DC-9, in the new module `kyubi-core::decoding`, for
+  [D841 and D850](architecture.md#decision-records). Specified, and
+  frozen in the commit that adds this entry; the six decision functions
+  have stub bodies, which hand over nothing. Not proved: all nine,
+  though five of the ten lemmas verify as they stand.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: counted without blank and comment lines, `decoding.rs` has
+  512 lines: eight types, two of them tokens with a type invariant and
+  one a count with private fields, five constants, six decision
+  functions with stub bodies, four small ones that read or make a value
+  and are written out, nineteen specification functions, two of them the
+  invariants, and ten lemmas with empty bodies.
+
+- **Effort**: one session, two runs of `on-ci.yml` with `setup=verus`.
+  The frozen spec is well formed: 23 verified and 11 errors, the six
+  stubs, each failing a literal clause, and the five lemmas that need a
+  proof (`lemma_dc4_a_smaller_answer_fits`,
+  `lemma_dc5_the_most_is_out_of_the_way`,
+  `lemma_dc6_a_file_is_asked_at_most_twice`,
+  `lemma_dc7_the_waits_never_shrink` and
+  `lemma_dc8_only_failures_in_a_row_count`); the same in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-module decoding`).
+  Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`; verusfmt 0.7.4 laid the file out. The whole crate's gate
+  was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DC-1: the clause of `decode_permit` on `Ok`,
+  the last clause of `request` and `lemma_dc1_each_report_in_values`.
+  DC-2: the two clauses of `decode_permit` on its reasons and the same
+  lemma. DC-3: the literal clauses of `request` and `Request::bytes`,
+  and `lemma_dc5_the_most_in_values`. DC-4: the clause of `answer_bytes`
+  on `Some`, `lemma_dc4_answers_in_values` and
+  `lemma_dc4_a_smaller_answer_fits`. DC-5: the clauses of `answer_bytes`
+  on `Some` and on the number, `lemma_dc5_the_most_in_values` and
+  `lemma_dc5_the_most_is_out_of_the_way`. DC-6: the clauses of
+  `after_unanswered` on each step and
+  `lemma_dc6_a_file_is_asked_at_most_twice`. DC-7: the literal clauses
+  of `wait_ms`, `lemma_dc7_the_waits_in_values`,
+  `lemma_dc7_the_waits_never_shrink` and
+  `lemma_dc7_the_wait_is_enough_and_needed`. DC-8: the literal clauses
+  of `after_start` and `lemma_dc8_only_failures_in_a_row_count`. DC-9 is
+  the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DC-1: (1) reaching the parent does not matter; (2) a newer
+  version will do. DC-2: (3) what is not confined is named before
+  another version. DC-3: (4) the limit is 512,000,000 bytes, in the
+  constant. DC-4: (5) the longer side is not limited where the shorter
+  one is; (6) it may be eight times the answer's own shorter side; (7) a
+  side must stay under the bound; (8) one empty side is let through; (9)
+  a bound of 0 lets nothing through. DC-5: (10) three bytes for a pixel;
+  (11) the limit counts pixels. DC-6: (12) a refused file is asked for
+  once more; (13) a process that took too long is not tried again; (14)
+  whether it was asked before does not matter. DC-7: (15) the second is
+  doubled `n` times; (16) the longest wait is a minute; (17) a second
+  more after each failure; (18) the first failure costs nothing; (19) a
+  time before the last failure counts as long past. DC-8: (20) a permit
+  leaves the count. Slips, the body alone: (21) the network looked at
+  nowhere; (22) all six must work to refuse; (23) the number of bytes
+  cut to fewer bits; (24) the width taken for both sides; (25) the two
+  kinds of bound swapped; (26) the time of a failure not kept; (27) the
+  count overflows; (28) `asked_before` inverted; (29) a request with
+  another bound than asked for; (30) no limit on the file; (31) the time
+  passed given for the time left. The specifier tried each on a copy
+  outside the tree, with bodies and proofs thrown away since: Verus
+  rejected each slip in the function it changed, and each misreading by
+  a literal clause or a lemma. That is the specifier's own check and no
+  independent one.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of the
+  decoding process's decisions", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D841 (read on the
+  branch that brings it), D850, `kyubi_platform::Reach`, and `fit` and
+  `inside` of `kyubi-media`, whose tests' sizes are among the values of
+  DC-4. In the copy outside the tree all of it verified with
+  straightforward bodies and short proofs (40 verified, 0 errors), so
+  the spec can be met. Each stub fails its contract. The verus-auditor
+  has not read it yet (D89). DC-1, DC-3, DC-4 and DC-5 are the clauses
+  for the owner to read, who has not.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the five proofs, the
+  verus-prover's; the process, its confinement and its pipes, which are
+  `kyubi-platform`'s, `kyubi-decoder`'s and `kyubi-media`'s; what
+  section 153 lists under *Not proved*.
+
+- **Notes**: until the proof lands no file is handed to a decoding
+  process.

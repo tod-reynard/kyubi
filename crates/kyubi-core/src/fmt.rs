@@ -8175,3 +8175,64 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// The decoding process (DC-1 to DC-9): variants, flags, sizes and counts,
+// which name no account, room or file. A permit shows nothing.
+debug_variants!(crate::decoding::Unfit {
+    OtherProtocol,
+    NotConfined
+});
+
+debug_variants!(crate::decoding::Unanswered {
+    Ended,
+    TookTooLong,
+    Refused
+});
+
+debug_variants!(crate::decoding::NextStep { AskAgain, GiveUp });
+
+impl fmt::Debug for crate::decoding::ProcessReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProcessReport")
+            .field("protocol", &self.protocol)
+            .field("reads_files", &self.reads_files)
+            .field("writes_files", &self.writes_files)
+            .field("network", &self.network)
+            .field("programs", &self.programs)
+            .field("parent", &self.parent)
+            .field("new_code", &self.new_code)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::decoding::DecodePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DecodePermit")
+    }
+}
+
+impl fmt::Debug for crate::decoding::Bound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shorter(side) => f.debug_tuple("Shorter").field(side).finish(),
+            Self::Longer(side) => f.debug_tuple("Longer").field(side).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::decoding::Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("bound", &self.bound())
+            .field("bytes", &self.bytes())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::decoding::Starts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Starts")
+            .field("failures", &self.failures())
+            .finish()
+    }
+}
