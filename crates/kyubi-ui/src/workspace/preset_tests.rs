@@ -224,9 +224,9 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
     );
 }
 
-/// `secondary-shift-o`, typed in the composer, lists the layouts in the
-/// palette, and `ResetLayout`, which the `standard` preset leaves unbound,
-/// is in the palette too.
+/// `secondary-shift-o`, typed in the composer, lists the layouts; the palette
+/// has each of them too, and `ResetLayout`, which the `standard` preset leaves
+/// unbound.
 #[gpui::test]
 fn secondary_shift_o_lists_the_layouts_from_the_composer(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
@@ -238,9 +238,17 @@ fn secondary_shift_o_lists_the_layouts_from_the_composer(cx: &mut TestAppContext
     into_composer(&workspace, timeline, cx);
     cx.simulate_keystrokes("secondary-shift-o");
     cx.run_until_parked();
+    let list = cx
+        .update(|_, cx| workspace.read(cx).layout_list.clone())
+        .expect("secondary-shift-o lists the layouts");
+    let listed = cx.update(|_, cx| list.read(cx).shown());
+    assert_eq!(listed, ["Classic", "Two chats"]);
+    cx.simulate_keystrokes("secondary-shift-p");
+    cx.run_until_parked();
     let palette = cx
         .update(|_, cx| workspace.read(cx).palette.clone())
-        .expect("secondary-shift-o opens the palette");
+        .expect("the palette takes the list's place");
+    assert!(cx.update(|_, cx| workspace.read(cx).layout_list.is_none()));
     let shown = cx.update(|_, cx| palette.read(cx).shown_ids());
     for j in 0..super::layouts::Preset::ALL.len() {
         let id = format!("kyubi.palette.item.workspace::OpenLayout.{j}");

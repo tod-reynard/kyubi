@@ -22,6 +22,7 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder as _, Limits};
 use kyubi_core::layout::PanelId;
 
+use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -107,11 +108,12 @@ impl Workspace {
         let Some(item) = cx.read_from_clipboard() else {
             return false;
         };
-        let panel = panel.raw();
         match pasted(item) {
             Pasted::Text => return false,
             Pasted::Files(paths) => self.attach_paths(panel, &paths, window, cx),
-            Pasted::Picture(image) => Self::attach_picture(panel, image, window, cx),
+            Pasted::Picture(image) => {
+                Self::attach_picture(self.panel_at(panel), image, window, cx);
+            }
             Pasted::Unknown => {
                 self.say_attaching("The copied picture has a format Kyubi cannot send", cx);
             }
@@ -121,7 +123,7 @@ impl Workspace {
 
     /// Opens the review dialog of `panel` with a copied picture, which has
     /// no name to keep.
-    fn attach_picture(panel: u64, image: Image, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn attach_picture(at: PanelAt, image: Image, window: &mut Window, cx: &mut Context<'_, Self>) {
         let made = cx.background_spawn(async move {
             if image.format == ImageFormat::Bmp {
                 bitmap_as_png(&image.bytes)
@@ -131,13 +133,19 @@ impl Workspace {
         });
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
-            let _opened = this.in_place(cx, |this, window, cx| match made {
-                Some(bytes) => this.open_review(panel, bytes, String::new(), window, cx),
-                None => {
-                    this.say_attaching(
+            let _opened = this.in_place(cx, |this, window, cx| {
+                // It was pasted for the room that was there.
+                if !this.still_shows(at, cx) {
+                    return;
+                }
+                match made {
+                    Some(bytes) => {
+                        this.open_review(at.panel.raw(), bytes, String::new(), window, cx);
+                    }
+                    None => this.say_attaching(
                         StatusLine::failed("The copied picture could not be read"),
                         cx,
-                    );
+                    ),
                 }
             });
         })
@@ -148,7 +156,7 @@ impl Workspace {
     /// `paths`; one file is attached at a time.
     pub(super) fn attach_paths(
         &mut self,
-        panel: u64,
+        panel: PanelId,
         paths: &[PathBuf],
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -159,7 +167,7 @@ impl Workspace {
         if !rest.is_empty() {
             self.say_attaching("One file is attached at a time: this is the first", cx);
         }
-        Self::attach_path(panel, first.clone(), window, cx);
+        Self::attach_path(self.panel_at(panel), first.clone(), window, cx);
     }
 
     /// Says `words` in the status line.

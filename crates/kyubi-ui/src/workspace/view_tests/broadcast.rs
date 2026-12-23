@@ -25,6 +25,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
 use super::super::broadcast::{BroadcastRunSnap, BroadcastSnap, actions};
+use super::super::layouts::ROOMS_DROPPED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::{draft, workspace_of};
 
@@ -712,4 +713,29 @@ fn a_room_of_both_accounts_goes_through_the_one_ticked_last(cx: &mut TestAppCont
     home.keys("secondary-enter");
     assert_eq!(home.two.out(), ["kitchen"]);
     assert_eq!(home.one.out(), Vec::<String>::new());
+}
+
+/// A layout opened while the user is asked which rooms a message goes to
+/// ends that, since the panel it was written in is gone: nothing is sent,
+/// the status line says so, and the draft goes along with the room.
+#[gpui::test]
+fn another_layout_ends_a_broadcast_not_started(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.begin("Dinner is ready", None);
+    assert_eq!(home.stage(), Some("picking"));
+    let layout = crate::actions::OpenLayout {
+        name: Some("classic".to_owned()),
+        place: None,
+    };
+    home.workspace.update_in(home.cx, |ws, window, cx| {
+        ws.open_layout(&layout, window, cx);
+    });
+    home.cx.run_until_parked();
+    assert_eq!(home.stage(), None);
+    assert_eq!(home.status().as_deref(), Some(ROOMS_DROPPED));
+    home.panel = home
+        .workspace
+        .read_with(home.cx, |ws, _| ws.layout.focused_panel());
+    assert_eq!(home.draft(), "Dinner is ready");
+    assert!(home.one.out().is_empty() && home.two.out().is_empty());
 }

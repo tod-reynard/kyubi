@@ -66,6 +66,7 @@ use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review}
 
 use super::key_tip::Words;
 use super::previews::in_words;
+use super::saved_layouts::PanelAt;
 use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -301,7 +302,7 @@ impl Workspace {
         if self.refuse_read_only(panel, cx) {
             return;
         }
-        let panel = panel.raw();
+        let panel = self.panel_at(panel);
         if let Some(path) = path {
             Self::attach_path(panel, PathBuf::from(path), window, cx);
             return;
@@ -330,7 +331,7 @@ impl Workspace {
     /// dialog with it. The path is never shown, logged or sent; its last
     /// component is the original name, sent only when the user keeps it.
     pub(super) fn attach_path(
-        panel: u64,
+        at: PanelAt,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -344,8 +345,12 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             let _opened = this.in_place(cx, |this, window, cx| {
+                // The user chose the file for the room that was there.
+                if !this.still_shows(at, cx) {
+                    return;
+                }
                 if let Ok((bytes, name)) = read {
-                    this.open_review(panel, bytes, name, window, cx);
+                    this.open_review(at.panel.raw(), bytes, name, window, cx);
                 } else {
                     this.status = Some(StatusLine::failed("The file could not be read"));
                     this.data_revision += 1;

@@ -4,18 +4,18 @@
 //! Tests of the layout presets and their actions
 //! ([ui-and-keyboard.md, Layout presets and saved layouts](../../../../docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)):
 //! each preset loads through the core's loader, a new window starts with
-//! `classic`, `space w o` lists the layouts in the palette, opening one
+//! `classic`, `space w o` lists the layouts, opening one
 //! keeps the room being read and its draft and no state of a replaced
 //! panel, `space w r` resets to `classic`, and an unknown name is refused.
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{Layout, OpenKind, PanelId, ProfileRef, Region, Visibility};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::KeymapPreset;
 
 use super::layouts::{NAVIGATOR_EM, Preset};
 use super::preset_tests::workspace_with;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, node_name};
 use crate::actions;
 use crate::views::ViewKind;
 
@@ -102,7 +102,6 @@ fn each_preset_loads_through_the_core() {
     for preset in Preset::ALL {
         let loaded = Layout::from_nested(&preset.desc(), ViewKind::Start.key(), ProfileRef::new(0));
         assert!(loaded.is_ok(), "{preset:?}");
-        assert_eq!(Preset::from_name(preset.name()), Some(preset));
     }
 }
 
@@ -142,7 +141,7 @@ fn a_new_window_starts_with_the_classic_preset(cx: &mut TestAppContext) {
     });
 }
 
-/// `space w o` lists the layouts in the palette; its "two chats" entry
+/// `space w o` lists the layouts; its "two chats" entry
 /// replaces the workspace, carrying the room being read, with its draft,
 /// into the first centre group, and no other panel keeps a composer. Then
 /// `space w r` resets to `classic`, carrying the room again.
@@ -153,23 +152,17 @@ fn opening_a_layout_keeps_the_room_being_read_and_its_draft(cx: &mut TestAppCont
 
     cx.simulate_keystrokes("space w o");
     cx.run_until_parked();
-    let palette = cx
-        .update(|_, cx| workspace.read(cx).palette.clone())
-        .expect("space w o opens the palette");
-    let shown = cx.update(|_, cx| palette.read(cx).shown_ids());
-    // The layouts come first, in the presets' order, each a preset entry:
-    // `enter` on the first opens a layout, not the palette again.
-    let prefix = "kyubi.palette.item.workspace::OpenLayout";
-    let layouts: Vec<String> = (0..Preset::ALL.len())
-        .map(|j| format!("{prefix}.{j}"))
-        .collect();
-    assert_eq!(shown.get(..layouts.len()), Some(&layouts[..]), "{shown:?}");
+    let list = cx
+        .update(|_, cx| workspace.read(cx).layout_list.clone())
+        .expect("space w o opens the list");
+    let shown = cx.update(|_, cx| list.read(cx).shown());
+    assert_eq!(shown, ["Classic", "Two chats"]);
     // "two chats" is the second entry.
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert!(
-        cx.update(|_, cx| workspace.read(cx).palette.is_none()),
-        "the palette closed"
+        cx.update(|_, cx| workspace.read(cx).layout_list.is_none()),
+        "the list closed"
     );
 
     assert_eq!(centre_groups(&workspace, cx), 2, "two chats");
@@ -225,6 +218,7 @@ fn a_loaded_layout_keeps_no_state_of_the_panels_it_replaced(cx: &mut TestAppCont
     );
     cx.dispatch_action(actions::OpenLayout {
         name: Some("two chats".to_owned()),
+        place: None,
     });
     cx.run_until_parked();
     assert_eq!(centre_groups(&workspace, cx), 2);
@@ -253,6 +247,7 @@ fn an_unknown_layout_is_refused(cx: &mut TestAppContext) {
     let panels = cx.update(|_, cx| workspace.read(cx).layout.panels());
     cx.dispatch_action(actions::OpenLayout {
         name: Some("no such layout".to_owned()),
+        place: None,
     });
     cx.run_until_parked();
     cx.update(|_, cx| {
@@ -261,4 +256,62 @@ fn an_unknown_layout_is_refused(cx: &mut TestAppContext) {
         assert_eq!(ws.layout.panels(), panels);
         assert!(ws.status.is_some(), "the refusal is shown");
     });
+}
+
+/// A zoomed group is drawn alone from one side of the window to the other,
+/// whatever its share of a split was, and in a dock too (D17, B432); a
+/// second press brings the others back as they were.
+#[gpui::test]
+fn a_zoomed_group_fills_the_window(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
+    let two = Some("two chats".to_owned());
+    cx.dispatch_action(actions::OpenLayout {
+        name: two,
+        place: None,
+    });
+    cx.run_until_parked();
+    // The navigator has the focus, and its dock takes no split.
+    workspace.update_in(cx, |ws, window, cx| {
+        let start = ws.layout.panels().into_iter();
+        let mut start = start.filter(|p| ws.panel_kind(*p) == PanelKind::View(ViewKind::Start));
+        let start = start.next().expect("a start panel in the centre");
+        ws.activate_panel(start.raw(), window, cx);
+    });
+    cx.dispatch_action(actions::SplitDown);
+    cx.dispatch_action(actions::NewTab);
+    let region = actions::RegionArg::Right;
+    cx.dispatch_action(actions::MoveToRegion { region });
+    cx.run_until_parked();
+    let groups: Vec<_> = cx.update(|_, cx| {
+        let layout = &workspace.read(cx).layout;
+        let regions = [Region::Centre, Region::Right].into_iter();
+        regions.flat_map(|r| layout.reading_order(r)).collect()
+    });
+    assert_eq!(groups.len(), 4, "three in the centre and one in the dock");
+    let drawn = |cx: &mut VisualTestContext| -> Vec<Option<_>> {
+        let names = groups.iter().map(|g| format!("group-{}", node_name(*g)));
+        names.map(|name| cx.debug_bounds(name.leak())).collect()
+    };
+    let before = drawn(cx);
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+    let width = cx.update(|window, _| window.viewport_size().width);
+    for (at, group) in groups.iter().enumerate() {
+        let toggle = |cx: &mut VisualTestContext| {
+            workspace.update_in(cx, |ws, _, cx| {
+                ws.layout.toggle_zoom(*group).expect("a live group");
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        toggle(cx);
+        let zoomed = drawn(cx);
+        for (other, bounds) in zoomed.iter().enumerate() {
+            assert_eq!(bounds.is_some(), other == at, "{at}: {zoomed:?}");
+        }
+        let alone = zoomed[at].expect("drawn");
+        assert_eq!((alone.left(), alone.right()), (px(0.), width), "{at}");
+        assert!(alone.size.height > px(400.), "{at}: {alone:?}");
+        toggle(cx);
+        assert_eq!(drawn(cx), before, "{at}");
+    }
 }

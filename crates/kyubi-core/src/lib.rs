@@ -80,12 +80,12 @@
 //! the profiles: which one launch activates, which are active, shown and
 //! stopping, and the delays that keep them apart ([`profiles`]). For the quick
 //! switcher and the new-tab panel: which places a query lists, and in which
-//! order ([`switcher`]). For editing and deleting messages: which message may
-//! be edited, from which text, what becomes of the draft it puts aside, and
-//! what may be deleted; what holds back a room's sends; and what of a message
-//! is forwarded, and what becomes of it in the room it is forwarded to
-//! ([`message_edit`]). For a profile's saved layouts: whether one may be saved
-//! or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! order ([`switcher`]). For a profile's saved layouts: whether one may be
+//! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! For editing and deleting messages: which message may be edited, from which
+//! text, what becomes of the draft it puts aside, and what may be deleted; what
+//! holds back a room's sends; and what of a message is forwarded, and what
+//! becomes of it in the room it is forwarded to ([`message_edit`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

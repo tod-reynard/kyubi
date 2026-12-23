@@ -65,7 +65,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
 };
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
-use kyubi_matrix::account::saved::{Found, Names, SavedId};
+use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::schema::FileFormat;
@@ -74,6 +74,7 @@ use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
 use super::drag_tests::entry;
+use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
 use super::{PanelKind, Workspace, contract_tests};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
@@ -129,9 +130,18 @@ fn edit(i: u8) -> Box<dyn Action> {
     let layout = |name: &str| -> Box<dyn Action> {
         Box::new(a::OpenLayout {
             name: Some(name.to_owned()),
+            place: None,
         })
     };
-    match i % 14 {
+    let save = |rooms: bool| -> Box<dyn Action> {
+        Box::new(a::SaveLayout {
+            name: Some("walked".to_owned()),
+            rooms: Some(rooms),
+            replace: true,
+            place: None,
+        })
+    };
+    match i % 19 {
         0 => Box::new(a::NewTab),
         1 => Box::new(a::ResetLayout),
         2 => layout("two chats"),
@@ -145,6 +155,11 @@ fn edit(i: u8) -> Box<dyn Action> {
         10 => Box::new(a::SplitDown),
         11 => Box::new(a::NextTab),
         12 => Box::new(a::FocusNext),
+        13 => layout("previous"),
+        14 => layout("walked"),
+        15 => save(true),
+        16 => save(false),
+        17 => Box::new(a::OpenLayout::default()),
         _ => Box::new(a::OpenNavigator),
     }
 }
@@ -307,7 +322,35 @@ impl AccountHandle for Quiet {
         self.acct
     }
 
-    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+    /// Names each room by its key and finds it by that name, for the
+    /// layouts the walk saves and opens; everything else goes unanswered.
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::Saved(SavedCommand::Name {
+                rooms,
+                threads,
+                done,
+            }) => {
+                let name = |room: &RoomKey| Some(SavedId::new(format!("!{}:hs.test", room.0)));
+                let rooms = rooms.iter().map(name).collect();
+                let threads = threads.iter().map(|_| None).collect();
+                let _sent = done.send(Names { rooms, threads });
+            }
+            Command::Saved(SavedCommand::Find {
+                rooms,
+                threads,
+                done,
+            }) => {
+                let key = |id: &SavedId| {
+                    let number = id.as_str().strip_prefix('!')?.strip_suffix(":hs.test")?;
+                    number.parse().ok().map(RoomKey)
+                };
+                let rooms = rooms.iter().map(key).collect();
+                let threads = threads.iter().map(|_| None).collect();
+                let _sent = done.send(Found { rooms, threads });
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -526,6 +569,7 @@ impl Running {
         let mut cx = VisualTestContext::from_window(handle, &app_cx);
         cx.simulate_accessibility_activation();
         workspace.update(&mut cx, |ws, cx| {
+            ws.session.saving = Saving::On;
             for order in 0..2 {
                 let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
                     acct: AcctId::new_random(),
@@ -1395,11 +1439,12 @@ fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
 #[test]
 fn the_palette_over_two_panels_is_an_overlay() {
     let mut running = Running::start(KeymapPreset::VimLike, 0);
-    take(&mut running, &Step::Key("space w o"));
+    take(&mut running, &Step::Key(":"));
     act(
         &mut running,
         Box::new(crate::actions::OpenLayout {
             name: Some("two chats".to_owned()),
+            place: None,
         }),
     );
     end(running);
@@ -1413,6 +1458,7 @@ fn a_tooltip_over_two_panels_is_an_overlay() {
     act(
         &mut running,
         Box::new(crate::actions::OpenLayout {
+            place: None,
             name: Some("two chats".to_owned()),
         }),
     );
@@ -1485,6 +1531,17 @@ fn a_space_rail_tile_shows_the_pointer_as_it_comes() {
             .simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
         running.cx.run_until_parked();
         running.judge(&before, None);
+    }
+    end(running);
+}
+
+/// The pointer moved onto a space's tab that is not selected draws it
+/// hovered at once, and moved away draws it as it was (B431).
+#[test]
+fn the_pointer_on_a_space_tab_draws_it() {
+    let mut running = Running::start(KeymapPreset::Standard, 0);
+    for y in [122, 121, 140] {
+        take(&mut running, &Step::Move(5, y));
     }
     end(running);
 }

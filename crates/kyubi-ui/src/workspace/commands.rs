@@ -42,7 +42,7 @@ const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Tow
 impl Workspace {
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
-    pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
+    pub(super) fn palette_offer(&self, listing: Listing, cx: &App) -> Offer {
         let accounts = self
             .accounts
             .iter()
@@ -95,9 +95,10 @@ impl Workspace {
         let (mutable, muted) = self.quiet_offer();
         Offer {
             tokens: self.tokens.clone(),
-            query: query.map(str::to_owned),
             listing,
             profiles,
+            layouts: self.session.layouts.names(),
+            replaced: self.session.previous.is_some(),
             places: match listing {
                 Listing::Places => self.places(),
                 Listing::Forward => self.rooms_to_forward_to(),

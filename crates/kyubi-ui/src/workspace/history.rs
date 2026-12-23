@@ -96,6 +96,7 @@ impl Workspace {
             || self.menu.is_some()
             || self.viewer.is_some()
             || self.room_picker.is_some()
+            || self.layout_list.is_some()
             || self.broadcasts.takes_keys()
             || self.hints.running()
             || self.navigator.create.is_some()

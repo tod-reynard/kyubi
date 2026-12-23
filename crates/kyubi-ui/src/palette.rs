@@ -248,13 +248,15 @@ fn reactions() -> Vec<Entry> {
 pub struct Offer {
     /// The colours to draw in.
     pub tokens: Tokens,
-    /// A query to open with, already typed.
-    pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
     /// The profiles the window does not show, by name and by what they are
     /// called.
     pub profiles: Vec<(String, String)>,
+    /// The layouts the profile saved, by name (D480).
+    pub layouts: Vec<String>,
+    /// Whether a layout was replaced, which can come back.
+    pub replaced: bool,
     /// The places it lists; empty for the actions and the reactions.
     pub(crate) places: Places,
     /// The accounts of the navigator's rail.
@@ -432,9 +434,6 @@ impl Palette {
                     .with_placeholder(Some(listing.placeholder().into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
-            if let Some(query) = offer.query.clone() {
-                state.set_value(query, window, cx);
-            }
             state
         });
         let entries = match listing {

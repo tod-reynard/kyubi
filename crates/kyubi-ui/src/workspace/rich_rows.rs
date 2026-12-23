@@ -2099,6 +2099,7 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let at = self.panel_numbered(panel).map(|p| self.panel_at(p));
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -2108,6 +2109,10 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
                     }
+                    // The panel's question is answered for the panel's
+                    // account, which has to be the one asked here.
+                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
+                        if at.is_some_and(|at| !this.still_shows(at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),

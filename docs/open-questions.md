@@ -4101,7 +4101,9 @@ document in brackets at the end of an entry is the one that raised it.
   reports it. Is clearing the copies a step of the plan, before the
   registry entry? And does "everything kyubi holds for the account"
   reach named layouts under `<config>/layouts/`, which name the
-  account's `acct-id` and room IDs in plain text?
+  account's `acct-id` and room IDs in plain text? (2026-12-23: moot,
+  since D480 keeps them sealed in the profile's entry of `windows.enc`,
+  and an account that leaves the profile is taken out of them at once.)
   [privacy-and-security.md, accounts-and-crypto.md, verification.md]
 
 - **Q390. Screen capture: a broken settings file, and a failed call.**

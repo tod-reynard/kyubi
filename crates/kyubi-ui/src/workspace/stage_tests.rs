@@ -891,6 +891,42 @@ fn requiring_tor_in_a_profile_behind_stops_its_accounts_alone(cx: &mut TestAppCo
     assert_eq!(in_window(&stage, cx).as_deref(), Some("default"));
 }
 
+/// The layouts of the profile an account leaves keep its panels until it has
+/// moved, since a move that fails brings it back (D480).
+#[gpui::test]
+fn a_kept_layout_loses_an_account_once_it_has_moved(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let (stage, cx) = staged(cx, &config, None);
+    let actor = Actor::new(true);
+    let (ws, _) = connected(&stage, cx, "default", &[&actor]);
+    let acct = actor.acct().to_string();
+    let layouts = serde_json::json!([{ "name": "a", "owners": [acct] }]);
+    ws.update(cx, |ws, _| {
+        ws.session.layouts = serde_json::from_value(layouts.clone()).expect("a list");
+    });
+    let kept = |cx: &mut VisualTestContext| {
+        ws.read_with(cx, |ws, _| {
+            serde_json::to_value(&ws.session.layouts).expect("written")
+        })
+    };
+    dispatch(
+        cx,
+        profile::MoveAccount {
+            account: Some(1),
+            to: None,
+            new: Some("Side".into()),
+        },
+    );
+    assert_eq!(kept(cx), layouts, "on its way");
+    stage.update(cx, |stage, cx| {
+        stage.end_move(actor.acct(), "default", false, cx);
+    });
+    assert_eq!(kept(cx), layouts, "it did not move");
+    actor.end();
+    cx.run_until_parked();
+    assert_eq!(kept(cx), serde_json::json!([{ "name": "a" }]));
+}
+
 /// A move that failed says so as a failure, which stands until it is
 /// dismissed and which the automation endpoint reports; one that went well
 /// is neither a failure nor a refusal.

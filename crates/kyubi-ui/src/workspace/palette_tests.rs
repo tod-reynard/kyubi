@@ -46,6 +46,13 @@ use crate::settings::SettingsGlobal;
 const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
+    ("workspace::RenameLayout", &["workspace::OpenLayout"]),
+    ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
+    ("layouts::SaveNew", &["workspace::SaveLayout"]),
+    ("layouts::SaveOverSelected", &["workspace::OpenLayout"]),
+    ("layouts::RenameSelected", &["workspace::OpenLayout"]),
+    ("layouts::DeleteSelected", &["workspace::OpenLayout"]),
+    ("layouts::ToggleRooms", &["workspace::SaveLayout"]),
     ("navigator::NextAccount", &["navigator::BrowseAccount"]),
     ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
     (

@@ -28,7 +28,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, Timeline
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
-use super::send_as::PendingSend;
+use super::send_as::{PendingSend, SendNumber};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
@@ -53,6 +53,8 @@ pub(super) struct TimelineUi {
     /// the draft is cleared only once it is queued, so a second send
     /// waits for the first (`send_as.rs`).
     pub(super) sending: bool,
+    /// The sends from the panel whose answer has not come (`send_as.rs`).
+    pub(super) sends: Vec<SendNumber>,
     /// An action on a pooled row that waits for the user's confirmation.
     pub(super) confirm: Option<Pending>,
     /// A link's question that waits for the user (`link_opener.rs`).
@@ -65,6 +67,18 @@ pub(super) struct TimelineUi {
     /// The `details` blocks shown open, by row and place among the row's
     /// `details` (`timeline::ToggleDetails`, D139).
     pub(super) details: std::collections::HashSet<(RowKey, usize)>,
+}
+
+impl TimelineUi {
+    /// Whether nothing in it waits for the user or for an answer, so that
+    /// nothing is lost with it but a selection.
+    pub(super) const fn is_idle(&self) -> bool {
+        self.reply_to.is_none()
+            && self.send_confirm.is_none()
+            && self.confirm.is_none()
+            && self.link.is_none()
+            && self.sends.is_empty()
+    }
 }
 
 /// Where the pointer is among a timeline panel's rows. The buttons lie over
@@ -420,7 +434,7 @@ impl Workspace {
             && let Some(row) = self.chosen_row(cx)
         {
             self.picking = Some((panel, row.key));
-            self.open_palette_with(None, Listing::Reactions, window, cx);
+            self.open_palette_with(Listing::Reactions, window, cx);
         }
     }
 

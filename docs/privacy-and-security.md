@@ -3272,7 +3272,10 @@ that name accounts, homeservers, rooms or contexts are sealed.
   is handled as a rejected file
   ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)).
 - Files the user edits stay plain text with owner-only permissions:
-  settings, keymaps, named layouts and themes.
+  settings, keymaps and themes. Named layouts were to be such files;
+  since [D480](architecture.md#decision-records) they are sealed in
+  their profile's entry of `windows.enc`, and none was ever written
+  under `<config>`.
 
 *Built, 2026-11-30 (M2), in `kyubi_matrix::storage::sealed`; the format
 is proposed:*
@@ -3329,7 +3332,16 @@ is proposed:*
   stay in the sealed file: no log line, span or error carries a
   coordinate, a size or a display's name or uuid; the one line about
   them, `layout.window_placed`, carries the state's name and whether the
-  window had to be moved onto a display.
+  window had to be moved onto a display. Since 2026-12-23 (D480) it also
+  holds the layouts the profile keeps under a name, in the same form and
+  with the same IDs. A window lists its own profile's alone. An account
+  that leaves the profile is taken out of them at once, not only of the
+  live layout; of one that names it and cannot be loaded, the name alone
+  stays. `layout.opened` and `layout.kept` carry counts, never a
+  layout's name, which is the user's text and is in no accessibility ID
+  either. The layout the last one opened replaced is kept in memory
+  alone, with its unsent drafts, and an account that leaves closes its
+  panels there too.
 - **The room settings** (2026-12-22, D146, in
   `kyubi_matrix::storage::rooms`). `rooms.enc` holds the room and space
   IDs of the rooms the account has settings of its own for, and those

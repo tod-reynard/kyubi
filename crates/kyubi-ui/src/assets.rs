@@ -186,6 +186,10 @@ icons! {
     Minus => "lucide/minus",
     /// An arrow down into a tray: save a file.
     Download => "lucide/download",
+    /// A disk: save over what was kept.
+    Save => "lucide/save",
+    /// A waste bin: delete.
+    Trash => "lucide/trash-2",
     /// A sheet with a folded corner: a file.
     File => "lucide/file",
     /// A paper clip.

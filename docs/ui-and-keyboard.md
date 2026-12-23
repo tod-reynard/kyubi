@@ -625,14 +625,14 @@ dock alive (invariant 9). The centre is never an empty tree
 
 ### Layout presets and saved layouts
 
-**Proposed.** `space w o` lists the built-in presets and the user's
-saved layouts together, and opening one replaces the window's workspace:
-its regions, trees, dock sizes and visibility, and links. Panels it has
-no place for are closed; drafts survive, because they are stored with
-the account and not in the layout. The workspace it replaced is kept for
-the session as the entry "previous", so trying a layout and going back
-is two keystrokes in the same picker. A named layout that fails to load
-is refused with a diagnostic and the current workspace is kept.
+`space w o` lists the workspace the last layout replaced, the profile's
+saved layouts and the built-in presets, and opening one replaces the
+window's workspace: its regions, trees, dock sizes and visibility, and
+links. Panels it has no place for are closed. The workspace it replaced
+is kept for the session as "previous", with its unsent drafts, so trying
+a layout and going back is two keystrokes in the same list. A layout
+that fails to load is refused with the reason, and the current workspace
+is kept ([D480](architecture.md#decision-records)).
 
 | Preset | Left dock | Centre | Right and bottom docks |
 |---|---|---|---|
@@ -660,35 +660,73 @@ things, so they are `kyubi-core` functions too (D15):
   the room being read stays open.
 - `shape_only(layout)` produces the shape-only form of a save (below).
 
-Saved layouts are named files of the same form, saved shape only or with
-contexts ([Persistence](#persistence)).
+**Saved layouts** (D480, built 2026-12-23: `kyubi-ui`'s
+`workspace/saved_layouts.rs` and `workspace/layout_list.rs`). A layout
+is saved under a name into its profile's entry of the sealed
+`session/windows.enc` ([Persistence](#persistence)), with its rooms or
+as the arrangement alone. The list of layouts is a dialog over the
+panels, with a filter field that has the keys:
 
-**Built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`): `classic`
-and `two chats` are compiled-in descriptions (`LayoutDesc`) that the
-core's loader reads. Since D38 and D59 the navigator takes the place of
-the space list and room list, so `classic` as built is the navigator
-alone in the shown left dock (12 em) and the start panel in the centre,
-with focus on the navigator; `two chats` has the same left dock. A new
-window is `Layout::from_nested` of `classic`.
-`workspace::OpenLayout { name }` replaces the workspace with
-`Layout::apply_layout` of the named preset, and without a name opens the
-palette on the layouts' entries, which is the picker;
-`workspace::ResetLayout` applies `classic`. A refusal keeps the
-workspace and names the reason in the status line. The loaded workspace
-numbers its panels afresh, so the shell drops every state it keeps by
-panel number, except that the composer and selection of a carried
-timeline go with it, so its draft survives. Every other unsent draft is
-lost when a layout is opened or reset, a carried thread panel's
-included, because drafts live in their composers until they are stored
-with the account. Left (TODO.md, Workspace, "Named layouts"): saving,
-which waits on a core function from a workspace to its description;
-saved layout files and their parser; the entry "previous"; those drafts;
-and the checked `apply_layout_within`, which needs the registry's rows
-the shell does not build yet (TODO.md, "The owner's answers to Q145 and
-Q195 in the core and the shell") and would make
-[Q267](open-questions.md#for-the-user)'s refuse-whole reading behaviour.
-No preset has a panel whose view can be unavailable yet, so nothing is
-pruned.
+| In the list | Key | Mouse |
+|---|---|---|
+| open the selected layout | `enter` | click its row |
+| save the workspace as a new layout | `secondary-s` | "Save this layout" |
+| save the workspace over the selected one, after a question | `secondary-enter` | the row's button |
+| rename the selected one | `f2` | the row's button |
+| delete the selected one, after a question | `ctrl-d` | the row's button |
+| while naming a new one, keep its rooms or not | `secondary-r` | the tick box |
+| one step back, then out | `escape` | "Cancel", or a press outside |
+
+- **A row** says how many rooms the layout holds and how many other
+  views, the navigator left out, or that it is the arrangement only.
+- **The order** is previous, the saved ones in the order they were
+  saved, then the presets, whose rows have no buttons. Typing keeps the
+  rows whose name has the text.
+- **A name** is tidied first: white space goes from its ends, and each
+  run of it becomes one space. The core then says whether it may be used
+  ([verification.md §116](verification.md#116-names-of-saved-layouts)).
+  A name that is taken asks before it replaces that layout, and `escape`
+  there goes back to the name as it was typed.
+- **Reached from** `space w o` and `space w s`, `secondary-shift-o`, a
+  tab's right-click menu ("Save this layout", "Layouts") and the
+  palette, which also opens each layout by its name.
+- **The actions** take arguments for automation and keymap files:
+  `workspace::OpenLayout { name, place }`,
+  `workspace::SaveLayout { name, rooms, replace, place }`,
+  `workspace::RenameLayout { name, to, place }` and
+  `workspace::DeleteLayout { name, place }`. `previous` is a name to
+  `OpenLayout`. Without its name, saving asks for one, and opening shows
+  the list; without its new name, renaming asks for one. `place`, which
+  the list gives, is a layout's number among the saved ones, from 0: it
+  tells two of one name in a damaged file apart, and counts only while
+  the layout there has the name.
+- **A save keeps what is open when it is asked for**, though an account
+  may first have to name its rooms. Another save waits until that one is
+  done.
+- **Accessibility IDs** are `kyubi.layouts.*`, with a row's place in the
+  list and never its name, which is the user's text. Neither it nor
+  anything of the layout is logged but how many panels and rooms it has.
+
+**The presets, built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`):
+`classic` and `two chats` are compiled-in descriptions (`LayoutDesc`)
+that the core's loader reads. Since D38 and D59 the navigator takes the
+place of the space list and room list, so `classic` as built is the
+navigator alone in the shown left dock (12 em) and the start panel in
+the centre, with focus on the navigator; `two chats` has the same left
+dock. A new window is `Layout::from_nested` of `classic`. A preset opens
+with `Layout::apply_layout`, and `workspace::ResetLayout` applies
+`classic`. The loaded workspace numbers its panels afresh, so the shell
+drops every state it keeps by panel number, except that the composer and
+selection of a carried timeline go with it, so its draft survives; a
+panel that has a draft of its own there keeps it. The other drafts,
+those of threads among them, are those of the previous layout and come
+back with it; they are lost once a second layout replaces that one,
+until drafts are stored with the account. An answer that comes after a
+layout opened never goes by a panel's number: a send has a number of its
+own, by which its answer finds the panel it came from, also in the
+previous layout, and a question asked of an account for one panel is
+dropped when that panel's workspace is not shown any more. No preset has
+a panel whose view can be unavailable yet, so nothing is pruned.
 
 ### Why docks, and why still free
 
@@ -1152,8 +1190,8 @@ nested, not an arena, so files are readable:
   names it, so the next debounced save does not overwrite the only copy
   of the session. At most three such files are kept, the oldest deleted
   first. They name contexts as the session file does and are sealed like
-  it ([D32](architecture.md#decision-records)). A named layout that
-  fails `from_nested` is refused with a diagnostic, and the current
+  it ([D32](architecture.md#decision-records)). A saved layout that does
+  not load as written is refused with the reason, and the current
   workspace is kept
   ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
 - **Unknown views and missing contexts.** A panel spec whose view kind
@@ -1182,29 +1220,24 @@ nested, not an arena, so files are readable:
   spans accounts ([D32](architecture.md#decision-records)). A window
   opened with `workspace::NewWindow` gets the opener's profile and the
   `classic` preset, so it is usable on its own.
-- **Named layouts.** `workspace::SaveLayout` saves the current window's
+- **Saved layouts.** `workspace::SaveLayout` saves the current window's
   workspace (regions, trees, dock sizes and visibility, links) under a
   name, and `workspace::OpenLayout` replaces the current window's
   workspace with a saved one or a preset
   ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
-  They live in `<config>/layouts/<name>.{jsonc|yaml|toml}`, written
-  through `kyubi-settings`' lossless adapters
-  ([configuration.md](configuration.md)). Saving offers two forms, and
-  the core's `shape_only` computes the first.
-  - *Shape only* keeps view kinds, weights, dock sizes and links. It
-    keeps navigation panels with their account set: all accounts, or one
-    account named by its `acct-id`, never by its position in the
-    registry, which changes when accounts are added, removed or
-    reordered. It drops each panel with a room, thread or space context
-    and the links that ended at it. A centre group left with no panel
-    keeps one start panel, and a dock group left with none is removed.
-    The file then holds `acct-id`s, which identify nothing outside this
-    machine.
-  - *With contexts* keeps every context, and the dialog warns that the
-    file will hold room IDs in plain text
-    ([privacy-and-security.md](privacy-and-security.md); named layouts
-    are files the user edits, which
-    [D32](architecture.md#decision-records) keeps plain).
+  They live in the `"layouts"` list of their profile's entry in
+  `session/windows.enc`, each with its name and in the form of the
+  window's own layout ([D480](architecture.md#decision-records); until
+  then they were designed as plain files under `<config>`). Another
+  profile's list is neither shown nor changed. There are two forms, and
+  the core's `shape_only` computes the second.
+  - *With its rooms*, the default, keeps every context.
+  - *The arrangement only* keeps view kinds, weights, dock sizes and
+    links. It drops each panel with a room, thread or space context and
+    the links that ended at it. A centre group left with no panel keeps
+    one start panel, and a dock group left with none is removed.
+  - An account that leaves the profile takes its panels out of all of
+    them at once.
 - **Drafts and scroll positions** are not part of the layout. Drafts are
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
@@ -2021,7 +2054,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space l f` | `link::ToggleFilter`: hint labels on the panels that can drive this one; toggles a filter link | yes |
 | `space l c` | `link::Clear`: clear the focused panel's links (back to the default target) | yes |
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
-| `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout (`workspace::OpenLayout`, built 2026-12-12: the layouts listed in the palette) / reset to `classic` (`workspace::ResetLayout`, built 2026-12-12); saving has no action yet (TODO.md) | yes |
+| `space w s` / `w o` / `w r` | save the workspace as a layout (`workspace::SaveLayout`) / list the layouts, to open, rename, replace or delete one (`workspace::OpenLayout`) / reset to `classic` (`workspace::ResetLayout`) ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)) | yes |
 | `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
 | `space b s` / `space b r` | `broadcast::Stop` / `broadcast::RetryFailed`: stop sending to several rooms / send again to those that did not get the message ([Sending to several rooms](#sending-to-several-rooms)) | yes |
 | `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed; back leads to the one last looked at while no tab group has it in front (D205) | yes |
@@ -3422,7 +3455,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
-| `secondary-shift-o` | everywhere, text too | list the layouts in the palette (`workspace::OpenLayout`) |
+| `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
 | `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
@@ -3519,8 +3552,7 @@ shifted chord each and the rest stay in the palette
 |---|---|---|
 | `secondary-shift-h` / `-l` / `-j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | `space d h` / `d l` / `d j` |
 | `secondary-shift-e` | open the navigator | `space o r` |
-| `secondary-shift-o` | open a preset or named layout | `space w o` |
-| `secondary-shift-s` | save the workspace as a named layout | `space w s` |
+| `secondary-shift-o` | list the layouts, to open or save one | `space w o` |
 | `secondary-,` | open settings (the platforms' own chord for settings, unshifted) | `space o s` |
 
 The chords work in text too, so they reach the docks from the composer.
@@ -3533,14 +3565,14 @@ from the palette, and a user can bind it in a keymap file.
 preset, each row marked with the presets that have it. `standard` has
 every row of the vim-like preset but those whose first keystroke is a
 bare printable key or `space` and `ctrl-,`, which `secondary-,`
-replaces, and the chords above but `secondary-shift-s`, whose action
-does not exist yet (TODO.md); `secondary-shift-o` was bound on
-2026-12-12, with `workspace::OpenLayout`. The `ctrl-w` sequences stay
-([Q203](open-questions.md#for-the-user)), and feature modules' bindings
-are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
-`keymap.preset` is read at startup. Since 2026-12-12 the palette's
-preset entries reach the dock toggles, the moves and
-`navigator::BrowseAccount` in `standard`
+replaces, and the chords above. `secondary-shift-s`, which D50 meant for
+saving a layout, is the profile switcher's; a layout is saved from the
+list `secondary-shift-o` opens, with `secondary-s`. The `ctrl-w`
+sequences stay ([Q203](open-questions.md#for-the-user)), and feature
+modules' bindings are bound whatever the preset
+([Q202](open-questions.md#for-the-user)). `keymap.preset` is read at
+startup. Since 2026-12-12 the palette's preset entries reach the dock
+toggles, the moves and `navigator::BrowseAccount` in `standard`
 ([Command palette](#command-palette)). Since 2026-12-17 it has
 `secondary-1` to `-9`, `secondary-shift-t` and `shift-enter` too, as the
 other presets do.
@@ -5933,7 +5965,8 @@ claim it, and GPUI heeds the claim only inside the element that has the
 focus, so three kinds of list are spoken by a live region instead
 (`live_region::selection`: "name, 3 of 40", assertive, not drawn): those
 steered from a text field, which stand beside it (the command palette
-`kyubi.palette.selection`, the room picker
+`kyubi.palette.selection`, the list of layouts
+`kyubi.layouts.selection`, the room picker
 `kyubi.room_picker.selection`, a new tab
 `kyubi.panel.new_tab.selection`, and the navigator while its filter has
 the keys, `kyubi.panel.navigator.selection`); a setting's open list of

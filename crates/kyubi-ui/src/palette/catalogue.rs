@@ -1199,6 +1199,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Have this panel filter another, or stop",
     ),
     each(LAYOUT, ANYWHERE, "workspace::OpenLayout", open_layouts),
+    each(LAYOUT, ANYWHERE, "workspace::SaveLayout", save_layout),
     one(
         LAYOUT,
         ANYWHERE,
@@ -1681,15 +1682,28 @@ fn move_group_to_region(offer: &Offer) -> Vec<Filled> {
         .collect()
 }
 
-fn open_layouts(_: &Offer) -> Vec<Filled> {
-    Preset::ALL
-        .into_iter()
-        .map(|preset| {
-            let name = Some(preset.name().to_owned());
-            filled(
-                actions::OpenLayout { name },
-                format!("Use the {} layout", preset.name()),
-            )
-        })
+fn open_layouts(offer: &Offer) -> Vec<Filled> {
+    let open = |name: &str, title: String| {
+        let name = Some(name.to_owned());
+        filled(actions::OpenLayout { name, place: None }, title)
+    };
+    let presets = Preset::ALL.into_iter().map(Preset::name);
+    let list = filled(
+        actions::OpenLayout::default(),
+        "List the layouts, to rename or delete one",
+    );
+    let previous = offer
+        .replaced
+        .then(|| open("previous", "Go back to the previous layout".to_owned()));
+    let saved = offer.layouts.iter();
+    presets
+        .map(|name| open(name, format!("Use the {name} layout")))
+        .chain([list])
+        .chain(previous)
+        .chain(saved.map(|name| open(name, format!("Open the layout {name}"))))
         .collect()
+}
+
+fn save_layout(_: &Offer) -> Vec<Filled> {
+    vec![filled(actions::SaveLayout::default(), "Save this layout")]
 }

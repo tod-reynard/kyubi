@@ -219,7 +219,7 @@ attempt, successful or not, is recorded in
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, not yet proved |
+| 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -3230,16 +3230,17 @@ once.
 
 **When the shell asks** (LT-53 to LT-55; since 2026-12-18 the shell asks
 `describe()` for the session, as "When the shell asks (D110)" below
-says, and saves no named layout yet). For the session, after an edit and
-at exit, on the workspace as it is in that turn of the main thread; a
-description read before a later edit is an older session and nothing
-else. For a named layout, when the user saves one: `describe()` for the
-form with contexts, `shape_only()` and then `describe()` for the
-shape-only form. The shell turns the tables into the nested file form by
-walking each region from its root, writes each panel's context for its
-`ContextKey`, and decides nothing else. On `Exhausted` it writes
-nothing, keeps the file it has and says so. What comes back is loaded by
-`from_nested` or `restore_session` and their checked forms, as before.
+says, and since 2026-12-23 for a saved layout too). For the session,
+after an edit and at exit, on the workspace as it is in that turn of the
+main thread; a description read before a later edit is an older session
+and nothing else. For a named layout, when the user saves one:
+`describe()` for the form with contexts, `shape_only()` and then
+`describe()` for the shape-only form. The shell turns the tables into
+the nested file form by walking each region from its root, writes each
+panel's context for its `ContextKey`, and decides nothing else. On
+`Exhausted` it writes nothing, keeps the file it has and says so. What
+comes back is loaded by `from_nested` or `restore_session` and their
+checked forms, as before.
 
 All of what the item asked for can be said through the loaders: the
 focus history's order is kept because the description always gives it. A
@@ -4099,31 +4100,31 @@ workspace without moving focus, since the layout's focus is the group
 and which element of a panel holds the keyboard is GPUI's; and that a
 tab made out of sight is shown to the user in some way. For LT-53 to
 LT-55: that `kyubi-ui` saves through `describe`, which it does for the
-session since 2026-12-18 and for no named layout yet; that it writes the
-description's tables into the nested file form and reads them back
-without changing what they say, and writes for each `ContextKey` the
-context it interned; that it calls `shape_only` before `describe` for a
-shape-only save and for no other; and that the file reaches the disk.
-For D110, as the shell asks since 2026-12-19: that it names as
-`unavailable` exactly the session entries whose `acct-id` is not in the
-registry; that it reads the registry's rows in the turn of the load;
-that a placeholder carries its account and the role its entry needs;
-that a placeholder shown again shows the room its file entry names, for
-the account its facts name; that an account answers a room gone only
-from a complete room list, and each panel of that room is then closed;
-that the file is set aside exactly as "When the shell asks (D110)" says;
-and that a panel restored as a preview is drawn as one. That the closes
-of rooms answered gone leave the workspace as LT-50's drops would is not
-stated: they are `close`'s, recorded in the closed-panel list and undo.
-For LT-57: that `kyubi-ui` calls `open_in_place` (and
-`open_in_place_within`, once its edits go through the checked forms)
-only on a new-tab panel, with the facts of an entry the new-tab list
-offered; that the list offers a view only while no panel shows it, so
-that only rooms are opened twice; that `workspace::NewTab` puts a
-new-tab panel in the focused centre group or where an open from the
-focused panel lands (D112); that it drops the new-tab panel's entity and
-makes the new panel's; and that the split keys pass `split` a new-tab
-panel's facts (D105).
+session since 2026-12-18 and for a saved layout since 2026-12-23; that
+it writes the description's tables into the nested file form and reads
+them back without changing what they say, and writes for each
+`ContextKey` the context it interned; that it calls `shape_only` before
+`describe` for a shape-only save and for no other; and that the file
+reaches the disk. For D110, as the shell asks since 2026-12-19: that it
+names as `unavailable` exactly the session entries whose `acct-id` is
+not in the registry; that it reads the registry's rows in the turn of
+the load; that a placeholder carries its account and the role its entry
+needs; that a placeholder shown again shows the room its file entry
+names, for the account its facts name; that an account answers a room
+gone only from a complete room list, and each panel of that room is then
+closed; that the file is set aside exactly as "When the shell asks
+(D110)" says; and that a panel restored as a preview is drawn as one.
+That the closes of rooms answered gone leave the workspace as LT-50's
+drops would is not stated: they are `close`'s, recorded in the
+closed-panel list and undo. For LT-57: that `kyubi-ui` calls
+`open_in_place` (and `open_in_place_within`, once its edits go through
+the checked forms) only on a new-tab panel, with the facts of an entry
+the new-tab list offered; that the list offers a view only while no
+panel shows it, so that only rooms are opened twice; that
+`workspace::NewTab` puts a new-tab panel in the focused centre group or
+where an open from the focused panel lands (D112); that it drops the
+new-tab panel's entity and makes the new panel's; and that the split
+keys pass `split` a new-tab panel's facts (D105).
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -29959,10 +29960,10 @@ keep to the list.
 proposed). Whether a name may be given, whether it replaces a layout and
 which layout a name opens are choices over plain data, so under D15 the
 core makes them: `kyubi-core::saved_layouts`, specified on 2026-12-22 by
-the verus-specifier, and amended the same day after its audit; not yet
-proved.
+the verus-specifier, amended the same day after its audit, and proved on
+2026-12-23 (ledger entry "Names of saved layouts, verified").
 
-*Sketch (as frozen the second time):*
+*Sketch (as frozen the second time, and proved):*
 
 ```rust
 pub const LAYOUT_NAME_MAX: usize = 40;
@@ -29988,19 +29989,22 @@ can only list included, and `reserved` those of the presets and
 `previous`. `saved` may come from a damaged file, with equal, empty or
 reserved names in it, or more than 100. What the shell is to do:
 
-- **The fold** takes each character through `to_uppercase` and what that
-  gives through `to_lowercase`. Two names are the same exactly when they
-  fold to the same code points, so ΟΔΟΣ and οδος are one name, and so
-  are STRASSE and straße. It is not `kyubi-ui`'s `palette::fold`, which
-  only lowers the case and keeps both pairs apart.
+- **The fold** takes each character through `to_lowercase`, what that
+  gives through `to_uppercase`, and that through `to_lowercase` again
+  (the first step since 2026-12-23: without it the capital sharp s was
+  no sharp s, B430). Two names are the same exactly when they fold to
+  the same code points, so ΟΔΟΣ and οδος are one name, and so are
+  STRASSE and straße. It is not `kyubi-ui`'s `palette::fold`, which only
+  lowers the case and keeps both pairs apart.
 - **An index in an answer** is one into the list as it was passed, so
   the shell asks again when it acts later.
 - **The leave `replace` belongs to the name that was asked about.** The
   shell drops it when the name field changes: the core sees a yes, not
   what it was said to.
-- **Saving over a row** of the list compares the index in the answer
-  with the row's. Of equal names in a damaged file the first is meant,
-  which may be another row.
+- **A row of the list** acts by its place, as long as the layout there
+  has the row's name, and asks the core only when it has not (since
+  2026-12-23, B439). A name alone means the first of equal ones in a
+  damaged file, which may be another row.
 - **A layout this build can only list** may be replaced once the user
   confirmed it, may be renamed and may be deleted. D480's "written back
   as it was read" binds the routine saving of the file, not what the
@@ -30302,7 +30306,7 @@ island lands.
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
-| Names of saved layouts | `kyubi-ui` | Being written on 2026-12-22 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `src/saved_layout_name_tests.rs`, in the same feature: from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It is to cover the space rule and the count, names that differ from their folds, and that the reserved list holds every preset and `previous` |
+| Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

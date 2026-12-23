@@ -123,6 +123,9 @@ mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
 pub(crate) mod labels;
+mod layout_list;
+#[cfg(test)]
+mod layout_swap_tests;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -182,6 +185,7 @@ mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod saved_layouts;
 mod search;
 mod select;
 #[cfg(test)]
@@ -190,6 +194,10 @@ mod send_as;
 mod session;
 mod session_file;
 pub(crate) use session_file::{LastShown, Windows};
+#[cfg(test)]
+mod saved_layout_name_tests;
+#[cfg(test)]
+mod saved_layouts_tests;
 mod session_plan;
 #[cfg(test)]
 mod session_tests;
@@ -469,6 +477,9 @@ pub struct Workspace {
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
+    /// How many messages, replies and the like were sent from panels
+    /// (`send_as.rs`).
+    sends: u64,
     /// Each timeline panel's list and each shown timeline's paging watch
     /// (`timeline_list.rs`).
     lists: timeline_list::TimelineLists,
@@ -511,6 +522,10 @@ pub struct Workspace {
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
+    /// The list of layouts, while it is open (`layout_list.rs`).
+    layout_list: Option<Entity<layout_list::LayoutList>>,
+    /// What had the focus when the list of layouts opened.
+    layout_list_back: Option<FocusHandle>,
     /// Each account's joined rooms, for the space browser's marks
     /// (`space_edit.rs`).
     joined: space_edit::JoinedSets,
@@ -711,6 +726,7 @@ impl Workspace {
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             timeline_ui: HashMap::new(),
+            sends: 0,
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
@@ -728,6 +744,8 @@ impl Workspace {
             picked: text_select::Picked::default(),
             picking: None,
             room_picker: None,
+            layout_list: None,
+            layout_list_back: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             edits: message_edit::EditsUi::default(),
@@ -1931,6 +1949,7 @@ impl Workspace {
         self.reconcile_new_tabs(window, cx);
         if !self.has_the_window()
             || self.palette.is_some()
+            || self.layout_list.is_some()
             || self.menu.is_some()
             || self.quiet.dialog.is_some()
             || self.focus_broadcast(window, cx)
@@ -2281,14 +2300,12 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(None, Listing::Actions, window, cx);
+        self.open_palette_with(Listing::Actions, window, cx);
     }
 
-    /// Opens the palette on `listing`, with `query` already typed, if one
-    /// is given.
+    /// Opens the palette on `listing`.
     fn open_palette_with(
         &mut self,
-        query: Option<&str>,
         listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2306,10 +2323,11 @@ impl Workspace {
         }
         self.menu = None;
         self.quiet.dialog = None;
+        self.close_layout_list(window, cx);
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
-        let offer = self.palette_offer(query, listing, cx);
+        let offer = self.palette_offer(listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
@@ -2329,16 +2347,25 @@ impl Workspace {
         self.palette = None;
         let back = self.palette_back.take();
         self.sync_focus(window, cx);
-        // The composer or another field the palette was opened from has the
-        // keys again, so that what is typed next is no bare key (B310); only
-        // in the focused panel, since the focus may have moved on.
+        self.focus_back(back, window, cx);
+        cx.notify();
+    }
+
+    /// The composer or another field that an overlay was opened from has the
+    /// keys again, so that what is typed next is no bare key (B310); only in
+    /// the focused panel, since the focus may have moved on.
+    fn focus_back(
+        &mut self,
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let panel = self.layout.focused_panel();
         if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
             && own.contains(&back, window)
         {
             window.focus(&back, cx);
         }
-        cx.notify();
     }
 
     /// The semantic snapshot: every region, group and panel, and the focus.
@@ -3293,6 +3320,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> Option<AnyElement> {
         let root = self.layout.root(r)?;
+        // A zoomed group is drawn in the centre's place, a dock's too.
+        if self.layout.zoomed().is_some() {
+            return None;
+        }
         // LT-27: the core draws or hides each group. A dock whose groups
         // are all hidden (hidden, auto-hidden without focus, or yielded to
         // the centre's least width, LT-23) draws no frame either, so the
@@ -3417,7 +3448,10 @@ impl Render for Workspace {
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);
-        let centre_root = self.layout.root(Region::Centre);
+        // A zoomed group is drawn alone, in all the room there is, and not in
+        // its share of the split it stands in (B432).
+        let zoomed = self.layout.zoomed();
+        let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
         self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
@@ -3986,7 +4020,16 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
-                this.open_layout(a.name.as_deref(), w, cx);
+                this.open_layout(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::SaveLayout, w, cx| {
+                this.save_layout_as(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::RenameLayout, w, cx| {
+                this.rename_layout(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::DeleteLayout, w, cx| {
+                this.delete_layout(a, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::ResetLayout, w, cx| {
                 this.apply_preset(layouts::Preset::Classic, w, cx);
@@ -3995,7 +4038,7 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
-                this.open_palette_with(None, Listing::Places, w, cx);
+                this.open_palette_with(Listing::Places, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
                 // The stage stops each profile at its own moment (D240).
@@ -4934,6 +4977,7 @@ impl Render for Workspace {
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
+            .children(self.layout_list.clone())
             .children(self.render_broadcast(window, cx))
             .into_any_element()
     }
