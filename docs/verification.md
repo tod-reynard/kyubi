@@ -233,7 +233,7 @@ attempt, successful or not, is recorded in
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified 2026-12-23, not proved |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
-| 111 | Person panel | `kyubi-core::person` | PV-1 to PV-29 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22. PV-18 to PV-29, specified, audited and amended 2026-12-23, proved 2026-12-23: the rooms and spaces that an account of the profile shares with the person are listed, each once with every account joined to it, none of them gone or the person, and it opens as the account the user chose, else as the panel's where that one is in it; the devices' names come through one account on the person's homeserver, and only where one has none; another account asks only for something the user did, only while it is online, only what would be listed, and never about itself ([D442](architecture.md#decision-records)) |
+| 111 | Person panel | `kyubi-core::person` | PV-1 to PV-37 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what kyubi's patched copy of matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to` ([D444](architecture.md#decision-records)): a blocked device never reads, and of the account's own user's other devices one held as verified and not blocked gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22. PV-18 to PV-29, specified, audited and amended 2026-12-23, proved 2026-12-23: the rooms and spaces that an account of the profile shares with the person are listed, each once with every account joined to it, none of them gone or the person, and it opens as the account the user chose, else as the panel's where that one is in it; the devices' names come through one account on the person's homeserver, and only where one has none; another account asks only for something the user did, only while it is online, only what would be listed, and never about itself ([D442](architecture.md#decision-records)); PV-9 and PV-16 as amended and PV-30 to PV-37, specified 2026-12-23, not proved: another person's device can be blocked and the account's own user's cannot; the second answer covers every account of the profile that shares a room with the person and does not block the device yet, and to lift a block every one that blocks it; each of them ends after at most one request for the person's devices, made only to set a block on a device it does not know ([D444](architecture.md#decision-records)) |
 | 112 | Message text | `kyubi-core::message_text` | MT-1 to MT-16 | An address found in a message's text starts with `http://` or `https://` where no letter or digit stands before it, holds no character that ends one and no closing bracket that closes none of its own, and leaves out none that belongs to it: what follows it up to such a character is only the punctuation and the quotation marks that its end gives back to the sentence; no address is missed, and none starts inside another; the texts of a formatted body that are looked through are exactly those outside every `a`, `code` and `pre`; and a text is only emoji exactly when it holds one to ten emoji clusters and nothing else but white space ([D266](architecture.md#decision-records)); specified and frozen 2026-12-22, and proved the same day, one clause (that a link leaves out no character that belongs to it) after it was frozen in another form that says the same; and the `matrix:` URIs, user IDs and room aliases that somebody typed as plain text are found outside those addresses, none missed, none holding a character that its grammar does not allow, and each is linked only where the core's parsers accept it, to a target that reads back as exactly the user or alias in the text ([D269](architecture.md#decision-records), MT-9 to MT-16); specified, audited, frozen again and proved 2026-12-23 |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
@@ -31429,9 +31429,13 @@ long texts. Since [D442](architecture.md#decision-records) it also takes
 from the profile's other accounts the rooms they share with the person
 and the names of the person's devices: which accounts it looks through,
 what each asks its own homeserver, how the rooms are put together and as
-which account one opens are PV-18 to PV-29. These are choices over plain
-data, so under [D15](architecture.md#decision-records) the core makes
-them: `kyubi-core::person`, specified and frozen on 2026-12-22 by the
+which account one opens are PV-18 to PV-29. And since
+[D444](architecture.md#decision-records) one device of the person can be
+blocked: which one, by which accounts of the profile, and what each of
+them does until its block is set or lifted are PV-30 to PV-37. These are
+choices over plain data, so under
+[D15](architecture.md#decision-records) the core makes them:
+`kyubi-core::person`, specified and frozen on 2026-12-22 by the
 verus-specifier (ledger entry "Person panel"), audited by the
 verus-auditor ([D89](architecture.md#decision-records)), and amended and
 frozen again the same day; proved the same day by the verus-prover
@@ -31442,11 +31446,18 @@ verus-auditor, and amended and frozen again the same day, with PV-28 and
 PV-29; proved the same day by the verus-prover (ledger entry "Person
 panel (the profile's other accounts), verified"). The same amendment let
 PV-5 count spaces, which the owner asked for; its proof was adjusted and
-holds, and nothing else of PV-1 to PV-17 changed. The component is on
-the
+holds, and nothing else of PV-1 to PV-17 changed. For D444 PV-9 and
+PV-16 were changed and PV-30 to PV-37 added, specified and frozen on
+2026-12-23 over stubs (ledger entry "Person panel (blocking one device),
+not verified"), not audited and not proved yet: until then the body of
+`device_reads` still answers as upstream's matrix-sdk-crypto did, and
+says that a blocked device its owner signed reads under
+`cross-signed-devices`. The component is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
-since a wrong answer of `person_asks`, `looked_through` or `look_asks`
-tells servers whom the user looks at.
+since a wrong answer of `person_asks`, `looked_through`, `look_asks` or
+`block_step` tells servers whom the user looks at, and one of
+`device_reads`, `block_button` or `block_covers` promises a block that
+does not hold.
 
 *Sketch (as frozen):*
 
@@ -31502,6 +31513,21 @@ pub fn next_account(accounts: &[usize], at: usize) -> (next: Option<usize>)
     ensures next == spec_next_account(accounts@, at), /* and below */;
 ```
 
+*Sketch of what D444 adds (as frozen):*
+
+```rust
+pub enum BlockAct { Set, Lift }
+pub enum DevicesAsked { Not, Answered, Failed }
+pub enum BlockFailure { Offline, RequestFailed, NotListed }
+pub enum BlockStep { Done, SetBlocked, SetUnset, AskDevices, GiveUp(BlockFailure) }
+pub fn block_button(device: PersonDevice) -> (button: Option<BlockAct>)
+    ensures button == spec_block_button(device), /* and below */;
+pub fn block_covers(act: BlockAct, view: usize, accounts: &[Local], seen: &[In], blocks: &[bool]) -> (covers: Vec<usize>)
+    ensures covers@.map_values(|place: usize| place as int) == spec_block_covers(act, view as int, accounts@, seen@, blocks@), /* and below */;
+pub fn block_step(act: BlockAct, held: Option<Trust>, asked: DevicesAsked, online: bool) -> (step: BlockStep)
+    ensures step == spec_block_step(act, held, asked, online), /* and below */;
+```
+
 The shell cuts a field through `field_cut`, which holds D440's limits.
 `text_cut` is the rule under it, public for the property test alone.
 
@@ -31536,8 +31562,9 @@ this specification):
   before the call; `field`: `Bio` for the biography, `Other` for the
   name, the status, the pronouns, the time zone and every field kyubi
   does not know;
-- the facts of `device_reads`, from matrix-sdk 0.20.1 (read 2026-12-22),
-  each a public call:
+- the facts of `device_reads`, from matrix-sdk 0.20.1 (read 2026-12-22;
+  D444's copy of matrix-sdk-crypto changes none of them), each a public
+  call:
 
 | Input | Call |
 |---|---|
@@ -31608,12 +31635,58 @@ For PV-18 to PV-29 the shell, being written at the same time, supplies:
 - `accounts` of `next_account`: those of one `SharedRoom`, and `at` what
   `opens_as` answers for it now. What it answers becomes `chosen`.
 
+For PV-30 to PV-37 the shell, not written yet, is to supply:
+
+- `device` of `block_button`: the facts of `device_reads`, read through
+  the panel's account. The button, its key and the palette all answer to
+  it, and the actor asks it again before it carries an act out, since
+  the action is what must not touch an own device. `NothingSent` hides a
+  block in what `device_reads` says, so the panel says that a device is
+  blocked from its trust, or from this button, and not from that answer
+  alone;
+- `act`: what `block_button` answered when the question was put up, for
+  every account alike. `view`, `accounts` and `seen`: as for
+  `shared_rooms`. `blocks`: by place, whether that account's own store
+  holds the device as blocked, false where it does not have it or cannot
+  be read. `Lift` is answered at the same places, so the line that
+  another account of the profile blocks the device too is there exactly
+  where the answer for `Lift` has a place other than the panel's;
+- the question offers the second answer exactly where `block_covers` has
+  more than one place, and the first answer is the panel's account
+  alone. What is carried out is what the question named: the shell takes
+  the places once, for the question, and an account that has left since
+  does nothing. One that joins afterwards is not covered;
+- each account then runs `block_step` until it is `Done` or gives up,
+  with `held` read from its own store before every step, none where
+  `Encryption::get_device` finds none. The first step of every account
+  is at once (D444), without a turn in the queue of D332: writing its
+  own store asks nobody. `AskDevices` waits for a turn of its own, and
+  the step is asked again when the turn comes, with `asked` still `Not`,
+  so that an account that went offline or learnt of the device meanwhile
+  does not ask. `asked` belongs to the act: a new press begins at `Not`;
+- `AskDevices` is `Encryption::request_user_identity` of the person, one
+  `POST /keys/query` that puts their devices into the account's store.
+  `Answered` where it returns without an error, `Failed` otherwise and
+  where the shell's own time limit ends it. Without an `OlmMachine` it
+  returns at once without asking, and the device is then not listed. An
+  answer whose `failures` names the person's homeserver counts as an
+  answer too, since matrix-sdk 0.20.1 hands that to nobody: so what the
+  panel says of `NotListed` is that this account's homeserver did not
+  name the device, not that the device is signed out;
+- `SetBlocked` and `SetUnset` are `Device::set_local_trust` with
+  `BlackListed` and `Unset`, once each. A write that fails ends the act,
+  and the panel says that this account's store could not be written:
+  `BlockFailure` has no word for it, since no step follows from it, and
+  running `block_step` again would try for ever;
+- the panel names each account that gave up, with its reason, and reads
+  the devices again when an account is done.
+
 Two facts are not asked for. `Device::is_verified` is the local trust
 state `Verified` or `is_verified_with_cross_signing`, which are passed
-apart: at a send the first gives way to a block, and at a request
-(PV-16) either counts. The person's own `UserIdentity::is_verified`
-counts only within `is_verified_with_cross_signing` and
-`has_verification_violation`.
+apart: at a request (PV-16) either counts unless the device is blocked,
+and at a send only the local one comes before the signature, as PV-11
+says. The person's own `UserIdentity::is_verified` counts only within
+`is_verified_with_cross_signing` and `has_verification_violation`.
 
 **Properties.**
 
@@ -31646,11 +31719,19 @@ counts only within `is_verified_with_cross_signing` and
   changed, or the account's own did), told in that order; under the
   other two values nothing keeps a whole message back. Second statement:
   the three literal clauses, and `lemma_pv_devices_in_values`.
-- PV-9. Under `cross-signed-devices`, where something can be sent, a
-  device reads exactly when the person's identity signed it, whatever
-  its local trust state. A block changes no answer there. Second
-  statement: the literal clause on that value,
-  `lemma_pv9_a_block_is_passed_over`, and the values.
+- PV-9. Whatever `send_to` says, a blocked device other than the one the
+  account runs on never reads: it gets no key with a message and none by
+  asking, and is `Blocked` wherever a message goes out. What keeps the
+  whole message back (PV-8) is told before it, and it before a missing
+  signature. Under `cross-signed-devices`, where something can be sent,
+  any other device reads exactly when the person's identity signed it,
+  whatever its local trust state. Changed on 2026-12-23 with
+  [D444](architecture.md#decision-records)'s patch; before, a block
+  counted for nothing there. Second statement: the literal clauses on
+  that value, on `Blocked` and on the promise of a block, which names no
+  `send_to`; `lemma_pv9_a_block_holds_under_every_value`, a relation of
+  a device and the same one blocked; `lemma_pv9_no_other_trust_counts`;
+  and the values.
 - PV-10. Under `all-devices` a device reads unless it is blocked, or is
   a dehydrated device that the person's identity did not sign or whose
   person is no longer verified as they were. Second statement: the
@@ -31678,15 +31759,17 @@ counts only within `is_verified_with_cross_signing` and
   answer open.
 - PV-16. A device of the account's own user, other than the one it runs
   on and not dehydrated, that the account holds as verified (by the
-  local trust state or by cross-signing) is `OnRequest` wherever it
-  would otherwise be `Blocked`, `NotSigned`, `NotVerified` or
-  `IdentityChanged`, and no other device ever is: such a device gets any
-  room key it asks for. Second statement: the literal clause that says
-  when a device is `OnRequest`, the one that no such device is given one
-  of the four refusals,
+  local trust state or by cross-signing) and does not block is
+  `OnRequest` wherever it would otherwise be refused, and no other
+  device ever is: such a device gets any room key it asks for. A refusal
+  it would otherwise have is `NotSigned`, under `cross-signed-devices`,
+  and no other. Changed on 2026-12-23: before D444's patch a blocked
+  device of this kind got the keys too. Second statement: the literal
+  clause that says when a device is `OnRequest`, the one that no such
+  device is given one of the four refusals,
   `lemma_pv16_only_a_refusal_of_an_own_device_gives_way` (a relation of
-  two devices that differ only in whose they are), and
-  `lemma_pv16_own_devices_in_values`.
+  two devices that differ only in whose they are, and are told the same
+  where they are blocked), and `lemma_pv16_own_devices_in_values`.
 - PV-17. A biography is cut at 4,000 characters and 60 lines, any other
   field at 256 characters and one line, each as PV-13 and PV-14 cut.
   Second statement: the literal clauses, with the limits as numbers
@@ -31777,6 +31860,66 @@ counts only within `is_verified_with_cross_signing` and
   chosen before), `lemma_pv29_a_room_opens_as_one_of_its_own` (always
   one of the room's own accounts, whoever left), and
   `lemma_pv29_in_values`.
+- PV-30. A device has a button that blocks it exactly when it is not one
+  of the panel account's own user, a dehydrated device included, and
+  whatever else is true of it. The button lifts the block where the
+  panel's account blocks the device, and sets one otherwise. Second
+  statement: the literal clauses;
+  `lemma_pv30_a_button_does_what_it_says`, which puts it together with
+  PV-9 (a device whose button set a block gets no key under any value of
+  `send_to`, and its button then lifts it); and
+  `lemma_pv30_buttons_in_values`.
+- PV-31. The second answer that sets a block covers, beside the panel's
+  account, exactly the accounts whose entries count (PV-28), that have
+  an entry of their own which says the person is there, and that do not
+  block the device yet. Second statement: the literal clauses, one for
+  each direction, in the facts of each account;
+  `lemma_pv32_a_lift_reaches_what_was_set`; and
+  `lemma_pv31_to_pv33_in_values`.
+- PV-32. The second answer that lifts one covers, beside the panel's
+  account, exactly the accounts whose entries count and that block the
+  device, whether they share a room with the person or not. Second
+  statement: the literal clauses, one for each direction;
+  `lemma_pv32_a_lift_asks_for_no_shared_room` (a relation of two lists
+  of entries); `lemma_pv32_a_lift_reaches_what_was_set` (what the second
+  answer set, one that lifts covers);
+  `lemma_pv32_a_lift_leaves_no_block` (once they are lifted, no account
+  that stands in the profile and is not the person blocks the device);
+  and the values.
+- PV-33. The panel's account is covered whatever is known of it, and
+  nobody is where that one is gone, is the person, or is no place of the
+  profile; the places rise, so each stands once. The answer has more
+  than one place, which is when the question offers it, exactly where
+  another account shares a room and does not block yet, or, to lift,
+  exactly where another account blocks. A place the list of blocks does
+  not reach does not block, and what the list has beyond the profile
+  counts for nothing. Second statement: the literal clauses;
+  `lemma_pv33_an_account_that_leaves_takes_only_itself` (a relation of
+  two profiles); and the values.
+- PV-34. To lift a block an account sets the trust of a device it blocks
+  to `Unset`, and otherwise does nothing: a device it holds as verified
+  or as ignored stays so, and one it does not know is not asked about.
+  Second statement: the literal clauses,
+  `lemma_pv35_a_finished_act_holds`, and `lemma_pv34_to_pv36_in_values`.
+- PV-35. To set a block an account blocks a device it knows, whatever
+  other trust it had and whether the account is online or not, and does
+  nothing where the device is blocked already. Second statement: the
+  literal clauses; `lemma_pv35_a_finished_act_holds`, which puts it
+  together with PV-9 (what a finished act leaves gets no key, or, after
+  a lift, is not blocked); and the values.
+- PV-36. An account asks its homeserver for the person's devices exactly
+  where it is to set a block on a device it does not know, is online and
+  has not asked for this act yet. Where it asked and still does not know
+  the device it gives up, saying that the request failed or that the
+  device was not listed, and it gives up as offline where it could not
+  ask. So an act ends, after one request and one change at the most.
+  Second statement: the literal clauses, one for the request and one for
+  each reason; `lemma_pv36_an_act_ends`, a relation of two steps; and
+  the values.
+- PV-37. Totality. None of the three functions of PV-30 to PV-36 has a
+  precondition, none panics, and each answer depends on its arguments
+  alone. Second statement: the signatures; the clauses leave nothing of
+  an answer open.
 
 *Determinacy.* A stub that asks nothing fails PV-2 to PV-4, an empty
 list fails PV-5, one fixed answer for every device fails PV-8 to PV-11,
@@ -31802,22 +31945,32 @@ places, 90,480 inputs; for every list of up to five accounts of
 1,700 inputs. After PV-5 let spaces in, its clauses still leave one
 answer: a condition went from both sides alike.
 
-*Agreement with matrix-sdk-crypto.* `share_strategy.rs` of 0.20.1 was
-transcribed, and `should_share_key` of `gossiping/machine.rs` with it,
-over the state they read themselves (the account's four states of its
-own identity, the person's identity with its latch and its signature,
-the device's signature, trust and dehydration), and the answers compared
-through the public calls above for all 1,344 states: a device reads
-exactly where the SDK shares with a message; `NothingSent` names the
-error the SDK gives; and where the SDK withholds, the device is
-`OnRequest` exactly where it is not dehydrated and would be given the
-whole session on request, and otherwise `Blocked` exactly where it is
-withheld as blacklisted. Three of those states are `OnRequest`: a device
-verified by cross-signing and blocked, under `all-devices` and under
-`verified-devices`, and one marked as verified that is not signed, under
-`cross-signed-devices`. The transcription is the specifier's; the
-property test is to ask the library itself. A new matrix-sdk needs both
-files read again.
+Of what D444 changed and added, no button fails PV-30, an empty list
+PV-33, and a step that always gives up PV-34 to PV-36. The clauses of
+`device_reads` as they now stand leave exactly one answer for each of
+its 3,456 inputs (a check in Python, 2026-12-23). The three new
+functions and the two that decide `device_reads` were given bodies, and
+the lemmas proofs, on a copy that was thrown away: every clause went
+through, so the contracts can be met.
+
+*Agreement with matrix-sdk-crypto.* `share_strategy.rs` of kyubi's
+patched copy ([D444](architecture.md#decision-records)) was transcribed
+on 2026-12-23, and `should_share_key` of `gossiping/machine.rs` with it,
+over the state they read themselves (the account's own identity, absent
+or in four states, the person's with its latch and its signature, the
+device's signature, trust and dehydration, and whose it is), and the
+answers compared through the public calls above for all 1,296 inputs, of
+a device other than the account's own: a device reads exactly where the
+library shares with a message; `NothingSent` names the error the library
+gives; and where it withholds, the device is `OnRequest` exactly where
+it is not dehydrated and would be given the whole session on request,
+and otherwise `Blocked` exactly where it is withheld as blacklisted. Two
+of those are `OnRequest`, both a device marked as verified that is not
+signed, under `cross-signed-devices`. The transcription is the
+specifier's; the property test is to ask the library itself. A new
+matrix-sdk, and a new copy of the crate with it, needs both files read
+again. The same was done with upstream's 0.20.1 on 2026-12-22, for PV-9
+and PV-16 as they were then.
 
 **Readings chosen**, where D440 and D441 are silent. Those marked
 *brief* came with the task, from the session that wrote them, and those
@@ -31849,7 +32002,8 @@ marked *audit* are its answers to the audit's findings:
   blame the person.
 - *Audit.* `OnRequest` takes the place of the reason a device is not
   sent the key, which is not told then. It never takes that of
-  `NothingSent`: that is told of the message, not of the device.
+  `NothingSent`: that is told of the message, not of the device. Since
+  D444 it never takes that of `Blocked` either.
 - *Audit.* A dehydrated device is never `OnRequest`. matrix-sdk would
   answer a request in its name, but no client runs as that device to
   send one.
@@ -31915,6 +32069,45 @@ the session that wrote it:
   chosen where it is only online that made it so. What it gave is not
   taken back: D442 has only an account that leaves take what it gave.
 
+And where D444 is silent, those marked *brief* from the session that
+wrote it:
+
+- `Blocked` is told of a device whose person has no identity, or whose
+  owner did not sign it, and not `NotSigned`: that is the code the patch
+  withholds with, and the reason that verifying cannot change.
+- Under `cross-signed-devices` a blocked device is `NothingSent` like
+  any other while no message goes out: that is told of the message.
+- *Brief.* A device of the account's own user has no button, not even
+  one that lifts. Kyubi never sets such a block, so there is none to be
+  left with. The device the account runs on has none either, should
+  `own_user` ever contradict `this`: a block on it would do nothing.
+- *Brief.* The panel's account is covered also where it has nothing to
+  do any more, since it set or lifted its block while the question
+  stood. Its step is then `Done`.
+- *Brief.* The person's own account, where that is one of the profile's,
+  is never covered: for it the device is one of its own.
+- So `block_covers` does not say of the panel's account that it shares a
+  room: the panel may have been opened from a direct chat the person has
+  left, and the block is the user's wish all the same.
+- *Brief.* An account that is joined to a room of the person's and does
+  not know that the person is in it does not share it here (its entry
+  has `person` false), although it has a badge there (PV-24). So the
+  second answer may leave out an account whose badge the panel shows,
+  and once that account learns its room's members it gives the device
+  its keys. The question must name the accounts it covers, not say "all
+  accounts that share a room". D444 can be read either way; the wider
+  reading would change `spec_shares` alone and the two clauses on it.
+- An account that is offline is covered. It sets its own block at once
+  where its store has the device, and gives up, with the reason, where
+  it has not: no block is set later without the user.
+- Setting a block changes a device marked as verified or as ignored too,
+  and what it was is not kept (D444). To lift one always leaves `Unset`.
+- *Brief.* Once an account has asked, how that went is told, also where
+  it has gone offline since. A device the store has by then is blocked
+  whatever became of the request.
+- The panel's own account goes through the same steps. It asks only
+  where its store has lost a device it listed a moment ago.
+
 **Cost.** Each function reads its input once. `text_cut` need not read
 past the cut. `shared_rooms` is given every room each account is joined
 to, which may be thousands, and may read them once for each room it
@@ -31935,14 +32128,14 @@ other member keeps a room's messages from being sent as well, which this
 answer about one person does not say.
 
 Every other device of the account's own user that the account holds as
-verified gets any room key the account has when it asks, those of
-earlier messages and of other people's included. That depends neither on
-`encryption.send_to` nor on a block, and holds under each of `Reads`,
-`OnRequest` and `NothingSent`: `should_share_key` reads only whose the
-device is and `Device::is_verified`. The forwarding is matrix-sdk's
-feature `automatic-room-key-forwarding`, one of its defaults, which
-kyubi builds with, and matrix-sdk 0.20.1 has no public call to turn it
-off.
+verified and does not block gets any room key the account has when it
+asks, those of earlier messages and of other people's included. That
+does not depend on `encryption.send_to`, and holds under each of
+`Reads`, `OnRequest` and `NothingSent`: `should_share_key` reads only
+whether the device is blocked, whose it is, and `Device::is_verified`.
+The forwarding is matrix-sdk's feature `automatic-room-key-forwarding`,
+one of its defaults, which kyubi builds with, and matrix-sdk 0.20.1 has
+no public call to turn it off.
 
 `devices_followed` says that matrix-sdk follows the list, not that the
 list is current. 0.20.1 takes nobody off `tracked_users` and reads only
@@ -31969,6 +32162,18 @@ the panel's account lists; that the panel says which account the names
 came through and which were offline; that each account's requests go
 over its own route; that one room has one number; and that a room is
 opened as what `opens_as` answers.
+
+Of PV-30 to PV-37: that the patch does what D444 says, which
+`kyubi-matrix`'s tests with real keys are to hold it to; that the room
+keys a device already has are not used again after its block, which is
+matrix-sdk's own rotation; that the shared history of a room (MSC4268)
+passes a blocked device by; that an account carries out what
+`block_step` answers and nothing else, once, and sets only its own
+block; that `blocks` and `held` are current; that a request takes its
+turn in the queue of D332; that a failed write ends the act; that the
+question says what D444 has it say; and that nothing asks again for an
+account that gave up until the user presses once more. A block of an
+account outside the profile is never shown or counted (D134).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34587,7 +34792,7 @@ island lands.
 | Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back |
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
-| Person panel | `kyubi-matrix` | Not built: `kyubi-core::person` is specified and proved (2026-12-22; PV-18 to PV-29 specified 2026-12-23, not proved). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D440, D441 and matrix-sdk-crypto's source without reading the specification functions: `person_asks` over every cause and the three facts, the list built through a `match` with no wildcard, against D441's sentences; `mutual_rooms` over random lists against the standard library's `filter`; `text_cut` over random texts with line breaks, wide characters and both limits from 0, against `split`, and `field_cut` over texts about D440's limits, the numbers written out; and `device_reads` against the library itself: with an `OlmMachine` or a mock homeserver, each value of `send_to`, own identity missing, unverified and verified, the person's identity missing, unverified, verified and changed, and devices signed, unsigned, blocked, ignored, marked as verified and dehydrated, another person's and the account's own user's, comparing the answer from the shell's own conversion with the devices the room key was sent to, or with the error, and `OnRequest` with whether the library answers an `m.room_key_request` of a device it sent nothing to. For PV-18 to PV-29, from D442's sentences: `looked_through` over every profile of up to three accounts and all their facts, and random longer ones, against a sort by D442's order of preference; `look_asks` over every cause and the six facts; `shared_rooms` over random profiles, some of whose accounts are gone or are the person, and random lists with repeats, against a map from rooms to sets of accounts, a room kept where some account knows the person to be in it; `opens_as` over random lists and choices, in the list and not; `next_account` by going round random lists; and, with two mock homeservers, that opening the panel asks the second account's homeserver once, that a restored one asks nobody, that an account that joins or comes online later is not asked until the next action, that a shared space is listed with the spaces, and that an account of another profile is never asked |
+| Person panel | `kyubi-matrix` | Not built: `kyubi-core::person` is specified and proved (2026-12-22; PV-18 to PV-29 2026-12-23), but for what D444 changed and added (PV-9, PV-16, PV-30 to PV-37), specified 2026-12-23 and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D440, D441, D442, D444 and matrix-sdk-crypto's source (kyubi's patched copy) without reading the specification functions: `person_asks` over every cause and the three facts, the list built through a `match` with no wildcard, against D441's sentences; `mutual_rooms` over random lists against the standard library's `filter`; `text_cut` over random texts with line breaks, wide characters and both limits from 0, against `split`, and `field_cut` over texts about D440's limits, the numbers written out; and `device_reads` against the library itself: with an `OlmMachine` or a mock homeserver, each value of `send_to`, own identity missing, unverified and verified, the person's identity missing, unverified, verified and changed, and devices signed, unsigned, blocked, ignored, marked as verified and dehydrated, another person's and the account's own user's, comparing the answer from the shell's own conversion with the devices the room key was sent to, or with the error, and `OnRequest` with whether the library answers an `m.room_key_request` of a device it sent nothing to. For PV-18 to PV-29, from D442's sentences: `looked_through` over every profile of up to three accounts and all their facts, and random longer ones, against a sort by D442's order of preference; `look_asks` over every cause and the six facts; `shared_rooms` over random profiles, some of whose accounts are gone or are the person, and random lists with repeats, against a map from rooms to sets of accounts, a room kept where some account knows the person to be in it; `opens_as` over random lists and choices, in the list and not; `next_account` by going round random lists; and, with two mock homeservers, that opening the panel asks the second account's homeserver once, that a restored one asks nobody, that an account that joins or comes online later is not asked until the next action, that a shared space is listed with the spaces, and that an account of another profile is never asked. For D444, from its sentences: `device_reads` as above, against the patched copy, a blocked device under every value of `send_to`, another person's and the account's own user's, given no key with a message and none by an `m.room_key_request`; `block_button` over every device, built through a `match` with no wildcard; `block_covers` over random profiles, entries and lists of blocks shorter and longer than the profile, against sets; and `block_step` run to its end against a small store and server written for the test, over every act, trust and way the request may go, counting its requests; and, with two mock homeservers, that the second answer sets the block of the second account, that an account whose store lacks the device asks once, and that one offline asks nobody |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on |
 | The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |

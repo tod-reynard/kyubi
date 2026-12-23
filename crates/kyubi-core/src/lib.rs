@@ -53,7 +53,8 @@
 //! masked spoiler ([`copied`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, where a long text is
-//! cut, and which rooms and names it takes from the profile's other accounts
+//! cut, which rooms and names it takes from the profile's other accounts, and
+//! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's

@@ -6344,7 +6344,7 @@ impl fmt::Debug for crate::command::Name {
     }
 }
 
-// The person panel's decisions (PV-1 to PV-27): flags, names, places in the
+// The person panel's decisions (PV-1 to PV-37): flags, names, places in the
 // profile's list and the numbers the shell gives rooms, which say nothing of who
 // the person is or which rooms they are.
 impl fmt::Debug for crate::person::Cause {
@@ -6535,6 +6535,30 @@ impl fmt::Debug for crate::person::SharedRoom {
             .field("opens", &self.opens)
             .field("accounts", &self.accounts)
             .finish()
+    }
+}
+
+debug_variants!(crate::person::BlockAct { Set, Lift });
+debug_variants!(crate::person::DevicesAsked {
+    Not,
+    Answered,
+    Failed
+});
+debug_variants!(crate::person::BlockFailure {
+    Offline,
+    RequestFailed,
+    NotListed
+});
+
+impl fmt::Debug for crate::person::BlockStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::SetBlocked => f.write_str("SetBlocked"),
+            Self::SetUnset => f.write_str("SetUnset"),
+            Self::AskDevices => f.write_str("AskDevices"),
+            Self::GiveUp(why) => f.debug_tuple("GiveUp").field(why).finish(),
+        }
     }
 }
 

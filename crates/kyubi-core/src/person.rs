@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The person panel's decisions: what it asks the homeserver, which rooms
 //! are mutual, whether a device of the person can read what the account
-//! sends, where a long text is cut (D440, D441), and what the profile's other
-//! accounts add to it (D442).
+//! sends, where a long text is cut (D440, D441), what the profile's other
+//! accounts add to it (D442), and the block of one device (D444).
 //!
 //! Component 111 of [verification.md](../../../docs/verification.md),
-//! properties PV-1 to PV-29.
+//! properties PV-1 to PV-37.
 //!
 //! Asking for a profile tells servers whom the user looks at, so
 //! [`person_asks`] lets a request out only for something the user did.
 //! [`mutual_rooms`] lets the homeserver's answer name no room the account is
-//! not in. [`device_reads`] says what matrix-sdk-crypto 0.20.1 does with the
+//! not in. [`device_reads`] says what kyubi's patched copy of
+//! matrix-sdk-crypto 0.20.1 (`crates/matrix-sdk-crypto`, D444) does with the
 //! account's room keys, when a message is sent and when a device asks for a
 //! key, not what kyubi would like it to do.
 //!
@@ -20,6 +21,11 @@
 //! [`shared_rooms`] puts the rooms of all of them together, [`opens_as`] says
 //! as which account a room opens once the user has chosen one, and
 //! [`next_account`] goes round those it may open as.
+//!
+//! [`block_button`] says whether a device can be blocked and what its button
+//! does, [`block_covers`] which accounts of the profile set or lift the block
+//! where the user wants more than the panel's own to, and [`block_step`] what
+//! each of them does next until it is done.
 use vstd::prelude::*;
 
 verus! {
@@ -169,9 +175,10 @@ pub enum DeviceReads {
     /// longer verified as they were: their identity changed, or the account's
     /// own did.
     IdentityChanged,
-    /// It is not sent the keys, for one of the four reasons above, but it is
-    /// another device of the account's own user that the account holds as
-    /// verified, and such a device gets any key it asks for.
+    /// It is not sent the keys, since the person's identity did not sign it,
+    /// but it is another device of the account's own user that the account
+    /// holds as verified and does not block, and such a device gets any key it
+    /// asks for.
     OnRequest,
     /// No device gets any: the account can send nothing at all until this is
     /// dealt with.
@@ -296,7 +303,11 @@ pub closed spec fn spec_given_when_sent(
             DeviceReads::NothingSent(Unsent::OwnUnverified)
         } else if owner == OwnerIdentity::Changed {
             DeviceReads::NothingSent(Unsent::OwnerChanged)
-        } else if device.this || (owner == OwnerIdentity::Current && device.signed) {
+        } else if device.this {
+            DeviceReads::Reads
+        } else if device.trust == Trust::Blocked {
+            DeviceReads::Blocked
+        } else if owner == OwnerIdentity::Current && device.signed {
             DeviceReads::Reads
         } else {
             DeviceReads::NotSigned
@@ -306,11 +317,13 @@ pub closed spec fn spec_given_when_sent(
 
 /// PV-16. Whether the account gives a device any room key it asks for: another
 /// device of its own user that it holds as verified, by the local trust state
-/// or by cross-signing. A dehydrated device asks for nothing.
+/// or by cross-signing, and does not block. A dehydrated device asks for
+/// nothing.
 pub closed spec fn spec_given_when_asked(device: PersonDevice) -> bool {
     &&& device.own_user
     &&& !device.this
     &&& !device.dehydrated
+    &&& device.trust != Trust::Blocked
     &&& device.trust == Trust::Verified || device.verified
 }
 
@@ -503,18 +516,21 @@ pub fn mutual_rooms(rooms: &[RoomSeen]) -> (places: Vec<usize>)
 }
 
 /// Decides whether a device of the person can read what the account sends in
-/// an encrypted room they are both in, as matrix-sdk-crypto 0.20.1 shares the
-/// room keys with a message (`share_strategy.rs`) and hands them to a device
-/// that asks (`should_share_key`, `gossiping/machine.rs`).
+/// an encrypted room they are both in, as kyubi's patched copy of
+/// matrix-sdk-crypto 0.20.1 (D444) shares the room keys with a message
+/// (`share_strategy.rs`) and hands them to a device that asks
+/// (`should_share_key`, `gossiping/machine.rs`).
 ///
 /// - PV-8: under `cross-signed-devices` nothing is sent at all while the
 ///   account has no identity, while its identity is not verified on this
 ///   device, or while the person is no longer verified as they were, since
 ///   their identity changed or the account's own did, told in that order.
 ///   Under the other two values nothing keeps the whole message.
-/// - PV-9: under `cross-signed-devices` a device then reads exactly when the
-///   person's identity signed it. Its local trust state counts for nothing,
-///   a block included (Q740).
+/// - PV-9: whatever `send_to` says, a blocked device other than the one the
+///   account runs on never reads, with a message or by asking, and is said to
+///   be blocked wherever a message goes out. Under `cross-signed-devices` any
+///   other device then reads exactly when the person's identity signed it; no
+///   local trust state but a block counts.
 /// - PV-10: under `all-devices` a device reads unless it is blocked, or is a
 ///   dehydrated one that the person's identity did not sign or whose person
 ///   is no longer verified as they were.
@@ -524,7 +540,7 @@ pub fn mutual_rooms(rooms: &[RoomSeen]) -> (places: Vec<usize>)
 /// - PV-12: the device the account runs on reads whatever is sent.
 /// - PV-16: where a message goes out and a device of the account's own user is
 ///   not given its key, a device other than this one that the account holds as
-///   verified gets the key when it asks, a blocked one included. A dehydrated
+///   verified gets the key when it asks, unless it is blocked. A dehydrated
 ///   device does not ask.
 /// - PV-15: the function has no precondition and never panics.
 pub fn device_reads(
@@ -545,7 +561,7 @@ pub fn device_reads(
         // PV-9 to PV-12. When a device reads, under each value.
         send_to == SendTo::CrossSigned ==> (reads == DeviceReads::Reads <==> own
             == OwnIdentity::Verified && owner != OwnerIdentity::Changed && (device.this || (
-        device.signed && owner != OwnerIdentity::Missing))),
+        device.trust != Trust::Blocked && device.signed && owner != OwnerIdentity::Missing))),
         send_to == SendTo::All ==> (reads == DeviceReads::Reads <==> device.this || (device.trust
             != Trust::Blocked && (device.dehydrated ==> device.signed && owner
             == OwnerIdentity::Current))),
@@ -553,27 +569,32 @@ pub fn device_reads(
             || device.trust == Trust::Verified || device.trust == Trust::Ignored || (device.trust
             == Trust::Unset && device.verified)),
         // And why one alone does not, each reason exactly when it is true.
-        reads == DeviceReads::Blocked <==> send_to != SendTo::CrossSigned && !device.this
-            && device.trust == Trust::Blocked && !(device.own_user && device.verified
-            && !device.dehydrated),
+        reads == DeviceReads::Blocked <==> !device.this && device.trust == Trust::Blocked && (
+        send_to == SendTo::CrossSigned ==> own == OwnIdentity::Verified && owner
+            != OwnerIdentity::Changed),
         reads == DeviceReads::NotVerified <==> send_to == SendTo::Verified && !device.this
             && device.trust == Trust::Unset && !device.verified,
         reads == DeviceReads::IdentityChanged <==> send_to == SendTo::All && !device.this
             && device.trust != Trust::Blocked && device.dehydrated && device.signed && owner
             == OwnerIdentity::Changed,
         reads == DeviceReads::NotSigned ==> !device.signed || owner == OwnerIdentity::Missing,
-        // PV-16. When a device gets the keys only by asking: a blocked one that
-        // is verified by cross-signing, and under `cross-signed-devices` one
-        // that is not signed.
-        reads == DeviceReads::OnRequest <==> device.own_user && !device.this && !device.dehydrated
-            && ((send_to != SendTo::CrossSigned && device.trust == Trust::Blocked
-            && device.verified) || (send_to == SendTo::CrossSigned && own == OwnIdentity::Verified
-            && owner != OwnerIdentity::Changed && (!device.signed || owner
-            == OwnerIdentity::Missing) && (device.trust == Trust::Verified || device.verified))),
+        // PV-9. The promise of a block, under every value of `send_to`: such a
+        // device gets no key, neither with a message nor by asking.
+        !device.this && device.trust == Trust::Blocked ==> reads != DeviceReads::Reads && reads
+            != DeviceReads::OnRequest,
+        // PV-16. When a device gets the keys only by asking: under
+        // `cross-signed-devices` one that is not signed, and never a blocked
+        // one.
+        reads == DeviceReads::OnRequest <==> send_to == SendTo::CrossSigned && own
+            == OwnIdentity::Verified && owner != OwnerIdentity::Changed && device.own_user
+            && !device.this && !device.dehydrated && (!device.signed || owner
+            == OwnerIdentity::Missing) && (device.trust == Trust::Verified || (device.trust
+            != Trust::Blocked && device.verified)),
         // And no device that gets any key it asks for is said to get none.
-        device.own_user && !device.dehydrated && (device.trust == Trust::Verified
-            || device.verified) ==> reads != DeviceReads::Blocked && reads != DeviceReads::NotSigned
-            && reads != DeviceReads::NotVerified && reads != DeviceReads::IdentityChanged,
+        device.own_user && !device.dehydrated && (device.trust == Trust::Verified || (device.trust
+            != Trust::Blocked && device.verified)) ==> reads != DeviceReads::Blocked && reads
+            != DeviceReads::NotSigned && reads != DeviceReads::NotVerified && reads
+            != DeviceReads::IdentityChanged,
 {
     let sent = given_when_sent(send_to, own, owner, device);
     match sent {
@@ -1004,28 +1025,47 @@ pub proof fn lemma_pv7_the_servers_word_adds_only_joined_rooms(
     }
 }
 
-/// PV-9. Under `cross-signed-devices` a block changes no answer (Q740), and no
-/// local trust state changes whether a device reads, nor any answer about
-/// another person's device. Only an own device marked as verified may be told
-/// apart by it, since it gets the key when it asks (PV-16).
-pub proof fn lemma_pv9_a_block_is_passed_over(
+/// PV-9. What blocking a device changes, under every value of `send_to`: a
+/// device other than the one the account runs on gets no key any more, with a
+/// message or by asking, and is told to be blocked wherever a message goes out;
+/// what keeps the whole message back is told as before; and the device the
+/// account runs on is not touched. So a block never lets a device read.
+pub proof fn lemma_pv9_a_block_holds_under_every_value(
+    send_to: SendTo,
+    own: OwnIdentity,
+    owner: OwnerIdentity,
+    device: PersonDevice,
+)
+    ensures
+        ({
+            let before = spec_device_reads(send_to, own, owner, device);
+            let blocked = spec_device_reads(
+                send_to,
+                own,
+                owner,
+                PersonDevice { trust: Trust::Blocked, ..device },
+            );
+            &&& !device.this ==> blocked != DeviceReads::Reads && blocked != DeviceReads::OnRequest
+            &&& !device.this && !(before is NothingSent) ==> blocked == DeviceReads::Blocked
+            &&& before is NothingSent || blocked is NothingSent || device.this ==> blocked == before
+        }),
+{
+}
+
+/// PV-9. Under `cross-signed-devices` no local trust state but a block changes
+/// whether a device reads, nor any answer about another person's device. Only
+/// an own device marked as verified may be told apart by it, since it gets the
+/// key when it asks (PV-16).
+pub proof fn lemma_pv9_no_other_trust_counts(
     own: OwnIdentity,
     owner: OwnerIdentity,
     device: PersonDevice,
     trust: Trust,
 )
+    requires
+        device.trust != Trust::Blocked,
+        trust != Trust::Blocked,
     ensures
-        spec_device_reads(
-            SendTo::CrossSigned,
-            own,
-            owner,
-            PersonDevice { trust: Trust::Blocked, ..device },
-        ) == spec_device_reads(
-            SendTo::CrossSigned,
-            own,
-            owner,
-            PersonDevice { trust: Trust::Unset, ..device },
-        ),
         spec_device_reads(SendTo::CrossSigned, own, owner, PersonDevice { trust, ..device })
             == DeviceReads::Reads <==> spec_device_reads(SendTo::CrossSigned, own, owner, device)
             == DeviceReads::Reads,
@@ -1040,8 +1080,9 @@ pub proof fn lemma_pv9_a_block_is_passed_over(
 
 /// PV-16. Of two devices that differ only in whose they are, the account's own
 /// user's or another person's, the answers differ only where the other person's
-/// gets no key with a message that goes out, and then the own one, held as
-/// verified, gets it by asking. So another person's device never does.
+/// gets no key with a message that goes out for want of a signature, and then
+/// the own one, held as verified, gets it by asking. So another person's device
+/// never does, and a blocked one is blocked whosever it is.
 pub proof fn lemma_pv16_only_a_refusal_of_an_own_device_gives_way(
     send_to: SendTo,
     own: OwnIdentity,
@@ -1063,9 +1104,9 @@ pub proof fn lemma_pv16_only_a_refusal_of_an_own_device_gives_way(
                 PersonDevice { own_user: false, ..device },
             );
             &&& theirs != DeviceReads::OnRequest
-            &&& ours != theirs ==> ours == DeviceReads::OnRequest && (theirs == DeviceReads::Blocked
-                || theirs == DeviceReads::NotSigned || theirs == DeviceReads::NotVerified || theirs
-                == DeviceReads::IdentityChanged)
+            &&& ours != theirs ==> ours == DeviceReads::OnRequest && theirs
+                == DeviceReads::NotSigned
+            &&& device.trust == Trust::Blocked ==> ours == theirs
             &&& ours == DeviceReads::OnRequest ==> !device.this && !device.dehydrated && (
             device.trust == Trust::Verified || device.verified)
         }),
@@ -1093,7 +1134,7 @@ pub proof fn lemma_pv_devices_in_values()
             &&& spec_device_reads(SendTo::CrossSigned, own, owner, device) == DeviceReads::Reads
             &&& spec_device_reads(SendTo::Verified, own, owner, device) == DeviceReads::NotVerified
         }),
-        // The same one, blocked: it goes on reading under the default.
+        // The same one, blocked: it reads under none.
         ({
             let device = PersonDevice {
                 signed: true,
@@ -1103,7 +1144,30 @@ pub proof fn lemma_pv_devices_in_values()
             let own = OwnIdentity::Verified;
             let owner = OwnerIdentity::Current;
             &&& spec_device_reads(SendTo::All, own, owner, device) == DeviceReads::Blocked
-            &&& spec_device_reads(SendTo::CrossSigned, own, owner, device) == DeviceReads::Reads
+            &&& spec_device_reads(SendTo::CrossSigned, own, owner, device) == DeviceReads::Blocked
+            &&& spec_device_reads(SendTo::Verified, own, owner, device) == DeviceReads::Blocked
+        }),
+        // A blocked one that its owner did not sign, and one of a person
+        // without an identity, are blocked rather than unsigned.
+        ({
+            let device = PersonDevice { trust: Trust::Blocked, ..spec_plain_device() };
+            let own = OwnIdentity::Verified;
+            &&& spec_device_reads(SendTo::CrossSigned, own, OwnerIdentity::Current, device)
+                == DeviceReads::Blocked
+            &&& spec_device_reads(SendTo::CrossSigned, own, OwnerIdentity::Missing, device)
+                == DeviceReads::Blocked
+        }),
+        // Where the default lets no message go out, that is told of a blocked
+        // device too; under the other two it is blocked.
+        ({
+            let device = PersonDevice { trust: Trust::Blocked, ..spec_plain_device() };
+            let own = OwnIdentity::Unverified;
+            let owner = OwnerIdentity::Changed;
+            &&& spec_device_reads(SendTo::CrossSigned, own, owner, device)
+                == DeviceReads::NothingSent(Unsent::OwnUnverified)
+            &&& spec_device_reads(SendTo::CrossSigned, OwnIdentity::Verified, owner, device)
+                == DeviceReads::NothingSent(Unsent::OwnerChanged)
+            &&& spec_device_reads(SendTo::All, own, owner, device) == DeviceReads::Blocked
             &&& spec_device_reads(SendTo::Verified, own, owner, device) == DeviceReads::Blocked
         }),
         // An account that has not verified itself on this device sends
@@ -1151,8 +1215,8 @@ pub proof fn lemma_pv_devices_in_values()
 }
 
 /// PV-16 in devices of the account's own user written out, none the one it runs
-/// on: first one verified by cross-signing and blocked, and the same device of
-/// another person.
+/// on: first one verified by cross-signing and blocked, which gets no key by
+/// asking either, and the same device of another person.
 pub proof fn lemma_pv16_own_devices_in_values()
     ensures
         ({
@@ -1165,10 +1229,11 @@ pub proof fn lemma_pv16_own_devices_in_values()
             let device = PersonDevice { own_user: true, ..theirs };
             let own = OwnIdentity::Verified;
             let owner = OwnerIdentity::Current;
-            &&& spec_device_reads(SendTo::All, own, owner, device) == DeviceReads::OnRequest
-            &&& spec_device_reads(SendTo::CrossSigned, own, owner, device) == DeviceReads::Reads
-            &&& spec_device_reads(SendTo::Verified, own, owner, device) == DeviceReads::OnRequest
+            &&& spec_device_reads(SendTo::All, own, owner, device) == DeviceReads::Blocked
+            &&& spec_device_reads(SendTo::CrossSigned, own, owner, device) == DeviceReads::Blocked
+            &&& spec_device_reads(SendTo::Verified, own, owner, device) == DeviceReads::Blocked
             &&& spec_device_reads(SendTo::All, own, owner, theirs) == DeviceReads::Blocked
+            &&& spec_device_reads(SendTo::CrossSigned, own, owner, theirs) == DeviceReads::Blocked
             &&& spec_device_reads(SendTo::Verified, own, owner, theirs) == DeviceReads::Blocked
         }),
         // One marked as verified here that the identity did not sign. Where
@@ -3235,6 +3300,670 @@ pub proof fn lemma_pv26_next_in_values()
         spec_next_account(Seq::empty(), 5) == None::<usize>,
 {
     reveal_with_fuel(spec_place_of, 4);
+}
+
+/// Which way an act on a device goes (D444).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BlockAct {
+    /// The device is to be blocked.
+    Set,
+    /// Its block is to be lifted.
+    Lift,
+}
+
+/// Whether an account has asked its homeserver for the person's devices, for
+/// the act it is on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DevicesAsked {
+    /// It has not.
+    Not,
+    /// It has, and the answer is in its store.
+    Answered,
+    /// It has, and got no answer it could use.
+    Failed,
+}
+
+/// Why an account cannot set a block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BlockFailure {
+    /// It does not know the device, and is not syncing, so it does not ask.
+    Offline,
+    /// It does not know the device, and its request for the person's devices
+    /// failed.
+    RequestFailed,
+    /// It asked for the person's devices, and this one was not among them.
+    NotListed,
+}
+
+/// What an account does next to set or lift a block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BlockStep {
+    /// Nothing: the device is as the user wants it.
+    Done,
+    /// Set its local trust state to [`Trust::Blocked`].
+    SetBlocked,
+    /// Set its local trust state to [`Trust::Unset`].
+    SetUnset,
+    /// Ask the homeserver for the person's devices, and then decide again.
+    AskDevices,
+    /// Stop, and say why.
+    GiveUp(BlockFailure),
+}
+
+/// PV-30. What the button of a device does: nothing for one of the account's
+/// own user, and otherwise the reverse of what the device is now.
+pub closed spec fn spec_block_button(device: PersonDevice) -> Option<BlockAct> {
+    if device.this || device.own_user {
+        None
+    } else if device.trust == Trust::Blocked {
+        Some(BlockAct::Lift)
+    } else {
+        Some(BlockAct::Set)
+    }
+}
+
+/// Decides whether a device of the person has a button that blocks it, and
+/// what a press does, from what the panel's account knows of the device.
+///
+/// - PV-30: a device of the account's own user, the one it runs on among them,
+///   has none. Any other has one, a dehydrated device included, and whatever
+///   else is true of it: it lifts the block where this account blocks the
+///   device and sets one where it does not.
+/// - PV-37: the function has no precondition and never panics.
+pub fn block_button(device: PersonDevice) -> (button: Option<BlockAct>)
+    ensures
+        button == spec_block_button(device),
+        // PV-30. Whose device has none.
+        button is None <==> device.own_user || device.this,
+        // PV-30. And which way it goes.
+        button == Some(BlockAct::Lift) ==> device.trust == Trust::Blocked,
+        button == Some(BlockAct::Set) ==> device.trust != Trust::Blocked,
+{
+    let _ = device;
+    None
+}
+
+/// PV-30 with PV-9. A button does what it says: once it set a block the device
+/// gets no key, whatever `send_to` says, and the button lifts it; once it
+/// lifted one the device is not said to be blocked, and the button sets one. A
+/// device it is not offered for stays without it.
+pub proof fn lemma_pv30_a_button_does_what_it_says(
+    send_to: SendTo,
+    own: OwnIdentity,
+    owner: OwnerIdentity,
+    device: PersonDevice,
+)
+    ensures
+        ({
+            let blocked = PersonDevice { trust: Trust::Blocked, ..device };
+            let lifted = PersonDevice { trust: Trust::Unset, ..device };
+            match spec_block_button(device) {
+                Some(BlockAct::Set) => {
+                    let reads = spec_device_reads(send_to, own, owner, blocked);
+                    &&& reads == DeviceReads::Blocked || reads is NothingSent
+                    &&& spec_block_button(blocked) == Some(BlockAct::Lift)
+                },
+                Some(BlockAct::Lift) => {
+                    &&& spec_device_reads(send_to, own, owner, lifted) != DeviceReads::Blocked
+                    &&& spec_block_button(lifted) == Some(BlockAct::Set)
+                },
+                None => spec_block_button(blocked) is None && spec_block_button(lifted) is None,
+            }
+        }),
+{
+}
+
+/// PV-30 in devices written out: another person's, each way it may be, and the
+/// account's own user's.
+pub proof fn lemma_pv30_buttons_in_values()
+    ensures
+        ({
+            let device = spec_plain_device();
+            let set = Some(BlockAct::Set);
+            &&& spec_block_button(device) == set
+            &&& spec_block_button(PersonDevice { dehydrated: true, ..device }) == set
+            &&& spec_block_button(PersonDevice { signed: true, verified: true, ..device }) == set
+            &&& spec_block_button(PersonDevice { trust: Trust::Verified, ..device }) == set
+            &&& spec_block_button(PersonDevice { trust: Trust::Ignored, ..device }) == set
+            &&& spec_block_button(PersonDevice { trust: Trust::Blocked, ..device }) == Some(
+                BlockAct::Lift,
+            )
+        }),
+        ({
+            let device = PersonDevice { own_user: true, ..spec_plain_device() };
+            &&& spec_block_button(device) == None::<BlockAct>
+            &&& spec_block_button(PersonDevice { this: true, ..device }) == None::<BlockAct>
+            &&& spec_block_button(PersonDevice { dehydrated: true, ..device }) == None::<BlockAct>
+            &&& spec_block_button(PersonDevice { trust: Trust::Blocked, ..device }) == None::<
+                BlockAct,
+            >
+        }),
+{
+}
+
+/// PV-31 and PV-32. Whether an account blocks the device now. One the list has
+/// no word on does not.
+pub closed spec fn spec_blocks(blocks: Seq<bool>, account: int) -> bool {
+    0 <= account < blocks.len() && blocks[account]
+}
+
+/// PV-31. Whether an account shares a room with the person: it has an entry of
+/// its own that says the person is there.
+pub closed spec fn spec_shares(seen: Seq<In>, account: int) -> bool {
+    exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).account == account && seen[i].person
+}
+
+/// PV-31 to PV-33. Whether the second answer covers an account: the panel's
+/// own, and every one it looks through (PV-18) that has something to do.
+pub closed spec fn spec_covered(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+    account: int,
+) -> bool {
+    &&& spec_looks(view, accounts)
+    &&& account == view || (spec_rooms_through(view, accounts).contains(account) && match act {
+        BlockAct::Set => spec_shares(seen, account) && !spec_blocks(blocks, account),
+        BlockAct::Lift => spec_blocks(blocks, account),
+    })
+}
+
+/// PV-33. The places before `end` that are covered, rising.
+pub closed spec fn spec_covers_before(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+    end: nat,
+) -> Seq<int>
+    decreases end,
+{
+    if end == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_covers_before(act, view, accounts, seen, blocks, (end - 1) as nat);
+        if spec_covered(act, view, accounts, seen, blocks, end - 1) {
+            before.push(end - 1)
+        } else {
+            before
+        }
+    }
+}
+
+/// PV-31 to PV-33. The accounts the second answer covers, as places into the
+/// profile's.
+pub closed spec fn spec_block_covers(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+) -> Seq<int> {
+    spec_covers_before(act, view, accounts, seen, blocks, accounts.len())
+}
+
+/// Decides which accounts of the profile the second answer to the question
+/// covers, as places into `accounts`: those that each set, or lift, a block of
+/// their own. `view` is the panel's account, `accounts` the profile's and
+/// `seen` the entries of the rooms they are joined to, all three as
+/// [`shared_rooms`] takes them, and `blocks` says by place whether an account
+/// blocks the device now.
+///
+/// - PV-31: to set one, every account beside the panel's that stands in the
+///   profile, is not the person, shares a room with the person by an entry of
+///   its own, and does not block the device yet.
+/// - PV-32: to lift one, every such account that blocks the device, whether it
+///   shares a room with the person or not.
+/// - PV-33: the panel's own account always, whatever is known of it; nothing
+///   where that one is gone, is the person, or is no place of the profile.
+///   Rising, so each once. The question has a second answer exactly where this
+///   is more than one account. A place `blocks` does not reach does not block,
+///   and what it has beyond the profile counts for nothing.
+/// - PV-37: the function has no precondition and never panics.
+pub fn block_covers(
+    act: BlockAct,
+    view: usize,
+    accounts: &[Local],
+    seen: &[In],
+    blocks: &[bool],
+) -> (covers: Vec<usize>)
+    ensures
+        covers@.map_values(|place: usize| place as int) == spec_block_covers(
+            act,
+            view as int,
+            accounts@,
+            seen@,
+            blocks@,
+        ),
+        // PV-33. Nothing for a panel whose account is gone, is the person, or
+        // is no place of the profile, and that account for every other.
+        covers@.len() == 0 <==> view >= accounts@.len() || accounts@[view as int].gone
+            || accounts@[view as int].itself,
+        covers@.len() > 0 ==> covers@.contains(view),
+        // PV-33. Rising, so each once.
+        forall|j: int, k: int|
+            0 <= j < k < covers@.len() ==> (#[trigger] covers@[j]) < (#[trigger] covers@[k]),
+        // PV-31 and PV-32. None that is gone or is the person.
+        forall|k: int|
+            0 <= k < covers@.len() ==> (#[trigger] covers@[k]) < accounts@.len()
+                && !accounts@[covers@[k] as int].gone && !accounts@[covers@[k] as int].itself,
+        // PV-31. To set a block, none beside the panel's that blocks already,
+        // and none that shares no room.
+        act == BlockAct::Set ==> forall|k: int|
+            0 <= k < covers@.len() && (#[trigger] covers@[k]) != view ==> spec_shares(
+                seen@,
+                covers@[k] as int,
+            ) && (covers@[k] < blocks@.len() ==> !blocks@[covers@[k] as int]),
+        // PV-31. And no other is left out.
+        act == BlockAct::Set && spec_stays(accounts@, view) ==> forall|i: int|
+            0 <= i < seen@.len() && (#[trigger] seen@[i]).person && spec_stays(
+                accounts@,
+                seen@[i].account,
+            ) && (seen@[i].account >= blocks@.len() || !blocks@[seen@[i].account as int])
+                ==> covers@.contains(seen@[i].account),
+        // PV-32. To lift one, none beside the panel's that does not block.
+        act == BlockAct::Lift ==> forall|k: int|
+            0 <= k < covers@.len() && (#[trigger] covers@[k]) != view ==> covers@[k] < blocks@.len()
+                && blocks@[covers@[k] as int],
+        // PV-32. And no other is left out, whatever rooms it is in.
+        act == BlockAct::Lift && spec_stays(accounts@, view) ==> forall|account: usize|
+            account < blocks@.len() && (#[trigger] blocks@[account as int]) && spec_stays(
+                accounts@,
+                account,
+            ) ==> covers@.contains(account),
+        // PV-33. When the question has a second answer: another account that
+        // shares a room does not block yet, or another one blocks.
+        act == BlockAct::Set && spec_stays(accounts@, view) ==> (covers@.len() > 1 <==> exists|
+            i: int,
+        |
+            0 <= i < seen@.len() && (#[trigger] seen@[i]).person && seen@[i].account != view
+                && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len()
+                || !blocks@[seen@[i].account as int])),
+        act == BlockAct::Lift && spec_stays(accounts@, view) ==> (covers@.len() > 1 <==> exists|
+            account: usize,
+        |
+            account < blocks@.len() && (#[trigger] blocks@[account as int]) && account != view
+                && spec_stays(accounts@, account)),
+{
+    let _ = (act, view, accounts, seen, blocks);
+    Vec::new()
+}
+
+/// PV-32. The second answer that lifts a block does not depend on the rooms:
+/// an account that has left every room it shared with the person is reached all
+/// the same.
+pub proof fn lemma_pv32_a_lift_asks_for_no_shared_room(
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    later: Seq<In>,
+    blocks: Seq<bool>,
+)
+    ensures
+        spec_block_covers(BlockAct::Lift, view, accounts, seen, blocks) == spec_block_covers(
+            BlockAct::Lift,
+            view,
+            accounts,
+            later,
+            blocks,
+        ),
+{
+}
+
+/// PV-31 to PV-33. Once every account the second answer covered has set its
+/// block, a second answer that lifts covers each of them, in whatever rooms
+/// they are by then, and none that sets is offered for the rooms of before.
+pub proof fn lemma_pv32_a_lift_reaches_what_was_set(
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    later: Seq<In>,
+    blocks: Seq<bool>,
+    after: Seq<bool>,
+)
+    requires
+        after.len() == accounts.len(),
+        forall|i: int|
+            0 <= i < after.len() ==> ((#[trigger] after[i]) <==> spec_blocks(blocks, i)
+                || spec_block_covers(BlockAct::Set, view, accounts, seen, blocks).contains(i)),
+    ensures
+        forall|i: int| #[trigger]
+            spec_block_covers(BlockAct::Set, view, accounts, seen, blocks).contains(i)
+                ==> spec_block_covers(BlockAct::Lift, view, accounts, later, after).contains(i),
+        spec_block_covers(BlockAct::Set, view, accounts, seen, after).len() <= 1,
+{
+}
+
+/// PV-32. Once every account the second answer covered has lifted its block, no
+/// account that stands in the profile and is not the person blocks the device.
+pub proof fn lemma_pv32_a_lift_leaves_no_block(
+    view: usize,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+    after: Seq<bool>,
+)
+    requires
+        spec_stays(accounts, view),
+        after.len() == blocks.len(),
+        forall|i: int|
+            0 <= i < after.len() ==> ((#[trigger] after[i]) <==> blocks[i] && !spec_block_covers(
+                BlockAct::Lift,
+                view as int,
+                accounts,
+                seen,
+                blocks,
+            ).contains(i)),
+    ensures
+        forall|account: usize| #[trigger]
+            spec_stays(accounts, account) ==> !spec_blocks(after, account as int),
+{
+}
+
+/// PV-31 to PV-33. An account that leaves is covered no more and takes nobody
+/// with it, and where it is the panel's own nobody is covered.
+pub proof fn lemma_pv33_an_account_that_leaves_takes_only_itself(
+    act: BlockAct,
+    view: int,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    blocks: Seq<bool>,
+    left: int,
+)
+    requires
+        0 <= left < accounts.len(),
+    ensures
+        ({
+            let after = accounts.update(left, Local { gone: true, ..accounts[left] });
+            let covers = spec_block_covers(act, view, accounts, seen, blocks);
+            let covers_after = spec_block_covers(act, view, after, seen, blocks);
+            &&& left == view ==> covers_after == Seq::<int>::empty()
+            &&& left != view ==> forall|i: int| #[trigger]
+                covers_after.contains(i) <==> covers.contains(i) && i != left
+        }),
+{
+}
+
+/// PV-31 to PV-33 in a profile written out: two ordinary accounts, one that is
+/// offline, one that is gone, one that is the person, one that is in a room of
+/// the person's without knowing it, and one more.
+pub proof fn lemma_pv31_to_pv33_in_values()
+    ensures
+        ({
+            let plain = spec_plain_local();
+            let accounts = seq![
+                plain,
+                plain,
+                Local { online: false, ..plain },
+                Local { gone: true, ..plain },
+                Local { itself: true, same_server: true, ..plain },
+                plain,
+                plain,
+            ];
+            let seen = seq![
+                In { room: 3, account: 6, person: true },
+                In { room: 3, account: 1, person: true },
+                In { room: 3, account: 5, person: false },
+                In { room: 7, account: 2, person: true },
+                In { room: 7, account: 3, person: true },
+                In { room: 7, account: 4, person: true },
+                In { room: 8, account: 1, person: true },
+                In { room: 8, account: 9, person: true },
+            ];
+            // None blocks: all that share a room, the offline one included, and
+            // the panel's own, which has no entry at all.
+            &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, Seq::empty()) == seq![
+                0int,
+                1,
+                2,
+                6,
+            ]
+            &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, Seq::empty()) == seq![0int]
+            // Every account that may block does, but the panel's and the last,
+            // on which the list has no word. The one without a shared room is
+            // reached to lift, and those gone or the person are not.
+            &&& ({
+                let blocks = seq![false, true, true, true, true, true];
+                &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, blocks) == seq![0int, 6]
+                &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, blocks) == seq![
+                    0int,
+                    1,
+                    2,
+                    5,
+                ]
+                // Through an account that blocks: still the panel's own first
+                // of all, and the one that does not is not lifted.
+                &&& spec_block_covers(BlockAct::Set, 2, accounts, seen, blocks) == seq![2int, 6]
+                &&& spec_block_covers(BlockAct::Lift, 2, accounts, seen, blocks) == seq![1int, 2, 5]
+                // The panel's account is gone, is the person, or is no place.
+                &&& spec_block_covers(BlockAct::Lift, 3, accounts, seen, blocks) == Seq::<
+                    int,
+                >::empty()
+                &&& spec_block_covers(BlockAct::Set, 4, accounts, seen, blocks) == Seq::<
+                    int,
+                >::empty()
+                &&& spec_block_covers(BlockAct::Lift, 7, accounts, seen, blocks) == Seq::<
+                    int,
+                >::empty()
+            })
+            // Everything blocks, and more places are told of than there are.
+            &&& ({
+                let blocks = seq![true, true, true, true, true, true, true, true, true];
+                &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, blocks) == seq![0int]
+                &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, blocks) == seq![
+                    0int,
+                    1,
+                    2,
+                    5,
+                    6,
+                ]
+            })
+            // Nobody else in the profile.
+            &&& spec_block_covers(BlockAct::Set, 0, seq![plain], seen, Seq::empty()) == seq![0int]
+        }),
+{
+}
+
+/// PV-34 to PV-36. What an account does next. `held` is the device's local
+/// trust state in its store, none where the store does not have the device.
+pub closed spec fn spec_block_step(
+    act: BlockAct,
+    held: Option<Trust>,
+    asked: DevicesAsked,
+    online: bool,
+) -> BlockStep {
+    match (act, held) {
+        (BlockAct::Lift, Some(Trust::Blocked)) => BlockStep::SetUnset,
+        (BlockAct::Lift, _) => BlockStep::Done,
+        (BlockAct::Set, Some(Trust::Blocked)) => BlockStep::Done,
+        (BlockAct::Set, Some(_)) => BlockStep::SetBlocked,
+        (BlockAct::Set, None) => match asked {
+            DevicesAsked::Not => if online {
+                BlockStep::AskDevices
+            } else {
+                BlockStep::GiveUp(BlockFailure::Offline)
+            },
+            DevicesAsked::Answered => BlockStep::GiveUp(BlockFailure::NotListed),
+            DevicesAsked::Failed => BlockStep::GiveUp(BlockFailure::RequestFailed),
+        },
+    }
+}
+
+/// Decides what one account does next to set or lift its block of a device,
+/// from what its store holds of the device now (`held`, none where it does not
+/// have it), whether it has asked for the person's devices for this act and
+/// how that went, and whether it is syncing.
+///
+/// - PV-34: to lift a block it sets the trust of a device it blocks to
+///   `Unset`, and otherwise does nothing: a device it holds as verified or as
+///   ignored stays so, and one it does not know is not asked about.
+/// - PV-35: to set one it blocks a device it knows, whatever else its trust
+///   was and whether it is online or not, and does nothing where the device is
+///   blocked already.
+/// - PV-36: it asks its homeserver for the person's devices only to set a
+///   block on a device it does not know, only while it is online, and only
+///   once for an act. Where it still does not know the device it gives up:
+///   the request failed, the answer did not have the device, or it is offline
+///   and has not asked.
+/// - PV-37: the function has no precondition and never panics.
+pub fn block_step(
+    act: BlockAct,
+    held: Option<Trust>,
+    asked: DevicesAsked,
+    online: bool,
+) -> (step: BlockStep)
+    ensures
+        step == spec_block_step(act, held, asked, online),
+        // PV-34. The one change a lift makes, and the one device it changes.
+        step == BlockStep::SetUnset <==> act == BlockAct::Lift && held == Some(Trust::Blocked),
+        act == BlockAct::Lift && held != Some(Trust::Blocked) ==> step == BlockStep::Done,
+        // PV-35. A device it knows is blocked at once.
+        step == BlockStep::SetBlocked <==> act == BlockAct::Set && held is Some && held != Some(
+            Trust::Blocked,
+        ),
+        act == BlockAct::Set ==> (step == BlockStep::Done <==> held == Some(Trust::Blocked)),
+        // PV-36. When it asks: what a server learns.
+        step == BlockStep::AskDevices <==> act == BlockAct::Set && held is None && asked
+            == DevicesAsked::Not && online,
+        // PV-36. And each reason to give up, exactly when it is true.
+        step == BlockStep::GiveUp(BlockFailure::Offline) <==> act == BlockAct::Set && held is None
+            && asked == DevicesAsked::Not && !online,
+        step == BlockStep::GiveUp(BlockFailure::RequestFailed) <==> act == BlockAct::Set
+            && held is None && asked == DevicesAsked::Failed,
+        step == BlockStep::GiveUp(BlockFailure::NotListed) <==> act == BlockAct::Set && held is None
+            && asked == DevicesAsked::Answered,
+{
+    let _ = (act, held, asked, online);
+    BlockStep::GiveUp(BlockFailure::RequestFailed)
+}
+
+/// PV-34 to PV-36. What a store holds of the device once a step was carried
+/// out. What an answer to [`BlockStep::AskDevices`] brings is not known.
+pub closed spec fn spec_held_after(held: Option<Trust>, step: BlockStep) -> Option<Trust> {
+    match step {
+        BlockStep::SetBlocked => Some(Trust::Blocked),
+        BlockStep::SetUnset => Some(Trust::Unset),
+        _ => held,
+    }
+}
+
+/// PV-36. An act ends. After a request, answered or failed, no step asks again,
+/// whatever the store holds then; after a change of the store the act is done;
+/// and what is done stays done. So it takes one request and one change at the
+/// most.
+pub proof fn lemma_pv36_an_act_ends(
+    act: BlockAct,
+    held: Option<Trust>,
+    asked: DevicesAsked,
+    online: bool,
+    later_held: Option<Trust>,
+    later_asked: DevicesAsked,
+    later_online: bool,
+)
+    ensures
+        ({
+            let step = spec_block_step(act, held, asked, online);
+            &&& step == BlockStep::AskDevices && later_asked != DevicesAsked::Not
+                ==> spec_block_step(act, later_held, later_asked, later_online)
+                != BlockStep::AskDevices
+            &&& step == BlockStep::SetBlocked || step == BlockStep::SetUnset || step
+                == BlockStep::Done ==> spec_block_step(
+                act,
+                spec_held_after(held, step),
+                later_asked,
+                later_online,
+            ) == BlockStep::Done
+        }),
+{
+}
+
+/// PV-34 and PV-35 with PV-9. What a finished act leaves: a device that gets no
+/// key of this account, whatever `send_to` says, or one that is not blocked. A
+/// lift that changes nothing leaves the trust that was there.
+pub proof fn lemma_pv35_a_finished_act_holds(
+    act: BlockAct,
+    held: Option<Trust>,
+    asked: DevicesAsked,
+    online: bool,
+    send_to: SendTo,
+    own: OwnIdentity,
+    owner: OwnerIdentity,
+    device: PersonDevice,
+)
+    requires
+        !device.this,
+        held is Some,
+    ensures
+        ({
+            let step = spec_block_step(act, held, asked, online);
+            let after = spec_held_after(held, step);
+            &&& after is Some
+            &&& act == BlockAct::Set ==> {
+                let reads = spec_device_reads(
+                    send_to,
+                    own,
+                    owner,
+                    PersonDevice { trust: after->0, ..device },
+                );
+                reads == DeviceReads::Blocked || reads is NothingSent
+            }
+            &&& act == BlockAct::Lift ==> after != Some(Trust::Blocked)
+            &&& act == BlockAct::Lift && held != Some(Trust::Blocked) ==> after == held
+        }),
+{
+}
+
+/// PV-34 to PV-36 in values: to lift, to set on a device the store has, and the
+/// way of an account that does not know the device.
+pub proof fn lemma_pv34_to_pv36_in_values()
+    ensures
+        ({
+            let lift = BlockAct::Lift;
+            let not = DevicesAsked::Not;
+            &&& spec_block_step(lift, Some(Trust::Blocked), not, false) == BlockStep::SetUnset
+            &&& spec_block_step(lift, Some(Trust::Verified), not, true) == BlockStep::Done
+            &&& spec_block_step(lift, Some(Trust::Ignored), not, true) == BlockStep::Done
+            &&& spec_block_step(lift, Some(Trust::Unset), not, true) == BlockStep::Done
+            &&& spec_block_step(lift, None, not, true) == BlockStep::Done
+            &&& spec_block_step(lift, None, not, false) == BlockStep::Done
+        }),
+        ({
+            let set = BlockAct::Set;
+            let not = DevicesAsked::Not;
+            &&& spec_block_step(set, Some(Trust::Unset), not, true) == BlockStep::SetBlocked
+            // Offline: the block is the account's own store's.
+            &&& spec_block_step(set, Some(Trust::Unset), not, false) == BlockStep::SetBlocked
+            &&& spec_block_step(set, Some(Trust::Verified), not, true) == BlockStep::SetBlocked
+            &&& spec_block_step(set, Some(Trust::Ignored), not, true) == BlockStep::SetBlocked
+            &&& spec_block_step(set, Some(Trust::Blocked), not, true) == BlockStep::Done
+        }),
+        ({
+            let set = BlockAct::Set;
+            &&& spec_block_step(set, None, DevicesAsked::Not, true) == BlockStep::AskDevices
+            &&& spec_block_step(set, None, DevicesAsked::Not, false) == BlockStep::GiveUp(
+                BlockFailure::Offline,
+            )
+            // Asked, and the account went offline since: how the request went
+            // is told, and a device that came with the answer is blocked.
+            &&& spec_block_step(set, Some(Trust::Unset), DevicesAsked::Answered, false)
+                == BlockStep::SetBlocked
+            &&& spec_block_step(set, None, DevicesAsked::Answered, false) == BlockStep::GiveUp(
+                BlockFailure::NotListed,
+            )
+            &&& spec_block_step(set, None, DevicesAsked::Failed, true) == BlockStep::GiveUp(
+                BlockFailure::RequestFailed,
+            )
+            &&& spec_block_step(set, None, DevicesAsked::Failed, false) == BlockStep::GiveUp(
+                BlockFailure::RequestFailed,
+            )
+            // Failed, but the store learnt of the device some other way.
+            &&& spec_block_step(set, Some(Trust::Unset), DevicesAsked::Failed, true)
+                == BlockStep::SetBlocked
+        }),
+{
 }
 
 } // verus!
