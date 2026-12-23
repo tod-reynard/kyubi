@@ -45,6 +45,8 @@ fn inventory_collects_every_first_setting() {
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
+        "privacy.media.check_own",
+        "privacy.media.mark_exposed",
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -139,6 +141,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.device_name", json!("")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
+        ("privacy.media.check_own", json!("fetch")),
+        ("privacy.media.mark_exposed", json!(false)),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -306,6 +310,8 @@ fn documented_scopes_and_merge_kinds() {
         meta("privacy.media.autoload_other_servers").max_scope,
         Scope::Room
     );
+    assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
     assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);

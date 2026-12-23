@@ -41,10 +41,11 @@ pub use kyubi_platform::{InternetMark, Writes};
 
 use super::actor::Busy;
 use super::avatars::AuthenticatedMedia;
+use super::file_facts::Known;
 use super::media_rules::MediaGate;
 use super::previews::{PreviewAnswer, cached, decoded, keep, kept_as, len, locked, uri};
 use super::room_settings::RoomSettingsLookups;
-use super::rows::{Keys, RoomKey};
+use super::rows::{FileKind, Keys, RoomKey};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -78,6 +79,34 @@ pub struct SentFile {
     /// a local echo that names the SDK's copy of it. What another user's
     /// event says never makes it so.
     pub pending: bool,
+    /// Whether the account itself sent the message, by the event's sender.
+    pub own: bool,
+    /// Whether the event declares a picture of a type kyubi reads metadata
+    /// from, or an image message that declares no type ([`declares_picture`]).
+    pub picture: bool,
+}
+
+/// Whether a message of `kind` that declares the type `mime` declares a
+/// picture whose metadata kyubi reads (D580, D581). An original is often sent
+/// as a file.
+pub(crate) fn declares_picture(kind: FileKind, mime: Option<&str>) -> bool {
+    match (kind, mime) {
+        (FileKind::Image, None) => true,
+        (FileKind::Image | FileKind::File, Some(mime)) => {
+            let mime = mime.split(';').next().unwrap_or_default().trim();
+            [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/avif",
+            ]
+            .iter()
+            .any(|read| mime.eq_ignore_ascii_case(read))
+        }
+        _ => false,
+    }
 }
 
 impl std::fmt::Debug for SentFile {
@@ -91,7 +120,15 @@ impl SentFile {
     /// Everything the event says of the file, as one string: what the
     /// interner tells two files apart by.
     pub(crate) fn named(&self) -> String {
-        serde_json::json!([self.source, self.name, self.bytes, self.pending]).to_string()
+        serde_json::json!([
+            self.source,
+            self.name,
+            self.bytes,
+            self.pending,
+            self.own,
+            self.picture
+        ])
+        .to_string()
     }
 }
 
@@ -240,9 +277,15 @@ impl Downloads {
                 busy,
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 measured: Arc::default(),
+                known: Known::default(),
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// What the account's files were found to say, for its looks at them.
+    pub(super) fn known(&self) -> Known {
+        self.loader.known.clone()
     }
 
     /// Fetches `file`, shown in `room`, to be saved, and answers `done`.
@@ -314,6 +357,9 @@ struct Loader {
     /// The true sizes of the images refused for them, so that none is
     /// fetched again only to be refused again.
     measured: Arc<Mutex<HashMap<FileKey, u64>>>,
+    /// What files were found to say: one saved while its details are open is
+    /// read here, since the account does not keep it (D580).
+    known: Known,
 }
 
 impl Loader {
@@ -339,9 +385,13 @@ impl Loader {
         // Reading what the bytes are and hashing nothing: quick for any
         // size, since the sniffer looks at the start, except for a text,
         // which it reads whole.
-        tokio::task::spawn_blocking(move || ReceivedFile::new(bytes, &file.name))
-            .await
-            .map_err(|_ended| NotFetched::Failed)
+        let known = self.known.clone();
+        tokio::task::spawn_blocking(move || {
+            known.passing_by(key, &bytes);
+            ReceivedFile::new(bytes, &file.name)
+        })
+        .await
+        .map_err(|_ended| NotFetched::Failed)
     }
 
     /// The image's pixels, or why there are none.

@@ -9096,9 +9096,11 @@ only where it does little harm or where the file is the user's own.
   and archives are not covered yet ([TODO.md](../TODO.md)).
 - **Others' files are never fetched for this.** Somebody else's file is
   read only when it is on this computer whole: opened in the viewer,
-  saved, or previewed from the file itself. A thumbnail carries none of
-  this, and the panel then says that the picture has to be opened first.
-  The account's own pictures may be fetched to be checked (D581).
+  previewed from the file itself, or saved while its details are open
+  (what is saved is not kept by the account, D300). A thumbnail carries
+  none of this, and the panel then says that the picture has to be
+  opened first. The account's own pictures may be fetched to be checked
+  (D581).
 - **Values stay in the window.** They are in no log, snapshot,
   notification or `Debug` output, and nothing about them is written to
   disk. The account's actor applies the rule, so a value that may not be
@@ -9138,9 +9140,9 @@ showing nothing, since then nobody warns anybody.
   time of half a minute to five minutes first (**proposed**), so that
   neither the thumbnail's request nor a screenful of pictures is
   followed by a burst. After the wait the rules are asked again, since
-  the setting, the room or the message may have changed. A picture whose
-  fetch failed, or that the cache has dropped since, is not fetched
-  again until kyubi starts anew. The pattern is weaker for it and not
+  the setting or the room may have changed. A picture whose fetch
+  failed, or that the cache has dropped since, is not fetched again
+  until the account starts anew. The pattern is weaker for it and not
   gone, and the setting's description says so. A fetch follows the rules
   of a preview: `media_loads` without a click, and at most 8 MiB, both
   as the event declares and as it arrives; one that declares no size is

@@ -299,6 +299,14 @@ pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image was fetched for the media viewer, or not; `outcome` is as
 /// `account.preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// A message's file was looked at for what it gives away, or not; `outcome`
+/// is `not_looked`, `waits` (an own picture that will be downloaded),
+/// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
+/// gives away is never said.
+pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
+/// An own picture was downloaded to be looked at; `outcome` is `fetched`,
+/// `too_large` or `failed`.
+pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -931,6 +939,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_LOOKED_AT,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_PICTURE_FETCHED,
         level: "debug",
         fields: &[("outcome", "string")],
     },

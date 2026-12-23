@@ -41,7 +41,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::avatars::{AvatarKey, Face, seed};
-use super::downloads::{FileKey, SentFile};
+use super::downloads::{FileKey, SentFile, declares_picture};
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
@@ -1415,12 +1415,16 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
 /// The file of a media message.
 fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
     let message = event.content().as_message()?;
-    let (kind, source, name, bytes, captioned) = match message.msgtype() {
+    let (kind, source, name, bytes, mime, captioned) = match message.msgtype() {
         MessageType::Image(content) => (
             FileKind::Image,
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Video(content) => (
@@ -1428,6 +1432,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Audio(content) => (
@@ -1435,6 +1443,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::File(content) => (
@@ -1442,6 +1454,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         _ => return None,
@@ -1453,6 +1469,8 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             name: name.to_owned(),
             bytes,
             pending: event.is_local_echo() && unsent(source),
+            own: event.is_own(),
+            picture: declares_picture(kind, mime),
         }),
         kind,
         name: Arc::from(name),

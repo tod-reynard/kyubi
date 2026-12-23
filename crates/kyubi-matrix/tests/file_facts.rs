@@ -1,0 +1,511 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of looking at messages' files for what they give away
+//! (`kyubi_matrix::account::file_facts`, D580 to D582) against matrix-sdk's
+//! `MatrixMockServer`: nobody else's file is downloaded for it, no value of
+//! theirs crosses to the UI, and the account's own pictures are downloaded
+//! once, one at a time, after their wait and under the rules of then. Every
+//! identifier, name and place is synthetic.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kyubi_core::exposure::{CheckOwn, OWN_FETCH_BYTES, TraceKind};
+use kyubi_matrix::account::actor::{AccountEvent, Busy};
+use kyubi_matrix::account::avatars::AuthenticatedMedia;
+use kyubi_matrix::account::downloads::{Downloads, FileKey, SentFile};
+use kyubi_matrix::account::file_facts::{FileAnswer, FileFacts, FileLooks, FileWant};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::storage::AcctId;
+use matrix_sdk::Client;
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
+use matrix_sdk::ruma::api::MatrixVersion;
+use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
+use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
+use matrix_sdk_test::JoinedRoomBuilder;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::mock_server::Server;
+
+/// A photo with a made-up place, person, serial number, time and camera
+/// (`scripts/media-corpus.sh` of `kyubi-media`).
+const PHOTO: &[u8] = include_bytes!("../../kyubi-media/tests/corpus/photo-camera.jpg");
+/// Text the photo holds.
+const SECRETS: [&str; 3] = ["Corpus Person", "SERIAL-CORPUS", "12.34"];
+
+fn joined() -> &'static RoomId {
+    room_id!("!joined:example.org")
+}
+
+/// The settings the lookups answer.
+#[derive(Clone)]
+struct Settings {
+    check_own: Value,
+    mark: Value,
+    autoload: Value,
+}
+
+struct Account {
+    server: Server,
+    client: Client,
+    keys: Keys,
+    looks: FileLooks,
+    downloads: Downloads,
+    events: mpsc::UnboundedReceiver<AccountEvent>,
+    settings: Arc<Mutex<Settings>>,
+}
+
+impl Account {
+    /// An account in one room, which may delete others' messages there or
+    /// not, and whose own pictures wait `wait_ms`.
+    async fn new(check_own: &str, mark: bool, moderator: bool, wait_ms: fn(u64) -> u64) -> Self {
+        let settings = Arc::new(Mutex::new(Settings {
+            check_own: json!(check_own),
+            mark: json!(mark),
+            autoload: json!("joined"),
+        }));
+        let server = Server::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![MatrixVersion::V1_11])
+            .build()
+            .await;
+        client
+            .set_media_fetcher(Arc::new(AuthenticatedMedia::default()))
+            .await;
+        let own = client.user_id().expect("it is signed in").to_string();
+        let level = if moderator { 50 } else { 0 };
+        let levels = json!({
+            "type": "m.room.power_levels",
+            "event_id": "$levels:example.org",
+            "sender": "@admin:example.org",
+            "origin_server_ts": 1,
+            "state_key": "",
+            "content": { "redact": 50, "users": { "@admin:example.org": 100, own: level } },
+        });
+        // Without its first event a room has no power levels to the SDK.
+        let create = json!({
+            "type": "m.room.create",
+            "event_id": "$create:example.org",
+            "sender": "@admin:example.org",
+            "origin_server_ts": 0,
+            "state_key": "",
+            "content": { "room_version": "11" },
+        });
+        let state =
+            [create, levels].map(|event| Raw::new(&event).expect("it serialises").cast_unchecked());
+        let room = JoinedRoomBuilder::new(joined()).add_state_bulk(state);
+        server.sync_room(&client, room).await;
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        let served = Arc::clone(&settings);
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let now = served.lock().expect("no test panicked with it").clone();
+                let answer: Vec<Option<Value>> = lookup
+                    .keys
+                    .iter()
+                    .map(|key| match key.as_str() {
+                        "privacy.media.check_own" => Some(now.check_own.clone()),
+                        "privacy.media.mark_exposed" => Some(now.mark.clone()),
+                        "privacy.media.autoload" => Some(now.autoload.clone()),
+                        "privacy.media.autoload_other_servers" => Some(json!(true)),
+                        _ => None,
+                    })
+                    .collect();
+                let _answered = lookup.reply.send(answer);
+            }
+        });
+        let keys = Keys::default();
+        let (sender, events) = mpsc::unbounded_channel();
+        let acct = AcctId::new_random();
+        let busy = Busy::default();
+        let downloads = Downloads::new(
+            client.clone(),
+            acct,
+            keys.clone(),
+            busy.clone(),
+            Some(route.clone()),
+        );
+        let looks = FileLooks::new(
+            client.clone(),
+            acct,
+            keys.clone(),
+            sender,
+            busy,
+            Some(route),
+            &downloads,
+        )
+        .waiting(wait_ms);
+        Self {
+            server,
+            client,
+            keys,
+            looks,
+            downloads,
+            events,
+            settings,
+        }
+    }
+
+    fn set(&self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings.lock().expect("no test panicked with it"));
+    }
+
+    async fn serves(&self, id: &str, answer: ResponseTemplate) {
+        Mock::given(matchers::path(format!(
+            "/_matrix/client/v1/media/download/example.org/{id}"
+        )))
+        .respond_with(answer)
+        .mount(self.server.server())
+        .await;
+    }
+
+    /// Puts `bytes` in the account's own media cache as the file `id`.
+    async fn has(&self, id: &str, bytes: &[u8]) {
+        let request = MediaRequestParameters {
+            source: plain(id),
+            format: MediaFormat::File,
+        };
+        let store = self.client.media_store().lock().await;
+        store
+            .expect("the store opens")
+            .add_media_content(&request, bytes.to_vec(), IgnoreMediaRetentionPolicy::Yes)
+            .await
+            .expect("it is kept");
+    }
+
+    fn look(&mut self, file: FileKey, asked: bool) {
+        let room = self.keys.room(joined());
+        self.looks.look(vec![FileWant { file, room, asked }]);
+    }
+
+    async fn answer(&mut self) -> FileAnswer {
+        let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
+            .await
+            .expect("an answer comes in time")
+            .expect("the looks go on");
+        match event {
+            AccountEvent::FileFacts { answer, .. } => answer,
+            other => panic!("not an answer: {other:?}"),
+        }
+    }
+
+    async fn ask(&mut self, file: FileKey, asked: bool) -> FileAnswer {
+        self.look(file, asked);
+        self.answer().await
+    }
+
+    /// The files the homeserver was asked for so far, whole or not.
+    async fn requests(&self) -> Vec<String> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(|request| request.url.path().to_owned())
+            .filter(|path| path.contains("/media/"))
+            .collect()
+    }
+}
+
+fn plain(id: &str) -> MediaSource {
+    MediaSource::Plain(OwnedMxcUri::from(format!("mxc://example.org/{id}")))
+}
+
+fn photo(id: &str, own: bool) -> SentFile {
+    SentFile {
+        source: plain(id),
+        name: "photo.jpg".to_owned(),
+        bytes: Some(100_000),
+        pending: false,
+        own,
+        picture: true,
+    }
+}
+
+fn ok() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(PHOTO.to_vec(), "image/jpeg")
+}
+
+fn facts(answer: FileAnswer) -> FileFacts {
+    match answer {
+        FileAnswer::Facts(facts) => facts,
+        other => panic!("nothing was read: {other:?}"),
+    }
+}
+
+/// Every string an answer carries.
+fn text(facts: &FileFacts) -> String {
+    facts
+        .found
+        .iter()
+        .flat_map(|found| found.values.clone())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+const fn at_once(_random: u64) -> u64 {
+    0
+}
+
+const fn soon(_random: u64) -> u64 {
+    700
+}
+
+/// Somebody else's file is looked at only when the user asks, only where it
+/// is here, and what it says of a person, a place or a time stays behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn anothers_file_is_named_by_kind_and_never_downloaded() {
+    let mut account = Account::new("fetch", false, true, at_once).await;
+    account.serves("away", ok()).await;
+    let away = account.keys.file(photo("away", false));
+    assert_eq!(account.ask(away, false).await, FileAnswer::NotLooked);
+    assert_eq!(
+        account.ask(away, true).await,
+        FileAnswer::NotHere { waits: false }
+    );
+    account.has("here", PHOTO).await;
+    let here = account.keys.file(photo("here", false));
+    assert_eq!(account.ask(here, false).await, FileAnswer::NotLooked);
+    let found = facts(account.ask(here, true).await);
+    assert!(!found.own);
+    assert!(found.kinds().contains(&TraceKind::Place));
+    for one in &found.found {
+        let shown = matches!(
+            one.kind,
+            TraceKind::Camera | TraceKind::Lens | TraceKind::Exposure
+        );
+        assert_eq!(one.held, !shown, "{:?}", one.kind);
+        assert_eq!(one.values.is_empty(), !shown, "{:?}", one.kind);
+    }
+    for secret in SECRETS {
+        assert!(!text(&found).contains(secret));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+/// The mark needs the setting and the power to delete, and downloads nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moderators_mark_needs_the_setting_and_the_power() {
+    for (mark, moderator) in [(true, true), (true, false), (false, true)] {
+        let mut account = Account::new("fetch", mark, moderator, at_once).await;
+        account.has("here", PHOTO).await;
+        let here = account.keys.file(photo("here", false));
+        let answer = account.ask(here, false).await;
+        if mark && moderator {
+            let found = facts(answer);
+            assert_eq!((found.mark, found.may_delete), (Some(true), true));
+            for secret in SECRETS {
+                assert!(!text(&found).contains(secret));
+            }
+        } else {
+            assert_eq!(answer, FileAnswer::NotLooked);
+        }
+        assert_eq!(account.requests().await, Vec::<String>::new());
+    }
+}
+
+/// An own picture is downloaded once, read in full, and kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_picture_is_downloaded_once_and_read_in_full() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    account.serves("mine", ok()).await;
+    let mine = account.keys.file(photo("mine", true));
+    assert_eq!(
+        account.ask(mine, false).await,
+        FileAnswer::NotHere { waits: true }
+    );
+    let found = facts(account.answer().await);
+    assert!(found.own);
+    assert_eq!(found.check_own, Some(CheckOwn::Fetch));
+    assert!(found.found.iter().all(|one| !one.held));
+    for secret in SECRETS {
+        assert!(text(&found).contains(secret));
+    }
+    // From memory from now on.
+    facts(account.ask(mine, false).await);
+    assert_eq!(account.requests().await.len(), 1);
+}
+
+/// The pictures come one at a time, each after a wait of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_pictures_come_one_at_a_time() {
+    let mut account = Account::new("fetch", false, false, soon).await;
+    let slow = ok().set_delay(Duration::from_millis(400));
+    let ids = ["one", "two"];
+    for id in ids {
+        account.serves(id, slow.clone()).await;
+    }
+    for id in ids {
+        let file = account.keys.file(photo(id, true));
+        assert_eq!(
+            account.ask(file, false).await,
+            FileAnswer::NotHere { waits: true }
+        );
+    }
+    assert_eq!(account.requests().await.len(), 0, "each waits first");
+    facts(account.answer().await);
+    assert_eq!(account.requests().await.len(), 1, "one at a time");
+    facts(account.answer().await);
+    let asked = account.requests().await;
+    assert!(asked[0].ends_with("/one") && asked[1].ends_with("/two"));
+}
+
+/// What the rules say when the wait is over counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_left_alone_when_the_rules_change_while_it_waits() {
+    for change in [
+        (|now: &mut Settings| now.check_own = json!("never")) as fn(&mut Settings),
+        |now| now.check_own = json!("downloaded"),
+        |now| now.autoload = json!("never"),
+    ] {
+        let mut account = Account::new("fetch", false, false, soon).await;
+        account.serves("mine", ok()).await;
+        let mine = account.keys.file(photo("mine", true));
+        assert_eq!(
+            account.ask(mine, false).await,
+            FileAnswer::NotHere { waits: true }
+        );
+        account.set(change);
+        assert!(matches!(
+            account.answer().await,
+            FileAnswer::NotLooked | FileAnswer::NotHere { waits: false }
+        ));
+        assert_eq!(account.requests().await, Vec::<String>::new());
+        // Nothing was asked, so it can be wanted again.
+        account.set(|now| {
+            now.check_own = json!("fetch");
+            now.autoload = json!("joined");
+        });
+        assert_eq!(
+            account.ask(mine, false).await,
+            FileAnswer::NotHere { waits: true }
+        );
+        facts(account.answer().await);
+    }
+}
+
+/// A picture that could not be downloaded is not asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_failed_is_not_repeated() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    account.serves("mine", ResponseTemplate::new(404)).await;
+    let mine = account.keys.file(photo("mine", true));
+    assert_eq!(
+        account.ask(mine, false).await,
+        FileAnswer::NotHere { waits: true }
+    );
+    for _ in 0..3 {
+        assert_eq!(account.answer().await, FileAnswer::NotHere { waits: false });
+        account.look(mine, false);
+    }
+    assert_eq!(account.answer().await, FileAnswer::NotHere { waits: false });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(account.requests().await.len(), 1);
+}
+
+/// `never` and `downloaded` ask the homeserver for nothing, and neither does
+/// a picture that is too large, declares no size, is still being sent or is
+/// no picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_downloaded_that_the_rules_leave_out() {
+    for (check_own, answer) in [
+        ("never", FileAnswer::NotLooked),
+        ("downloaded", FileAnswer::NotHere { waits: false }),
+    ] {
+        let mut account = Account::new(check_own, false, false, at_once).await;
+        let mine = account.keys.file(photo("mine", true));
+        assert_eq!(account.ask(mine, false).await, answer);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(account.requests().await, Vec::<String>::new());
+    }
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    let changes: [fn(&mut SentFile); 4] = [
+        |file| file.bytes = Some(OWN_FETCH_BYTES + 1),
+        |file| file.bytes = None,
+        |file| file.pending = true,
+        |file| file.picture = false,
+    ];
+    for change in changes {
+        let mut file = photo("mine", true);
+        change(&mut file);
+        let file = account.keys.file(file);
+        assert_eq!(
+            account.ask(file, false).await,
+            FileAnswer::NotHere { waits: false }
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+/// A file larger than it declares is neither read nor kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_larger_than_it_says_is_not_read() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    let mut large = PHOTO.to_vec();
+    large.resize(usize::try_from(OWN_FETCH_BYTES + 1).expect("it fits"), 0);
+    let answer = ResponseTemplate::new(200).set_body_raw(large, "image/jpeg");
+    account.serves("mine", answer).await;
+    let mine = account.keys.file(photo("mine", true));
+    assert_eq!(
+        account.ask(mine, false).await,
+        FileAnswer::NotHere { waits: true }
+    );
+    assert_eq!(account.answer().await, FileAnswer::NotHere { waits: false });
+    assert_eq!(
+        account.ask(mine, true).await,
+        FileAnswer::NotHere { waits: false }
+    );
+    assert_eq!(account.requests().await.len(), 1);
+}
+
+/// A file is read as it passes by to be saved, if its details are open: the
+/// account does not keep it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_file_is_read_only_while_its_details_are_open() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    account.serves("closed", ok()).await;
+    account.serves("open", ok()).await;
+    let room = account.keys.room(joined());
+    for (id, open) in [("closed", false), ("open", true)] {
+        let file = account.keys.file(photo(id, false));
+        account.ask(file, open).await;
+        let (done, saved) = oneshot::channel();
+        account.downloads.fetch(file, room, done);
+        saved.await.expect("the fetch runs").expect("it is fetched");
+        let answer = account.ask(file, true).await;
+        assert_eq!(matches!(answer, FileAnswer::Facts(_)), open);
+    }
+}
+
+/// Ended, the looks go on with nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_account_downloads_nothing() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    fn wait(_random: u64) -> u64 {
+        STARTED.store(true, Ordering::SeqCst);
+        300
+    }
+    let mut account = Account::new("fetch", false, false, wait).await;
+    let mine = account.keys.file(photo("mine", true));
+    account.ask(mine, false).await;
+    while !STARTED.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    account.looks.stop().await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}

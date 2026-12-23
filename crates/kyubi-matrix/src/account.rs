@@ -27,6 +27,7 @@ pub mod downloads;
 pub mod drafts;
 pub mod edits;
 pub mod facts;
+pub mod file_facts;
 pub mod filter;
 pub mod focused;
 pub mod held;

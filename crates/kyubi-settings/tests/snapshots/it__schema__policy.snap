@@ -1588,6 +1588,58 @@ expression: s
         "safe": false
       }
     },
+    "privacy.media.check_own": {
+      "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\nfetch downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. downloaded asks it for nothing and misses most\npictures.",
+      "type": "string",
+      "enum": [
+        "never",
+        "downloaded",
+        "fetch"
+      ],
+      "enumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "markdownEnumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "title": "Check your own media for metadata",
+      "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\n`fetch` downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. `downloaded` asks it for nothing and misses most\npictures.",
+      "default": "fetch",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "downloaded",
+          "fetch"
+        ]
+      }
+    },
+    "privacy.media.mark_exposed": {
+      "type": "boolean",
+      "title": "Mark messages whose media gives something away",
+      "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.receipts.public": {
       "type": "boolean",
       "title": "Send public read receipts",
@@ -3944,6 +3996,58 @@ expression: s
             "safe": false
           }
         },
+        "media.check_own": {
+          "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\nfetch downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. downloaded asks it for nothing and misses most\npictures.",
+          "type": "string",
+          "enum": [
+            "never",
+            "downloaded",
+            "fetch"
+          ],
+          "enumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "markdownEnumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "title": "Check your own media for metadata",
+          "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\n`fetch` downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. `downloaded` asks it for nothing and misses most\npictures.",
+          "default": "fetch",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "downloaded",
+              "fetch"
+            ]
+          }
+        },
+        "media.mark_exposed": {
+          "type": "boolean",
+          "title": "Mark messages whose media gives something away",
+          "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "receipts.public": {
           "type": "boolean",
           "title": "Send public read receipts",
@@ -4290,6 +4394,58 @@ expression: s
               "x-kyubi-tags": [
                 "privacy",
                 "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "check_own": {
+              "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\nfetch downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. downloaded asks it for nothing and misses most\npictures.",
+              "type": "string",
+              "enum": [
+                "never",
+                "downloaded",
+                "fetch"
+              ],
+              "enumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "markdownEnumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "title": "Check your own media for metadata",
+              "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\nThe timeline mostly has a small copy, which holds none of this, so\n`fetch` downloads each picture of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi. `downloaded` asks it for nothing and misses most\npictures.",
+              "default": "fetch",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "downloaded",
+                  "fetch"
+                ]
+              }
+            },
+            "mark_exposed": {
+              "type": "boolean",
+              "title": "Mark messages whose media gives something away",
+              "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
               ],
               "x-kyubi-safe-order": {
                 "safe": false

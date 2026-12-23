@@ -41,6 +41,7 @@ mod parts;
 pub mod process;
 pub mod sized;
 pub mod sniff;
+pub mod traces;
 
 // `kyubi-ui`'s placement of a restored window (D121), built here for Kani
 // alone: it holds plain numbers only, and Kani cannot build `kyubi-ui`,
@@ -83,6 +84,7 @@ pub use inventory::inventory;
 pub use item::{Done, Prepared};
 pub use process::{Examined, Outcome, Settings, examine, process};
 pub use sniff::{mime_type, sniff};
+pub use traces::{Trace, Traces, traces};
 
 /// Why the processing step could not finish. No variant carries a
 /// parser's message: those can quote what the file holds.

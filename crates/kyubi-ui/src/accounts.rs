@@ -754,6 +754,8 @@ impl AccountModel {
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // What a file holds too (`workspace/file_facts.rs`).
+            | AccountEvent::FileFacts { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier, and what
