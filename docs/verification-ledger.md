@@ -58324,3 +58324,81 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tried or fetched and none has a badge or a button. Bodies with one
   `nonlinear_arith` fact each in `cost` and `admitted` were enough in
   the specifier's copy.
+
+### 2026-12-23, Animated pictures, verified
+
+- **Component and properties**:
+  [145. Animated pictures](verification.md#145-animated-pictures), AM-1
+  to AM-11, in `kyubi-core::animation`, against the spec frozen for the
+  second time in `c9cbcc33`. Proved: all eleven, that is the whole
+  contracts of the ten exec functions, whose bodies were stubs. The
+  twenty lemmas verified before with their empty bodies and are
+  unchanged. Not proved: none. The entry of the specification is
+  ["Animated pictures, not verified"](#2026-12-23-animated-pictures-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `animation.rs` grows from 1,033 to 1,156 lines, 857 of them
+  neither blank nor comment, 124 more than the frozen spec. New private
+  items: three exec functions (`wanted`, `moving`, `over`), each with
+  the specification function it answers as its `ensures`, and one lemma,
+  `lemma_pixels_fit`. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, all runs in the container, none on CI.
+  - The bodies went through on the module at the first run.
+  - One run failed, 42 verified and 1 error: in trimming, the lemma had
+    lost the fact that a picture with both sides has a pixel, and
+    `admitted` could not show `1 <= width * height`. A missing hint, not
+    a wrong answer; it was put back.
+  - The module
+    (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots -- --verify-module animation`),
+    44 verified, 0 errors, 122 s.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,155 verified, 0 errors, in 6 min 41 s. The tree held the shell
+    session's uncommitted work too, none of it in `kyubi-core`.
+  - Clippy with all targets, rustdoc, the plain build and verusfmt are
+    clean, and `scripts/verus-api-check.py` has 0 findings in 727 files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it; the entry above says what its own runs, on
+  other bodies, gave.
+
+- **Second check**: none yet, as in the entry above; it stays open in
+  the `TODO.md` item "Animated pictures, component 145".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable, and no gap. The second freeze was not audited
+  again before the proof: AM-10, AM-11 and the changes to AM-2, AM-4,
+  AM-5 and AM-8 answer the audit of the first, and no auditor has read
+  them. The component is on the high-stakes list for AM-10; the owner
+  has not read its clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell does with the answers (section
+  145, *The caller* and *Not proved*).
+
+- **Notes**: the only facts Z3 needed are two about `width * height`, by
+  `nonlinear_arith`, in the one lemma that `cost` and `admitted` share.

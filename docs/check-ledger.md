@@ -5884,3 +5884,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the proof of animated pictures, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
+  module's bodies had verified.
+- **Change under test**: the bodies of `animation.rs` (component 145).
+- **What failed**: `manual_unwrap_or` on the `match` over `checked_mul`
+  in `cost`.
+- **Cause**: a saturating product written out by hand.
+- **Bug**: none.
+- **Follow-up**: `saturating_mul`; the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.

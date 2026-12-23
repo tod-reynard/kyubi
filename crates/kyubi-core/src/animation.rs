@@ -336,9 +336,27 @@ pub fn motion(facts: PlayFacts) -> (motion: Motion)
         motion is Still <==> facts.pressed is None && (facts.reduced_motion || (!facts.viewer && (
         facts.setting is Never || (facts.setting is Hover && !facts.pointed && !facts.selected)))),
 {
-    // The stub of the frozen spec: nothing ever moves.
-    let _ = facts;
-    Motion::Still
+    if facts.viewer {
+        return match facts.pressed {
+            Some(true) => Motion::Plays,
+            Some(false) => Motion::Holds,
+            None => if facts.reduced_motion {
+                Motion::Still
+            } else {
+                Motion::Plays
+            },
+        };
+    }
+    if let Some(false) = facts.pressed {
+        return Motion::Holds;
+    }
+    if !wanted(facts) {
+        Motion::Still
+    } else if facts.active && !facts.covered && facts.on_screen {
+        Motion::Plays
+    } else {
+        Motion::Holds
+    }
 }
 
 /// AM-3. What a press of a picture's badge, key or button asks for: play
@@ -355,9 +373,7 @@ pub fn press(now: Motion, ended: bool) -> (play: bool)
         now is Holds ==> play,
         now is Still ==> play,
 {
-    // The stub of the frozen spec: a press always pauses.
-    let _ = (now, ended);
-    false
+    !moving(now, ended)
 }
 
 /// AM-4. Whether playing a picture may be tried at all. `pressed` says that
@@ -376,9 +392,25 @@ pub fn worth_trying(facts: MoveFacts, pressed: bool) -> (tried: bool)
         tried <==> facts.part is Sticker || facts.part is Emoji || facts.kind is Gif
             || facts.kind is Apng || facts.kind is WebP),
 {
-    // The stub of the frozen spec: nothing is ever tried.
-    let _ = (facts, pressed);
-    false
+    if let Some(moves) = facts.learned {
+        return moves;
+    }
+    if let ImageKind::Jpeg = facts.kind {
+        return false;
+    }
+    if pressed {
+        return true;
+    }
+    if let Some(moves) = facts.stated {
+        return moves;
+    }
+    match facts.part {
+        PicturePart::Sticker | PicturePart::Emoji => true,
+        PicturePart::Image => match facts.kind {
+            ImageKind::Gif | ImageKind::Apng | ImageKind::WebP => true,
+            ImageKind::Png | ImageKind::Jpeg | ImageKind::Other => false,
+        },
+    }
 }
 
 /// AM-5. Whether a picture carries the badge that says it can move: an image
@@ -401,9 +433,17 @@ pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool)
                 || facts.kind is Apng)
         },
 {
-    // The stub of the frozen spec: no badge at all.
-    let _ = (facts, now, ended);
-    false
+    if let PicturePart::Emoji = facts.part {
+        return false;
+    }
+    if moving(now, ended) {
+        return false;
+    }
+    match (facts.learned, facts.stated) {
+        (Some(moves), _) => moves,
+        (None, Some(moves)) => moves && !matches!(facts.kind, ImageKind::Jpeg),
+        (None, None) => matches!(facts.kind, ImageKind::Gif | ImageKind::Apng),
+    }
 }
 
 /// AM-10. What is done about the file of a picture that is not at hand.
@@ -455,9 +495,24 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
             }
         },
 {
-    // The stub of the frozen spec: no file ever comes.
-    let _ = (facts, PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES);
-    FileStep::Nothing
+    let plays = matches!(facts.motion, Motion::Plays);
+    if !plays || !facts.tried || !(facts.pressed || facts.rested) {
+        FileStep::Nothing
+    } else if over(facts.size, PREVIEW_CLICK_BYTES) {
+        FileStep::TooLarge
+    } else if facts.local {
+        FileStep::Fetch
+    } else if facts.pressed {
+        if facts.loads {
+            FileStep::Fetch
+        } else {
+            FileStep::Nothing
+        }
+    } else if facts.loads && !over(facts.size, PREVIEW_AUTO_BYTES) {
+        FileStep::Fetch
+    } else {
+        FileStep::WaitsForPress
+    }
 }
 
 /// AM-11. Whether a picture has the button that pauses it, outside the
@@ -473,9 +528,8 @@ pub fn shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> (shown: bool)
             == Some(true) || (facts.pressed is None && facts.setting is Always
             && !facts.reduced_motion)),
 {
-    // The stub of the frozen spec: no button at all.
-    let _ = (facts, now, ended);
-    false
+    let unasked = PlayFacts { pointed: false, selected: false, ..facts };
+    !facts.viewer && moving(now, ended) && facts.pointed && wanted(unasked)
 }
 
 /// AM-6. How many milliseconds a frame is shown whose file gives it
@@ -491,8 +545,13 @@ pub fn frame_time(stated_ms: u32) -> (time: u32)
         10 < stated_ms < 20 ==> time == 20,
         stated_ms <= 10 ==> time == 100,
 {
-    // The stub of the frozen spec: what the file says.
-    stated_ms
+    if stated_ms <= 10 {
+        100
+    } else if stated_ms < 20 {
+        20
+    } else {
+        stated_ms
+    }
 }
 
 /// AM-7. The bytes an animation of `width` by `height` pixels is counted at
@@ -509,9 +568,10 @@ pub fn cost(width: u32, height: u32) -> (bytes: u64)
         bytes <= width * height * 12,
         bytes < u64::MAX ==> bytes == width * height * 12,
 {
-    // The stub of the frozen spec: nothing costs anything.
-    let _ = (width, height);
-    0
+    proof {
+        lemma_pixels_fit(width, height);
+    }
+    (u64::from(width) * u64::from(height)).saturating_mul(12)
 }
 
 /// AM-7. Whether one more animation, of `width` by `height` pixels, may play
@@ -533,9 +593,15 @@ pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
             ||| held + width * height * 12 > 268_435_456
         },
 {
-    // The stub of the frozen spec: nothing may play.
-    let _ = (playing, held, width, height);
-    false
+    proof {
+        lemma_pixels_fit(width, height);
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if width == 0 || height == 0 || pixels > 3840 * 2160 || playing >= 64 {
+        return false;
+    }
+    let limit: u64 = 256 * 1024 * 1024;
+    held <= limit && cost(width, height) <= limit - held
 }
 
 /// AM-8. The setting that holds for a picture. `in_room` says that it is drawn
@@ -561,9 +627,66 @@ pub fn animated_images(
         !in_room && account is Some ==> chosen == account->0,
         !in_room && account is None ==> chosen is Hover,
 {
-    // The stub of the frozen spec: the default, whatever is set.
-    let _ = (in_room, room, account);
-    AnimatedImages::Hover
+    if in_room {
+        match room {
+            Some(chosen) => chosen,
+            None => AnimatedImages::Never,
+        }
+    } else {
+        match account {
+            Some(chosen) => chosen,
+            None => AnimatedImages::Hover,
+        }
+    }
+}
+
+/// Whether a picture outside the viewer is to move, as [`motion`] and
+/// [`shows_pause`] ask it.
+fn wanted(facts: PlayFacts) -> (wanted: bool)
+    ensures
+        wanted == spec_wanted(facts),
+{
+    match facts.pressed {
+        Some(play) => play,
+        None => !facts.reduced_motion && match facts.setting {
+            AnimatedImages::Always => true,
+            AnimatedImages::Hover => facts.pointed || facts.selected,
+            AnimatedImages::Never => false,
+        },
+    }
+}
+
+/// Whether a picture moves on the screen.
+fn moving(now: Motion, ended: bool) -> (moving: bool)
+    ensures
+        moving == spec_moving(now, ended),
+{
+    matches!(now, Motion::Plays) && !ended
+}
+
+/// Whether a size is known and over `limit`.
+fn over(size: Option<u64>, limit: u64) -> (over: bool)
+    ensures
+        over == spec_over(size, limit),
+{
+    match size {
+        Some(size) => size > limit,
+        None => false,
+    }
+}
+
+/// The pixels of any picture fit in a `u64`, and one with both sides has some.
+proof fn lemma_pixels_fit(width: u32, height: u32)
+    ensures
+        0 <= width * height <= u64::MAX,
+        width > 0 && height > 0 ==> width * height >= 1,
+{
+    assert(0 <= width * height <= u32::MAX * u32::MAX) by (nonlinear_arith)
+        requires
+            0 <= width <= u32::MAX,
+            0 <= height <= u32::MAX,
+    ;
+    assert(width > 0 && height > 0 ==> width * height >= 1) by (nonlinear_arith);
 }
 
 /// AM-1. The viewer hears what was pressed there and the system's wish for

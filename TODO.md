@@ -1373,17 +1373,18 @@ What M6 built is under Done. What is left of the rules in
       picture plays, holds its frame or stands still, what a press of
       its badge does, which are tried and carry a badge or a pause
       button, when a file is fetched, how long a frame lasts and how
-      many play at once. Specified by the verus-specifier, audited and
-      frozen again with the audit's findings, not proved, on 2026-12-23
-      (ledger entry "Animated pictures"). *Left:* the owner's reading of
-      AM-10's clauses, which are on the high-stakes list, the bodies and
-      their proof, the independent property test
+      many play at once. Specified by the verus-specifier, audited,
+      frozen again with the audit's findings and proved by the
+      verus-prover on 2026-12-23 (ledger entries "Animated pictures":
+      8,155 verified, 0 errors on the whole crate). *Left:* the owner's
+      reading of AM-10's clauses, which are on the high-stakes list, the
+      independent property test
       ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       D77) and the independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when the
-      module verifies, the test passes on the proved bodies, fails on
-      the frozen spec's stubs and that row says so, and each surviving
-      mutant is fixed or explained.
+      owner has read them, the test passes on the proved bodies, fails
+      on the frozen spec's stubs and that row says so, and each
+      surviving mutant is fixed or explained.
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
