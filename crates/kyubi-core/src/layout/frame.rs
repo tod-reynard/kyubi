@@ -322,6 +322,58 @@ pub(crate) proof fn lemma_finish_rest(m: LayoutModel, m1: LayoutModel, m2: Layou
 {
 }
 
+/// [`grown_beside`] reads only the nodes of the arrangement it starts from.
+pub(crate) proof fn lemma_nodes_alone(
+    a: LayoutModel,
+    b: LayoutModel,
+    m2: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+    kind: KindModel,
+)
+    requires
+        a.nodes == b.nodes,
+    ensures
+        grown_beside(a, m2, target, h, axis, side, kind) == grown_beside(
+            b,
+            m2,
+            target,
+            h,
+            axis,
+            side,
+            kind,
+        ),
+{
+}
+
+/// The new tab group of [`grown_beside`] may be given its panels afterwards:
+/// no other node says what it holds.
+pub(crate) proof fn lemma_grown_refilled(
+    m: LayoutModel,
+    m2: LayoutModel,
+    m3: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+    kind: KindModel,
+    kind3: KindModel,
+)
+    requires
+        m.core(),
+        m.is_group(target),
+        grown_beside(m, m2, target, h, axis, side, kind),
+        m3.nodes == m2.nodes.insert(h, NodeModel { kind: kind3, ..m2.nodes[h] }),
+    ensures
+        grown_beside(m, m3, target, h, axis, side, kind3),
+{
+    m.lemma_node(target);
+    let s2 = m2.nodes[target].parent.unwrap();
+    assert(m3.nodes =~= nodes_beside(m, target, h, s2, axis, side, kind3));
+}
+
 /// Filtering by `p2` what `p1` kept is filtering by `p2`, when `p2` accepts
 /// only what `p1` accepts.
 proof fn lemma_keep_twice<T>(s: Seq<T>, p1: spec_fn(T) -> bool, p2: spec_fn(T) -> bool)

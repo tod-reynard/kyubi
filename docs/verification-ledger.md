@@ -48818,7 +48818,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   B272 and B273 among them (the fourteenth, a docked timeline with a
   place the user linked, came after that run).
 
-### 2026-12-22, Workspace and layout tree (what an edit leaves alone), not verified
+### 2026-12-22, Workspace and layout tree (what an edit leaves alone), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -48828,7 +48828,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [one-time audit](audits/2026-12-16-core-specs/L1.md) and L2-1 and
   L2-10 of its [second batch](audits/2026-12-16-core-specs/L2.md): pass
   B of the layout item. Specified on 2026-12-22, audited (D89) and
-  amended on 2026-12-23; the proof is owed.
+  amended on 2026-12-23, proved the same day.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -48948,9 +48948,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: the row "Workspace and layout tree" of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
-  exists, but no test writes out weights, docks, zoom and history around
-  these edits: partial. A `TODO.md` item, "Hand-drawn tests of what a
-  layout edit leaves alone", asks for it by neither Verus role.
+  exists; at the freeze no test wrote out weights, docks, zoom and
+  history around these edits. They are written since, below.
 
 - **Human help**: none.
 
@@ -49002,3 +49001,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   Seen while answering, and left: `prune`'s contract names no order
   either. Its body closes in the order of the list it is given.
+
+- **Proved**: 2026-12-23, by the `verus-prover` (Claude Opus 5.6) in one
+  run of 98 minutes, which includes trimming the hints: no change to a
+  public specification or to running code, no assumption, no raised
+  limit; two private lemmas have larger premises and one more
+  conclusions. All of `kyubi-core` under `--no-cheating`: 5,994
+  verified, 0 errors; `verus-api-check.py`: 0 findings. The diff is +643
+  and -35 lines, 407 of them in `shape.rs`, whose `shape_only_op` is an
+  induction over the closes. No obligation needed a second approach; the
+  failed runs were missing witnesses and one lemma whose premise, that
+  the later arrangement is well formed, the step did not give.
+
+- **Exec bugs exposed**: none by the proof. The audit's B274 and B275
+  were corrected with the specification.
+
+- **Mutants of the bodies**: 2026-12-23, by the coordinating agent, all
+  refused: slips (a), (b) and (h, as `into`'s old index), and the old
+  bodies of the bugs and the order: `close_op` with `mru_pick`,
+  `close_account_op` with the panel table's order; and `blank_op`
+  finishing with the emptied group for the old focus. The auditor ran
+  the wrong bodies of L1-3, L1-8, L1-11, L1-12 and L2-1: accepted by the
+  contracts before this change and refused by these; that of L1-9 was
+  refused by both. Not run: slips (c) to (g).
+
+- **Second check, written**: 2026-12-23, `tests/layout/frames.rs` in
+  `kyubi-ui`, 19 cases from ui-and-keyboard.md, by the agent that
+  answered the audit and had read the specification, so weaker than D77
+  asks. On the bodies as they were, the three for B274 and B275 that
+  existed then failed and no other. `shape_only` in the panel table's
+  order fails the case written for it.

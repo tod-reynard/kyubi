@@ -675,7 +675,10 @@ impl Arena {
             }
             lemma_outside_trans(m, m1, m2, m.nodes[g].region);
             assert(m3.nodes == m2.nodes);
-            assert(placed_beside(m3, g, h, axis, side));
+            let left = over(m, nodes_without(m, p, None));
+            lemma_nodes_alone(m1, left, m3, g, h, axis, side, tabs_of_one(p));
+            assert(m2.dock_visibility =~= docks_left(m, m2));
+            lemma_finish_rest(m, m2, m3);
         }
         Ok(h)
     }
@@ -846,6 +849,10 @@ impl Arena {
                         == m.nodes[into].kind->active,
                     self@.is_group(into),
                     self@.nodes[into].region == m.nodes[into].region,
+                    self@.nodes == m1.nodes.insert(
+                        into,
+                        group_with(m1, into, self@.tabs(into), self@.nodes[into].kind->active),
+                    ),
                     self@.tabs(into) == (if into_start {
                         tabs@.take(j as int)
                     } else {
@@ -937,6 +944,10 @@ impl Arena {
         let ghost m2 = self@;
         proof {
             assert(m2.nodes[into].kind->active == merged_active(m, g, into));
+            assert(m2.nodes =~= m1.nodes.insert(
+                into,
+                group_with(m1, into, merged_tabs(m, g, into), merged_active(m, g, into)),
+            ));
         }
         self.finish(into, Some(g), Some(into), false);
         proof {
@@ -1166,8 +1177,20 @@ proof fn lemma_merge_post(
             m1.nodes.contains_key(x) && x != into ==> m2.nodes.contains_key(x) && m2.nodes[x]
                 == m1.nodes[x],
         forall|x: NodeId| #[trigger] m2.nodes.contains_key(x) ==> m1.nodes.contains_key(x),
+        m1.nodes == nodes_after_removal(m, g),
+        m2.nodes == m1.nodes.insert(
+            into,
+            group_with(m1, into, merged_tabs(m, g, into), merged_active(m, g, into)),
+        ),
         m2.roots == m1.roots,
         m2.dock_size == m1.dock_size,
+        m2.dock_visibility == m1.dock_visibility,
+        m2.zoomed == m1.zoomed,
+        m2.mru == m1.mru,
+        m2.core(),
+        m3.zoomed == zoom_after(m2, into),
+        m3.mru == mru_after(m2, into),
+        m3.dock_visibility == shown_for(m2, into),
         m3.nodes == m2.nodes,
         m3.roots == m2.roots,
         m3.dock_size == m2.dock_size,
@@ -1181,6 +1204,13 @@ proof fn lemma_merge_post(
     let r = m.nodes[g].region;
     assert(m3.info.dom() =~= m2.info.dom());
     lemma_marks_held(m, m2, m3);
+    m.lemma_node(g);
+    m.lemma_node(into);
+    if m.nodes[g].parent is None {
+        m.lemma_root_group_alone(g, into);
+    }
+    assert(m2.dock_visibility =~= docks_left(m, m2));
+    lemma_finish_rest(m, m2, m3);
     assert forall|q: PanelId| #[trigger] m3.info.contains_key(q) implies m3.info[q].group == (
     if m.info[q].group == g {
         into

@@ -4216,14 +4216,13 @@ found is answered under I or V, which would have come before it.
   docks and random closes, judged by the rule that only an edit that
   names a dock, or puts something into it, shows it. The tests that
   exist do not judge which docks are shown.
-- **Regression test**: none yet; `TODO.md`, "Hand-drawn tests of what a
-  layout edit leaves alone". The lemmas
+- **Regression test**: `tests/layout/frames.rs` in `kyubi-ui`: a close,
+  a removed account and a load. The lemmas
   `lemma_lt23_no_close_shows_a_dock` and
   `lemma_lt4_a_closed_dock_passes_over_a_hidden_one_in_values` state the
   rule.
-- **Fixed by**: open until the proof's commit (`TODO.md`, "Prove what a
-  layout edit leaves alone"); the specification and the body are changed
-  in this entry's commit.
+- **Fixed by**: `close` passes over groups in hidden docks, in the
+  commit that proves what a layout edit leaves alone.
 
 ### B275. 2026-12-23, merging a group shows another conversation than the one being read
 
@@ -4241,12 +4240,11 @@ found is answered under I or V, which would have come before it.
   ([I](#checks-the-entries-call-for)): random workspaces and edits that
   only move panels, judged by the rule that the panel the user was in is
   still the focused one, as long as it is open.
-- **Regression test**: none yet; `TODO.md`, "Hand-drawn tests of what a
-  layout edit leaves alone". The lemma
+- **Regression test**: `tests/layout/frames.rs` in `kyubi-ui`. The lemma
   `lemma_lt26_a_merge_shows_the_same_panel_in_values` states the rule.
-- **Fixed by**: open until the proof's commit (`TODO.md`, "Prove what a
-  layout edit leaves alone"); the specification and the body are changed
-  in this entry's commit ([D331](architecture.md#decision-records)).
+- **Fixed by**: `merge` brings the tab in front along
+  ([D331](architecture.md#decision-records)), in the commit that proves
+  what a layout edit leaves alone.
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 
