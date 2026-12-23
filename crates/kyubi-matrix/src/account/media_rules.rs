@@ -280,6 +280,10 @@ fn item_server(uri: &MxcUri) -> &[u8] {
 }
 
 #[cfg(test)]
+#[path = "media_rules_apart.rs"]
+mod media_rules_apart;
+
+#[cfg(test)]
 mod tests {
     use kyubi_core::notify::Read;
     use kyubi_core::settings::{

@@ -5,7 +5,8 @@
 //! thread panel and in an event panel a link opens behind its question and
 //! a spoiler is revealed, by key and by a click, for that panel alone, and
 //! the snapshot says so; and what a panel has revealed is forgotten when
-//! its thread is opened again, since a key may name another row then.
+//! its thread is opened again, since a key may name another row then. A link
+//! inside a masked spoiler waits for the spoiler (B38).
 
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::store::AccountInfo;
 
+use super::super::rich_rows::actions::OpenLink;
 use super::super::{PanelKind, Workspace};
 use super::links::{settings, shown};
 use super::rich::{Quiet, draw, html_row, status};
@@ -30,7 +32,8 @@ use crate::snapshot::{ModelSnap, RowSnap};
 
 const HREF: &str = "https://example.org/page";
 
-/// A message with a link, and one with a spoiler and a `details`.
+/// A message with a link, one with a spoiler and a `details`, and one with a
+/// link inside a spoiler.
 fn rows() -> Vec<TimelineRow> {
     vec![
         html_row(21, "see it", &format!("see <a href=\"{HREF}\">it</a>")),
@@ -39,6 +42,11 @@ fn rows() -> Vec<TimelineRow> {
             "the end: secret",
             "<p>the end: <span data-mx-spoiler=\"\">secret</span></p>\
              <details><summary>More</summary>inside</details>",
+        ),
+        html_row(
+            23,
+            "who did it: here",
+            &format!("who did it: <span data-mx-spoiler=\"\"><a href=\"{HREF}\">here</a></span>"),
         ),
     ]
 }
@@ -156,6 +164,43 @@ fn acts(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, view: &str) {
     );
 }
 
+/// B38: a link inside a masked spoiler is opened by nothing until the row
+/// is revealed, in the focused panel, whose view is named `view`.
+fn hides_its_link(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, view: &str) {
+    let hidden = |cx: &mut VisualTestContext| {
+        let rows = snap(workspace, cx).0;
+        let row = rows.into_iter().find(|r| r.key == 23).expect("the row");
+        row.rich.and_then(|r| r.spoilers)
+    };
+    let panel = focused(workspace, cx);
+    workspace.update(cx, |ws, cx| {
+        ws.select_message(panel, RowKey(23));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let refused = Some("Refused: a spoiler hides the link until it is revealed");
+    cx.simulate_keystrokes("o");
+    assert_eq!(status(workspace, cx).as_deref(), refused);
+    cx.dispatch_action(OpenLink::default());
+    assert_eq!(status(workspace, cx).as_deref(), refused);
+    assert_eq!((hidden(cx), snap(workspace, cx).1), (Some("masked"), None));
+
+    // The first click reveals and asks nothing, and the second is the link's.
+    click(cx, view, ".row.23.spoiler.0.0");
+    assert_eq!(
+        (hidden(cx), snap(workspace, cx).1),
+        (Some("revealed"), None)
+    );
+    click(cx, view, ".row.23.link.0");
+    assert_eq!(snap(workspace, cx).1, Some("open"));
+    cx.simulate_keystrokes("escape");
+    // By key too, once it is revealed.
+    cx.simulate_keystrokes("o");
+    cx.run_until_parked();
+    assert_eq!(snap(workspace, cx).1, Some("open"));
+    cx.simulate_keystrokes("escape");
+}
+
 /// The rows of thread 9, as the actor sends them when it opens.
 fn thread_rows(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update(cx, |ws, cx| {
@@ -189,6 +234,7 @@ fn a_thread_panels_links_and_spoilers_act(cx: &mut TestAppContext) {
     assert_eq!(kind, PanelKind::Thread(0, RoomKey(1), ThreadKey(9)));
     thread_rows(&workspace, cx);
     acts(&workspace, cx, "thread");
+    hides_its_link(&workspace, cx, "thread");
     let elsewhere = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         (
@@ -229,6 +275,7 @@ fn an_event_panels_links_and_spoilers_act(cx: &mut TestAppContext) {
     cx.run_until_parked();
     show_event_rows(&workspace, cx, 0);
     acts(&workspace, cx, "event");
+    hides_its_link(&workspace, cx, "event");
 }
 
 /// The policy that decides over a link is the panel's own account's: beside

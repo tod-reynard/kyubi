@@ -64,8 +64,9 @@ fn stack_of(scope: Scope, depth: u8, source: Source) -> Result<(), StackError> {
 }
 
 /// SR-25: a depth other than 0 is refused in the six scopes without a
-/// chain. A profile may stand at any depth; the space's chain here has one
-/// entry, so a deeper space layer is not the context's.
+/// chain. A profile may stand at any depth: the design cuts a chain longer
+/// than eight and leaves it open who refuses a deeper layer. The space's
+/// chain here has one entry, so a deeper space layer is not the context's.
 #[test]
 fn only_profiles_and_spaces_have_a_place_in_a_chain() {
     for (at, scope) in SCOPES.into_iter().enumerate() {
@@ -82,7 +83,7 @@ fn only_profiles_and_spaces_have_a_place_in_a_chain() {
 }
 
 /// SR-26: a policy layer from any but the three sources is refused, and no
-/// other scope is refused for its source.
+/// other scope is refused for its source, which the design does not ask for.
 #[test]
 fn a_policy_layer_has_one_of_three_sources() {
     for (at, scope) in SCOPES.into_iter().enumerate() {

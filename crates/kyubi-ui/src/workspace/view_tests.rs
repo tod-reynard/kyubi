@@ -30,7 +30,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
 use kyubi_matrix::account::attachments::RoomAttachments;
-use kyubi_matrix::account::device::{Avoided, RenameError};
+use kyubi_matrix::account::device::{Avoided, RenameCommand, RenameError};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -3352,6 +3352,78 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
         None,
         "renamed: the dialog closed"
     );
+}
+
+/// An actor that keeps each rename it is asked for, to answer it later.
+#[derive(Clone)]
+struct LateRenames {
+    acct: AcctId,
+    kept: Arc<Mutex<Vec<RenameCommand>>>,
+}
+
+impl AccountHandle for LateRenames {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let (Command::RenameDevice(rename), Ok(mut kept)) = (command, self.kept.lock()) {
+            kept.push(rename);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// B62: the answer to a rename reaches the dialog that asked for it alone. A
+/// dialog opened after that one was cancelled is neither closed nor flagged
+/// by it, though it waits for an answer of its own.
+#[gpui::test]
+fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
+    use super::account_manager::{manager_actions as manager, rename_actions as rename};
+
+    let actor = LateRenames {
+        acct: AcctId::new_random(),
+        kept: Arc::default(),
+    };
+    let answer = |cx: &mut VisualTestContext, answer: Result<(), RenameError>| {
+        let first = actor.kept.lock().expect("no test panics").remove(0);
+        first.done.send(answer).expect("the window waits");
+        cx.run_until_parked();
+    };
+    let (workspace, cx) = workspace(cx, Arc::new(actor.clone()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(manager::SelectNext);
+    let ask = |cx: &mut VisualTestContext, name: &str| {
+        cx.dispatch_action(manager::RenameDevice);
+        cx.dispatch_action(rename::Continue);
+        cx.run_until_parked();
+        type_name(&workspace, cx, name);
+        cx.dispatch_action(rename::Submit);
+        cx.run_until_parked();
+    };
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+
+    for name in ["first", "second", "third"] {
+        ask(cx, name);
+        assert_eq!(stage(cx), Some("sending"));
+        if name != "third" {
+            cx.dispatch_action(rename::Cancel);
+            cx.run_until_parked();
+        }
+    }
+    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    assert_eq!(stage(cx), Some("sending"), "the first was flagged");
+    answer(cx, Ok(()));
+    assert_eq!(stage(cx), Some("sending"), "the second was renamed");
+    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    assert_eq!(stage(cx), Some("flagged"), "its own answer");
 }
 
 /// `device_rename::Generate` offers a name from the verified generator,

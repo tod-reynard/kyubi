@@ -6,7 +6,10 @@
 //! [verification.md](../../../docs/verification.md#property-tests-in-the-shell)).
 //!
 //! The reference is a plain list written from RS-10's prose: each opening
-//! that waits, emptied whenever the supervisor closes the gates. An opening
+//! that waits, emptied whenever the helper is gone or a new one listens
+//! ([privacy-and-security.md](../../../docs/privacy-and-security.md), the
+//! helper's restart: its exit "closes every Tor account's connect gate at
+//! once"), whatever the core says to do then. An opening
 //! opens its gate exactly while it is on that list, on the port the helper
 //! reported last. The core is never told to forget an opening, so it is the
 //! core's answer that is checked, not a list the shell clears.
@@ -55,20 +58,21 @@ impl Run {
 
     /// One helper event, and three gates scheduled for each `OpenGates`.
     fn feed(&mut self, event: HelperEvent) {
-        if let HelperEvent::Listening { port } = event {
-            self.port = port;
+        match event {
+            HelperEvent::Listening { port } => {
+                self.port = port;
+                self.good.clear();
+            }
+            HelperEvent::Exited { .. } | HelperEvent::SpawnFailed { .. } => self.good.clear(),
+            HelperEvent::Bootstrap { .. } | HelperEvent::UserRestart => {}
         }
         let (state, commands) = restart_step(&self.state, event);
         self.state = state;
         for command in commands {
-            match command {
-                Command::CloseGates => self.good.clear(),
-                Command::OpenGates => {
-                    for _ in 0..3 {
-                        self.schedule();
-                    }
+            if command == Command::OpenGates {
+                for _ in 0..3 {
+                    self.schedule();
                 }
-                _ => {}
             }
         }
     }
@@ -96,11 +100,12 @@ const READY: HelperEvent = HelperEvent::Bootstrap {
 };
 
 /// An opening due before the close opens its gate; one that waits through a
-/// close never does, whether the helper comes back on the same port or on
-/// another; and the ones scheduled when it comes back do.
+/// close never does, whether the helper exited with a code or without one,
+/// as when it is killed, and comes back on the same port or on another; and the ones scheduled when it comes back do.
 #[test]
 fn an_opening_that_waits_through_a_close_opens_nothing() {
-    for back_on in [9001, 9002] {
+    let ends = [Some(1), None];
+    for (back_on, code) in [9001, 9002].into_iter().flat_map(|p| ends.map(|c| (p, c))) {
         let mut run = Run::new();
         assert!(schedule_opening(&run.state).is_none(), "not before ready");
         run.feed(HelperEvent::Listening { port: 9001 });
@@ -108,10 +113,7 @@ fn an_opening_that_waits_through_a_close_opens_nothing() {
         run.feed(READY);
         assert_eq!(run.waiting.len(), 3, "one for each gate");
         assert_eq!(run.due(0), Some(9001), "before the close");
-        run.feed(HelperEvent::Exited {
-            code: Some(1),
-            at_secs: 5,
-        });
+        run.feed(HelperEvent::Exited { code, at_secs: 5 });
         assert_eq!(run.due(0), None, "while they are closed");
         assert!(schedule_opening(&run.state).is_none());
         run.feed(HelperEvent::Listening { port: back_on });
@@ -134,7 +136,7 @@ fn an_opening_is_good_until_the_next_close() {
             let at_secs = at * (1 + numbers.below(200));
             match numbers.below(12) {
                 0 => run.feed(HelperEvent::Exited {
-                    code: Some(1),
+                    code: (numbers.below(2) == 0).then_some(1),
                     at_secs,
                 }),
                 1 => run.feed(HelperEvent::SpawnFailed { at_secs }),

@@ -29,6 +29,8 @@ mod contrast;
 mod features;
 mod logs;
 mod room_settings;
+#[cfg(all(test, feature = "automation"))]
+mod start_rules_tests;
 mod wakes;
 
 use std::collections::BTreeMap;
