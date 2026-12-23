@@ -9652,3 +9652,61 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D610. A room's sidebar holds one list, its members or its threads (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the room's threads to be listed inside
+the room, in the sidebar the member list uses, and for a thread itself
+to open in a split or in a tab, as the setting says.
+
+- **One sidebar, one list.** A timeline panel has one sidebar, at the
+  right of its messages. It holds the room's members or the room's
+  threads, never both: showing one puts it in the other's place. Each
+  timeline panel has its own, and which list it shows is saved with the
+  window and with a saved layout, as the member list's was (D118, D480).
+- **The Threads button** of the room's header shows and hides the
+  threads (`threads::ToggleList`), as the Members button does the
+  members. `shift-t` (`threads::FocusList`) shows them and sends the
+  keys there, as `shift-m` does for the members; there `shift-t` hides
+  the list again and `escape` goes back to the messages. (The keys are
+  proposed.)
+- **A thread opens where `threads.open_in` says** (D17, D60, D330), from
+  the sidebar as from its root's row, since both are the timeline's: in
+  the split beside the room, which is the default, or in a tab of the
+  room's group. The setting is not a new one. The list stays, with the
+  thread that was opened marked in it.
+- **The thread list keeps its own panel too** (proposed). `space o h`
+  (`threads::OpenList`) opens it as `space o m` opens the members, for a
+  user who wants it in a dock or beside several rooms (D17).
+
+Reason: a list in a panel of its own took the room's place or half the
+window, and left the room it belongs to. Someone from another chat app
+looks for the threads in the room (D200).
+
+### D611. In a narrow panel the sidebar shows while it has the keys (proposed)
+
+A thread that opens in a split halves its room's panel, which then has
+often no room for the messages beside a sidebar. Since 2026-12-23 a
+sidebar there lies over the messages. A list that stays over them after
+a thread was chosen from it would cover the room the thread belongs to.
+
+- **Where both fit**, the sidebar stands beside the messages, whoever
+  has the keys.
+- **Where they do not**, it lies over the messages while it has the
+  panel's keys, and is not drawn otherwise. It is not closed: it is back
+  as soon as the panel is wide enough, or gets the keys.
+- **A press on a list's button** hides that list if it is drawn, and
+  otherwise shows it: beside the messages without taking the keys, and
+  over them with the keys, since it would not be seen without. A list
+  that is held and not drawn is therefore shown by its button, not
+  closed by it. The button is drawn as on only while its list is drawn.
+- **The keys' own action** (`FocusList`, `FocusMembers`) shows its list
+  with the keys in every case.
+
+What a press leaves and whether the sidebar is drawn are the core's to
+say (D15), in `kyubi_core::room_sidebar`; whether both fit is the
+shell's, from pixels.
+
+Reason: a dock that does not fit does the same: it yields and comes back
+when it is asked for ([ui-and-keyboard.md](ui-and-keyboard.md#regions)),
+so there is one behaviour to learn.
