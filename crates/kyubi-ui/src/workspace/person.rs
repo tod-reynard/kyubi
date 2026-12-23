@@ -295,15 +295,23 @@ const fn reads_name(reads: DeviceReads) -> &'static str {
     }
 }
 
-/// What the view says of the verification.
-const fn verified_text(verified: Verified, own: bool) -> &'static str {
+/// What the view says of the verification of a person called `name`, or of
+/// the account's own user.
+fn verified_text(verified: Verified, own: bool, name: Option<&str>) -> String {
+    let name = name.unwrap_or("This person");
     match (verified, own) {
-        (Verified::Yes, true) => "Verified on this device",
-        (Verified::Yes, false) => "Verified",
-        (Verified::No, true) => "This device has not verified your account",
-        (Verified::No, false) => "Not verified",
-        (Verified::Changed, _) => "Was verified, and has to be verified again",
-        (Verified::Unknown, _) => "Verification is not set up, or not known here",
+        (Verified::Yes, true) => "Verified on this device".to_owned(),
+        (Verified::Yes, false) => format!("{name} is verified by this account"),
+        (Verified::No, true) => "This device has not verified your account".to_owned(),
+        (Verified::No, false) => format!("{name} is not verified by this account"),
+        (Verified::Changed, true) => "Was verified, and has to be verified again".to_owned(),
+        (Verified::Changed, false) => {
+            format!("{name} was verified, and has a new identity since: verify again")
+        }
+        (Verified::Unknown, true) => "Verification is not set up, or not known here".to_owned(),
+        (Verified::Unknown, false) => {
+            format!("{name} has not set up verification, or it is not known here")
+        }
     }
 }
 
@@ -1434,7 +1442,7 @@ impl Workspace {
                 (PERSON_VIEW, p),
                 "verification",
                 "Verification",
-                verified_text(details.verified, details.own).to_owned(),
+                verified_text(details.verified, details.own, details.name.as_deref()),
             ))
             .child(self.info_line((PERSON_VIEW, p), "role", "Role", role))
             .child(self.info_line((PERSON_VIEW, p), "room", "In the room", room))

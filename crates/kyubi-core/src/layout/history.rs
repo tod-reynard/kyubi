@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The histories of the workspace: layout undo and redo (LT-36), the
-//! closed-panel list (LT-34) and the jump list (LT-35).
+//! closed-panel list (LT-34) and the jump list (LT-35), and whether a jump
+//! would go anywhere (LT-60).
 //!
 //! `undo` restores the arrangement on top of the undo stack under new node
 //! IDs: every restored node takes a generation greater than any its slot
@@ -489,6 +490,40 @@ impl Layout {
                 }
                 Ok(Some(out.panel))
             },
+        }
+    }
+}
+
+impl Layout {
+    /// Whether [`Layout::jump`] would go anywhere (LT-60): with `back` the
+    /// way back, else the way forward. The title bar's buttons are grey
+    /// where it would not (D494). A jump that would go somewhere can still
+    /// be refused with `Exhausted`, once the panel counter is spent. Nothing
+    /// changes here.
+    pub fn can_jump(&self, back: bool) -> (r: bool)
+        ensures
+            r == (jump_to(self@, back) is Some),
+            // LT-60 again, by how many entries lie on either side of the
+            // position. Forward: exactly with one after it.
+            !back ==> (r <==> self@.jumps.len() > self@.jump_at),
+            // Back: always with two before it, never with none, and with one
+            // exactly while no tab group's active tab shows its context.
+            back && self@.jump_at >= 2 ==> r,
+            back && self@.jump_at == 0 ==> !r,
+            back && self@.jump_at == 1 ==> (r <==> forall|g: NodeId| #[trigger]
+                self@.now.is_group(g) ==> self@.now.info[self@.now.tabs(
+                    g,
+                )[self@.now.nodes[g].kind->active as int]].facts.context != self@.jumps[0].context),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        if !back {
+            self.jump_at < self.jumps.len()
+        } else if self.jump_at == 1 {
+            !self.arena.in_front_op(get(&self.jumps, 0).context)
+        } else {
+            self.jump_at >= 2
         }
     }
 }

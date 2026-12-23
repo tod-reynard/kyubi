@@ -1589,31 +1589,25 @@ fetches the user's identity from the account's homeserver
 `UserIdentity::request_verification`, which sends the request in a DM
 room. The answer is the new `FlowKey`, and the commands above drive the
 flow. `IdentityStatus` reads the account's stored view of the user's
-identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) both
-have a twin that takes the user as the actor's interned key, as a
-members view names them: `RequestMemberVerification` and
-`MemberIdentityStatus`. The actor finds the user ID in its own interner,
-so the ID never reaches the UI, and a key it did not make is answered
-with `CryptoError::UnknownUser` and sends nothing. The route is the DM
-because spec v1.19 says that verifying between two different users
-"should be performed using in-room messages" (Key verification
-framework). The SDK would also complete a to-device SAS between two
-users' devices: nothing in matrix-sdk-crypto 0.20.0 restricts a
-to-device request to the own user (`receive_any_event`,
-`verification/machine.rs`), and nothing in the identity marking below
-depends on the transport *[source-read, not tested]*.
+identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) the
+first has a twin that takes the user as the actor's interned key, as a
+members view names them: `RequestMemberVerification`. The actor finds
+the user ID in its own interner, so the ID never reaches the UI, and a
+key it did not make is answered with `CryptoError::UnknownUser` and
+sends nothing. The route is the DM because spec v1.19 says that
+verifying between two different users "should be performed using in-room
+messages" (Key verification framework). The SDK would also complete a
+to-device SAS between two users' devices: nothing in matrix-sdk-crypto
+0.20.0 restricts a to-device request to the own user
+(`receive_any_event`, `verification/machine.rs`), and nothing in the
+identity marking below depends on the transport
+*[source-read, not tested]*.
 
-*Built (2026-12-13, M6): the member's identity in the members view.*
-When the selection of a members view moves to a member, the view asks
-the panel's account `MemberIdentityStatus` for that member and says
-"Identity verified by this account", "Identity not verified by this
-account" or "This person's identity is not known to this account", one
-to one from `IdentityStatus`, or that it could not be read. It keeps the
-answer while a members view has the member selected, and asks again on
-`members::Refresh` and whenever one of the account's verifications moves
-on. Since the stored identity turns verified only once a later key query
-brings the signature back (below), an answer read as a verification ends
-may still say "not verified" until a refresh.
+Whether the account has verified a person is told in the person panel
+(D440, D497), which reads it again at each change of an identity. Since
+the stored identity turns verified only once a later key query brings
+the signature back (below), it may say "not verified" for a moment after
+a verification ends. Until 2026-12-23 a members view said it too.
 
 How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
 each side adds its own master key to the SAS MAC when its own identity
@@ -2596,6 +2590,7 @@ mitigations in this document:
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
+| Older rows that several accounts' panels ask for in one gesture (a drag, a zoom, a workspace loaded) | One queue of turns for the workspace, for the pages that follow as well: the first account at once, each other one a random gap of one to five seconds after the latest turn or request of another. A key press goes at once, and the others keep their distance from it ([D332][dr], proposed, built 2026-12-23, but for the first screen of a timeline that opens, which its actor loads at once, B472; [Q378](open-questions.md#for-the-user)). |
 | Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |

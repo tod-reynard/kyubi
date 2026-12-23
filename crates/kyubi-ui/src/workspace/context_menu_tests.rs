@@ -659,8 +659,10 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::AutoHide);
     let on = Some(Subject::Dock { side: Side::Left });
     run(cx, Open { on, at: None });
+    // Hidden, and still by itself when it is not in use (D491).
     pick(cx, "toggle");
-    assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::Hidden);
+    assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::AutoHide);
+    assert!(!workspace.read_with(cx, |ws, _| ws.dock_is_drawn(Region::Left)));
     run(cx, actions::OpenNavigator);
     let at = drawn(cx, "kyubi.panel.navigator.", ".account.1");
     right_click(cx, at);

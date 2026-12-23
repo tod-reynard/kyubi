@@ -361,8 +361,8 @@ spec fn agrees(have: u128, want: Option<int>) -> bool {
     }
 }
 
-/// Whether a total is still to be listed: it is below the level [`rank`]
-/// listed last, or no level has been listed yet.
+/// Whether a total is still to be listed: it is below the level listed last
+/// by `highest_first`, or no level has been listed yet.
 spec fn below(ceiling: Option<u128>, total: u128) -> bool {
     ceiling is None || total < ceiling->0
 }
@@ -375,51 +375,28 @@ spec fn levels_left(ceiling: Option<u128>) -> int {
     }
 }
 
-/// The entry `index` matches the query and scores at least `level`.
-spec fn listed_from(query: Seq<u32>, entries: Seq<Vec<u32>>, level: u128, index: usize) -> bool {
-    &&& index < entries.len()
-    &&& is_subsequence(query, entries[index as int]@)
-    &&& score(query, entries[index as int]@) >= level
+/// The place `index` has a mark of at least `level`.
+spec fn marked_from(marks: Seq<Option<u128>>, level: u128, index: usize) -> bool {
+    index < marks.len() && marks[index as int] is Some && marks[index as int]->0 >= level
 }
 
-/// The entry `index` matches the query and scores at least the level listed
-/// last. It is one predicate so that the solver sees the entry in every
-/// clause that mentions it.
-spec fn listed_above(
-    query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
-    ceiling: Option<u128>,
-    index: usize,
-) -> bool {
-    ceiling is Some && listed_from(query, entries, ceiling->0, index)
+/// The place `index` has a mark at or above the level listed last. It is one
+/// predicate so that the solver sees the place in every clause that mentions
+/// it.
+spec fn marked_above(marks: Seq<Option<u128>>, ceiling: Option<u128>, index: usize) -> bool {
+    ceiling is Some && marked_from(marks, ceiling->0, index)
 }
 
-/// What the first pass of [`rank`] has recorded: `matched` lists, by ascending
-/// index, the entries below `upto` that `query` is a subsequence of, and
-/// `totals` their scores.
-spec fn holds_matches(
-    query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
-    matched: Seq<usize>,
-    totals: Seq<u128>,
-    upto: int,
+/// Whether the place `first` of `marks` comes before the place `second`: its
+/// mark is higher, or the same at the lower place.
+pub(crate) open spec fn marked_before(
+    marks: Seq<Option<u128>>,
+    first: usize,
+    second: usize,
 ) -> bool {
-    &&& totals.len() == matched.len()
-    &&& forall|j: int|
-        0 <= j < matched.len() ==> (#[trigger] matched[j]) < upto && is_subsequence(
-            query,
-            entries[matched[j] as int]@,
-        )
-    &&& forall|j: int|
-        0 <= j < matched.len() ==> (#[trigger] totals[j]) == score(
-            query,
-            entries[matched[j] as int]@,
-        )
-    &&& forall|a: int, b: int|
-        #![trigger matched[a], matched[b]]
-        0 <= a < b < matched.len() ==> matched[a] < matched[b]
-    &&& forall|x: int|
-        0 <= x < upto && is_subsequence(query, (#[trigger] entries[x])@) ==> is_ranked(matched, x)
+    let one = marks[first as int]->0;
+    let other = marks[second as int]->0;
+    one > other || (one == other && first < second)
 }
 
 /// The matching that places code point `k` at position `k`.
@@ -944,48 +921,144 @@ pub(crate) fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
     Some(plain[0] - 1)
 }
 
-/// The greatest of `totals` that is still to be listed under `ceiling`, if
+/// The greatest of `marks` that is still to be listed under `ceiling`, if
 /// there is one.
-fn greatest_below(totals: &[u128], ceiling: Option<u128>) -> (r: Option<u128>)
+fn greatest_below(marks: &[Option<u128>], ceiling: Option<u128>) -> (r: Option<u128>)
     ensures
         r matches Some(level) ==> {
             &&& below(ceiling, level)
             &&& forall|j: int|
-                0 <= j < totals@.len() && below(ceiling, #[trigger] totals@[j]) ==> totals@[j]
-                    <= level
+                0 <= j < marks@.len() && (#[trigger] marks@[j]) is Some && below(
+                    ceiling,
+                    marks@[j]->0,
+                ) ==> marks@[j]->0 <= level
         },
         r is None ==> forall|j: int|
-            0 <= j < totals@.len() ==> !below(ceiling, #[trigger] totals@[j]),
+            0 <= j < marks@.len() && (#[trigger] marks@[j]) is Some ==> !below(
+                ceiling,
+                marks@[j]->0,
+            ),
 {
     let mut greatest: Option<u128> = None;
     let mut j: usize = 0;
-    while j < totals.len()
+    while j < marks.len()
         invariant
-            j <= totals@.len(),
+            j <= marks@.len(),
             greatest matches Some(level) ==> {
                 &&& below(ceiling, level)
                 &&& forall|k: int|
-                    0 <= k < j && below(ceiling, #[trigger] totals@[k]) ==> totals@[k] <= level
+                    0 <= k < j && (#[trigger] marks@[k]) is Some && below(ceiling, marks@[k]->0)
+                        ==> marks@[k]->0 <= level
             },
             greatest is None ==> forall|k: int|
-                0 <= k < j ==> !below(ceiling, #[trigger] totals@[k]),
-        decreases totals@.len() - j,
+                0 <= k < j && (#[trigger] marks@[k]) is Some ==> !below(ceiling, marks@[k]->0),
+        decreases marks@.len() - j,
     {
-        let total = totals[j];
-        let is_below = match ceiling {
-            Some(limit) => total < limit,
-            None => true,
-        };
-        let is_greater = match greatest {
-            Some(level) => level < total,
-            None => true,
-        };
-        if is_below && is_greater {
-            greatest = Some(total);
+        if let Some(mark) = marks[j] {
+            let is_below = match ceiling {
+                Some(limit) => mark < limit,
+                None => true,
+            };
+            let is_greater = match greatest {
+                Some(level) => level < mark,
+                None => true,
+            };
+            if is_below && is_greater {
+                greatest = Some(mark);
+            }
         }
         j += 1;
     }
     greatest
+}
+
+/// The places in `marks` that have a mark, from the highest mark to the
+/// lowest, ties by the lower place first. The second pass of [`rank`], which
+/// the palette's order (component 122) shares.
+///
+/// It lists one level of marks at a time from the highest down, which takes
+/// time proportional to the number of places times the number of distinct
+/// marks among them.
+pub(crate) fn highest_first(marks: &[Option<u128>]) -> (order: Vec<usize>)
+    ensures
+        forall|i: usize| #[trigger]
+            order@.contains(i) <==> i < marks@.len() && marks@[i as int] is Some,
+        forall|a: int, b: int|
+            0 <= a < b < order@.len() ==> marked_before(
+                marks@,
+                #[trigger] order@[a],
+                #[trigger] order@[b],
+            ),
+{
+    let mut order: Vec<usize> = Vec::new();
+    let mut ceiling: Option<u128> = None;
+    let mut done = false;
+    while !done
+        invariant
+            forall|a: int, b: int|
+                0 <= a < b < order@.len() ==> marked_before(
+                    marks@,
+                    #[trigger] order@[a],
+                    #[trigger] order@[b],
+                ),
+            // Each listed place has a mark at or above the last level.
+            forall|p: int|
+                0 <= p < order@.len() ==> marked_above(marks@, ceiling, #[trigger] order@[p]),
+            // Every place with a mark at or above the last level is listed.
+            forall|k: usize|
+                k < marks@.len() && marks@[k as int] is Some && !below(ceiling, marks@[k as int]->0)
+                    ==> #[trigger] order@.contains(k),
+            done ==> forall|k: int|
+                0 <= k < marks@.len() && (#[trigger] marks@[k]) is Some ==> !below(
+                    ceiling,
+                    marks@[k]->0,
+                ),
+        decreases
+                (if done {
+                    0
+                } else {
+                    1 + levels_left(ceiling)
+                }),
+    {
+        if let Some(level) = greatest_below(marks, ceiling) {
+            let mut j: usize = 0;
+            while j < marks.len()
+                invariant
+                    below(ceiling, level),
+                    j <= marks@.len(),
+                    forall|a: int, b: int|
+                        0 <= a < b < order@.len() ==> marked_before(
+                            marks@,
+                            #[trigger] order@[a],
+                            #[trigger] order@[b],
+                        ),
+                    // Each listed place has a mark at or above this level, and
+                    // those of this level come before the places still to scan.
+                    forall|p: int|
+                        0 <= p < order@.len() ==> marked_from(marks@, level, #[trigger] order@[p])
+                            && (marks@[order@[p] as int]->0 == level ==> order@[p] < j),
+                    forall|k: usize|
+                        k < marks@.len() && marks@[k as int] is Some && (!below(
+                            ceiling,
+                            marks@[k as int]->0,
+                        ) || (k < j && marks@[k as int]->0 == level))
+                            ==> #[trigger] order@.contains(k),
+                decreases marks@.len() - j,
+            {
+                if marks[j] == Some(level) {
+                    proof {
+                        lemma_contains_push(order@, j);
+                    }
+                    order.push(j);
+                }
+                j += 1;
+            }
+            ceiling = Some(level);
+        } else {
+            done = true;
+        }
+    }
+    order
 }
 
 /// Ranks the entries of the command palette or the quick switcher for a
@@ -1000,8 +1073,9 @@ fn greatest_below(totals: &[u128], ceiling: Option<u128>) -> (r: Option<u128>)
 /// precondition and never panics.
 ///
 /// It scores every entry, then lists the matching entries one score level at
-/// a time from the highest down, which takes time proportional to the number
-/// of matching entries times the number of distinct scores among them.
+/// a time from the highest down (`highest_first`), which takes time
+/// proportional to the number of entries times the number of distinct scores
+/// among the matching ones.
 pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>)
     ensures
         in_rank_order(query@, entries@, r@),  // KT-10. Order.
@@ -1018,181 +1092,78 @@ pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>)
         // KT-9. and each index at most once.
         forall|a: int, b: int| #![trigger r@[a], r@[b]] 0 <= a < b < r@.len() ==> r@[a] != r@[b],
 {
-    // First pass: the entries the query is a subsequence of, by ascending
-    // index, each with its total.
-    let mut matched_entries: Vec<usize> = Vec::new();
-    let mut matched_totals: Vec<u128> = Vec::new();
+    // First pass: the score of each entry the query is a subsequence of.
+    let mut marks: Vec<Option<u128>> = Vec::with_capacity(entries.len());
     let mut i: usize = 0;
     while i < entries.len()
         invariant
             i <= entries@.len(),
-            holds_matches(query@, entries@, matched_entries@, matched_totals@, i as int),
+            marks@.len() == i,
+            forall|k: int|
+                0 <= k < i ==> ((#[trigger] marks@[k]) is Some <==> is_subsequence(
+                    query@,
+                    entries@[k]@,
+                )),
+            forall|k: int|
+                0 <= k < i && (#[trigger] marks@[k]) is Some ==> marks@[k]->0 == score(
+                    query@,
+                    entries@[k]@,
+                ),
         decreases entries@.len() - i,
     {
-        if let Some(total) = best_total(query, entries[i].as_slice()) {
-            proof {
-                lemma_holds_matches_push(
-                    query@,
-                    entries@,
-                    matched_entries@,
-                    matched_totals@,
-                    i,
-                    total,
-                );
-            }
-            matched_entries.push(i);
-            matched_totals.push(total);
-        }
+        marks.push(best_total(query, entries[i].as_slice()));
         i += 1;
     }
-    // Second pass: one level of totals at a time, from the highest down.
-    // Within a level the entries keep their ascending index.
-    let matched = matched_entries.as_slice();
-    let totals = matched_totals.as_slice();
-    let mut order: Vec<usize> = Vec::new();
-    let mut ceiling: Option<u128> = None;
-    let mut done = false;
-    while !done
-        invariant
-            holds_matches(query@, entries@, matched@, totals@, entries@.len() as int),
-            in_rank_order(query@, entries@, order@),
-            // Each listed entry is a matching one at or above the last level.
-            forall|p: int|
-                0 <= p < order@.len() ==> listed_above(
-                    query@,
-                    entries@,
-                    ceiling,
-                    #[trigger] order@[p],
-                ),
-            // Every matching entry at or above the last level is listed.
-            forall|k: int|
-                0 <= k < matched@.len() && !below(ceiling, #[trigger] totals@[k]) ==> is_ranked(
-                    order@,
-                    matched@[k] as int,
-                ),
-            done ==> forall|k: int|
-                0 <= k < totals@.len() ==> !below(ceiling, #[trigger] totals@[k]),
-        decreases
-                (if done {
-                    0
-                } else {
-                    1 + levels_left(ceiling)
-                }),
-    {
-        if let Some(level) = greatest_below(totals, ceiling) {
-            let mut j: usize = 0;
-            while j < matched.len()
-                invariant
-                    holds_matches(query@, entries@, matched@, totals@, entries@.len() as int),
-                    below(ceiling, level),
-                    j <= matched@.len(),
-                    in_rank_order(query@, entries@, order@),
-                    forall|p: int|
-                        0 <= p < order@.len() ==> listed_from(
-                            query@,
-                            entries@,
-                            level,
-                            #[trigger] order@[p],
-                        ),
-                    // The entries of this level listed so far have lower
-                    // indices than the entries still to scan.
-                    forall|p: int, q: int|
-                        #![trigger order@[p], matched@[q]]
-                        0 <= p < order@.len() && j <= q < matched@.len() && score(
-                            query@,
-                            entries@[order@[p] as int]@,
-                        ) == level ==> order@[p] < matched@[q],
-                    forall|k: int|
-                        0 <= k < matched@.len() && !below(ceiling, #[trigger] totals@[k])
-                            ==> is_ranked(order@, matched@[k] as int),
-                    forall|k: int|
-                        0 <= k < j && (#[trigger] totals@[k]) == level ==> is_ranked(
-                            order@,
-                            matched@[k] as int,
-                        ),
-                decreases matched@.len() - j,
-            {
-                if totals[j] == level {
-                    proof {
-                        let entry = matched@[j as int];
-                        let longer = order@.push(entry);
-                        assert forall|a: int, b: int|
-                            #![trigger longer[a], longer[b]]
-                            0 <= a < b < longer.len() implies ranks_before(
-                            query@,
-                            entries@,
-                            longer[a] as int,
-                            longer[b] as int,
-                        ) by {}
-                        assert forall|k: int|
-                            0 <= k < matched@.len() && (!below(ceiling, #[trigger] totals@[k]) || (k
-                                <= j && totals@[k] == level)) implies is_ranked(
-                            longer,
-                            matched@[k] as int,
-                        ) by {
-                            lemma_is_ranked_push(order@, entry, matched@[k] as int);
-                        }
-                    }
-                    order.push(matched[j]);
-                }
-                j += 1;
-            }
-            ceiling = Some(level);
-        } else {
-            done = true;
-        }
-    }
+    // Second pass: from the highest score down, ties by the lower index.
+    let order = highest_first(marks.as_slice());
     proof {
+        assert forall|j: int| 0 <= j < order@.len() implies (#[trigger] order@[j]) < entries@.len()
+            && is_subsequence(query@, entries@[order@[j] as int]@) by {
+            assert(order@.contains(order@[j]));
+        }
         assert forall|x: int|
             0 <= x < entries@.len() && is_subsequence(
                 query@,
                 (#[trigger] entries@[x])@,
             ) implies is_ranked(order@, x) by {
-            let k = choose|k: int| 0 <= k < matched@.len() && matched@[k] == x;
-            assert(!below(ceiling, totals@[k]));
+            assert(marks@[x] is Some);
+            assert(order@.contains(x as usize));
         }
     }
     order
 }
 
-/// A ranking that is extended keeps the entries it had, and has the new one.
-proof fn lemma_is_ranked_push(order: Seq<usize>, value: usize, index: int)
+/// A list that is extended keeps the places it had, and has the new one.
+proof fn lemma_contains_push(order: Seq<usize>, value: usize)
     ensures
-        is_ranked(order, index) ==> is_ranked(order.push(value), index),
-        is_ranked(order.push(value), value as int),
+        forall|i: usize| #[trigger]
+            order.push(value).contains(i) <==> order.contains(i) || i == value,
 {
     let longer = order.push(value);
     assert(longer[order.len() as int] == value);
-    if is_ranked(order, index) {
-        let j = choose|j: int| 0 <= j < order.len() && order[j] == index;
-        assert(longer[j] == index);
+    assert forall|i: usize| order.contains(i) implies #[trigger] longer.contains(i) by {
+        let j = choose|j: int| 0 <= j < order.len() && order[j] == i;
+        assert(longer[j] == i);
     }
 }
 
-/// The first pass of [`rank`] keeps its record when it adds a matching entry.
-proof fn lemma_holds_matches_push(
+/// KT-10 in terms other modules can read: what `in_rank_order` and
+/// `is_ranked`, which are closed, say of a list.
+pub(crate) proof fn lemma_rank_order_unfolds(
     query: Seq<u32>,
     entries: Seq<Vec<u32>>,
-    matched: Seq<usize>,
-    totals: Seq<u128>,
-    index: usize,
-    total: u128,
+    order: Seq<usize>,
 )
-    requires
-        holds_matches(query, entries, matched, totals, index as int),
-        is_subsequence(query, entries[index as int]@),
-        total == score(query, entries[index as int]@),
     ensures
-        holds_matches(query, entries, matched.push(index), totals.push(total), index + 1),
+        in_rank_order(query, entries, order) ==> forall|a: int, b: int|
+            #![trigger order[a], order[b]]
+            0 <= a < b < order.len() ==> {
+                let first = score(query, entries[order[a] as int]@);
+                let second = score(query, entries[order[b] as int]@);
+                first > second || (first == second && order[a] < order[b])
+            },
+        forall|i: usize| #[trigger] order.contains(i) <==> is_ranked(order, i as int),
 {
-    let longer = matched.push(index);
-    assert forall|x: int|
-        0 <= x < index + 1 && is_subsequence(query, (#[trigger] entries[x])@) implies is_ranked(
-        longer,
-        x,
-    ) by {
-        lemma_is_ranked_push(matched, index, x);
-    }
 }
 
 /// A binding under the entry for `next` among the first `upto` makes the

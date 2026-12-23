@@ -708,7 +708,7 @@ expression: schema
             "type": "string"
           },
           "label": {
-            "description": "The panel's accessible label, or a length marker for a timeline's\nroom name.",
+            "description": "The panel's accessible label: the view's title, or a length marker\nwhen it names an account, a room or a person (protocol 61).",
             "type": "string"
           },
           "preview": {
@@ -1612,14 +1612,6 @@ expression: schema
                   "string",
                   "null"
                 ]
-              },
-              "identity": {
-                "description": "The selected member's identity, as the panel's account trusts\nit: `reading`, `verified`, `unverified`, `unknown` (no identity\nin the account's store) or `failed` (protocol 20).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "default": null
               },
               "report": {
                 "description": "The report dialog, while it is open (`reporting::ReportUser`).",
@@ -2667,7 +2659,7 @@ expression: schema
                 }
               },
               "selected": {
-                "description": "The selected record's number.",
+                "description": "The number of the record the keys are on.",
                 "type": [
                   "integer",
                   "null"
@@ -2676,7 +2668,7 @@ expression: schema
                 "minimum": 0
               },
               "range_start": {
-                "description": "The first record of the selected range in the table's order, while\nthere is one.",
+                "description": "The first record of the open range in the table's order, while\nthere is one.",
                 "type": [
                   "integer",
                   "null"
@@ -2685,13 +2677,23 @@ expression: schema
                 "minimum": 0
               },
               "range_end": {
-                "description": "The last record of the selected range, while there is one.",
+                "description": "The last record of the open range, while there is one.",
                 "type": [
                   "integer",
                   "null"
                 ],
                 "format": "uint64",
                 "minimum": 0
+              },
+              "chosen": {
+                "description": "How many records are selected (protocol 61).",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "marking": {
+                "description": "Whether records were marked, so that the keys leave the selected\nones as they are (protocol 61).",
+                "type": "boolean"
               },
               "follow": {
                 "description": "Whether the panel follows the newest record.",
@@ -2732,6 +2734,8 @@ expression: schema
               "kept",
               "dropped",
               "rows",
+              "chosen",
+              "marking",
               "follow",
               "detail",
               "sort_column",
@@ -3320,7 +3324,7 @@ expression: schema
             ]
           },
           "problem": {
-            "description": "What is wrong with it so far, if anything.",
+            "description": "What is wrong with it so far, if anything, or a length marker: it\ncan repeat a word that was typed (protocol 61).",
             "type": [
               "string",
               "null"
@@ -3370,6 +3374,10 @@ expression: schema
             "description": "What it picks for: `composer` or `reaction`.",
             "type": "string"
           },
+          "shows": {
+            "description": "What it lists: `emoji` or `stickers` (protocol 61).",
+            "type": "string"
+          },
           "query_chars": {
             "description": "How many characters the filter holds.",
             "type": "integer",
@@ -3377,20 +3385,20 @@ expression: schema
             "minimum": 0
           },
           "listed": {
-            "description": "How many emoji it lists.",
+            "description": "How many emoji or stickers it lists.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
           },
           "category": {
-            "description": "The selected emoji's category, while the filter is empty.",
+            "description": "The selected emoji's category while the filter is empty, or the pack\nof the selected picture.",
             "type": [
               "string",
               "null"
             ]
           },
           "selected": {
-            "description": "The selected emoji.",
+            "description": "The selected emoji, or `:name:` of the selected picture.",
             "type": [
               "string",
               "null"
@@ -3399,6 +3407,7 @@ expression: schema
         },
         "required": [
           "of",
+          "shows",
           "query_chars",
           "listed"
         ]
@@ -4857,6 +4866,10 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "chosen": {
+            "description": "Whether it is selected, for a copy to take (protocol 61).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4864,7 +4877,8 @@ expression: schema
           "level",
           "target",
           "name",
-          "fields"
+          "fields",
+          "chosen"
         ]
       },
       "AccountSnapshot": {

@@ -2,34 +2,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The emoji picker of the composers and of reactions
-//! ([D411](../../../../docs/architecture.md#decision-records);
+//! ([D411, D512](../../../../docs/architecture.md#decision-records);
 //! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#the-emoji-picker)):
-//! every emoji by category under a filter, over the panel that asked.
+//! every emoji by category under a filter, over the panel that asked, with
+//! the custom emoji of the room's image packs behind the recent ones. For a
+//! composer it turns over to the packs' stickers.
 //!
 //! The filter has the focus while the picker is open, and the keys that move
 //! in the grid are the field's there. Which cell a step selects is the
 //! core's `grid_move` (CM-8, CM-9), and what the filter finds
 //! `emoji_table.rs`'s over the core's `keys::rank`. An emoji goes to the
 //! caret of the composer, or as a reaction to the message the picker was
-//! opened for, never to one selected since.
+//! opened for, never to one selected since. A sticker is sent
+//! (`stickers.rs`).
+//!
+//! The names of a pack and of its pictures are somebody's text, and a
+//! picture's address is in no label and no snapshot.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use emojis::{Emoji, Group};
 use gpui::{
-    Anchor, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
-    IntoElement, MouseButton, ParentElement as _, Render, Role, ScrollStrategy, SharedString,
-    Styled, Subscription, UniformListScrollHandle, WeakEntity, Window, anchored, deferred, div,
-    prelude::*, uniform_list,
+    Anchor, AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable as _,
+    FontWeight, IntoElement, ListAlignment, ListOffset, ListState, MouseButton, ParentElement as _,
+    Render, Role, ScrollStrategy, SharedString, Styled, Subscription, UniformListScrollHandle,
+    WeakEntity, Window, anchored, deferred, div, list, prelude::*, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
-use kyubi_matrix::account::rows::RowKey;
+use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
+use super::custom_emoji::{self, from_pack, pack_name, placed, written};
+use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
 use super::row_actions::Act;
-use crate::a11y::{Pressable as _, click_handler};
+use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
 use crate::live_region;
@@ -65,26 +75,34 @@ pub mod actions {
             /// Use the next of the six skin tones, for the picked emoji from now
             /// on and those a short code completes.
             NextTone,
+            /// Turn the picker of a composer from the emoji to the stickers,
+            /// or back.
+            ToggleStickers,
             /// Close the picker without an emoji.
             Close,
         ]
     );
 
-    /// Take an emoji from the open picker: the selected one, or `emoji`.
-    /// The picker closes, except for a composer with `keep_open`.
+    /// Take an emoji or a sticker from the open picker: the selected one,
+    /// `emoji`, or the `nth` it lists. The picker closes, except for a
+    /// composer with `keep_open`.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = emoji_picker)]
     pub struct Take {
         /// The emoji to take; none takes the selected one.
         #[serde(default)]
         pub emoji: Option<String>,
+        /// The place of the one to take among those listed, from 1.
+        #[serde(default)]
+        pub nth: Option<usize>,
         /// Whether the picker stays open for more, over a composer.
         #[serde(default)]
         pub keep_open: bool,
     }
 
     /// Go to the `nth` category of the open picker, from 1: the recent and
-    /// common emoji, and then Unicode's groups in their order.
+    /// common emoji, then the room's image packs with emoji, and then
+    /// Unicode's groups in their order. Of the stickers, each pack is one.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = emoji_picker)]
     pub struct ShowCategory {
@@ -95,6 +113,18 @@ pub mod actions {
 
 /// How many emoji a row of the grid holds.
 const COLUMNS: usize = 9;
+
+/// The side of a custom emoji's picture in a cell, in design pixels.
+const PICTURE: f32 = 26.;
+
+/// How many stickers a row holds, and a sticker's cell and its picture, in
+/// design pixels.
+const STICKER_COLUMNS: usize = 4;
+const STICKER_CELL: f32 = 81.;
+const STICKER: f32 = 68.;
+
+/// How many packs of stickers have a button.
+const PACK_BUTTONS: usize = 11;
 
 /// How many of the last picked emoji are kept: two rows.
 const RECENT: usize = 2 * COLUMNS;
@@ -125,12 +155,64 @@ pub(super) enum For {
     Reaction(RowKey),
 }
 
+/// What a cell of the grid holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cell {
+    Emoji(&'static Emoji),
+    /// A picture of a pack: the pack's place among the packs, and the
+    /// picture's in it.
+    Picture(usize, usize),
+}
+
 /// A line of the list: a category's heading, or a row of the grid by its
 /// place among the grid's rows.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Line {
-    Heading(&'static str),
+    Heading(SharedString),
     Cells(usize),
+}
+
+/// What the picker lists its lines from.
+struct Offered {
+    /// The first category's heading and emoji, as they were when the picker
+    /// opened, so that nothing moves under the pointer.
+    first: (&'static str, Vec<&'static Emoji>),
+    packs: Arc<[ImagePack]>,
+    /// Whether it lists the stickers.
+    stickers: bool,
+}
+
+impl Offered {
+    fn takes(&self) -> fn(&PackImage) -> bool {
+        if self.stickers {
+            |image| image.sticker
+        } else {
+            |image| image.emoji
+        }
+    }
+
+    /// The picture in `cell`, and its pack.
+    fn picture(&self, cell: Cell) -> Option<(&ImagePack, &PackImage)> {
+        let Cell::Picture(pack, image) = cell else {
+            return None;
+        };
+        let pack = self.packs.get(pack)?;
+        Some((pack, pack.images.get(image)?))
+    }
+
+    /// The cells of each pack that has some to show, with its name.
+    fn by_pack(&self) -> Vec<(SharedString, Vec<Cell>)> {
+        let takes = self.takes();
+        let packs = self.packs.iter().enumerate().map(|(n, pack)| {
+            let images = pack.images.iter().enumerate();
+            let images = images.filter(|(_, image)| takes(image));
+            let cells = images.map(|(at, _)| Cell::Picture(n, at)).collect();
+            (pack_name(pack), cells)
+        });
+        packs
+            .filter(|(_, cells): &(_, Vec<Cell>)| !cells.is_empty())
+            .collect()
+    }
 }
 
 /// What the picker lists: its lines, the grid's rows, and the row each
@@ -138,45 +220,84 @@ enum Line {
 #[derive(Default)]
 struct Listed {
     lines: Vec<Line>,
-    rows: Vec<Vec<&'static Emoji>>,
+    rows: Vec<Vec<Cell>>,
     /// Empty while the filter holds something.
     starts: Vec<usize>,
+    /// How many of the categories are packs.
+    packs: usize,
 }
 
 impl Listed {
-    fn section(&mut self, heading: &'static str, emoji: &[&'static Emoji]) {
+    fn section(&mut self, heading: SharedString, cells: &[Cell], columns: usize) {
         self.lines.push(Line::Heading(heading));
-        for row in emoji.chunks(COLUMNS) {
+        for row in cells.chunks(columns) {
             self.lines.push(Line::Cells(self.rows.len()));
             self.rows.push(row.to_vec());
         }
     }
 
-    /// Every category, `first` before Unicode's.
-    fn all(first: (&'static str, &[&'static Emoji])) -> Self {
-        let mut all = Self {
-            starts: vec![0],
-            ..Self::default()
+    /// Every category: the first one, the packs, and Unicode's; or the packs
+    /// alone, of stickers.
+    fn all(of: &Offered) -> Self {
+        let mut all = Self::default();
+        let packs = of.by_pack();
+        all.packs = packs.len();
+        if of.stickers {
+            for (name, cells) in packs {
+                all.starts.push(all.rows.len());
+                all.section(name, &cells, STICKER_COLUMNS);
+            }
+            return all;
+        }
+        let known = |emoji: Vec<&'static Emoji>| -> Vec<Cell> {
+            emoji.into_iter().map(Cell::Emoji).collect()
         };
-        all.section(first.0, first.1);
-        for (group, _, name) in GROUPS {
+        let first = std::iter::once((of.first.0.into(), known(of.first.1.clone())));
+        let groups = GROUPS
+            .iter()
+            .map(|(group, _, name)| ((*name).into(), known(group.emojis().collect())));
+        for (name, cells) in first.chain(packs).chain(groups) {
             all.starts.push(all.rows.len());
-            all.section(name, &group.emojis().collect::<Vec<_>>());
+            all.section(name, &cells, COLUMNS);
         }
         all
     }
 
-    /// What the filter finds for `query`.
-    fn found(query: &str) -> Self {
-        let found = emoji_table::by_any_name(query);
+    /// What the filter finds for `query`: Unicode's, and then the packs', but
+    /// one of these called exactly that first.
+    fn found(query: &str, of: &Offered) -> Self {
+        let mut first = custom_emoji::found(&of.packs, of.takes(), query.trim(), true);
+        let named = custom_emoji::before_unicode(&of.packs, &first, query.trim());
+        let behind = first.split_off(named);
+        let cells = |found: Vec<_>| found.into_iter().map(|(n, at)| Cell::Picture(n, at));
+        let known = if of.stickers {
+            Vec::new()
+        } else {
+            emoji_table::by_any_name(query)
+        };
+        let known = known.into_iter().map(Cell::Emoji);
+        let found: Vec<Cell> = cells(first).chain(known).chain(cells(behind)).collect();
         let mut all = Self::default();
         if !found.is_empty() {
-            all.section("Found", &found);
+            let columns = if of.stickers {
+                STICKER_COLUMNS
+            } else {
+                COLUMNS
+            };
+            all.section("Found".into(), &found, columns);
         }
         all
     }
 
-    fn at(&self, place: GridPlace) -> Option<&'static Emoji> {
+    /// Where `cell` is, as `now` numbers the packs.
+    fn place_of(&self, is: impl Fn(Cell) -> bool) -> Option<GridPlace> {
+        self.rows.iter().enumerate().find_map(|(row, cells)| {
+            let column = cells.iter().position(|cell| is(*cell))?;
+            Some(GridPlace { row, column })
+        })
+    }
+
+    fn at(&self, place: GridPlace) -> Option<Cell> {
         self.rows.get(place.row)?.get(place.column).copied()
     }
 
@@ -200,11 +321,52 @@ impl Listed {
     }
 }
 
+/// How the list is scrolled: the lines of the emoji are all one height, and
+/// those of the stickers are not.
+struct Scrolled {
+    emoji: UniformListScrollHandle,
+    stickers: ListState,
+}
+
+/// How far beyond the list stickers are drawn, in pixels.
+const OVERDRAW: f32 = 100.;
+
 /// The open picker, as the workspace holds it.
 pub(super) struct OpenPicker {
     at: MessagesAt,
     of: For,
     view: Entity<EmojiPicker>,
+}
+
+impl OpenPicker {
+    /// Whether it is open over `at` for `of`.
+    pub(super) fn is_over(&self, at: MessagesAt, of: For) -> bool {
+        self.at == at && self.of == of
+    }
+
+    /// Turns it to the stickers.
+    pub(super) fn show_stickers(&self, window: &mut Window, cx: &mut Context<'_, Workspace>) {
+        self.view
+            .update(cx, |picker, cx| picker.turn(true, window, cx));
+    }
+
+    /// The image packs of `room` through account `account` came.
+    pub(super) fn packs_loaded(
+        &self,
+        (account, room): (usize, RoomKey),
+        packs: &Arc<[ImagePack]>,
+        cx: &mut Context<'_, Workspace>,
+    ) {
+        if (self.at.account, self.at.room) == (account, room) {
+            self.view
+                .update(cx, |picker, cx| picker.packs_loaded(Arc::clone(packs), cx));
+        }
+    }
+
+    /// Has the stickers' heights measured again: the text size changed.
+    pub(super) fn remeasure(&self, cx: &Context<'_, Workspace>) {
+        self.view.read(cx).scroll.stickers.remeasure();
+    }
 }
 
 /// What the open picker shows and does.
@@ -213,15 +375,15 @@ pub(super) struct EmojiPicker {
     at: MessagesAt,
     of: For,
     filter: Entity<InputState>,
-    /// The first category's heading and emoji, as they were when the picker
-    /// opened, so that nothing moves under the pointer.
-    first: (&'static str, Vec<&'static Emoji>),
+    offered: Offered,
     listed: Listed,
     selected: GridPlace,
     /// The skin tone the emoji are shown and taken in, by its place in
     /// `TONES`.
     tone: usize,
-    scroll: UniformListScrollHandle,
+    scroll: Scrolled,
+    /// Whether the room's messages are encrypted, which its pictures are not.
+    encrypted: bool,
     tokens: Tokens,
     _subscription: Subscription,
 }
@@ -231,25 +393,30 @@ const FIRST: GridPlace = GridPlace { row: 0, column: 0 };
 
 /// The filter's hint.
 const PLACEHOLDER: &str = "Search emoji";
+/// The same among the stickers.
+const SEARCH_STICKERS: &str = "Search stickers";
+
+/// The filter's words for assistive technology.
+fn accessibility(hint: &'static str) -> InputAccessibility {
+    InputAccessibility::new(Some(Role::SearchInput))
+        .with_label(Some(hint.into()))
+        .with_placeholder(Some(hint.into()))
+        .with_accessibility_id(Some("kyubi.emoji_picker.query".into()))
+}
 
 impl EmojiPicker {
     fn new(
         workspace: WeakEntity<Workspace>,
-        at: MessagesAt,
-        of: For,
+        (at, of): (MessagesAt, For),
         (recent, tone): (&[&'static Emoji], usize),
+        (packs, encrypted): (Arc<[ImagePack]>, bool),
         tokens: Tokens,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let filter = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(PLACEHOLDER);
-            state.set_accessibility(
-                InputAccessibility::new(Some(Role::SearchInput))
-                    .with_label(Some(PLACEHOLDER.into()))
-                    .with_placeholder(Some(PLACEHOLDER.into()))
-                    .with_accessibility_id(Some("kyubi.emoji_picker.query".into())),
-            );
+            state.set_accessibility(accessibility(PLACEHOLDER));
             state
         });
         let subscription =
@@ -268,17 +435,25 @@ impl EmojiPicker {
         let mut listed = recent.to_vec();
         listed.extend(common.into_iter().filter(|e| !recent.contains(e)));
         listed.truncate(RECENT);
-        let first = (name, listed);
+        let offered = Offered {
+            first: (name, listed),
+            packs,
+            stickers: false,
+        };
         Self {
             workspace,
             at,
             of,
             filter,
-            listed: Listed::all((first.0, &first.1)),
-            first,
+            listed: Listed::all(&offered),
+            offered,
             selected: FIRST,
             tone,
-            scroll: UniformListScrollHandle::new(),
+            scroll: Scrolled {
+                emoji: UniformListScrollHandle::new(),
+                stickers: ListState::new(0, ListAlignment::Top, gpui::px(OVERDRAW)),
+            },
+            encrypted,
             tokens,
             _subscription: subscription,
         }
@@ -286,13 +461,63 @@ impl EmojiPicker {
 
     /// Lists what the filter asks for, with the first cell selected.
     fn list(&mut self, cx: &mut Context<'_, Self>) {
+        self.relist(cx);
+        self.select(FIRST, ScrollStrategy::Top, cx);
+    }
+
+    fn relist(&mut self, cx: &App) {
         let query = self.filter.read(cx).value();
         self.listed = if query.trim().is_empty() {
-            Listed::all((self.first.0, &self.first.1))
+            Listed::all(&self.offered)
         } else {
-            Listed::found(&query)
+            Listed::found(&query, &self.offered)
         };
-        self.select(FIRST, ScrollStrategy::Top, cx);
+        if self.offered.stickers {
+            self.scroll.stickers.reset(self.listed.lines.len());
+        }
+    }
+
+    /// Lists the pictures of `packs`, which came while the picker is open,
+    /// and keeps what is selected.
+    fn packs_loaded(&mut self, packs: Arc<[ImagePack]>, cx: &mut Context<'_, Self>) {
+        let selected = self.listed.at(self.selected);
+        let picture = selected
+            .and_then(|cell| self.offered.picture(cell))
+            .map(|(_, image)| image.picture);
+        self.offered.packs = packs;
+        self.relist(cx);
+        let offered = &self.offered;
+        let place = self.listed.place_of(|cell| match picture {
+            Some(picture) => offered
+                .picture(cell)
+                .is_some_and(|(_, image)| image.picture == picture),
+            None => Some(cell) == selected,
+        });
+        self.select(place.unwrap_or(FIRST), ScrollStrategy::Nearest, cx);
+    }
+
+    /// Turns to the stickers, or back to the emoji.
+    fn turn(&mut self, stickers: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.offered.stickers == stickers {
+            return;
+        }
+        if self.of != For::Composer {
+            let _gone = self.workspace.update(cx, |ws, cx| {
+                ws.refuse("Refused: a reaction is an emoji", cx);
+            });
+            return;
+        }
+        self.offered.stickers = stickers;
+        let hint = if stickers {
+            SEARCH_STICKERS
+        } else {
+            PLACEHOLDER
+        };
+        self.filter.update(cx, |state, cx| {
+            state.set_placeholder(hint, window, cx);
+            state.set_accessibility(accessibility(hint));
+        });
+        self.list(cx);
     }
 
     /// Selects `place` and shows it.
@@ -301,7 +526,19 @@ impl EmojiPicker {
         if let Some(line) = self.listed.line(place.row) {
             // A category's first row is shown with its heading.
             let headed = self.listed.starts.contains(&place.row) || place.row == 0;
-            self.scroll.scroll_to_item(line - usize::from(headed), show);
+            let line = line - usize::from(headed);
+            if self.offered.stickers {
+                let shown = &self.scroll.stickers;
+                match show {
+                    ScrollStrategy::Top => shown.scroll_to(ListOffset {
+                        item_ix: line,
+                        offset_in_item: gpui::px(0.),
+                    }),
+                    _ => shown.scroll_to_reveal_item(line),
+                }
+            } else {
+                self.scroll.emoji.scroll_to_item(line, show);
+            }
         }
         self.changed(cx);
     }
@@ -318,10 +555,34 @@ impl EmojiPicker {
         });
     }
 
-    /// The selected emoji, in the tone they are taken in.
-    fn shown(&self) -> Option<&'static Emoji> {
-        let emoji = self.listed.at(self.selected)?;
-        Some(emoji_table::toned(emoji, self.tone))
+    /// What is in `cell`, an emoji in the tone they are taken in.
+    fn toned(&self, cell: Cell) -> Cell {
+        match cell {
+            Cell::Emoji(emoji) => Cell::Emoji(emoji_table::toned(emoji, self.tone)),
+            picture @ Cell::Picture(..) => picture,
+        }
+    }
+
+    /// What assistive technology calls what is in `cell`: a picture with the
+    /// pack it is from.
+    fn label(&self, cell: Cell) -> SharedString {
+        match (cell, self.offered.picture(cell)) {
+            (Cell::Emoji(emoji), _) => emoji.name().into(),
+            (Cell::Picture(..), Some((pack, image))) => {
+                format!("{}, {}", self.name(image), pack_name(pack)).into()
+            }
+            (Cell::Picture(..), None) => "Picture".into(),
+        }
+    }
+
+    /// What a picture is called: an emoji `:name:`, and a sticker what it
+    /// shows.
+    fn name(&self, image: &PackImage) -> String {
+        if self.offered.stickers {
+            image.description.to_string()
+        } else {
+            written(image)
+        }
     }
 
     /// Goes to the next skin tone, and after the last to none.
@@ -355,21 +616,42 @@ impl EmojiPicker {
         let now = self.listed.category(self.selected.row);
         let to = match (now, next) {
             (None, _) => 0,
-            (Some(now), true) => (now + 1).min(GROUPS.len()),
+            (Some(now), true) => (now + 1).min(self.listed.starts.len() - 1),
             (Some(now), false) => now.saturating_sub(1),
         };
         self.show(to, window, cx);
     }
 
     fn take(&mut self, asked: &actions::Take, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let emoji = match &asked.emoji {
-            Some(text) => emojis::get(text),
-            None => self.shown(),
+        let cell = match (&asked.emoji, asked.nth) {
+            (Some(text), _) => emojis::get(text).map(Cell::Emoji),
+            (None, Some(nth)) => {
+                let mut cells = self.listed.rows.iter().flatten();
+                let cell = nth.checked_sub(1).and_then(|nth| cells.nth(nth));
+                cell.map(|cell| self.toned(*cell))
+            }
+            (None, None) => self.listed.at(self.selected).map(|cell| self.toned(cell)),
         };
+        let taken = cell.and_then(|cell| match cell {
+            Cell::Emoji(emoji) => Some(Taken::Emoji(emoji)),
+            Cell::Picture(..) => {
+                let (_, image) = self.offered.picture(cell)?;
+                Some(if self.offered.stickers {
+                    Taken::Sticker(image.clone())
+                } else {
+                    Taken::Custom(image.clone())
+                })
+            }
+        });
         let (at, of, keep_open) = (self.at, self.of, asked.keep_open);
-        let _gone = self.workspace.update(cx, |ws, cx| match emoji {
-            Some(emoji) => ws.emoji_taken(at, of, emoji, keep_open, window, cx),
-            None => ws.refuse("Refused: no emoji is selected", cx),
+        let none = if self.offered.stickers {
+            "Refused: no sticker is selected"
+        } else {
+            "Refused: no emoji is selected"
+        };
+        let _gone = self.workspace.update(cx, |ws, cx| match taken {
+            Some(taken) => ws.emoji_taken(at, of, taken, keep_open, window, cx),
+            None => ws.refuse(none, cx),
         });
     }
 
@@ -381,84 +663,134 @@ impl EmojiPicker {
 
     /// The picker for its panel's snapshot.
     fn snap(&self, cx: &App) -> EmojiPickerSnap {
+        let selected = self.listed.at(self.selected).map(|cell| self.toned(cell));
+        let picture = selected.and_then(|cell| self.offered.picture(cell));
         EmojiPickerSnap {
             of: match self.of {
                 For::Composer => "composer",
                 For::Reaction(_) => "reaction",
             },
+            shows: if self.offered.stickers {
+                "stickers"
+            } else {
+                "emoji"
+            },
             query_chars: self.filter.read(cx).value().chars().count(),
             listed: self.listed.rows.iter().map(Vec::len).sum(),
-            category: self
-                .listed
-                .category(self.selected.row)
-                .map(|nth| nth.checked_sub(1).map_or(self.first.0, |n| GROUPS[n].2)),
-            selected: self.shown().map(Emoji::as_str),
+            category: picture
+                .map(|(pack, _)| pack_name(pack))
+                .or_else(|| self.heading(self.listed.category(self.selected.row)?))
+                .map(String::from),
+            selected: match (selected, picture) {
+                (_, Some((_, image))) => Some(written(image)),
+                (Some(Cell::Emoji(emoji)), _) => Some(emoji.as_str().to_owned()),
+                _ => None,
+            },
+            picture: picture.is_some(),
         }
     }
 
-    /// The lines `range` of the list, one element each.
-    fn lines(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+    /// The heading of category `nth`, from 0.
+    fn heading(&self, nth: usize) -> Option<SharedString> {
+        let mut headings = self.listed.lines.iter().filter_map(|line| match line {
+            Line::Heading(heading) => Some(heading),
+            Line::Cells(_) => None,
+        });
+        headings.nth(nth).cloned()
+    }
+
+    /// Line `n` of the list.
+    fn line(&self, n: usize, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let t = &self.tokens;
-        self.listed
-            .lines
-            .get(range)
-            .unwrap_or_default()
-            .iter()
-            .map(|line| match *line {
-                Line::Heading(heading) => div()
-                    .id(heading)
-                    .role(Role::Heading)
-                    .aria_label(heading)
-                    .h(scaled(CELL))
-                    .px(scaled(6.))
-                    .pb(scaled(4.))
+        Some(match self.listed.lines.get(n)? {
+            Line::Heading(heading) => div()
+                .id(SharedString::from(format!("emoji-heading-{n}")))
+                .role(Role::Heading)
+                .aria_label(heading.clone())
+                .h(scaled(CELL))
+                .px(scaled(6.))
+                .pb(scaled(4.))
+                .flex()
+                .items_end()
+                .text_size(scaled(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text_muted)
+                .child(crate::emoji::text(heading.clone()))
+                .into_any_element(),
+            Line::Cells(row) => {
+                let row = *row;
+                let cells = self.listed.rows.get(row).into_iter().flatten().enumerate();
+                div()
+                    .id(SharedString::from(format!("emoji-row-{row}")))
+                    .role(Role::Row)
+                    .aria_label(format!("Row {}", row + 1))
                     .flex()
-                    .items_end()
-                    .text_size(scaled(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.text_muted)
-                    .child(heading)
-                    .into_any_element(),
-                Line::Cells(row) => {
-                    let cells = self.listed.rows.get(row).into_iter().flatten().enumerate();
-                    div()
-                        .id(SharedString::from(format!("emoji-row-{row}")))
-                        .role(Role::Row)
-                        .aria_label(format!("Row {}", row + 1))
-                        .flex()
-                        .flex_row()
-                        .children(
-                            cells.map(|(column, emoji)| {
-                                self.cell(GridPlace { row, column }, emoji, cx)
-                            }),
-                        )
-                        .into_any_element()
-                }
-            })
-            .collect()
+                    .flex_row()
+                    .children(
+                        cells.map(|(column, cell)| self.cell(GridPlace { row, column }, *cell, cx)),
+                    )
+                    .into_any_element()
+            }
+        })
+    }
+
+    /// What is drawn for `cell`: an emoji by its character, which has the size
+    /// around it, and a picture `side` design pixels high, or its name while
+    /// it is held back or failed.
+    fn face(&self, cell: Cell, side: f32, cx: &App) -> AnyElement {
+        let Some((_, image)) = self.offered.picture(cell) else {
+            let emoji = match self.toned(cell) {
+                Cell::Emoji(emoji) => emoji.as_str(),
+                Cell::Picture(..) => "",
+            };
+            return crate::emoji::reaction_key(emoji).into_any_element();
+        };
+        let shown = self.workspace.upgrade().and_then(|workspace| {
+            let workspace = workspace.read(cx);
+            let shown = workspace.pack_picture(self.at.account, self.at.room, image.picture);
+            placed(shown, side)
+        });
+        shown.map_or_else(
+            || {
+                div()
+                    .max_w_full()
+                    .truncate()
+                    .text_size(scaled(10.))
+                    .text_color(self.tokens.text_muted)
+                    .child(crate::emoji::text(image.shortcode.to_string()))
+                    .into_any_element()
+            },
+            Div::into_any_element,
+        )
     }
 
     fn cell(
         &self,
         place: GridPlace,
-        emoji: &'static Emoji,
+        cell: Cell,
         cx: &mut Context<'_, Self>,
     ) -> impl IntoElement + use<> {
         let t = &self.tokens;
-        let emoji = emoji_table::toned(emoji, self.tone);
+        let (side, picture) = if self.offered.stickers {
+            (STICKER_CELL, STICKER)
+        } else {
+            (CELL, PICTURE)
+        };
+        let nth = self.listed.count_to(place).0 + 1;
         let GridPlace { row, column } = place;
         let selected = place == self.selected;
         div()
             .id(SharedString::from(format!("emoji-{row}-{column}")))
             .role(Role::GridCell)
-            .aria_label(emoji.name())
+            .aria_label(self.label(cell))
             .aria_selected(selected)
             .pressable(
                 format!("kyubi.emoji_picker.{}.{}", row + 1, column + 1),
                 move |click, window, cx| {
                     let take = actions::Take {
-                        emoji: Some(emoji.as_str().to_owned()),
+                        nth: Some(nth),
                         keep_open: click.modifiers().shift,
+                        ..actions::Take::default()
                     };
                     window.dispatch_action(Box::new(take), cx);
                 },
@@ -474,14 +806,14 @@ impl EmojiPicker {
             }))
             .cursor_pointer()
             .flex_none()
-            .size(scaled(CELL))
+            .size(scaled(side))
             .flex()
             .items_center()
             .justify_center()
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.selection))
             .text_size(scaled(20.))
-            .child(crate::emoji::reaction_key(emoji.as_str()))
+            .child(self.face(cell, picture, cx))
     }
 
     /// The filter's field.
@@ -532,33 +864,39 @@ impl EmojiPicker {
     }
 
     /// The categories' buttons.
-    fn categories(&self) -> impl IntoElement {
+    fn categories(&self, cx: &App) -> impl IntoElement + use<> {
         let t = &self.tokens;
         let now = self.listed.category(self.selected.row);
-        let first = std::iter::once(("\u{1f552}", self.first.0));
-        let groups = GROUPS.iter().map(|(_, emoji, name)| (*emoji, *name));
         div()
             .id("emoji-categories")
             .role(Role::Group)
             .aria_label("Categories")
             .flex()
             .flex_row()
-            .justify_between()
-            .children(first.chain(groups).enumerate().map(|(n, (emoji, name))| {
-                let here = now == Some(n);
+            .map(|d| {
+                // The packs' buttons are few, and stand together.
+                if self.offered.stickers {
+                    d.gap(scaled(4.))
+                } else {
+                    d.justify_between()
+                }
+            })
+            .children(self.buttons().into_iter().enumerate().map(|(n, button)| {
+                let here = now.is_some_and(|now| button.of.contains(&now));
+                let to = button.of.start + 1;
                 div()
                     .id(SharedString::from(format!("emoji-category-{n}")))
                     .role(Role::Button)
-                    .aria_label(name)
+                    .aria_label(button.name)
                     .aria_selected(here)
                     .pressable(
                         format!("kyubi.emoji_picker.category.{}", n + 1),
-                        click_handler(None, Box::new(actions::ShowCategory { nth: n + 1 })),
+                        click_handler(None, Box::new(actions::ShowCategory { nth: to })),
                     )
                     .debug_selector(|| format!("emoji-category-{n}"))
                     .cursor_pointer()
                     .flex_none()
-                    .size(scaled(30.))
+                    .size(scaled(29.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -567,12 +905,119 @@ impl EmojiPicker {
                     .when(here, |d| d.bg(t.selection))
                     .when(!here, |d| d.hover(|d| d.bg(t.hover).opacity(1.)))
                     .when(!here, |d| d.opacity(t.fade(0.7)))
-                    .child(crate::emoji::reaction_key(emoji))
+                    .child(self.face(button.face, 19., cx))
             }))
     }
 
+    /// The buttons of the categories: one for all the packs of emoji, and one
+    /// for each of the first packs of stickers.
+    fn buttons(&self) -> Vec<Button> {
+        // While the filter holds something, the packs' button is there too.
+        let packs = self.offered.by_pack();
+        let face = |cells: &[Cell]| cells.first().copied();
+        if self.offered.stickers {
+            let packs = packs.into_iter().enumerate().take(PACK_BUTTONS);
+            let buttons = packs.filter_map(|(n, (name, cells))| {
+                Some(Button {
+                    face: face(&cells)?,
+                    name,
+                    of: n..n + 1,
+                })
+            });
+            return buttons.collect();
+        }
+        let known = |emoji: &str, name: &'static str, n: usize| {
+            Some(Button {
+                face: Cell::Emoji(emojis::get(emoji)?),
+                name: name.into(),
+                of: n..n + 1,
+            })
+        };
+        let count = packs.len();
+        let first = known("\u{1f552}", self.offered.first.0, 0);
+        let custom = packs.first().and_then(|(_, cells)| {
+            Some(Button {
+                face: face(cells)?,
+                name: "Custom emoji".into(),
+                of: 1..1 + count,
+            })
+        });
+        let groups = GROUPS.iter().zip(1 + count..);
+        let groups = groups.filter_map(|((_, emoji, name), n)| known(emoji, name, n));
+        first.into_iter().chain(custom).chain(groups).collect()
+    }
+
+    /// The two sides of a composer's picker.
+    fn sides(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let t = self.tokens.clone();
+        let sides = [
+            (false, "Emoji", Icon::React),
+            (true, "Stickers", Icon::Sticker),
+        ];
+        div()
+            .id("emoji-sides")
+            .role(Role::TabList)
+            .aria_label("Emoji or stickers")
+            .flex_none()
+            .flex()
+            .flex_row()
+            .gap(scaled(4.))
+            .children(sides.map(|(stickers, name, face)| {
+                let here = self.offered.stickers == stickers;
+                let press = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.turn(stickers, window, cx);
+                });
+                let focus = self.filter.read(cx).focus_handle(cx);
+                div()
+                    .id(name)
+                    .role(Role::Tab)
+                    .aria_label(name)
+                    .aria_selected(here)
+                    .pressable(format!("kyubi.emoji_picker.{}", name.to_lowercase()), press)
+                    .debug_selector(|| format!("emoji-side-{}", name.to_lowercase()))
+                    .cursor_pointer()
+                    .flex_1()
+                    .h(scaled(28.))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(scaled(6.))
+                    .rounded(RADIUS_CONTROL)
+                    .text_size(scaled(12.5))
+                    .when(here, |d| {
+                        d.bg(t.selection).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!here, |d| {
+                        let tokens = t.clone();
+                        d.text_color(t.text_muted).hover(|d| d.bg(t.hover)).tooltip(
+                            move |window, cx| {
+                                let turn = actions::ToggleStickers;
+                                let keys = shortcut(&turn, &focus, window, cx);
+                                plain_tip(tokens.clone(), name.into(), keys)(window, cx)
+                            },
+                        )
+                    })
+                    .child(icon(face, 14.))
+                    .child(name)
+            }))
+    }
+
+    /// What the list says while it has nothing to show.
+    fn nothing(&self, cx: &App) -> &'static str {
+        if !self.filter.read(cx).value().trim().is_empty() {
+            return if self.offered.stickers {
+                "No sticker by that name"
+            } else {
+                "No emoji by that name"
+            };
+        }
+        "No stickers here. They come from the image packs of this room, of its spaces and of \
+         your account."
+    }
+
     /// The selected emoji, larger, with its name and its short code.
-    fn footer(&self) -> impl IntoElement {
+    fn footer(&self, cx: &App) -> impl IntoElement + use<> {
         let t = &self.tokens;
         // Named without its tone, which the hand beside the filter names.
         let selected = self.listed.at(self.selected);
@@ -591,11 +1036,42 @@ impl EmojiPicker {
                 // The rest is spoken as the choice moves.
                 None => d
                     .role(Role::Status)
-                    .aria_label("No emoji by that name")
+                    .aria_label(self.nothing(cx))
                     .text_size(scaled(12.5))
                     .text_color(t.text_muted)
-                    .child("No emoji by that name"),
-                Some(emoji) => d
+                    .child(self.nothing(cx)),
+                Some(cell @ Cell::Picture(..)) => {
+                    d.child(self.face(cell, 28., cx))
+                        .children(self.offered.picture(cell).map(|(pack, image)| {
+                            // A picture is fetched as it is, whoever may read the
+                            // messages around it (D512).
+                            let from = from_pack(pack);
+                            let from = if self.encrypted {
+                                format!("{from}. The picture is not encrypted")
+                            } else {
+                                from
+                            };
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(scaled(12.5))
+                                        .child(crate::emoji::text(self.name(image))),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(scaled(11.))
+                                        .text_color(t.text_muted)
+                                        .child(crate::emoji::text(from)),
+                                )
+                        }))
+                }
+                Some(Cell::Emoji(emoji)) => d
                     .child(div().flex_none().text_size(scaled(22.)).child(
                         crate::emoji::reaction_key(emoji_table::toned(emoji, self.tone).as_str()),
                     ))
@@ -619,29 +1095,57 @@ impl EmojiPicker {
     }
 }
 
+/// A button of the categories: what it shows, its name, and the categories
+/// it stands for.
+struct Button {
+    face: Cell,
+    name: SharedString,
+    of: Range<usize>,
+}
+
+/// What is taken from the picker.
+enum Taken {
+    Emoji(&'static Emoji),
+    Custom(PackImage),
+    Sticker(PackImage),
+}
+
 impl Render for EmojiPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let label = match self.of {
+            For::Composer if self.offered.stickers => "Stickers",
             For::Composer => "Emoji",
             For::Reaction(_) => "React with an emoji",
         };
-        let lines = uniform_list(
-            "emoji-lines",
-            self.listed.lines.len(),
-            cx.processor(|this, range: Range<usize>, _, cx| this.lines(range, cx)),
-        )
-        .flex_1()
-        .min_h_0()
-        .track_scroll(&self.scroll);
+        let lines = if self.offered.stickers {
+            let line = cx.processor(|this, n: usize, _, cx| {
+                this.line(n, cx)
+                    .unwrap_or_else(|| gpui::Empty.into_any_element())
+            });
+            list(self.scroll.stickers.clone(), line)
+                .flex_1()
+                .min_h_0()
+                .into_any_element()
+        } else {
+            uniform_list(
+                "emoji-lines",
+                self.listed.lines.len(),
+                cx.processor(|this, range: Range<usize>, _, cx| {
+                    range.filter_map(|n| this.line(n, cx)).collect()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .track_scroll(&self.scroll.emoji)
+            .into_any_element()
+        };
         let focus = self.filter.read(cx).focus_handle(cx);
         // The keys stay in the filter, so what they chose is spoken here.
         let (at, count) = self.listed.count_to(self.selected);
-        let chosen = live_region::selection(
-            "kyubi.emoji_picker.selection",
-            self.listed.at(self.selected).map(Emoji::name),
-            at,
-            count,
-        );
+        let chosen = self.listed.at(self.selected).map(|cell| self.label(cell));
+        let chosen =
+            live_region::selection("kyubi.emoji_picker.selection", chosen.as_deref(), at, count);
+        let sides = (self.of == For::Composer).then(|| self.sides(cx));
         let t = &self.tokens;
         div()
             .id("emoji-picker")
@@ -682,9 +1186,12 @@ impl Render for EmojiPicker {
             }))
             .on_action(cx.listener(|this, a: &actions::Take, w, cx| this.take(a, w, cx)))
             .on_action(cx.listener(|this, _: &actions::NextTone, _, cx| this.next_tone(cx)))
+            .on_action(cx.listener(|this, _: &actions::ToggleStickers, w, cx| {
+                this.turn(!this.offered.stickers, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .w(scaled(CELL.mul_add(9., 18.)))
-            .h(scaled(400.))
+            .h(scaled(if self.of == For::Composer { 434. } else { 400. }))
             .p(scaled(8.))
             .flex()
             .flex_col()
@@ -695,6 +1202,7 @@ impl Render for EmojiPicker {
             .bg(t.overlay)
             .text_color(t.text)
             .shadow_lg()
+            .children(sides)
             .child(
                 div()
                     .flex_none()
@@ -703,9 +1211,9 @@ impl Render for EmojiPicker {
                     .items_center()
                     .gap(scaled(6.))
                     .child(self.query(focus))
-                    .child(self.tone_button()),
+                    .when(!self.offered.stickers, |d| d.child(self.tone_button())),
             )
-            .child(self.categories())
+            .child(self.categories(cx))
             .child(
                 div()
                     .id("emoji-grid")
@@ -717,7 +1225,7 @@ impl Render for EmojiPicker {
                     .flex_col()
                     .child(lines),
             )
-            .child(self.footer())
+            .child(self.footer(cx))
             .children(chosen)
     }
 }
@@ -734,8 +1242,26 @@ impl Workspace {
         let workspace = cx.entity().downgrade();
         let (recent, tone) = (self.recent_emoji.clone(), self.emoji_tone);
         let tokens = self.tokens.clone();
-        let picker =
-            cx.new(|cx| EmojiPicker::new(workspace, at, of, (&recent, tone), tokens, window, cx));
+        // The packs known by now are listed at once, and the picker gets the
+        // rest as they come.
+        let encrypted = self
+            .accounts
+            .get(at.account)
+            .and_then(|model| Self::timeline_entry(model, at.room))
+            .is_some_and(|entry| entry.encrypted);
+        let packs = (self.image_packs(at.account, at.room), encrypted);
+        self.load_packs((at.account, at.room), false);
+        let picker = cx.new(|cx| {
+            EmojiPicker::new(
+                workspace,
+                (at, of),
+                (&recent, tone),
+                packs,
+                tokens,
+                window,
+                cx,
+            )
+        });
         let filter = picker.read(cx).filter.clone();
         window.focus(&filter.read(cx).focus_handle(cx), cx);
         self.emoji_picker = Some(OpenPicker {
@@ -799,30 +1325,41 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Puts `emoji` where the picker was asked for it.
+    /// Puts what was `taken` where the picker was asked for it.
     fn emoji_taken(
         &mut self,
         at: MessagesAt,
         of: For,
-        emoji: &'static Emoji,
+        taken: Taken,
         keep_open: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // Kept without its tone, and shown in the one in use.
-        let plain = emoji_table::toned(emoji, 0);
-        self.recent_emoji.retain(|e| *e != plain);
-        self.recent_emoji.insert(0, plain);
-        self.recent_emoji.truncate(RECENT);
+        if let Taken::Emoji(emoji) = taken {
+            // Kept without its tone, and shown in the one in use.
+            let plain = emoji_table::toned(emoji, 0);
+            self.recent_emoji.retain(|e| *e != plain);
+            self.recent_emoji.insert(0, plain);
+            self.recent_emoji.truncate(RECENT);
+        }
         if !(keep_open && of == For::Composer) {
             self.close_emoji_picker(window, cx);
         }
-        match of {
-            For::Composer => self.put_emoji(at, emoji.as_str(), window, cx),
-            For::Reaction(key) => match self.row_of(at, key).cloned() {
+        match (of, taken) {
+            (_, Taken::Sticker(image)) => self.sticker_taken(at, image, window, cx),
+            (For::Composer, Taken::Emoji(emoji)) => {
+                self.put_emoji(at, emoji.as_str(), window, cx);
+            }
+            (For::Composer, Taken::Custom(image)) => {
+                self.put_custom_emoji(at, &image, window, cx);
+            }
+            (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {
                     let here = (at.panel.raw(), at.account, at.room);
-                    let act = Act::React(emoji.as_str().to_owned());
+                    let act = Act::React(match taken {
+                        Taken::Emoji(emoji) => emoji.as_str().to_owned(),
+                        Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
+                    });
                     self.act_on(here, act, &row, window, cx);
                 }
                 None => self.refuse("Refused: the message picked for is not here any more", cx),
