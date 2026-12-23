@@ -378,7 +378,7 @@ mod tests {
     /// outside the tests is in the list below, with why, once.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, &str); 4] = [
+        const LISTED: [(&str, &str); 5] = [
             ("a11y.rs", "Pressable itself"),
             (
                 "workspace/rich_rows.rs",
@@ -389,6 +389,10 @@ mod tests {
                 "the lone room's grip, whose double click keeps a preview and which has no role",
             ),
             ("workspace/chrome.rs", "the lone view's grip, likewise"),
+            (
+                "workspace/manage_view.rs",
+                "what stands around a line's controls, each of which is a target itself",
+            ),
         ];
         // Split, so that this file does not hold it.
         let needle = [".on_", "click("].concat();

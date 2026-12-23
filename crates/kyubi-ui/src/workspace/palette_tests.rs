@@ -172,6 +172,27 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("link::Confirm", &[]),
     ("link::Copy", &[]),
     ("link::Cancel", &[]),
+    ("moderate::Confirm", &[]),
+    ("moderate::Cancel", &[]),
+    ("moderate::FocusField", &[]),
+    ("moderate::LeaveField", &[]),
+    ("moderate::NextRole", &[]),
+    ("moderate::PrevRole", &[]),
+    ("moderate::WithoutHistory", &[]),
+    ("moderate::ToggleSpaceRooms", &[]),
+    ("manage::SelectNext", &[]),
+    ("manage::SelectPrev", &[]),
+    ("manage::NextSection", &[]),
+    ("manage::PrevSection", &[]),
+    ("manage::NextValue", &[]),
+    ("manage::PrevValue", &[]),
+    ("manage::Edit", &[]),
+    ("manage::LeaveField", &[]),
+    ("manage::SetNumber", &[]),
+    ("manage::ShutOut", &[]),
+    ("manage::LetIn", &[]),
+    ("manage::Confirm", &[]),
+    ("manage::Cancel", &[]),
     ("members::SelectNext", &[]),
     ("members::SelectPrev", &[]),
     ("members::ClearFilter", &[]),
@@ -394,6 +415,8 @@ enum From {
     Composer,
     /// A room open with its member list focused.
     Members,
+    /// What a room is set to.
+    Manage,
     Navigator,
     Accounts,
     Settings,
@@ -496,7 +519,10 @@ fn window_at(
         cx.notify();
     });
     cx.run_until_parked();
-    let room = matches!(from, From::Message | From::Composer | From::Members);
+    let room = matches!(
+        from,
+        From::Message | From::Composer | From::Members | From::Manage
+    );
     if room {
         workspace.update_in(cx, |ws, window, cx| {
             ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
@@ -508,6 +534,7 @@ fn window_at(
         From::NoAccount | From::Message => {}
         From::Composer => cx.dispatch_action(FocusComposer),
         From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
+        From::Manage => cx.dispatch_action(super::manage_actions::Open),
         From::Navigator => cx.dispatch_action(actions::OpenNavigator),
         From::Accounts => cx.dispatch_action(actions::OpenAccountManager),
         From::Settings => cx.dispatch_action(actions::OpenSettings),
@@ -627,6 +654,7 @@ every_entry_does_something! {
     every_entry_does_something_from_a_message: From::Message;
     every_entry_does_something_from_the_composer: From::Composer;
     every_entry_does_something_from_the_members: From::Members;
+    every_entry_does_something_from_the_manage_view: From::Manage;
     every_entry_does_something_from_the_navigator: From::Navigator;
     every_entry_does_something_from_the_accounts: From::Accounts;
     every_entry_does_something_from_the_settings: From::Settings;

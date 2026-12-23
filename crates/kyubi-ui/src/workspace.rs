@@ -59,6 +59,8 @@ use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
 mod account_manager;
+mod acting;
+mod acting_view;
 mod add_account;
 mod add_account_view;
 pub use add_account::AddSnap;
@@ -112,6 +114,8 @@ mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
 mod membership;
+pub use acting::ActingSnap;
+pub use acting::actions as acting_actions;
 pub use membership::actions as membership_actions;
 pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
@@ -124,6 +128,8 @@ pub(crate) mod layouts;
 mod layouts_tests;
 mod link_opener;
 mod log_view;
+mod manage;
+mod manage_view;
 mod media;
 mod media_viewer;
 mod members;
@@ -245,6 +251,7 @@ pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
+pub use manage::actions as manage_actions;
 pub use media::SaveFolder;
 pub use media::actions as media_actions;
 pub use media_viewer::actions as media_viewer_actions;
@@ -328,6 +335,8 @@ enum PanelKind {
     Event(usize, RoomKey, u64),
     /// The members view of (account, room) (`members.rs`).
     Members(usize, RoomKey),
+    /// The Manage view of (account, room) (`manage.rs`).
+    Manage(usize, RoomKey),
     /// A search of an account's messages, in one room or in every room
     /// (`search.rs`, D360).
     Search(usize, Option<RoomKey>),
@@ -513,6 +522,8 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The Manage views (`manage.rs`).
+    manage: manage::ManageUi,
     /// The search views (`search.rs`).
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
@@ -535,6 +546,9 @@ pub struct Workspace {
     invites: invites::InvitesUi,
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
+    /// The question before people are removed, banned or given another
+    /// role (`acting.rs`).
+    acting: acting::ActingUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The message being sent to several rooms (`broadcast.rs`).
@@ -719,6 +733,7 @@ impl Workspace {
             edits: message_edit::EditsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             source: source::SourceUi::default(),
@@ -729,6 +744,7 @@ impl Workspace {
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
+            acting: acting::ActingUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
@@ -994,6 +1010,8 @@ impl Workspace {
             + self.members.pending()
             + self.invites.pending()
             + self.membership.pending()
+            + self.acting.pending()
+            + self.manage.pending()
             + self.manager.pending
             + self.broadcast_busy()
             + self.removal.pending
@@ -1718,6 +1736,9 @@ impl Workspace {
         if let Some(kind) = self.members.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.manage.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.search.kind(raw) {
             return kind;
         }
@@ -1750,6 +1771,7 @@ impl Workspace {
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
+            PanelKind::Manage(..) => manage::MANAGE_VIEW,
             PanelKind::Search(..) => search::SEARCH_VIEW,
             PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
@@ -1778,6 +1800,7 @@ impl Workspace {
             PanelKind::ThreadList(account, room) => self.thread_list_title(reader, account, room),
             PanelKind::Event(account, room, _) => self.focused_title(reader, account, room),
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
+            PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
             PanelKind::Search(account, room) => self.search_title(reader, account, room),
             PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
             PanelKind::Verification(account) => self.verification_title(reader, account),
@@ -1832,6 +1855,7 @@ impl Workspace {
         self.keep_reports(&live);
         self.keep_invites(&live);
         self.keep_membership(&live, cx);
+        self.acting.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -2000,6 +2024,8 @@ impl Workspace {
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
+        all.extend(self.acting.panel_keys());
+        all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
@@ -2059,6 +2085,7 @@ impl Workspace {
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
+            || self.acting.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -2379,6 +2406,7 @@ impl Workspace {
             hints: self.hints.snap(),
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
+            acting: self.acting_snap(cx),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
                 crate::snapshot::NotificationsSnap {
@@ -2585,6 +2613,7 @@ impl Workspace {
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
+            PanelKind::Manage(account, room) => self.manage_model(panel.raw(), account, room, cx),
             PanelKind::Search(..) => self.search_model(panel, cx),
             PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
             PanelKind::Verification(_) => {
@@ -2802,6 +2831,7 @@ impl Workspace {
             let key_context = match kind {
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                _ if self.acting.question(panel.raw()).is_some() => "Acting",
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
                 }
@@ -2879,6 +2909,9 @@ impl Workspace {
                     "Navigation Members chat_asking"
                 }
                 PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
+                PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
+                PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Verification(account) => self.verification_key_context(account),
@@ -2910,6 +2943,7 @@ impl Workspace {
                         PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
                             | PanelKind::Members(..)
+                            | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
                             | PanelKind::Settings(_)
@@ -3005,6 +3039,9 @@ impl Workspace {
                 PanelKind::Members(account, room) => {
                     body.child(self.render_members(panel, account, room, cx))
                 }
+                PanelKind::Manage(account, room) => {
+                    body.child(self.render_manage(panel, account, room, cx))
+                }
                 PanelKind::Search(account, room) => {
                     body.child(self.render_search(panel, account, room, cx))
                 }
@@ -3067,7 +3104,12 @@ impl Workspace {
                     }))
                 }
             };
-            group = group.child(body.children(self.render_landing(id)));
+            // A timeline draws the question over its composer.
+            let acting = match kind {
+                PanelKind::Timeline(..) => None,
+                _ => self.render_acting(panel.raw(), view, cx),
+            };
+            group = group.child(body.children(acting).children(self.render_landing(id)));
         }
         group.into_any_element()
     }
@@ -3356,6 +3398,7 @@ impl Render for Workspace {
         self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
+        self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
         self.reconcile_verification(window, cx);
@@ -4481,6 +4524,9 @@ impl Render for Workspace {
                 }),
             )
             .map(|d| membership::on_actions(d, cx))
+            .map(|d| acting::on_actions(d, cx))
+            .map(|d| manage::on_actions(d, cx))
+            .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))
@@ -4981,6 +5027,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Members(event) => {
                 this.members_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Moderation(event) => {
+                this.manage_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Search(event) => {

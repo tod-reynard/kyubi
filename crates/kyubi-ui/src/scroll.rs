@@ -50,6 +50,8 @@ pub(crate) struct Scrolled {
     area: Stateful<Div>,
     handle: Option<ScrollHandle>,
     follow: Option<usize>,
+    lead: Option<usize>,
+    turn: usize,
 }
 
 /// What a [`Scrolled`] keeps while it is drawn: its own scroll position,
@@ -58,6 +60,7 @@ pub(crate) struct Scrolled {
 struct Kept {
     handle: ScrollHandle,
     followed: Option<usize>,
+    turn: usize,
 }
 
 /// `area`, which scrolls, in `frame`, which has the place and the size the
@@ -70,6 +73,8 @@ pub(crate) fn scrolled(id: impl Into<SharedString>, frame: Div, area: Stateful<D
         area,
         handle: None,
         follow: None,
+        lead: None,
+        turn: 0,
     }
 }
 
@@ -87,20 +92,48 @@ impl Scrolled {
         self.follow = selected;
         self
     }
+
+    /// With [`Self::follow`]: brings `area`'s child at `heading` to the top
+    /// instead, for a selection that went to the start of a section.
+    pub(crate) fn lead(mut self, heading: Option<usize>) -> Self {
+        self.lead = heading;
+        self
+    }
+
+    /// With [`Self::follow`]: brings the selection into view again whenever
+    /// `turn` is another than in the last frame. For what makes the column
+    /// shorter or its lines more, behind which the selection may then be.
+    pub(crate) fn turn(mut self, turn: usize) -> Self {
+        self.turn = turn;
+        self
+    }
 }
 
 impl RenderOnce for Scrolled {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let kept = window.use_keyed_state(self.id.clone(), cx, |_, _| Kept::default());
-        let follow = self.follow;
+        let (follow, lead, turn) = (self.follow, self.lead, self.turn);
         let own = &self.handle;
         let handle = kept.update(cx, |kept, _| {
             let handle = own.as_ref().unwrap_or(&kept.handle).clone();
+            let show = move |handle: &ScrollHandle| match (lead, follow) {
+                (Some(heading), _) => handle.scroll_to_top_of_item(heading),
+                (None, Some(at)) => handle.scroll_to_item(at),
+                (None, None) => {}
+            };
             if kept.followed != follow {
                 kept.followed = follow;
-                if let Some(at) = follow {
-                    handle.scroll_to_item(at);
-                }
+                show(&handle);
+            }
+            if kept.turn != turn {
+                kept.turn = turn;
+                // The column has its new height only once this frame is
+                // laid out.
+                let handle = handle.clone();
+                window.on_next_frame(move |window, _| {
+                    show(&handle);
+                    window.refresh();
+                });
             }
             handle
         });

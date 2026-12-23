@@ -692,6 +692,8 @@ impl AccountModel {
             | AccountEvent::Pins(_)
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
+            // And what a room is set to to the Manage views that show it.
+            | AccountEvent::Moderation(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)

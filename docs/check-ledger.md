@@ -4654,6 +4654,52 @@ Backfilled on 2026-12-19 (issue 2).
   Q425 says so. The whole run uses `--no-fail-fast`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `kyubi-ui`'s tests on the Manage view's menus and keys, slip
+
+- **Check**: the whole of `kyubi-ui`'s unit and view tests, run in a
+  cloud container: 16 of 785 failed.
+- **Change under test**: the Manage view (D471) and acting on members
+  (D470), on their branch before they landed.
+- **What failed**: ten walks of the palette met rows that did nothing
+  where they were offered (removing a sender with no message selected,
+  saving with nothing changed); two more found keys without a palette
+  entry in the same place and actions the Standard keys did not reach;
+  four tests listed the menus' and the member list's entries as they
+  were.
+- **Cause**: the new actions were bound and listed, but the palette was
+  not told when each has something to do.
+- **Bug**: none; it never left the branch.
+- **Follow-up**: `idle()` names what each of them needs, the missing
+  keys are bound, and the palette walks also start in a Manage view.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a click handler that is no target of the hints, slip
+
+- **Check**: `a11y::tests::every_click_handler_is_a_hint_target`.
+- **Change under test**: the Manage view's controls keep a click to
+  themselves, so that a field clicked into has the keys (B411).
+- **What failed**: the element that does it has a click handler of its
+  own, which the test's list did not name.
+- **Cause**: the list was not extended; every control in that element is
+  a target itself.
+- **Bug**: none.
+- **Follow-up**: the list names it, with why.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy and the network inventory on the Manage view, slip
+
+- **Check**: `check.yml` on the branch (run 51209632350): clippy, and
+  `inventory_rows_name_code_that_exists`.
+- **Change under test**: the Manage view and its reads and writes.
+- **What failed**: five clippy warnings in `kyubi-ui`, none of them
+  about behaviour, and inventory row 56, which named a module where the
+  test wants a function.
+- **Cause**: neither was run before the push.
+- **Bug**: none.
+- **Follow-up**: the warnings are settled, and the row names the
+  function that reads.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the view tests on Windows, the window's buttons
 
 - **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
@@ -5035,4 +5081,20 @@ Backfilled on 2026-12-19 (issue 2).
   of the sequence.
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the pinned list of log events without three of them, slip
+
+- **Check**: `kyubi-matrix`'s
+  `log_events::declared_events_match_the_pinned_list`, run by another
+  feature's session on a merge of the waiting landings.
+- **Change under test**: moderation (D470 to D473), which declares
+  `account.person_moderated`, `account.room_edited` and
+  `account.room_admin_read`.
+- **What failed**: the three events were not in the snapshot.
+- **Cause**: before the landing was asked for, only the test modules
+  thought to be concerned had been run in `kyubi-matrix`.
+- **Bug**: none; the three events are pinned now.
+- **Follow-up**: all tests of the changed crates and of those that
+  depend on them ran before the landing was asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.

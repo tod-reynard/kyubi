@@ -549,6 +549,7 @@ impl Workspace {
         self.recoveries.remove(&index);
         self.forget_verification_account(index);
         self.forget_manager_account(index);
+        self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
         self.joined.forget_account(index);

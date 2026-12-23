@@ -26,7 +26,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
-use super::super::context_menu_tests::drawn;
+use super::super::context_menu_tests::{click, drawn};
 use super::super::room_info::actions as info;
 use super::super::search::actions as search;
 use super::super::{PanelKind, SettingsOf, Workspace};
@@ -436,6 +436,30 @@ fn the_room_info_follows_its_room_and_names_it_nowhere(cx: &mut TestAppContext) 
         PanelKind::Search(0, Some(RoomKey(1)))
     );
     assert_eq!(said(&heard), ["search room 1"]);
+}
+
+/// The room info's button opens the Manage view of the same room.
+#[gpui::test]
+fn the_room_info_leads_to_the_manage_view(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("space o i");
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.room_info_event(
+            0,
+            RoomInfoEvent::Read {
+                room: RoomKey(1),
+                details: Some(Box::new(details())),
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let at = drawn(cx, "kyubi.panel.room_info.", ".manage");
+    click(cx, at);
+    assert_eq!(focused(&workspace, cx), PanelKind::Manage(0, RoomKey(1)));
 }
 
 /// The settings button of a room info opens the room's own settings, and

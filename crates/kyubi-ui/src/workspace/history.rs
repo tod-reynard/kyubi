@@ -107,6 +107,8 @@ impl Workspace {
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
+            || self.acting.question(panel).is_some()
+            || self.manage.busy(panel)
             || (self.inbox.asking.is_some()
                 && self.panel_kind(self.layout.focused_panel())
                     == PanelKind::View(ViewKind::Notifications))
@@ -201,6 +203,7 @@ impl Workspace {
         let (account, command) = match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => return self.ask_timeline(account, room, cx),
             PanelKind::Members(account, room) => return self.follow_members(account, room, cx),
+            PanelKind::Manage(account, room) => return self.follow_manage(account, room),
             PanelKind::Thread(account, room, key) => {
                 (account, thread(ThreadCommand::Open { room, thread: key }))
             }
@@ -227,6 +230,7 @@ impl Workspace {
             self.features
                 .open_timeline(account, &model.handle, room, cx);
         }
+        self.read_rights(account, room, cx);
     }
 
     /// `workspace::FocusGroup`: focuses the centre's group at place `nth`,

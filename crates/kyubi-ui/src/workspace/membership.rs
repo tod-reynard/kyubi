@@ -637,6 +637,7 @@ impl Workspace {
                     | PanelKind::ThreadList(a, r)
                     | PanelKind::Event(a, r, _)
                     | PanelKind::Members(a, r)
+                    | PanelKind::Manage(a, r)
                     | PanelKind::Source(a, r, _)
                     if a == account && r == room
                 )

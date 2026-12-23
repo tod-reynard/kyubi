@@ -93,7 +93,7 @@ fn take(heard: &Heard) -> Vec<Said> {
         .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut *h))
 }
 
-fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
+pub(super) fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
     RoomEntry {
         membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,

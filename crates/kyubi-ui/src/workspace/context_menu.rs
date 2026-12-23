@@ -27,8 +27,9 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_core::moderation::Act;
 use kyubi_matrix::account::actor::Tab;
-use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{FileKind, Membership, RoomKey, RowContent, RowKey};
 use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
@@ -345,6 +346,10 @@ impl Workspace {
         if selects && !self.choose(&subject, window, cx) {
             return;
         }
+        if let Some((account, room)) = self.room_acted_on() {
+            // For the next menu; this one offers by the last answer.
+            self.read_rights(account, room, cx);
+        }
         let (label, items) = self.menu_items(&subject, window, cx);
         if items.is_empty() {
             self.status = Some("Refused: there is nothing to do with that".into());
@@ -511,6 +516,7 @@ impl Workspace {
                 self.activate_sidebar(*panel, true);
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
+                    self.keep_marks_with(*panel, *member);
                     self.select_member(*member, cx);
                 }
             }
@@ -587,6 +593,12 @@ impl Workspace {
                         items.on_chosen("usual", USUAL_ORDER, navigator::UseUsualOrder);
                     }
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                    items.on_chosen(
+                        "members",
+                        "Members",
+                        super::members::actions::OpenSpaceMembers,
+                    );
+                    items.on_chosen("manage", "Manage space", super::manage::actions::OpenSpace);
                     Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
@@ -605,11 +617,19 @@ impl Workspace {
                 self.panel_items(&mut items, *panel);
                 "Panel"
             }
-            Subject::Member { .. } => {
+            Subject::Member { panel, .. } => {
                 use super::members::actions as members;
                 use super::verification::actions as verification;
                 items.on_chosen("chat", "Open direct chat", members::OpenChat);
                 items.on_chosen("verify", "Verify", verification::RequestVerification);
+                items.line();
+                let acts = self.member_acts(*panel);
+                if !acts.is_empty() {
+                    items.on_chosen("mark", "Mark", members::Mark);
+                }
+                for (act, label) in acts {
+                    items.push(act.id(), label, act.action(), true);
+                }
                 "Member"
             }
             Subject::Inbox { room, message } => {
@@ -766,6 +786,7 @@ impl Workspace {
         if !row.own {
             items.module("report", "Report message", REPORT_EVENT, window, cx);
             items.module("report_sender", "Report sender", REPORT_USER, window, cx);
+            self.sender_items(items, panel);
         }
         if delete {
             items.line();
@@ -788,6 +809,7 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            items.on_chosen("manage", "Manage space", super::manage::actions::Open);
             Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
@@ -798,6 +820,11 @@ impl Workspace {
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
         items.line();
+        if self.membership_of(account, row.room) == Some(Membership::Joined) {
+            items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+            items.on_chosen("manage", "Manage room", super::manage::actions::Open);
+            items.line();
+        }
         self.about_room(items, account, row.room);
         items.line();
         // A room the account is not in yet sends it no messages.
@@ -824,6 +851,32 @@ impl Workspace {
         items.line();
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The acts on a message's sender, where the account could act on
+    /// anybody in the room. Whether it may act on this one is asked when it
+    /// is chosen.
+    fn sender_items(&self, items: &mut Items, panel: u64) {
+        use super::members::actions as members;
+        let place = self
+            .panel_numbered(panel)
+            .and_then(|panel| match self.panel_kind(panel) {
+                PanelKind::Timeline(account, room) => Some((account, room)),
+                _ => None,
+            });
+        let Some((account, room)) = place else {
+            return;
+        };
+        let Some(rights) = self.rights_of(account, room) else {
+            return;
+        };
+        items.line();
+        if rights.refuses_anyone(room, Act::Remove).is_none() {
+            items.on_chosen("remove_sender", "Remove from room", members::RemoveSender);
+        }
+        if rights.refuses_anyone(room, Act::Ban).is_none() {
+            items.on_chosen("ban_sender", "Ban from room", members::BanSender);
+        }
     }
 
     /// The entries of a row of the inbox.
@@ -1047,6 +1100,10 @@ impl Workspace {
         }
         if let PanelKind::Timeline(account, room) = kind {
             items.line();
+            if self.membership_of(account, room) == Some(Membership::Joined) {
+                items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+                items.on_chosen("manage", "Manage room", super::manage::actions::Open);
+            }
             self.membership_items(items, account, room);
         }
     }

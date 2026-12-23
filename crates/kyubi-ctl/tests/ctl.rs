@@ -249,6 +249,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         switcher: None,
         broadcast: None,
         viewer: None,
+        acting: None,
     }
 }
 

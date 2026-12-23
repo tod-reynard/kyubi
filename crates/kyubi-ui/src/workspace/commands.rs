@@ -295,6 +295,33 @@ impl Workspace {
         );
         needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
         needs(
+            self.acts_on_anybody(panel.raw()),
+            &[
+                "members::Mark",
+                "members::LetIn",
+                "members::SetRole",
+                "members::Remove",
+                "members::Ban",
+                "members::Unban",
+            ],
+        );
+        needs(
+            self.selected_row().is_some_and(|row| row.sender.is_some()),
+            &["timeline::RemoveSender", "timeline::BanSender"],
+        );
+        needs(
+            self.room_acted_on().is_some(),
+            &["timeline::OpenMembers", "manage::Open"],
+        );
+        needs(
+            matches!(self.nav.tab, Tab::Space(_)),
+            &["timeline::OpenSpaceMembers", "manage::OpenSpace"],
+        );
+        let manage = self.manage_offers(cx);
+        needs(manage.save, &["manage::Save", "manage::Discard"]);
+        needs(manage.revert, &["manage::Revert"]);
+        needs(manage.take_off, &["manage::TakeOff"]);
+        needs(
             self.room_in_focus().is_some(),
             &["search::InRoom", "room_info::Open"],
         );

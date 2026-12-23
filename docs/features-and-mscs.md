@@ -2557,10 +2557,11 @@ kyubi's code must follow these rules:
   `m.room.create` sender plus `additional_creators`. They hold power
   above every number, and `m.room.power_levels` does not list them. The
   member list shows them as "creator". Moderation UI never offers to
-  demote or kick a creator. `kyubi-core` computes "can send", for
-  room-tier predicates and for moderation UI alike, from the room
-  version's rules and the creator set, not from the power-levels event
-  alone.
+  demote or kick a creator (built 2026-12-22, MO-2 of
+  [verification.md §115](verification.md#115-moderation)). `kyubi-core`
+  computes "can send", for room-tier predicates and for moderation UI
+  alike, from the room version's rules and the creator set, not from the
+  power-levels event alone.
 - **State resolution 2.1 (MSC4297)** is server-side. The client only
   renders the resulting state.
 - **Upgrades.** Room upgrades to v12 produce a tombstone and a successor

@@ -1563,6 +1563,93 @@ expression: schema
             ]
           },
           {
+            "description": "A Manage view of (account, room): what the room is set to, and the\nchanges that wait to be saved (D471, protocol 46). No server's name\nis in it.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "manage"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `failed`.",
+                "type": "string"
+              },
+              "space": {
+                "description": "Whether it is a space.",
+                "type": "boolean"
+              },
+              "lines": {
+                "description": "The lines, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ManageLineSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected line's place, from 0.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "changes": {
+                "description": "How many changes wait to be saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "saving": {
+                "description": "How far a save is: `checking`, `asked` or `saving`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "questions": {
+                "description": "What the question before a save warns of, each by its name.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "problems": {
+                "description": "How many reasons are shown why something was not saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "state",
+              "space",
+              "lines",
+              "selected",
+              "changes",
+              "questions",
+              "problems"
+            ]
+          },
+          {
             "description": "A search view (D360, protocol 43): the messages of one room, or of\nevery room of the account, that hold what is typed, newest first.",
             "type": "object",
             "properties": {
@@ -3653,6 +3740,11 @@ expression: schema
           "role": {
             "description": "`creator`, `administrator`, `moderator` or `user`.",
             "type": "string"
+          },
+          "marked": {
+            "description": "Whether it is marked for an act on several (D473, protocol 46).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -3678,6 +3770,34 @@ expression: schema
         "required": [
           "member",
           "text"
+        ]
+      },
+      "ManageLineSnapshot": {
+        "description": "One line of a Manage view: a thing a room or a space is set to.",
+        "type": "object",
+        "properties": {
+          "line": {
+            "description": "What it sets, such as `join`, `level.ban` or `entry.31`: the end of\nits `kyubi.panel.manage.<p>.` accessibility ID.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as edited, in words; a text field's length alone.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Whether it holds a change that waits to be saved.",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "Whether the panel's account may not change it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "value",
+          "changed",
+          "locked"
         ]
       },
       "FoundSnapshot": {
@@ -4571,6 +4691,93 @@ expression: schema
           "count"
         ]
       },
+      "ActingSnapshot": {
+        "description": "The question before people are acted on (D470): nobody by name.",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "act": {
+            "description": "`invite`, `remove`, `ban`, `unban` or `set_level`.",
+            "type": "string"
+          },
+          "level": {
+            "description": "The power level a change of role gives.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "stage": {
+            "description": "`checking`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "people": {
+            "description": "Each person in each room it is about.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ActedOnSnapshot"
+            }
+          },
+          "going": {
+            "description": "How many agreeing would act on.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "space_rooms": {
+            "description": "Whether the rooms of the space are taken in; none where the question\nis not about a space.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "act",
+          "stage",
+          "people",
+          "going",
+          "reason_chars"
+        ]
+      },
+      "ActedOnSnapshot": {
+        "description": "One person in one room of the question before people are acted on.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "user": {
+            "description": "`user:<k>`.",
+            "type": "string"
+          },
+          "answer": {
+            "description": "What the act would do or did, by its name, once that is known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "room",
+          "user"
+        ]
+      },
       "BroadcastSnapshot": {
         "description": "The window's messages to several rooms. No room is named, and neither is\nthe message's text.",
         "type": "object",
@@ -4871,6 +5078,18 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/ViewerSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "acting": {
+            "description": "The question before people are removed, banned or given another role,\nwhile it is open (D470, protocol 46).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ActingSnapshot"
               },
               {
                 "type": "null"

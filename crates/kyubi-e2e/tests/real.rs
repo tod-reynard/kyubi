@@ -370,6 +370,7 @@ impl Kyubi {
                 | AccountEvent::Deleted(_)
                 | AccountEvent::Activity(_)
                 | AccountEvent::Members(_)
+                | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Typing { .. }

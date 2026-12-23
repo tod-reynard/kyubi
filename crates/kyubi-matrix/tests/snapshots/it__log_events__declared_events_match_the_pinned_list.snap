@@ -96,6 +96,9 @@ account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
 account.room_created info outcome:string,space:boolean
 account.membership_changed info ask:string,outcome:string
+account.person_moderated info act:string,outcome:string
+account.room_edited info edit:string,outcome:string
+account.room_admin_read info outcome:string
 account.permalink_written info 
 account.permalink_refused info reason:string
 key_pool.enabled info enabled:boolean

@@ -771,8 +771,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the place where reading stopped in a thread panel, and the line
     above the first unread message
     ([Q470](docs/open-questions.md#for-the-user));
-  - changing a room's name, topic and avatar from room info, where the
-    account may.
+  - changing a room's avatar, where the account may. Its name and topic
+    are in the Manage view (D471), which room info has a button to.
 
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
@@ -1830,6 +1830,27 @@ What M6 built is under Done. What is left of the rules in
       own server out, a refused act and an act that waits for the user
       send nothing. Done when the tests exist, fail on the frozen spec's
       stubs and pass on the proved bodies.
+
+- [ ] What the Manage view does not set yet
+      ([D471](docs/architecture.md#decision-records)): a room's picture
+      (its bytes go through the attachment pipeline first, D290), its
+      addresses, an upgrade to a newer room version, and the policy
+      lists and policy servers (MSC2313, MSC4284) many rooms moderate
+      with. Each is another client's work today. Outcome: each is a line
+      or a section of the view, through `kyubi_core::moderation` where
+      it can lock somebody out. Done when each is built with its tests
+      and checked live against the local homeserver.
+
+- [ ] A member list that misses a burst of others' changes (B410,
+      [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room
+      that no timeline shows one event at a time, so of several members
+      removed at once by somebody else an open list may keep some until
+      `members::Refresh`. Outcome: the rooms of open member lists are
+      subscribed to like those of open timelines, or a skipped stretch
+      marks the members as missing, without a `/members` request for
+      every message of a busy room. Done when an end-to-end test in
+      which a peer removes four members at once sees the list without
+      them.
 
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
