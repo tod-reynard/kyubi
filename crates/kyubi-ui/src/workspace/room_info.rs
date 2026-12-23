@@ -405,13 +405,16 @@ impl Workspace {
                 "Members",
                 Box::new(super::members::actions::OpenMembers),
             ))
-            .child(self.info_button(
-                p,
-                "settings",
-                Icon::Settings,
-                "Settings",
-                Box::new(crate::actions::OpenSettings),
-            ));
+            // An invitation has no settings of its own yet (D146).
+            .children((!self.not_joined_yet(account, room)).then(|| {
+                self.info_button(
+                    p,
+                    "settings",
+                    Icon::Settings,
+                    "Settings",
+                    Box::new(super::room_settings::actions::OpenSettings { space: false }),
+                )
+            }));
         let encrypted = match details.encrypted {
             Some(true) => "End-to-end encrypted",
             Some(false) => "Not encrypted",

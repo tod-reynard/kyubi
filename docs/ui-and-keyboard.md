@@ -2940,7 +2940,8 @@ opens it for the room in focus. It shows the avatar, name and whole
 topic, how many members there are, whether messages are encrypted, who
 can join and who can read earlier messages, the account's own role, the
 room's version, its address and its room ID. Buttons lead to the search,
-the members and the settings. It follows the room while it is open and
+the members and, once the account has joined, the room's own settings
+(`room::OpenSettings`, D146). It follows the room while it is open and
 sends nothing but, at most, the fetch of the room's avatar.
 
 | Keys | Action |
