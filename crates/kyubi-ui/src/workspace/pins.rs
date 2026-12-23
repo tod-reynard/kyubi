@@ -42,6 +42,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
+use super::page_turns::AskedBy;
 use super::row_actions::Act;
 use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, move_in};
@@ -293,7 +294,7 @@ impl Workspace {
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.
-                    this.status = if this.select_key(from, row, cx) {
+                    this.status = if this.select_key(from, row, AskedBy::Later, cx) {
                         None
                     } else {
                         Some("Refused: the timeline lists no such row".into())

@@ -72,6 +72,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
+use super::page_turns::AskedBy;
 use super::staged::InPlace as _;
 use super::text_select::{self, Said, Selectable};
 use super::{PanelKind, Workspace};
@@ -2142,7 +2143,8 @@ impl Workspace {
         .detach();
     }
 
-    /// After a link opened (`account`, `room`) in the focused panel: selects
+    /// After the answer that a link, a search result or the unread place led
+    /// to (`account`, `room`), open in the focused panel: selects
     /// the event it names where the room's timeline has loaded it, and
     /// opens it in an event panel beside the timeline where it has not
     /// (D68), as `timeline::GoToPinned` does.
@@ -2158,7 +2160,7 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, cx) {
+                if !self.select_key(at, row, AskedBy::Later, cx) {
                     self.status = Some("Refused: the timeline lists no such row".into());
                 }
             }

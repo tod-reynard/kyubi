@@ -26,6 +26,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::page_turns::AskedBy;
 use super::threads::{badge_text, mark_name};
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
@@ -270,7 +271,7 @@ impl Workspace {
             Ok(root) => {
                 // Selected where the core finds its row, and scrolled into
                 // view.
-                if !self.select_key(panel, root, cx) {
+                if !self.select_key(panel, root, AskedBy::Press, cx) {
                     self.status = Some("Refused: the timeline lists no such row".into());
                 }
             }

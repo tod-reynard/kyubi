@@ -630,7 +630,7 @@ impl Workspace {
             };
             let waiting: Vec<RowMove> = panel.waiting.drain(..).collect();
             for step in waiting {
-                self.move_event_now(focus, step, cx);
+                asks.extend(self.move_event_now(focus, step, cx));
             }
             let Some(panel) = self.focused.contexts.get(&focus) else {
                 continue;
@@ -704,7 +704,7 @@ impl Workspace {
                     .upgrade()
                     .is_some_and(|w| w.borrow_mut().answered(outcome));
                 if again && let Some(ask) = ws.step_focused_paging(focus) {
-                    ws.send_ask(ask, cx);
+                    ws.ask_in_turn(vec![ask], cx);
                 }
                 ws.data_revision += 1;
                 cx.notify();
@@ -922,7 +922,7 @@ impl Workspace {
                 self.status = None;
                 // A move of the selection steps the watch at once.
                 if let Some(ask) = self.step_focused_paging(focus) {
-                    self.send_ask(ask, cx);
+                    self.ask_at_press(ask, cx);
                 }
             }
             _ => self.status = Some("Refused: the event panel shows no such row".into()),
@@ -951,27 +951,32 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.move_event_now(focus, step, cx);
+        if let Some(ask) = self.move_event_now(focus, step, cx) {
+            self.ask_at_press(ask, cx);
+        }
     }
 
     /// Moves event panel `focus`'s selection by `step` now, with the rows
     /// on screen as its list's latest layout drew them, none while that
-    /// layout is stale, and steps the watch at once.
-    fn move_event_now(&mut self, focus: u64, step: RowMove, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused.contexts.get_mut(&focus) else {
-            return;
-        };
+    /// layout is stale, and steps the watch at once. Gives the request it
+    /// asked for, unsent.
+    fn move_event_now(
+        &mut self,
+        focus: u64,
+        step: RowMove,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Ask> {
+        let panel = self.focused.contexts.get_mut(&focus)?;
         let rows = panel.list_rows();
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
             panel.list.scroll_to_reveal_item(to.place);
         }
-        if let Some(ask) = self.step_focused_paging(focus) {
-            self.send_ask(ask, cx);
-        }
+        let ask = self.step_focused_paging(focus);
         self.data_revision += 1;
         cx.notify();
+        ask
     }
 
     /// Shows `rows` as event panel `focus`'s, with `at` the focused event,

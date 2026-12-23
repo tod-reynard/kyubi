@@ -54354,9 +54354,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   turn kept beside the new; (25) `due` that always, and (26) never lets
   through; (27) `sent` that notes nothing. Not run by the prover (D84).
 
-- **Second check**: missing. The row "Timing schedule, the queue of
-  turns" in verification.md's *Property tests in the shell* says what is
-  owed, and `TODO.md` has the item.
+- **Second check**: `kyubi-net`'s `tests/turn_queue.rs` (2026-12-23), by
+  an agent of neither Verus role that had read D332 and the signatures
+  and not the specification (D77): 13 tests, 4,400 random runs against a
+  reference that keeps every turn and send, the properties stated over
+  runs without it, and a simulation of the caller. It passed on the
+  proved bodies at the first run. Before that it caught 34 faults
+  planted in a stand-in.
 
 - **Human help**: none.
 

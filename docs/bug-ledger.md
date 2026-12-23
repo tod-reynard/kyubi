@@ -68,7 +68,7 @@ found is answered under I or V, which would have come before it.
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 10: B7, B51, B130, B141, B240, B262, B300, B356, B380, B490 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
-| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 6: B52, B53, B54, B55, B193, B195 | no; `TODO.md`, "Account timing under D11's budget" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 11: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
@@ -1478,9 +1478,12 @@ found is answered under I or V, which would have come before it.
   accounts, judged by the same budget. TM-6 leaves the schedule across
   frames to the shell, so only a check of the requests themselves sees
   it. It does not exist.
-- **Regression test**: none; the fix is open.
-- **Fixed by**: open: TODO.md "The timeline list's fan-out spans frames
-  through one schedule in the core".
+- **Regression test**: `a_drag_over_several_frames_spaces_the_accounts`,
+  `a_second_frame_of_several_accounts_joins_the_queue` and the others of
+  `kyubi-ui`'s `view_tests/page_turns.rs`; `kyubi-net`'s
+  `tests/turn_queue.rs` for the queue.
+- **Fixed by**: "Give every request for older rows its turn in one
+  queue" (2026-12-23; D332, TM-11 to TM-25).
 
 ### B56. 2026-12-17, the selected account's ring is drawn over its avatar's counter
 
@@ -7149,6 +7152,43 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: a workspace that leaves the window with the notice still
   standing gives it back, and the next hidden one shows it, in this
   entry's commit.
+
+### B472. 2026-12-23, several accounts' rooms opened together ask for their first messages together
+
+- **Found by**: the D90 shell review of the queue of turns
+  (`shell-reviewer`, Opus 5.6, 2026-12-23, finding 2), by reading; not
+  run.
+- **Where**: `kyubi-matrix`, `account/actor.rs`, where a timeline is
+  opened and in `refill`; `kyubi-ui` sends `Command::OpenTimeline` for
+  every panel in one handler (`workspace/saved_layouts.rs`). Unverified
+  shell.
+- **What goes wrong**: a layout opened again with rooms of two accounts
+  that no panel showed has both actors load the first screen in one
+  instant. Where the event cache does not hold the rows, two homeservers
+  get a request at the same moment, on one user action (D11).
+- **Since**: not traced.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with layouts opened among its
+  actions. It does not exist.
+- **Regression test**: none; the fix is open.
+- **Fixed by**: open: TODO.md "Requests of a workspace that pass no
+  queue of turns".
+
+### B473. 2026-12-23, a click in an event panel asked for older messages without the queue knowing
+
+- **Found by**: the same review, finding 1, before the change landed.
+- **Where**: `kyubi-ui`, `workspace/focused.rs`, `select_event_row`;
+  unverified shell.
+- **What goes wrong**: the request went at once, as a press's should,
+  but the queue of turns was not told, so another account's could follow
+  it at any distance.
+- **Since**: the first version of the queue's caller (never landed).
+- **Would have caught it first**: the same run, with clicks on rows
+  among its actions. The function that sends is now private to the
+  queue's module, so the compiler finds the next one.
+- **Regression test**: `a_press_in_an_event_panel_is_noted`.
+- **Fixed by**: "Give every request for older rows its turn in one
+  queue" (2026-12-23).
 
 ### B480. 2026-12-23, a word that nothing completes keeps the window busy
 

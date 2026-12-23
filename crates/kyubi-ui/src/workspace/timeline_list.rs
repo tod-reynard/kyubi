@@ -38,9 +38,7 @@
 //! - after each frame, for each panel whose list was laid out with its rows
 //!   as they are and drew other rows on screen, or other rows, than the
 //!   panel's previous step saw (its first layout included): the watch is
-//!   stepped, deferred out of the draw. The requests one frame's steps ask
-//!   of more than one account go out one after another by the core's
-//!   `fan_out_schedule` (D11, reading 42);
+//!   stepped, deferred out of the draw;
 //! - after a move of the selection (`j`, `k`, `g g`, `shift-g`) or a
 //!   selection by key: following the tail is resumed for the newest row
 //!   and paused for any other, which is revealed (TL-7), and the watch is
@@ -49,6 +47,11 @@
 //!   on screen (reading 44);
 //! - after an answer for which `answered` says so (TL-19): the watch is
 //!   stepped for every panel that shows the timeline (reading 40).
+//!
+//! A request that a press asks for in its own handler goes at once. Every
+//! other one, a layout's, an answer's and that of a move that waited for a
+//! layout, takes its account's turn in the workspace's one queue
+//! (`page_turns.rs`; D11, D332, reading 42).
 //!
 //! A timeline built again (for a new claim set, D55) gives its rows new
 //! keys, and the actor sends with each batch the pairs of keys whose rows
@@ -67,14 +70,13 @@
 //! One watch serves all the panels of a timeline, so one request is
 //! outstanding for it at a time (TL-12), and a timeline built again gets a
 //! new one. The task that waits for an answer, and one that waits for its
-//! account's turn in a fan-out, hold the watch weakly, so the answer reaches
+//! account's turn, hold the watch weakly, so the answer reaches
 //! the watch that asked and no other, and a request whose watch is gone is
 //! not sent.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
 
 use gpui::{
     AnyElement, Bounds, Context, FollowMode, IntoElement as _, ListAlignment, ListOffset,
@@ -84,11 +86,11 @@ use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
 };
-use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
+use super::page_turns::AskedBy;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
 use super::send_as::PendingSend;
 use super::{PanelId, PanelKind, Workspace};
@@ -97,18 +99,6 @@ use crate::accounts::TimelineBatch;
 /// How far above and below the viewport a timeline's list measures rows
 /// (`ListState::new`'s overdraw).
 const OVERDRAW: f32 = 400.;
-
-/// The least gap before an account's turn in a fan-out of requests for
-/// older rows, in milliseconds, the unit the fan-out's gaps are waited in.
-/// The core's `GapBounds` are in that unit, so its `FAN_OUT_MIN_GAP` of one
-/// unit would be one millisecond here; the shell sets the floor at one
-/// second. Both bounds are the shell's until the owner answers Q378 (§36,
-/// reading 42).
-pub(super) const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
-
-/// The longest gap before an account's turn in a fan-out of requests for
-/// older rows, in milliseconds: five seconds (Q378).
-pub(super) const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
 
 /// What a list drew in its latest layout.
 #[derive(Default)]
@@ -324,14 +314,21 @@ pub(super) enum Ask {
 }
 
 impl Ask {
-    fn account(&self) -> usize {
+    pub(super) fn account(&self) -> usize {
         match self {
             Self::Timeline { account, .. } | Self::Event { account, .. } => *account,
         }
     }
 
+    /// Whether the watch that asked is still there: its timeline was neither
+    /// closed nor built again.
+    pub(super) fn is_wanted(&self) -> bool {
+        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
+        watch.strong_count() > 0
+    }
+
     /// Ends the request unsent, as a failure (TL-12): no step follows.
-    fn fail(&self) {
+    pub(super) fn fail(&self) {
         let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
         if let Some(watch) = watch.upgrade() {
             let _again = watch.borrow_mut().answered(PageOutcome::Failed);
@@ -584,8 +581,8 @@ impl Workspace {
     /// After a frame: each timeline and event panel takes the moves that
     /// waited for a layout, and each whose list was laid out with its rows
     /// as they are and drew other rows on screen, or other rows, than its
-    /// previous step saw, steps its watch. The requests those steps ask go
-    /// out by `send_asks`.
+    /// previous step saw, steps its watch. The requests of those moves and
+    /// steps take their accounts' turns.
     fn laid_out(&mut self, cx: &mut Context<'_, Self>) {
         self.lists.check_due = false;
         let mut asks = Vec::new();
@@ -595,7 +592,7 @@ impl Workspace {
             };
             let waiting: Vec<RowMove> = shown.waiting.drain(..).collect();
             for step in waiting {
-                self.move_now(panel, account, room, step, cx);
+                asks.extend(self.move_now(panel, account, room, step, cx));
             }
             let Some(shown) = self.lists.panels.get(&panel) else {
                 continue;
@@ -611,7 +608,7 @@ impl Workspace {
             asks.extend(self.step_paging(panel, account, room, &rows, selected));
         }
         asks.extend(self.focused_laid_out(cx));
-        self.send_asks(asks, cx);
+        self.ask_in_turn(asks, cx);
     }
 
     /// One batch of (`account`, `room`)'s diffs, applied to the mirror:
@@ -822,12 +819,14 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.move_now(panel.raw(), account, room, step, cx);
+        if let Some(ask) = self.move_now(panel.raw(), account, room, step, cx) {
+            self.ask_at_press(ask, cx);
+        }
     }
 
     /// Moves `panel`'s selection by `step` now, with the rows on screen as
     /// its list's latest layout drew them, none while that layout is stale,
-    /// and steps the watch at once.
+    /// and steps the watch at once. Gives the request it asked for, unsent.
     fn move_now(
         &mut self,
         panel: u64,
@@ -835,7 +834,7 @@ impl Workspace {
         room: RoomKey,
         step: RowMove,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> Option<Ask> {
         let rows = self.list_rows(account, room, cx);
         let screen = self
             .lists
@@ -844,20 +843,21 @@ impl Workspace {
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
         self.settle_selection(panel, &rows, to, true);
-        if let Some(ask) = self.step_paging(panel, account, room, &rows, to.map(|s| s.place)) {
-            self.send_ask(ask, cx);
-        }
+        let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.data_revision += 1;
         cx.notify();
+        ask
     }
 
     /// Selects `key` in timeline panel `panel`, where the core finds a row
     /// of it the selection may rest on (TL-4), reveals it and steps the
-    /// watch. Says whether it found one; nothing changes when it did not.
+    /// watch, whose request goes at once where `by` is the press itself. Says
+    /// whether it found one; nothing changes when it did not.
     pub(super) fn select_key(
         &mut self,
         panel: PanelId,
         key: RowKey,
+        by: AskedBy,
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
@@ -869,7 +869,10 @@ impl Workspace {
         };
         self.settle_selection(panel.raw(), &rows, Some(at), true);
         if let Some(ask) = self.step_paging(panel.raw(), account, room, &rows, Some(at.place)) {
-            self.send_ask(ask, cx);
+            match by {
+                AskedBy::Press => self.ask_at_press(ask, cx),
+                AskedBy::Later => self.ask_in_turn(vec![ask], cx),
+            }
         }
         self.data_revision += 1;
         cx.notify();
@@ -920,103 +923,16 @@ impl Workspace {
     /// A loaded page for which `answered` says to step again (TL-19): the
     /// watch is stepped for every panel that shows the timeline, each with
     /// its own rows on screen and selected row (§36, reading 40). A request
-    /// asked here goes at once, on its account's own clock.
+    /// asked here takes its account's turn: the answer's time is the
+    /// server's, and may be another account's turn.
     fn step_after_answer(&mut self, account: usize, room: RoomKey, cx: &mut Context<'_, Self>) {
         let rows = self.list_rows(account, room, cx);
+        let mut asks = Vec::new();
         for panel in self.panels_of(account, room) {
             let selected = selection_place(&rows, self.selected_key(panel)).map(|s| s.place);
-            if let Some(ask) = self.step_paging(panel, account, room, &rows, selected) {
-                self.send_ask(ask, cx);
-            }
+            asks.extend(self.step_paging(panel, account, room, &rows, selected));
         }
-    }
-
-    /// Sends the requests one frame's steps asked for. Those of one account
-    /// go at once; those of several go one account after another, by the
-    /// core's `fan_out_schedule` from a fresh seed of the operating
-    /// system's for each account, each after its gap (D11, TM-1 to TM-4,
-    /// §36 reading 42). An account no seed can be drawn for sends nothing:
-    /// its requests end as failures.
-    fn send_asks(&mut self, asks: Vec<Ask>, cx: &mut Context<'_, Self>) {
-        let mut accounts: Vec<usize> = asks.iter().map(Ask::account).collect();
-        accounts.sort_unstable();
-        accounts.dedup();
-        if accounts.len() < 2 {
-            for ask in asks {
-                self.send_ask(ask, cx);
-            }
-            return;
-        }
-        let mut by_account: HashMap<usize, Vec<Ask>> = HashMap::new();
-        for ask in asks {
-            by_account.entry(ask.account()).or_default().push(ask);
-        }
-        let mut draws = Vec::new();
-        let mut named: Vec<(u128, usize)> = Vec::new();
-        for account in accounts {
-            let raw = self.accounts.get(account).map(|m| m.acct.as_u128());
-            let seed = kyubi_matrix::storage::keys::random_seed();
-            if let (Some(raw), Ok(seed)) = (raw, seed) {
-                draws.push(Draw {
-                    account: kyubi_core::key_pool::AcctId::new(raw),
-                    seed,
-                });
-                named.push((raw, account));
-            } else {
-                for ask in by_account.remove(&account).unwrap_or_default() {
-                    ask.fail();
-                }
-                self.status = Some(
-                    "Refused: no randomness to space the accounts' requests for older rows".into(),
-                );
-            }
-        }
-        let bounds = GapBounds {
-            min: FAN_OUT_MIN_GAP_MS,
-            max: FAN_OUT_MAX_GAP_MS,
-        };
-        let turns: Vec<(u32, Vec<Ask>)> = fan_out_schedule(&draws, bounds)
-            .into_iter()
-            .filter_map(|step| {
-                let account = named
-                    .iter()
-                    .find(|(raw, _)| *raw == step.account.raw())
-                    .map(|(_, account)| *account)?;
-                Some((step.wait, by_account.remove(&account)?))
-            })
-            .collect();
-        cx.spawn(async move |this, cx| {
-            for (wait, asks) in turns {
-                cx.background_executor()
-                    .timer(Duration::from_millis(u64::from(wait)))
-                    .await;
-                let sent = this.update(cx, |ws, cx| {
-                    for ask in asks {
-                        ws.send_ask(ask, cx);
-                    }
-                });
-                if sent.is_err() {
-                    return;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Sends one request for older rows, if its watch is still there.
-    pub(super) fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
-        match ask {
-            Ask::Timeline {
-                account,
-                room,
-                watch,
-            } => self.paginate(account, room, watch, cx),
-            Ask::Event {
-                account,
-                focus,
-                watch,
-            } => self.paginate_focused(focus, account, watch, cx),
-        }
+        self.ask_in_turn(asks, cx);
     }
 
     /// Sends the one request the watch asked for to the account's actor,
@@ -1024,7 +940,7 @@ impl Workspace {
     /// and a command the actor could not take included (TL-12). After a
     /// loaded page the watch says whether to step again (TL-19). A watch
     /// that is gone, for a timeline closed or built again, sends nothing.
-    fn paginate(
+    pub(super) fn paginate(
         &mut self,
         account: usize,
         room: RoomKey,
