@@ -2262,14 +2262,51 @@ What M6 built is under Done. What is left of the rules in
     2026-12-23 that such a name is refused, whichever Tor the account
     uses ([D822](docs/architecture.md#decision-records)): a change to
     NP-1 and the hop rules;
+
   - a development build with a harness file and an empty allowlist keeps
-    secrets in the fixture store (ST-3) while NP-1 accepts real
-    homeservers ([Q311](docs/open-questions.md#for-the-user); two ways
-    to close it are in
+
+    the user's Tor.
+
+    Answered 2026-12-23 ([D822](docs/architecture.md#decision-records)):
+    (a), whichever Tor the account uses. Specified the same day as NP-10
+    and EG-28
+    ([verification.md §13](docs/verification.md#account-policy-and-accepted-urls)),
+    with EG-29 for [Q386](docs/open-questions.md#for-the-user). Left:
+    the audit (D89), the bodies of `is_dotted_onion`, `policy_check`,
+    `redirect_hop` and `route` with their proof, by the verus-prover;
+    then in the shell: `kyubi_net::HopRefused` names the new flag, and
+    `off_onion`, which it does not name either; the login form says why
+    `name.onion.` cannot be used (`AddFailure::NotAllowed` speaks of
+    `https` and Tor alone); and `make_http_client` refuses a revocation
+    permit beside a client permit of another address family; secrets in
+    the fixture store (ST-3) while NP-1 accepts real homeservers
+    ([Q311](docs/open-questions.md#for-the-user); two ways to close it
+    are in
     [verification.md §20](docs/verification.md#20-storage-decisions)).
 
   Done when each is decided and, where it changes the core, proved again
   with a ledger entry.
+
+- [ ] The tests of a dotted onion host and of revocation under IPv4 only
+  ([verification.md §13](docs/verification.md#13-network-decisions),
+  NP-10, EG-28 and EG-29, specified 2026-12-23). No test checks the
+  three rules apart from their specification. To write, with expected
+  values taken from D822, Q386 and
+  [privacy-and-security.md](docs/privacy-and-security.md#onion-homeservers),
+  by an agent that is neither Verus role and has not read the
+  specification functions:
+  - in `crates/kyubi-matrix/tests/policy.rs`: homeservers written with
+    no dot, one and two, in both cases, onion and not, `http` and
+    `https`, under every policy, with and without a harness list that
+    names them, from the text through `url_parts` to the answer;
+  - in `crates/kyubi-net/tests/client.rs`: a client that is sent a
+    `Location` on such a host requests nothing more, on every route that
+    a loopback test can build, and still follows one to `example.org.`;
+  - in `crates/kyubi-net/tests/route.rs`: the revocation permit under
+    every policy with the setting on and off, and the verifier the
+    client then has.
+
+  Done when the three exist and pass against the proved bodies.
 
 - [ ] Removing an account
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).

@@ -60499,3 +60499,116 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 148 lists under *Not proved*.
 - **Notes**: none.
+
+### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), not verified
+
+- **Component and properties**: a change to
+  [13. Network decisions](verification.md#13-network-decisions). New:
+  NP-10 (`policy_check`) and EG-28 (`redirect_hop`), for
+  [D822](architecture.md#decision-records), and EG-29 (`route`), for
+  [Q386](open-questions.md#for-the-user). They supersede parts of NP-1,
+  EG-9 and EG-15, and narrow the hops EG-25 keeps followed. Specified
+  and frozen; the three bodies are left as they were, which the change
+  makes wrong, with each new flag `false`, and the new private helper
+  `is_dotted_onion` is a stub that answers `false`. Not proved: the
+  contracts of these four functions. Every other property of the section
+  keeps its statement.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: 475 lines added to `network.rs`, `egress.rs` and
+  `egress/redirect.rs` and 80 removed, comments included: two
+  specification functions, one flag in each of three refusal types, the
+  clauses, and eight lemmas, of which two replace lemmas the change made
+  false.
+
+- **Effort**: one session. Verus ran on ten modules: `network`, `egress`
+  with its `redirect`, `slots`, `link`, `open`, `media` and `preview`,
+  `dirs` and `add_account`: 355 verified, 4 errors, the four functions
+  above. Every lemma is proved, the new ones with a few hints. With the
+  bodies written in a copy, not kept: 359 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none; both gaps were found by
+  reading, the dot on 2026-12-13 (`TODO.md`, "Network decisions not yet
+  made") and the fetch on 2026-12-19 (HS13-2 of the
+  [second look](audits/2026-12-19-fable-second-look/HS-13.md)).
+
+- **Second statements**: NP-10, `policy_check`'s clauses on the last
+  byte of an onion host,
+  `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`,
+  `lemma_np1_trailing_dot_changes_no_other_answer` and
+  `lemma_np10_dotted_onion_cases`. EG-28, `redirect_hop`'s clause for
+  the flag, `lemma_eg28_no_hop_touches_a_dotted_onion` and
+  `lemma_eg28_a_dot_moves_no_other_onion_rule`. EG-29, `route`'s clause
+  for the flag and the one for a revocation permit,
+  `lemma_eg29_ipv4_only_denies_the_revocation_fetch` and
+  `lemma_eg15_family_changes_no_other_answer`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  - NP-10 and EG-28: (1) exactly one trailing dot refused, two let
+    through: the clauses and the case `<name>.onion..`; (2) every host
+    with a trailing dot refused, `example.org.` too:
+    `lemma_np1_trailing_dot_changes_no_other_answer` and the case
+    `<name>.org.`; (3) refused under `tor-external` alone, choice (c) of
+    Q310, (4) for `http` alone, and (5) not when a harness entry names
+    it: each by `policy_check`'s clause for the flag and
+    `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`; (6)
+    `onion_host` reading the host with its dots, so that `name.onion.`
+    is an ordinary host again and allowed `direct`:
+    `lemma_np1_onion_host_ends_in_dot_onion` and the cases;
+  - EG-28: (7) the next host alone, (8) the Tor routes alone, (9) a hop
+    to `http` alone: `redirect_hop`'s clause and
+    `lemma_eg28_no_hop_touches_a_dotted_onion`;
+  - EG-29: (10) `proxy` or a Tor policy reading the setting:
+    `lemma_eg15_family_changes_no_other_answer` and the clause; (11) the
+    browser denied too: `lemma_eg9_browser_is_allowed_off_tor` and
+    `lemma_eg29_ipv4_only_denies_the_revocation_fetch`; (12) the setting
+    the wrong way round: the same lemma and the clause for a revocation
+    permit.
+
+  Slips, the body alone: (13) `homeserver_accepted` true for a dotted
+  onion host; (14) `may_start` or `follow` without the new flag; (15)
+  `is_dotted_onion` without its test for an onion host; (16) `route`
+  setting the flag and issuing the permit.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of a dotted
+  onion host and of revocation under IPv4 only", for neither Verus role.
+  The existing tests use no such host and no setting `true` with a
+  revocation permit, so they check what they did.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D822, Q310, Q386,
+  HS13-2, privacy-and-security.md and the shell that asks (`account.rs`
+  and `advice.rs` of `kyubi-matrix`; `lib.rs` and `redirect.rs` of
+  `kyubi-net`). What each contract refused before it still refuses, and
+  it now refuses more. Clauses that said that a request *is* accepted or
+  followed are narrowed by the new cases and by nothing else. A stub
+  that never sets the new flags fails, as the run above shows. Not yet
+  audited by the verus-auditor (D89). Not read by the owner: the
+  component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the four bodies, the verus-prover's; what a Tor
+  or the operating system does with a name or a certificate, and what
+  section 13 lists under *Not proved*.
+
+- **Notes**: in the copy, `redirect_hop` needed `lemma_dotted_onion` for
+  each host, since the module does not see `dotted_onion`'s body. The
+  record that answers Q386 did not exist when this was written; the code
+  depends on it.

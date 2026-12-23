@@ -1226,6 +1226,7 @@ impl fmt::Debug for crate::egress::Denial {
             .field("require_tor", &self.require_tor)
             .field("tor_operating_system", &self.tor_operating_system)
             .field("proxy_revocation", &self.proxy_revocation)
+            .field("ipv4_only_revocation", &self.ipv4_only_revocation)
             .field("direct_udp", &self.direct_udp)
             .field("onboarding_destination", &self.onboarding_destination)
             .field("onboarding_udp", &self.onboarding_udp)
@@ -1516,6 +1517,7 @@ impl fmt::Debug for crate::network::PolicyRefusals {
             .field("require_tor", &self.require_tor)
             .field("tor_over_tor", &self.tor_over_tor)
             .field("proxy_port", &self.proxy_port)
+            .field("onion_trailing_dot", &self.onion_trailing_dot)
             .finish()
     }
 }
@@ -2289,6 +2291,7 @@ impl fmt::Debug for crate::egress::HopRefusals {
             .field("unsplit", &self.unsplit)
             .field("downgrade", &self.downgrade)
             .field("off_onion", &self.off_onion)
+            .field("onion_trailing_dot", &self.onion_trailing_dot)
             .field("other_host", &self.other_host)
             .field("too_many", &self.too_many)
             .finish()
