@@ -111,11 +111,11 @@ impl CryptoStoreWrapper {
         let stored = stored.unwrap_or_else(|| device.clone());
         stored.set_trust_state(trust_state);
 
-        self.write_changes(Changes {
+        let changes = Changes {
             devices: DeviceChanges { changed: vec![stored], ..Default::default() },
             ..Default::default()
-        })
-        .await
+        };
+        Box::pin(self.write_changes(changes)).await
     }
 
     /// Kyubi (D444): what saves a device read it some time before, so a block
@@ -159,7 +159,9 @@ impl CryptoStoreWrapper {
             Some(saving)
         };
 
-        self.write_changes(changes).await
+        // Boxed, so that nothing that waits for a save grows by a second
+        // set of changes.
+        Box::pin(self.write_changes(changes)).await
     }
 
     async fn write_changes(&self, changes: Changes) -> store::Result<()> {

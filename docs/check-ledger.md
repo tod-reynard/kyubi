@@ -6007,10 +6007,14 @@ Backfilled on 2026-12-19 (issue 2).
   crates and files the copy leaves out (218 errors), and named eight
   smaller things in kyubi's own code; `inventory` found a test's use of
   `Room::decrypt_event` that was no sanctioned site, and an inventory
-  row that named a module where it needs a function.
+  row that named a module where it needs a function. After the fifth
+  change to the copy clippy named nine futures of `kyubi-matrix` that
+  had grown past 16 KiB.
 - **Cause**: `members = ["crates/*"]` takes in every vendored copy with
-  its test targets.
+  its test targets. The futures held a second set of the store's changes
+  while a save waited for its turn.
 - **Bug**: none.
 - **Follow-up**: the root workspace excludes the copy; the site is
-  listed and the row names `carry_out`.
+  listed and the row names `carry_out`; the copy boxes that part of a
+  save.
 - **Model**: Claude Opus 5.6 in Claude Code.
