@@ -104,6 +104,7 @@ use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
+use super::room_preview::{PreviewCommand, PreviewOf, PreviewState, RoomPreviews};
 use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
     RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs,
@@ -734,6 +735,9 @@ pub enum Command {
     /// Follow what the account knows of a person, for the person panel, ask
     /// the homeserver more, or stop (`super::person`, D440, D441).
     Person(PersonCommand),
+    /// Read a room the account is not in, ask more of it, join it or stop
+    /// (`super::room_preview`, D730, D731).
+    RoomPreview(PreviewCommand),
     /// A search of the account's messages (`super::search`, D360, D361).
     Search(SearchCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
@@ -1135,6 +1139,9 @@ pub enum AccountEvent {
     /// What the account knows of a followed person changed
     /// (`super::person`).
     Person(PersonEvent),
+    /// How a preview of a room the account is not in stands
+    /// (`super::room_preview`); its rows come as [`Self::Focused`].
+    RoomPreview(PreviewState),
     /// A search's results changed (`super::search`).
     Search(SearchEvent),
     /// An event-focused timeline's rows changed, or it could not open
@@ -2024,6 +2031,8 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
+    let room_previews =
+        RoomPreviews::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let searches = Searches::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
@@ -2127,6 +2136,7 @@ pub async fn start_prepared(
             moderation,
             room_infos,
             people,
+            room_previews,
             searches,
             focused,
             links: links::Links::default(),
@@ -2244,6 +2254,8 @@ struct Actor {
     room_infos: RoomInfos,
     /// The people the person panels follow.
     people: People,
+    /// The open previews of rooms the account is not in.
+    room_previews: RoomPreviews,
     /// The open searches.
     searches: Searches,
     /// The open event-focused timelines (D68).
@@ -3103,6 +3115,28 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Person(command) => actor.people.command(command),
+            Command::RoomPreview(command) => match command {
+                PreviewCommand::Open { preview, of, done } => {
+                    let target = match of {
+                        PreviewOf::Link(href) => links::room_target(&href),
+                        PreviewOf::Child { browser, room } => {
+                            actor.hierarchies.target(&actor.keys, browser, room)
+                        }
+                        PreviewOf::Room(room) => {
+                            super::room_preview::target_of_room(&actor.client, &actor.keys, room)
+                                .await
+                        }
+                    };
+                    actor.room_previews.open(preview, target, done);
+                }
+                PreviewCommand::Show { preview } => actor.room_previews.show(preview),
+                PreviewCommand::Ask { preview, act } => actor.room_previews.ask(preview, act),
+                PreviewCommand::Join { preview, done } => {
+                    let _busy = actor.busy.raise();
+                    let _answered = done.send(actor.room_previews.join(preview).await);
+                }
+                PreviewCommand::Close { preview } => actor.room_previews.close(preview),
+            },
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
@@ -3282,6 +3316,7 @@ async fn serve(mut actor: Actor) {
     actor.moderation.stop();
     actor.room_infos.stop().await;
     actor.people.stop().await;
+    actor.room_previews.stop().await;
     actor.searches.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;

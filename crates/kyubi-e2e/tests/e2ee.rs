@@ -314,6 +314,7 @@ impl Account {
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
+            | AccountEvent::RoomPreview(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::RedactRights { .. }

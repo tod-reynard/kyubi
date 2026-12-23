@@ -98,14 +98,30 @@ impl MediaGate {
         })
     }
 
-    /// The rules of `room`, or of the account's own avatar; `None` for a
-    /// room the client does not know.
+    /// The rules of `room`, or of the account's own avatar; `None` for a key
+    /// that names no room. A room the client does not know is one the
+    /// account reads without being in it (D730).
     pub(super) async fn rules(&self, room: Option<RoomKey>) -> Option<Rules> {
         let Some(key) = room else {
             return Some(self.own_rules().await);
         };
-        let room = self.client.get_room(&self.keys.room_id(key)?)?;
-        Some(self.room_rules(&room).await)
+        let id = self.keys.room_id(key)?;
+        Some(match self.client.get_room(&id) {
+            Some(room) => self.room_rules(&room).await,
+            None => self.stranger_rules().await,
+        })
+    }
+
+    /// The rules of a room the account has no membership of: the account's
+    /// own, since nothing is kept for the room itself, and no join rule, so
+    /// that a homeserver's `private` holds its media back. Under `joined`
+    /// they wait for a click (EG-24).
+    async fn stranger_rules(&self) -> Rules {
+        Rules {
+            join_rule: JoinRule::Other,
+            membership: None,
+            ..self.own_rules().await
+        }
     }
 
     /// The rules of a room the client knows.

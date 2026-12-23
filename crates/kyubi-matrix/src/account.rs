@@ -62,6 +62,7 @@ pub mod removal;
 pub mod reporting;
 pub mod room_admin;
 pub mod room_info;
+pub mod room_preview;
 pub mod room_settings;
 pub mod rows;
 mod runtime;

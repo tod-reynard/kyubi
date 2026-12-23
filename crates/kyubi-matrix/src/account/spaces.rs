@@ -52,6 +52,7 @@ use tokio::task::JoinHandle;
 
 use super::actor::AccountEvent;
 use super::avatars::Face;
+use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
 
@@ -403,7 +404,7 @@ impl std::fmt::Debug for Hierarchies {
 }
 
 /// Converts a join rule summary.
-fn join_rule(rule: Option<&JoinRuleSummary>) -> JoinRule {
+pub(super) fn join_rule(rule: Option<&JoinRuleSummary>) -> JoinRule {
     match rule {
         Some(JoinRuleSummary::Public) => JoinRule::Public,
         Some(JoinRuleSummary::Invite) => JoinRule::Invite,
@@ -683,6 +684,23 @@ impl Hierarchies {
             .await
             .map(|_room| ())
             .map_err(|_e| HierarchyError::Failed)
+    }
+
+    /// Child `room` of browser `browser` and the `via` servers of its
+    /// `m.space.child` event, for a preview of it (D730).
+    pub(super) fn target(
+        &self,
+        keys: &Keys,
+        browser: u64,
+        room: RoomKey,
+    ) -> PreviewOutcome<Target> {
+        let via = self
+            .open
+            .get(&browser)
+            .and_then(|open| open.vias.lock().ok()?.get(&room).cloned())
+            .ok_or(PreviewError::NoRoomNamed)?;
+        let id = keys.room_id(room).ok_or(PreviewError::NoRoomNamed)?;
+        Ok(Target { id: id.into(), via })
     }
 
     /// A summary of child `room` of browser `browser`, through this

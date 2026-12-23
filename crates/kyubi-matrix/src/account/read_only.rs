@@ -39,6 +39,7 @@ use super::polls::PollCommand;
 use super::quiet::QuietCommand;
 use super::room_info::RoomInfoCommand;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::room_preview::PreviewCommand;
 use super::rows::{Keys, RoomKey};
 use super::search::SearchCommand;
 use super::space_edits::SpaceEditError;
@@ -160,7 +161,9 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
         }
-        Command::Join { .. } | Command::JoinChild { .. } => Asks::Account(Act::Join),
+        Command::Join { .. }
+        | Command::JoinChild { .. }
+        | Command::RoomPreview(PreviewCommand::Join { .. }) => Asks::Account(Act::Join),
         Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
@@ -248,6 +251,12 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
         | Command::Person(
             PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+        )
+        | Command::RoomPreview(
+            PreviewCommand::Open { .. }
+            | PreviewCommand::Show { .. }
+            | PreviewCommand::Ask { .. }
+            | PreviewCommand::Close { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }

@@ -70,6 +70,7 @@ use tokio::sync::oneshot;
 
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
+use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey, RowKey};
 use crate::log_events;
 
@@ -490,6 +491,24 @@ pub(super) async fn locate(
 /// Joins the room the link names, over its routing servers (inventory row
 /// 29), on the account's own client.
 async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+    let (id, via) = room_named(uri)?;
+    client
+        .join_room_by_id_or_alias(&id, &via)
+        .await
+        .map_err(|_failed| LinkError::JoinFailed)
+}
+
+/// The room a link names, for a preview of it (D730).
+pub(super) fn room_target(href: &str) -> PreviewOutcome<Target> {
+    MatrixUri::parse_link(href)
+        .filter(|uri| !matches!(uri.kind(), UriKind::User))
+        .and_then(|uri| room_named(&uri).ok())
+        .map(|(id, via)| Target { id, via })
+        .ok_or(PreviewError::NoRoomNamed)
+}
+
+/// The room a link names, and its routing servers.
+fn room_named(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -502,10 +521,7 @@ async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    client
-        .join_room_by_id_or_alias(&id, &via)
-        .await
-        .map_err(|_failed| LinkError::JoinFailed)
+    Ok((id, via))
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):
