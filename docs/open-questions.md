@@ -4647,6 +4647,15 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+- **Q730. Should the inbox remember messages over a restart?** (Raised
+  2026-12-22 with [D430](architecture.md#decision-records).) The inbox
+  keeps what notified in memory only, so after a restart a room that was
+  unread shows its count and its latest message, not each mention.
+  Keeping them would mean one more sealed value in each account's store,
+  holding message text or the event's place. Recommended: leave it in
+  memory, and look for the mentions of an unread room in the event cache
+  instead, which already holds them. [ui-and-keyboard.md]
+
 - **Q631. Where does a thread go when its split does not fit?** (Raised
   2026-12-22 with [D330](architecture.md#decision-records).) The first
   thread from a timeline opens in a new group to its right. `split`

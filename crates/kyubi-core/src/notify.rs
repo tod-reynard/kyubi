@@ -39,8 +39,10 @@
 //! two accounts name one event, or one user, by the same numbers. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
 //!
-//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-25: which flagged
-//! events are reported at all ([`NotifySession`]), what an unknown
+//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-23 to NT-29:
+//! which flagged events are reported at all, and when a room whose sync was
+//! cut short is asked for the rest ([`NotifySession`]), what of the answers
+//! was missed ([`missed_events`]), what an unknown
 //! encryption state ([`counts_as_encrypted`]), the settings as they were
 //! read ([`settings_as_read`], [`muted_as_read`], [`muted_for_badge`]) and
 //! the threads module's activity ([`thread_rules_apply`]) count as, and the
@@ -54,9 +56,10 @@ use vstd::prelude::*;
 mod report;
 
 pub use report::{
-    AccountNames, AsRead, FlaggedAs, ListState, NamesModel, NotifyReads, NotifySession, Passed,
-    Posted, Read, RoomEncryption, START_ALLOWANCE_MS, SessionStep, TitleReader, body_as_markup,
-    counts_as_encrypted, muted_as_read, muted_for_badge, posted_text, settings_as_read,
+    AccountNames, AsRead, FetchedEvent, FlaggedAs, GAP_EVENTS, GAP_REQUESTS, GapFacts, ListState,
+    NamesModel, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
+    START_ALLOWANCE_MS, SessionStep, TitleReader, body_as_markup, counts_as_encrypted,
+    missed_events, muted_as_read, muted_for_badge, posted_text, settings_as_read,
     thread_rules_apply,
 };
 

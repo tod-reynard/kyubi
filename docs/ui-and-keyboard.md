@@ -1524,7 +1524,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
-| Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
+| Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` | yes; opens the room at the event |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -1682,6 +1682,37 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
   take GPUI focus and restore it on close, and they never change the
   workspace's `focus` field ([Focus rules](#focus-rules)).
+
+### The inbox
+
+The view `Notifications`, titled "Inbox"
+([D430, D431](architecture.md#decision-records)). It answers "what did I
+miss" over every account of the window's profile. `space o n`,
+`secondary-shift-m`, the palette and the button in the status line open
+it as a tab of the bottom dock.
+
+- **The head** holds the filters (All, Mentions, Direct, Threads,
+  Invites), "Show read" and "Mark all read".
+- **A group** is one (account, room). Its line shows the account's
+  marker, the room's avatar and name, `@` with the number of unread
+  mentions, the number of unread messages, and a button that marks it
+  read. Where none of its messages is held, as after a restart, the line
+  also shows the room's latest message.
+- **A message** under it is one line: the sender's name, "In a thread"
+  where it is in one, its text and its time. One that mentions the user
+  has the mention's colour at its edge. A message with a spoiler shows
+  no text, as in a notification.
+- **An invitation** is a line of its own that opens its page (D280).
+- **Order.** Invitations, then rooms with an unread mention, then the
+  other unread rooms, then those listed only for read messages; the
+  latest first in each.
+- **A click** opens the room, at the message when a message was clicked,
+  as a click in the navigator does. A right click opens a menu with
+  open, open in a split and mark read.
+- **When a row leaves**, because its room was read here or elsewhere,
+  the selection goes to the row that takes its place, so `shift-r` again
+  and again goes through the list.
+- **Nothing unread** says "You're all caught up".
 
 ## The keyboard model
 
@@ -1896,11 +1927,13 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `workspace::OpenSettings`, the settings editor for the focused panel's context ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
-| `space o n` | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | yes |
+| `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
+| `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
+| none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
-| `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
+| `space o t` / `o l` | open Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
@@ -2428,6 +2461,23 @@ a `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
 with the record's names and types alone; a value and an account's user
 ID are drawn as text with no role, so neither the accessibility tree nor
 the snapshot's `log` model holds one.
+
+#### Notifications
+
+The inbox ([The inbox](#the-inbox), D430), beside the keys of
+[navigation panels](#navigation-panels).
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous row (`notifications::SelectNext`, `SelectPrev`) |
+| `g g` / `shift-g`, `home` / `end` | select the first or last row (`notifications::SelectFirst`, `SelectLast`) |
+| `enter` | open the row's room, at the message for a message's row (`notifications::OpenSelected`) |
+| `p` | show the row's room as a preview and stay here (`notifications::PreviewSelected`) |
+| `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
+| `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
+| `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
+| `]` / `[` | the next or previous filter (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`) |
+| `r` | show or hide the messages already read (`notifications::ToggleRead`) |
 
 #### RoomList
 
@@ -3153,7 +3203,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
-| `secondary-shift-m` | everywhere, text too | open the room of the latest desktop notification (`notifications::Open`), until a notifications view is built |
+| `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
 | `secondary-shift-o` | everywhere, text too | list the layouts in the palette (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |

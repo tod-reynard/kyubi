@@ -6,7 +6,7 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-26. The account's actor
+//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-29. The account's actor
 //! and the window's notifier pass what they read, as it is, and the core
 //! picks what an
 //! unknown, unread or missing fact counts as (D15):
@@ -17,6 +17,11 @@
 //!   it is a timeline event (an invite's stripped state is not), and only
 //!   when it is not more than five minutes older than the session's start
 //!   (D65, D69).
+//! - [`NotifySession::asks_for_missed`] says whether a room whose part of a
+//!   sync answer was cut short is asked for what was missed (NT-27), and
+//!   [`NotifySession::asks_again`] whether to ask once more after an answer
+//!   (NT-29). [`missed_events`] says which of the events that the requests
+//!   for one gap brought were missed (NT-28, D432).
 //! - [`counts_as_encrypted`] reads a room whose encryption state is not
 //!   known as encrypted.
 //! - [`settings_as_read`] gives the settings of an event's (account, room)
@@ -86,6 +91,65 @@ pub closed spec fn spec_session_run(run: Seq<Passed>, n: nat) -> bool
     } else {
         spec_synced_after(spec_session_run(run, (n - 1) as nat), run[n - 1])
     }
+}
+
+/// NT-27. Whether a room is asked for what was missed: a sync of the session
+/// has completed, the room's part of the answer was cut short, its newest
+/// event is new to the session and not too old for it, the room itself is not
+/// new to the session, it is not known to be muted, and no request of the
+/// account failed since the part was heard.
+pub closed spec fn spec_asks_for_missed(
+    synced: bool,
+    started: Option<u64>,
+    facts: GapFacts,
+) -> bool {
+    &&& synced
+    &&& facts.cut
+    &&& !facts.newest_known
+    &&& facts.room_known
+    &&& spec_not_too_old(started, facts.newest_sent)
+    &&& facts.muted != Some(true)
+    &&& !facts.failed_since
+}
+
+/// NT-28. The places of the events that are not known among the first `n` of
+/// those fetched, which are newest first: the last place first, so that the
+/// oldest event is.
+pub closed spec fn spec_missed_before(fetched: Seq<FetchedEvent>, n: nat) -> Seq<int>
+    decreases n,
+{
+    if n == 0 || n > fetched.len() {
+        Seq::empty()
+    } else {
+        let newer = spec_missed_before(fetched, (n - 1) as nat);
+        if fetched[n - 1].known {
+            newer
+        } else {
+            seq![n - 1] + newer
+        }
+    }
+}
+
+/// NT-28. The places of the events missed among all that was fetched for one
+/// gap, oldest first: those of every event that is not known.
+pub closed spec fn spec_missed(fetched: Seq<FetchedEvent>) -> Seq<int> {
+    spec_missed_before(fetched, fetched.len())
+}
+
+/// NT-29. Whether to ask again after the `requests`th request for a gap: the
+/// room's start was not reached, fewer than [`GAP_REQUESTS`] requests were
+/// made, and the batch is empty, or its last event, the oldest, is not known
+/// and one of its events at least is not too old for the session.
+pub closed spec fn spec_asks_again(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    requests: int,
+    start_reached: bool,
+) -> bool {
+    &&& !start_reached
+    &&& requests < GAP_REQUESTS as int
+    &&& batch.len() == 0 || (!batch.last().known && exists|i: int|
+        0 <= i < batch.len() && spec_not_too_old(started, (#[trigger] batch[i]).sent))
 }
 
 /// NT-11. Whether a room counts as encrypted: always, unless it is known
@@ -389,11 +453,58 @@ fn not_too_old(started: Option<u64>, sent: Option<u64>) -> (r: bool)
     }
 }
 
+/// How many requests are made for one gap at most (NT-29, D432).
+pub const GAP_REQUESTS: u32 = 3;
+
+/// How many events one request for a gap asks for at most (D432). The shell
+/// passes it on; no decision reads it.
+pub const GAP_EVENTS: u16 = 30;
+
+/// What is known of a room's part of a sync answer when it was heard, and
+/// again, for `failed_since`, when it is its turn to be asked about (NT-27).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GapFacts {
+    /// Whether the part was cut short (`limited`): there were more events
+    /// than it holds.
+    pub cut: bool,
+    /// The `origin_server_ts` of the newest event in the part, in
+    /// milliseconds since the Unix epoch, or `None` where there is no event
+    /// or no time that can be read.
+    pub newest_sent: Option<u64>,
+    /// Whether the session had heard of that newest event before this part.
+    pub newest_known: bool,
+    /// Whether the session had heard of any event of the room before this
+    /// part. What came before the first is not something missed: a room just
+    /// joined has a history, too.
+    pub room_known: bool,
+    /// Whether the user has muted the room, by the room's own rule, or `None`
+    /// where the client does not know yet. The account's mute (D66) is not
+    /// meant and not looked at.
+    pub muted: Option<bool>,
+    /// Whether a request of the account for a gap failed since the part was
+    /// heard.
+    pub failed_since: bool,
+}
+
+/// One event that a request for a gap brought (NT-28, NT-29).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FetchedEvent {
+    /// Whether the session heard of the event before: a sync answer held it,
+    /// or it was missed and then heard by way of an earlier gap. What the
+    /// account's own read receipts cover counts as heard of, too, and so does
+    /// all that lies before the first event of the room it heard of.
+    pub known: bool,
+    /// Its `origin_server_ts`, in milliseconds since the Unix epoch, or
+    /// `None` where it has none that can be read.
+    pub sent: Option<u64>,
+}
+
 /// What the notification path keeps of an account's session: whether a
 /// sync has completed (NT-10), and when the session started (NT-16). Its
 /// fields are private: a session starts from [`NotifySession::start`], only
 /// a step that hears a state which follows a completed sync changes the
 /// first, and nothing changes the second.
+#[derive(Clone, Copy)]
 pub struct NotifySession {
     /// Whether a sync of the session has completed.
     synced: bool,
@@ -496,6 +607,89 @@ impl NotifySession {
             },
         }
     }
+
+    /// Decides whether a room is asked for what was missed.
+    ///
+    /// NT-27 (D432): exactly when a sync of the session has completed, the
+    /// room's part of the answer was cut short, its newest event was not heard
+    /// of before and is not too old for the session (NT-16), another event of
+    /// the room was, the room is not known to be muted, and no request of the
+    /// account failed since the part was heard. So the first part of a room in
+    /// a session, one just joined for example, asks nothing, and neither does
+    /// an event whose time cannot be read or a session whose start is not
+    /// known. A room whose mute is not known is asked, and the account's own
+    /// mute (D66) is not looked at, since the inbox lists what a muted account
+    /// hears. The session does not change. The function has no precondition
+    /// and never panics.
+    pub fn asks_for_missed(&self, facts: GapFacts) -> (asks: bool)
+        ensures
+            asks == spec_asks_for_missed(self.synced(), self.started(), facts),
+            // NT-27, in literal terms.
+            asks <==> facts.cut && self.synced() && (self.started() matches Some(start)
+                && facts.newest_sent matches Some(at) && start - at <= 300_000)
+                && !facts.newest_known && facts.room_known && !facts.failed_since && (
+            facts.muted is None || facts.muted == Some(false)),
+    {
+        let _ = (self, facts);
+        false
+    }
+
+    /// Decides whether to ask for the events before a batch. `batch` holds
+    /// the events the last request for a gap brought, newest first;
+    /// `requests` is how many requests were made for this gap, that one
+    /// included; `start_reached` says whether the room has no events before
+    /// the batch.
+    ///
+    /// NT-29 (D432): exactly when the room's start was not reached, fewer than
+    /// three requests were made, and either the batch is empty, which does not
+    /// say that nothing is left, or its last event, the oldest, is not known
+    /// and at least one of its events is not too old for the session (NT-16).
+    /// A known event before the last ends nothing. The session does not
+    /// change. The function has no precondition and never panics.
+    pub fn asks_again(&self, batch: &[FetchedEvent], requests: u32, start_reached: bool) -> (again:
+        bool)
+        ensures
+            again == spec_asks_again(self.started(), batch@, requests as int, start_reached),
+            // NT-29, in literal terms.
+            start_reached || requests >= 3 ==> !again,
+            !start_reached && requests < 3 && batch@.len() == 0 ==> again,
+            !start_reached && requests < 3 && batch@.len() > 0 ==> (again <==> !batch@[batch@.len()
+                - 1].known && exists|i: int|
+                0 <= i < batch@.len() && (self.started() matches Some(start) && (
+                #[trigger] batch@[i]).sent matches Some(at) && start - at <= 300_000)),
+    {
+        let _ = (self, batch, requests, start_reached);
+        false
+    }
+}
+
+/// Picks what was missed from everything that was fetched for one gap: the
+/// batches of its requests, one behind the other, newest event first. The
+/// answer holds places in `fetched`, in the order in which the events are to
+/// be heard, the oldest first.
+///
+/// NT-28 (D432): exactly the events that are not known, each once, the places
+/// strictly falling. A known event says nothing of those behind it: a room can
+/// be cut short again while its request waits, and the order of a room's
+/// history is not the one in which a sync brought it. No event's time changes
+/// the answer; whether an event is reported is for [`NotifySession::step`] to
+/// say (NT-14, NT-16). The function has no precondition and never panics.
+pub fn missed_events(fetched: &[FetchedEvent]) -> (missed: Vec<usize>)
+    ensures
+        missed@.map_values(|place: usize| place as int) == spec_missed(fetched@),
+        // NT-28, in literal terms: only events that are not known, all of
+        // them, the oldest first.
+        forall|i: int|
+            0 <= i < missed@.len() ==> (#[trigger] missed@[i]) < fetched@.len()
+                && !fetched@[missed@[i] as int].known,
+        forall|p: int|
+            0 <= p < fetched@.len() && !(#[trigger] fetched@[p]).known ==> exists|i: int|
+                0 <= i < missed@.len() && #[trigger] missed@[i] == p,
+        forall|i: int, j: int|
+            0 <= i < j < missed@.len() ==> #[trigger] missed@[i] > #[trigger] missed@[j],
+{
+    let _ = fetched;
+    Vec::new()
 }
 
 /// What is known of a room's encryption, by the names of the variants of
@@ -1210,6 +1404,282 @@ pub proof fn lemma_nt16_a_session_reports(
             && sent matches Some(at) && start - at <= 300_000),
 {
     lemma_nt10_nothing_before_the_first_completed_sync(run, i);
+}
+
+/// NT-27. When a session asks for what was missed: after the first `n` of
+/// any run of things heard from its start, exactly where the room's part of
+/// the answer was cut short, a state that follows a completed sync was among
+/// them, the newest event was not heard of before and is not more than five
+/// minutes older than the session's start, another event of the room was
+/// heard of, the room is not known to be muted,
+/// and no request failed since. That is where the newest event would itself
+/// be reported if it were flagged then (NT-10, NT-14, NT-16), in a part cut
+/// short, with a new event, in a room heard of and not known to be muted and with no
+/// request failed.
+pub proof fn lemma_nt27_a_session_asks(
+    run: Seq<Passed>,
+    n: nat,
+    started: Option<u64>,
+    facts: GapFacts,
+)
+    requires
+        n <= run.len(),
+    ensures
+        spec_asks_for_missed(spec_session_run(run, n), started, facts) <==> facts.cut
+            && !facts.newest_known && facts.room_known && !facts.failed_since && !(
+        facts.muted matches Some(on) && on) && (exists|j: int|
+            0 <= j < n && (#[trigger] run[j] matches Passed::State(state) && (state is SettingUp
+                || state is Recovering || state is Running))) && (started matches Some(start)
+            && facts.newest_sent matches Some(at) && start - at <= 300_000),
+        spec_asks_for_missed(spec_session_run(run, n), started, facts) <==> facts.cut
+            && !facts.newest_known && facts.room_known && !facts.failed_since && facts.muted
+            != Some(true) && spec_reports(
+            spec_session_run(run, n),
+            Passed::Flagged(FlaggedAs::Sync),
+        ) && spec_not_too_old(started, facts.newest_sent),
+{
+}
+
+/// NT-27. What each fact alone does, whatever the others are: a mute that is
+/// not known answers as a room that is not muted, and a room known to be
+/// muted, a room not heard of before, a newest event heard of before, a request that failed since and a
+/// part that was not cut short each ask nothing.
+pub proof fn lemma_nt27_each_fact_alone(synced: bool, started: Option<u64>, facts: GapFacts)
+    ensures
+        spec_asks_for_missed(synced, started, GapFacts { muted: None, ..facts })
+            == spec_asks_for_missed(synced, started, GapFacts { muted: Some(false), ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { muted: Some(true), ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { newest_known: true, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { room_known: false, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { failed_since: true, ..facts }),
+        !spec_asks_for_missed(synced, started, GapFacts { cut: false, ..facts }),
+{
+}
+
+/// NT-28. What was missed, place by place: the place `p` is in the answer
+/// exactly when the event there is not known, whatever the others are, and
+/// the places fall from one to the next, so that none is there twice and an
+/// older event comes before a newer one.
+pub proof fn lemma_nt28_exactly_what_is_not_known(fetched: Seq<FetchedEvent>, p: int)
+    ensures
+        spec_missed(fetched).contains(p) <==> 0 <= p < fetched.len() && !fetched[p].known,
+        forall|i: int, j: int|
+            0 <= i < j < spec_missed(fetched).len() ==> #[trigger] spec_missed(fetched)[i]
+                > #[trigger] spec_missed(fetched)[j],
+{
+}
+
+/// NT-28. A known event hides no other: whether the event at `i` is known
+/// decides over the place `i` alone, before it and behind it alike.
+pub proof fn lemma_nt28_a_known_event_hides_no_other(
+    fetched: Seq<FetchedEvent>,
+    i: int,
+    known: bool,
+    p: int,
+)
+    requires
+        0 <= i < fetched.len(),
+        p != i,
+    ensures
+        spec_missed(fetched.update(i, FetchedEvent { known, ..fetched[i] })).contains(p)
+            <==> spec_missed(fetched).contains(p),
+{
+}
+
+/// NT-28. Where a gap is cut into batches changes nothing: what was missed in
+/// two batches put together is what was missed in the older one, its places
+/// behind the newer one's, and then what was missed in the newer one.
+pub proof fn lemma_nt28_batches_put_together(newer: Seq<FetchedEvent>, older: Seq<FetchedEvent>)
+    ensures
+        spec_missed(newer + older) == spec_missed(older).map_values(|p: int| newer.len() + p)
+            + spec_missed(newer),
+{
+}
+
+/// NT-28. A date changes nothing: of two runs of events that differ only in
+/// when their events say they were sent, the same places were missed.
+pub proof fn lemma_nt28_a_date_changes_nothing(fetched: Seq<FetchedEvent>, other: Seq<FetchedEvent>)
+    requires
+        fetched.len() == other.len(),
+        forall|i: int| 0 <= i < fetched.len() ==> (#[trigger] fetched[i]).known == other[i].known,
+    ensures
+        spec_missed(fetched) == spec_missed(other),
+{
+}
+
+/// NT-29. One event's date does not end the search: in a batch whose event
+/// at `j` is not too old, the event at `i` may carry any date, or none, and
+/// the answer is the same. It is then to ask again exactly where the room's
+/// start was not reached, fewer than three requests were made and the last
+/// event is not known.
+pub proof fn lemma_nt29_an_old_date_does_not_end_the_search(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    i: int,
+    sent: Option<u64>,
+    j: int,
+    requests: int,
+    start_reached: bool,
+)
+    requires
+        0 <= i < batch.len(),
+        0 <= j < batch.len(),
+        i != j,
+        spec_not_too_old(started, batch[j].sent),
+    ensures
+        spec_asks_again(
+            started,
+            batch.update(i, FetchedEvent { sent, ..batch[i] }),
+            requests,
+            start_reached,
+        ) == spec_asks_again(started, batch, requests, start_reached),
+        spec_asks_again(started, batch, requests, start_reached) <==> !start_reached && requests < 3
+            && !batch[batch.len() - 1].known,
+{
+}
+
+/// NT-29. A known event ends the search only as the last of its batch, the
+/// oldest: whether any other event is known changes nothing, and a batch
+/// whose last event is known is the last one asked for.
+pub proof fn lemma_nt29_only_the_oldest_event_ends_the_search(
+    started: Option<u64>,
+    batch: Seq<FetchedEvent>,
+    i: int,
+    known: bool,
+    requests: int,
+    start_reached: bool,
+)
+    requires
+        0 <= i < batch.len(),
+    ensures
+        i < batch.len() - 1 ==> spec_asks_again(
+            started,
+            batch.update(i, FetchedEvent { known, ..batch[i] }),
+            requests,
+            start_reached,
+        ) == spec_asks_again(started, batch, requests, start_reached),
+        i == batch.len() - 1 && batch[i].known ==> !spec_asks_again(
+            started,
+            batch,
+            requests,
+            start_reached,
+        ),
+{
+}
+
+/// NT-29. A gap takes three requests at most. `batches` holds what the
+/// requests for one gap brought, in the order made, and `starts` whether
+/// each reached the room's start. Each but the last said to ask again. Then
+/// there are at most three, and none but the last reached the start or ended
+/// with a known event.
+pub proof fn lemma_nt29_three_requests_at_most(
+    started: Option<u64>,
+    batches: Seq<Seq<FetchedEvent>>,
+    starts: Seq<bool>,
+)
+    requires
+        starts.len() == batches.len(),
+        forall|j: int|
+            0 <= j < batches.len() - 1 ==> spec_asks_again(
+                started,
+                #[trigger] batches[j],
+                j + 1,
+                starts[j],
+            ),
+    ensures
+        batches.len() <= 3,
+        forall|j: int|
+            0 <= j < batches.len() - 1 ==> !starts[j] && ((#[trigger] batches[j]).len() > 0
+                ==> !batches[j][batches[j].len() - 1].known),
+{
+}
+
+/// NT-27 in values, for a session that started at 1,000,000. An event sent at
+/// 700,000 is the oldest that is not too old.
+pub proof fn lemma_nt27_in_values()
+    ensures
+        ({
+            let start = Some(1_000_000u64);
+            let gap = GapFacts {
+                cut: true,
+                newest_sent: Some(1_000_500),
+                newest_known: false,
+                room_known: true,
+                muted: Some(false),
+                failed_since: false,
+            };
+            &&& spec_asks_for_missed(true, start, gap)
+            &&& spec_asks_for_missed(true, start, GapFacts { muted: None, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { muted: Some(true), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_known: true, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { room_known: false, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { failed_since: true, ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { cut: false, ..gap })
+            &&& spec_asks_for_missed(true, start, GapFacts { newest_sent: Some(700_000), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_sent: Some(699_999), ..gap })
+            &&& !spec_asks_for_missed(true, start, GapFacts { newest_sent: None, ..gap })
+            &&& !spec_asks_for_missed(true, None, gap)
+            &&& !spec_asks_for_missed(false, start, gap)
+        }),
+{
+}
+
+/// NT-28 in values. Of two events not known, a known one, three not known and
+/// a known one, newest first, the five not known were missed, the oldest
+/// first: a known event does not end the taking. A date changes nothing, and
+/// where nothing is known everything was missed.
+pub proof fn lemma_nt28_in_values()
+    ensures
+        ({
+            let new = FetchedEvent { known: false, sent: Some(1_000_500) };
+            let old = FetchedEvent { known: false, sent: Some(5) };
+            let undated = FetchedEvent { known: false, sent: None };
+            let known = FetchedEvent { known: true, sent: Some(1_000_400) };
+            &&& spec_missed(seq![new, new, known, new, new, new, known]) == seq![5int, 4, 3, 1, 0]
+            &&& spec_missed(seq![new, old, known, undated]) == seq![3int, 1, 0]
+            &&& spec_missed(seq![known, new]) == seq![1int]
+            &&& spec_missed(seq![old, undated, new]) == seq![2int, 1, 0]
+            &&& spec_missed(seq![known, known]) == Seq::<int>::empty()
+            &&& spec_missed(Seq::empty()) == Seq::<int>::empty()
+        }),
+{
+}
+
+/// NT-29 in values, for a session that started at 1,000,000. An empty batch
+/// asks again after the first request and the second, and not after the third
+/// or at the room's start. A known event ends the search as the last of its
+/// batch and not before it. A batch of old dates ends it, and one event that
+/// is not too old, a known one too, keeps it going.
+pub proof fn lemma_nt29_in_values()
+    ensures
+        GAP_REQUESTS == 3,
+        GAP_EVENTS == 30,
+        ({
+            let start = Some(1_000_000u64);
+            let new = FetchedEvent { known: false, sent: Some(1_000_500) };
+            let edge = FetchedEvent { known: false, sent: Some(700_000) };
+            let past = FetchedEvent { known: false, sent: Some(699_999) };
+            let old = FetchedEvent { known: false, sent: Some(5) };
+            let undated = FetchedEvent { known: false, sent: None };
+            let known = FetchedEvent { known: true, sent: Some(1_000_400) };
+            let missed = seq![new, undated, old];
+            &&& spec_asks_again(start, missed, 1, false)
+            &&& spec_asks_again(start, missed, 2, false)
+            &&& !spec_asks_again(start, missed, 3, false)
+            &&& !spec_asks_again(start, missed, 1, true)
+            &&& !spec_asks_again(None, missed, 1, false)
+            &&& spec_asks_again(start, Seq::empty(), 1, false)
+            &&& spec_asks_again(start, Seq::empty(), 2, false)
+            &&& !spec_asks_again(start, Seq::empty(), 3, false)
+            &&& !spec_asks_again(start, Seq::empty(), 1, true)
+            &&& spec_asks_again(start, seq![new, known, new], 1, false)
+            &&& spec_asks_again(start, seq![known, old], 1, false)
+            &&& !spec_asks_again(start, seq![new, known], 1, false)
+            &&& spec_asks_again(start, seq![edge], 1, false)
+            &&& !spec_asks_again(start, seq![past], 1, false)
+            &&& !spec_asks_again(start, seq![old, undated], 1, false)
+        }),
+{
 }
 
 /// NT-20. The mute as read: a value read is the mute, for the

@@ -4282,6 +4282,30 @@ impl fmt::Debug for crate::notify::SessionStep {
     }
 }
 
+// What is known of a gap in a room's sync and what its requests brought
+// (NT-27 to NT-29): flags and a time.
+impl fmt::Debug for crate::notify::FetchedEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchedEvent")
+            .field("known", &self.known)
+            .field("sent", &self.sent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::GapFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GapFacts")
+            .field("cut", &self.cut)
+            .field("newest_sent", &self.newest_sent)
+            .field("newest_known", &self.newest_known)
+            .field("room_known", &self.room_known)
+            .field("muted", &self.muted)
+            .field("failed_since", &self.failed_since)
+            .finish()
+    }
+}
+
 debug_variants!(crate::notify::RoomEncryption {
     Encrypted,
     NotEncrypted,
@@ -5899,6 +5923,81 @@ impl fmt::Debug for crate::copied::Piece {
             .field("to", &self.to)
             .field("masked", &self.masked)
             .finish()
+    }
+}
+
+debug_variants!(crate::inbox::Filter {
+    All,
+    Mentions,
+    Direct,
+    Threads,
+    Invites
+});
+
+// The inbox's messages, rooms, groups and rows (IB-1 to IB-14): interned
+// keys, counts, flags and times.
+impl fmt::Debug for crate::inbox::Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Note")
+            .field("event", &self.event)
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("mention", &self.mention)
+            .field("thread", &self.thread)
+            .field("at", &self.at)
+            .field("done", &self.done)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::InboxRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InboxRoom")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("direct", &self.direct)
+            .field("invited", &self.invited)
+            .field("muted", &self.muted)
+            .field("silenced", &self.silenced)
+            .field("unread", &self.unread)
+            .field("notifying", &self.notifying)
+            .field("mentions", &self.mentions)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Receipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Whole => f.write_str("Whole"),
+            Self::Main => f.write_str("Main"),
+            Self::Thread(root) => f.debug_tuple("Thread").field(root).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::inbox::Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Group")
+            .field("room", &self.room)
+            .field("unread", &self.unread)
+            .field("mention", &self.mention)
+            .field("notes", &self.notes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Room { account, room } => f
+                .debug_struct("Room")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
+            Self::Note { event } => f.debug_struct("Note").field("event", event).finish(),
+        }
     }
 }
 
