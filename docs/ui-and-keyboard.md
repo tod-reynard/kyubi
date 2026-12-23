@@ -2482,6 +2482,22 @@ a reason…" opens a question with a field for it
 invitation that is taken back, or answered from another device, leaves a
 page that says so.
 
+Since 2026-12-23 the page also says
+**what this device knows of the sender**
+([D282](architecture.md#decision-records)): whether the account has
+verified them, or had before their identity changed; whether the
+invitation says that the room is encrypted; and the rooms and spaces the
+account shares with them, up to five of each, with how many there are. A
+room anybody can join is marked "Anyone can join" and comes after those
+that take only people somebody let in. Where the device knows of nothing
+in common it says that, and that opening the profile asks the server.
+None of this asks a server for anything, and it is read again when the
+account's rooms or somebody's identity change. Names, topic and reason
+are cut; the sender's user ID and the room's address never are. The
+sender's name and "Show profile" open their [profile](#profile), which
+may ask the homeserver. A page longer than its panel scrolls, by wheel
+and by key.
+
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
 (at any time, while it is in another room that lets it in, by asking, or
@@ -2505,6 +2521,8 @@ when a space is left goes to each room left with it.
 | `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
 | `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
 | `space i shift-d` | the page, the navigator | the same | yes |
+| `u`, `shift-u` | the invitation's page | show the sender's [profile](#profile) as a tab / in a split of its own | yes |
+| `j`, `k`, `g g`, `shift-g`; `down`, `up`, `home`, `end` | the invitation's page | scroll it | yes |
 | `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
 | `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
 | `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
@@ -2520,6 +2538,8 @@ it would do something, and the room's [menu](#context-menus) lists them.
 A snapshot gives the page as `invitation` and the question as `leaving`,
 with the names of its warnings; of the inviter's name and reason, which
 other people wrote, it says only that there is one and how long it is.
+Of what the device knows it gives the verification, the encryption, how
+many rooms and spaces are shared, and the keys of those listed.
 
 #### SpaceBrowser
 

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 69;
+pub const PROTOCOL_VERSION: u32 = 70;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1561,6 +1561,16 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as the device knows.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InCommonSnapshot {
+    /// How many there are.
+    pub all: usize,
+    /// `room:<k>`: those the page lists, in its order.
+    pub listed: Vec<String>,
+}
+
 /// The page of a room the account is not in, without who invited it or
 /// what they wrote.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -1573,8 +1583,17 @@ pub struct InvitationSnapshot {
     pub space: bool,
     /// Whether the page names who sent it.
     pub inviter: bool,
-    /// How many characters their reason has.
+    /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// Whether the account has verified them: `yes`, `no`, `changed` or
+    /// `unknown`; none until the invitation was read.
+    pub verified: Option<String>,
+    /// Whether the invitation says that the room is encrypted.
+    pub encrypted: bool,
+    /// The rooms the account shares with them.
+    pub rooms: InCommonSnapshot,
+    /// The spaces the account shares with them.
+    pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
 }

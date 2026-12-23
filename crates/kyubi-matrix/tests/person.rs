@@ -378,7 +378,7 @@ async fn alice_and_bob(server: &MatrixMockServer, signed: bool) -> (Client, Clie
 
 /// Gives `client`'s user a new cross-signing identity, which signs its
 /// device.
-async fn cross_sign(client: &Client) {
+pub(crate) async fn cross_sign(client: &Client) {
     let encryption = client.encryption();
     encryption
         .bootstrap_cross_signing(None)
@@ -387,7 +387,7 @@ async fn cross_sign(client: &Client) {
 }
 
 /// Lets `client` hear that `user`'s devices changed, and ask for them.
-async fn learn_changes(server: &MatrixMockServer, client: &Client, user: &UserId) {
+pub(crate) async fn learn_changes(server: &MatrixMockServer, client: &Client, user: &UserId) {
     for _ in 0..2 {
         server
             .mock_sync()

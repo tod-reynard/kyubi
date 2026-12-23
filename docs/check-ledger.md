@@ -6382,3 +6382,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_long_source_scrolls_by_key` expects the old refusal, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container, after the
+  tests of the changed modules had passed.
+- **Change under test**: the scroll keys work on an invitation's page
+  too (D282), so the refusal elsewhere names it.
+- **What failed**: the test compares the whole sentence of the refusal.
+- **Cause**: the sentence was changed without a search for its text.
+- **Bug**: none.
+- **Follow-up**: the test expects the new sentence, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

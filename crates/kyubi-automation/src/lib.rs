@@ -32,11 +32,11 @@ use kyubi_automation_proto::{
     CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
     DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
-    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
     PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
     RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
     Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
@@ -1397,6 +1397,13 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
+fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+    InCommonSnapshot {
+        all: *all,
+        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+    }
+}
+
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
@@ -1529,6 +1536,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    verified: i.verified.map(str::to_owned),
+                    encrypted: i.encrypted,
+                    rooms: common_snapshot(&i.rooms),
+                    spaces: common_snapshot(&i.spaces),
                     sending: i.sending.map(str::to_owned),
                 })
             }),

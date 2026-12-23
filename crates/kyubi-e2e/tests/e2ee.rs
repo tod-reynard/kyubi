@@ -293,6 +293,7 @@ impl Account {
             | AccountEvent::DatabaseShut
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
+            | AccountEvent::Identities
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
@@ -2368,7 +2369,10 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    assert_eq!(why.as_deref(), Some("for the plans"));
+    assert_eq!(
+        why.as_ref().map(|why| why.text.as_str()),
+        Some("for the plans")
+    );
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
     // The join imports the history keys only if the inviter's to-device
