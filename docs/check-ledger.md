@@ -4311,3 +4311,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the a11y tier on Windows after a landing, bug
+
+- **Check**: `gui-windows` of `ci.yml` on master at `8586d960`, run
+  51213287486, which no landing waits for.
+- **Change under test**: none that reaches it; the same commit had
+  passed the same job before it landed (run 51205690004).
+- **What failed**: `a11y::every_view_meets_the_accessibility_contract`:
+  "which-key: no \"Pending keys\" status with hints after `g`".
+- **Cause**: a timer that Windows fired a fraction of a millisecond
+  early, and an overlay that then judged by another clock and did not
+  look again.
+- **Bug**: [B346](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit. The run's log does not
+  show the timer, so the cause rests on the code and on a measurement of
+  such timers on the same kind of machine.
+- **Model**: `claude-opus-5-6`, in Claude Code.
