@@ -5651,6 +5651,18 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of the move of the data folder (DM-1 to DM-7 and DM-9,
+      component 149;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::data_move`'s specification functions (D77), in
+      `kyubi`, written from D792 and the prose of
+      [section 149](docs/verification.md#149-the-move-of-the-data-folder).
+      What they cover is in the row "The move of the data folder":
+      `next_step` over all 125 inputs, and moves of real folders stopped
+      at each step or failing. Done when those of the function fail on
+      the frozen spec's stub body, and all pass on the proved one.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the

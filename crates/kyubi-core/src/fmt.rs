@@ -8095,6 +8095,32 @@ impl fmt::Debug for crate::database::MoveEnd {
     }
 }
 
+// The move of the data folder (DM-1 to DM-8): variants and a flag, which name
+// no folder.
+debug_variants!(crate::data_move::Place {
+    Missing,
+    Bare,
+    Holds,
+    Unusable,
+    Stays
+});
+
+impl fmt::Debug for crate::data_move::MoveStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MoveOld => f.write_str("MoveOld"),
+            Self::CopyAside => f.write_str("CopyAside"),
+            Self::DeleteAside => f.write_str("DeleteAside"),
+            Self::UseNew { old_left } => f
+                .debug_struct("UseNew")
+                .field("old_left", old_left)
+                .finish(),
+            Self::UseOld => f.write_str("UseOld"),
+            Self::Stop => f.write_str("Stop"),
+        }
+    }
+}
+
 // Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
 // a room, a state key or a name.
 impl fmt::Debug for crate::image_packs::PackSeen {
