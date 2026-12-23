@@ -571,8 +571,7 @@ impl Workspace {
             .collect()
     }
 
-    /// Panel `panel`'s invite field, for a view test.
-    #[cfg(test)]
+    /// Panel `panel`'s invite field.
     pub(super) fn invite_input(&self, panel: u64) -> Option<Entity<InputState>> {
         self.invites.dialogs.get(&panel).map(|d| d.input.clone())
     }
