@@ -699,7 +699,7 @@ impl Workspace {
                 for (act, label) in acts {
                     let label: SharedString = match &role {
                         Some(role) if act == MemberAct::SetRole => {
-                            format!("{label} (now {role})").into()
+                            format!("{label} (now: {role})").into()
                         }
                         _ => label.into(),
                     };

@@ -602,7 +602,7 @@ fn the_role_somebody_has_is_said_where_it_is_changed(cx: &mut TestAppContext) {
         (None, "Role: Moderator, power level 50"),
         (
             Some(super::commands::rights()),
-            "Change role (now Moderator, power level 50)",
+            "Change role (now: Moderator, power level 50)",
         ),
     ] {
         list(cx, rights);

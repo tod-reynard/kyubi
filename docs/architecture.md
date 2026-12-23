@@ -9468,10 +9468,10 @@ the role in the room.
   (invited, asking, gone, banned). A report still goes to that room's
   homeserver as before.
 - **The menu of a member** says the role where it is changed, "Change
-  role (now Moderator, power level 50)", and as a line that does nothing
-  for an account that may not change it. The question marks the role
-  they have now among the choices, and says the level beside them where
-  it is none of those.
+  role (now: Moderator, power level 50)", and as a line that does
+  nothing for an account that may not change it. The question marks the
+  role they have now among the choices, and says the level beside them
+  where it is none of those.
 
 Reason: a role, a nickname and a membership are facts of one room. Shown
 once for the whole panel, they read as facts of the person.
