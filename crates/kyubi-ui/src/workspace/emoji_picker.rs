@@ -19,8 +19,8 @@ use emojis::{Emoji, Group};
 use gpui::{
     Anchor, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
     IntoElement, MouseButton, ParentElement as _, Render, Role, ScrollStrategy, SharedString,
-    Styled as _, Subscription, UniformListScrollHandle, WeakEntity, Window, anchored, deferred,
-    div, prelude::*, uniform_list,
+    Styled, Subscription, UniformListScrollHandle, WeakEntity, Window, anchored, deferred, div,
+    prelude::*, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
@@ -777,12 +777,21 @@ impl Workspace {
         }
     }
 
+    /// Gives the keys to what the closed picker lay over: the media viewer
+    /// (D303) or the focused panel.
+    fn keys_under_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        match &self.viewer {
+            Some(viewer) => window.focus(&viewer.focus_handle(cx), cx),
+            None => self.sync_focus(window, cx),
+        }
+    }
+
     /// Closes the picker and gives the keys back to where they were.
     fn close_emoji_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(OpenPicker { at, of, .. }) = self.emoji_picker.take() else {
             return;
         };
-        self.sync_focus(window, cx);
+        self.keys_under_picker(window, cx);
         if of == For::Composer && at.panel == self.layout.focused_panel() {
             self.focus_composer_at(at, window, cx);
         }
@@ -831,15 +840,18 @@ impl Workspace {
                 || self.reads_only(at.panel)
         }) {
             self.emoji_picker = None;
-            self.sync_focus(window, cx);
+            self.keys_under_picker(window, cx);
         }
     }
 
-    /// The picker over panel `p`, in a line of no height above its composer.
-    pub(super) fn render_emoji_picker(&self, p: u64) -> Option<Div> {
+    /// The picker over panel `p`, in a line of no height above its composer,
+    /// or the picker of the media viewer over that panel, above its buttons.
+    pub(super) fn render_emoji_picker(&self, p: u64, in_viewer: bool) -> Option<Div> {
         let picker = self.emoji_picker.as_ref()?;
-        (picker.at.panel.raw() == p).then(|| {
-            div().relative().flex_none().child(
+        (picker.at.panel.raw() == p && self.viewer.is_some() == in_viewer).then(|| {
+            let line = div().relative().flex_none();
+            // At the top of the viewer's row of buttons, to leave them seen.
+            line.when(in_viewer, Styled::self_start).child(
                 div().absolute().top_0().right(scaled(14.)).child(
                     deferred(
                         anchored()

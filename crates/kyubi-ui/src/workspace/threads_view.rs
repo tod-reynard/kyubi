@@ -229,7 +229,7 @@ impl Workspace {
                     .chain(self.render_deletion(p))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
-            .children(self.render_emoji_picker(p))
+            .children(self.render_emoji_picker(p, false))
             .children(
                 // As wide as the composer they ask for.
                 self.render_link_ask(p)

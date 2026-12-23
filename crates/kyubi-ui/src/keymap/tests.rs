@@ -500,6 +500,11 @@ fn the_message_keys_rest_while_something_waits() {
                 || (name == accounts::Reply::name_for_type() && d.keystrokes == "enter")
         })
         .collect();
+    // The media viewer has some of them for the message it shows (D303).
+    let (viewer, rows): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .partition(|d| d.context.starts_with("MediaViewer"));
+    assert_eq!(viewer.len(), 3 + 1 + 1);
     assert_eq!(rows.len(), 3 + 9 + 2 + 1);
     let bound = |context: &str, panel: &[&str]| {
         let stack: Vec<_> = panel
@@ -510,6 +515,11 @@ fn the_message_keys_rest_while_something_waits() {
             .expect("a predicate")
             .eval(&stack)
     };
+    for row in viewer {
+        let picking = ["Workspace", "MediaViewer", "EmojiPicker", "Input"];
+        assert!(bound(row.context, &["Workspace", "MediaViewer"]));
+        assert!(!bound(row.context, &picking), "{}", row.keystrokes);
+    }
     for row in rows {
         assert!(
             bound(row.context, &["Workspace", "Timeline"]),
