@@ -130,6 +130,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
+  - [138. Background tasks](#138-background-tasks)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -202,7 +203,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
-| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-14 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached ([D132, D230](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day |
+| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-17 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached ([D132, D230](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day. A run can be paused and go on: while it is held no target is asked for, going on asks for the next one of each account that is sending to none, and a run held with targets left has not ended ([D681](architecture.md#decision-records)): BR-15 to BR-17, with BR-9 to BR-11 amended, specified and frozen 2026-12-23, not proved |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -238,6 +239,7 @@ attempt, successful or not, is recorded in
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-15 | A task is one step for each person, room or setting; a step whose end is known never changes again; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done and what the rules refused; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most ([D680, D681, D682](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -24976,7 +24978,11 @@ and in which order the sends go are choices over plain data, so under
 D15 the core makes them: `kyubi-core::broadcast`, specified and frozen
 on 2026-12-22 by the verus-specifier (ledger entry "Sending to several
 rooms"), audited, and revised and frozen again the same day; proved on
-2026-12-22 against that second freeze. It is on the
+2026-12-22 against that second freeze. BR-15 to BR-17, which pause a run
+([D681](architecture.md#decision-records)), and the words of BR-9 to
+BR-11 that they change were specified and frozen on 2026-12-23 (ledger
+entry "Sending to several rooms (a run that is held), not verified");
+until they are proved a hold changes nothing. It is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
 it decides which accounts post the same text.
 
@@ -25024,13 +25030,15 @@ impl Question { pub fn targets(&self) -> &[Target];
                 pub fn confirm(self, running: bool, listed: &[Listed]) -> Result<Plan, Refusal>; }
 impl Plan { pub fn targets(&self) -> &[Target]; pub fn shares(&self) -> Vec<Share>; }
 
-pub enum Heard { Sent(Target), Failed(Target), Stop }
+pub enum Heard { Sent(Target), Failed(Target), Hold, Stop }
 pub enum Next { Send(Target), Wait, Done }
 pub struct Tally { pub sent: usize, pub failed: usize, pub sending: usize, pub waiting: usize }
 pub struct Run { /* private */ }
 impl Run {
     pub fn start(plan: Plan) -> (Run, Vec<Target>);
     pub fn step(&mut self, heard: Heard) -> Next;
+    pub fn go_on(&mut self) -> Vec<Target>;
+    pub fn held(&self) -> bool;
     pub fn tally(&self) -> Tally;
     pub fn failed(&self) -> Vec<Target>;
     pub fn confirmed(&self) -> bool;
@@ -25181,20 +25189,21 @@ written in the same milestone. The core assumes, and does not prove:
   account at once, and for an account's next one only when it hears how
   the one before ended. A target's state only moves on, so none is asked
   for twice, and an account with targets left always has a send under
-  way unless the run was stopped. An outcome of a target that is not
-  being sent changes nothing. Second statements: the type invariant and
-  the clauses of `start` and `step`, which do not name `spec_heard`, and
-  `lemma_br9_a_run_in_values`.
+  way unless the run was stopped or is held. An outcome of a target that
+  is not being sent changes nothing. Second statements: the type
+  invariant and the clauses of `start` and `step`, which do not name
+  `spec_heard`, and `lemma_br9_a_run_in_values`.
 - BR-10. Stop. A stopped run asks for no further target and stays
   stopped; the sends under way still end and are counted. Second
   statements: the clauses that a stopped run never answers `Send`, and
   the values.
-- BR-11. Accounting. The run is done exactly when no send is under way.
-  Then every target is sent, failed or, only after a stop, not reached,
-  and the four counts always add up to the plan's length. `failed` gives
-  the failed ones, each once, in the plan's order. Second statements:
-  the clauses on `Done`, on the outcome kept, on the sum and on
-  `failed`'s members, and the values.
+- BR-11. Accounting. The run is done exactly when no send is under way
+  and it is not held with a target that waits (BR-17). Then every target
+  is sent, failed or, only after a stop, not reached, and the four
+  counts always add up to the plan's length. `failed` gives the failed
+  ones, each once, in the plan's order. Second statements: the clauses
+  on `Done`, on the outcome kept, on the sum and on `failed`'s members,
+  and the values.
 - BR-12. Totality. No function has a precondition or panics. The
   signatures carry it, and Verus and the [API scan](#api-safety-check)
   check it.
@@ -25219,6 +25228,28 @@ written in the same milestone. The core assumes, and does not prove:
   (rail, composer, `confirm_accounts` and quiet targets), which `plan`
   says are the ones it was given; and the clause of `confirm` on
   `Changed`, in the list's own terms.
+- BR-15. Hold. From a hold on the run asks for no target until it goes
+  on. The sends under way still end and are counted. A second hold
+  changes nothing, nor does one after a stop; a stop ends the hold, and
+  `held` says whether the run is held. Second statements: the clauses of
+  `step` that a held run never answers `Send` and on what `held` is
+  afterwards, `lemma_br16_a_held_run_in_values` and
+  `lemma_br16_a_hold_leaves_no_trace`.
+- BR-16. Going on. `go_on` asks for the next target of each account that
+  is sending to none, in the plan's order, which may be none at all; an
+  account whose send has not ended goes on when it ends. Afterwards
+  every account with a target that waits has one send under way, and
+  none has two. A run that is not held does not change. Second
+  statements: the clauses of `go_on` in the run's own states, which do
+  not name `spec_went_on`; `lemma_br16_a_hold_leaves_no_trace`: a run
+  that goes on stands where it would without the hold, also when a send
+  ended meanwhile; and the values.
+- BR-17. A held run ends only when it has nothing left. With a target
+  that waits the answer is `Wait`, also when no send is under way. With
+  none left it is done when its last send ends, and a stop ends it at
+  once when no send is under way. Second statement: the clause of `step`
+  on `Done`, in the run's own states; and the clause that a run that is
+  done and was not stopped has no target that waits.
 
 **Readings chosen**, where D132 and the plan are silent or were
 sharpened:
@@ -25271,6 +25302,14 @@ sharpened:
 - Within an account the rooms go in the order they were checked, or
   listed.
 - A run whose outcome never comes does not end; the core reads no clock.
+- A stop ends the hold: a stopped run is not held, and `held` says no.
+- A run can be held when no target waits. Nothing comes of it but that
+  `held` says yes until the last send has ended. The view does not offer
+  it (BT-3).
+- Between a hold and going on only sends that were asked for before are
+  told of. `go_on` answers with targets and never with an end: a run
+  that is held has a target that waits or a send under way, or `step`
+  has said `Done` before.
 - After a flag or `--` the text is what follows the one byte that ends
   the word, as SL-3 has it for the command's name, so a text that starts
   with spaces keeps them. A CR LF there is one line end and both bytes
@@ -33320,6 +33359,255 @@ nothing, is not the core's to see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 138. Background tasks
+
+**Purpose.** A command that acts on many people or rooms sends one
+request after another, waits when the homeserver asks for a pause, and
+can be paused, cancelled or cut off in between. The view "Background
+tasks" lists it, and what loads slowly
+([D680, D681, D682](architecture.md#decision-records)). How such a task
+stands, what may be done to it, when its next request may begin, what of
+it is left, and which tasks the view lists and for how long are choices
+over plain data, so under D15 the core makes them: `kyubi-core::tasks`,
+specified and frozen on 2026-12-23 by the verus-specifier (ledger entry
+"Background tasks, not verified"). It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
+it decides whether another ban goes out after a cancel.
+
+*Sketch (as frozen; each function also has the clauses below):*
+
+```rust
+pub enum Item { Waiting, Out, Done, Refused, Failed, Unclear, NotSent }
+pub enum Wish { Go, Hold, End }
+pub struct Can { pub hold: bool, pub end: bool }
+pub enum Over { Done, Missed, Stopped, Cut }
+pub enum Phase { Running, Holding, Held, Ending, Over(Over) }
+pub struct Offers { pub hold: bool, pub go_on: bool, pub end: bool, pub again: bool }
+pub struct Tally { pub waiting: usize, pub out: usize, pub done: usize, pub refused: usize,
+                   pub failed: usize, pub unclear: usize, pub not_sent: usize }
+pub struct Work { /* private */ }
+impl Work {
+    pub fn begin(items: usize, can: Can) -> Work;
+    pub fn cut_off(items: &[Item], can: Can) -> Work;
+    pub fn hear(&mut self, at: usize, item: Item) -> bool;
+    pub fn hold(&mut self) -> bool;
+    pub fn go_on(&mut self) -> bool;
+    pub fn end(&mut self) -> bool;
+    pub fn cut(&mut self);
+    pub fn wish(&self) -> Wish;
+    pub fn phase(&self) -> Phase;
+    pub fn offers(&self) -> Offers;
+    pub fn tally(&self) -> Tally;
+    pub fn item(&self, at: usize) -> Option<Item>;
+    pub fn left(&self) -> Vec<usize>;
+}
+
+pub enum Gate { Go, Hold, Wait(u64), End }
+pub fn gate(wish: Wish, now_ms: u64, until_ms: Option<u64>) -> Gate;
+
+pub const SLOW_MS: u64 = 5_000;
+pub const LINGER_MS: u64 = 2_000;
+pub const KEPT: usize = 50;
+pub struct Entry { pub quiet: bool, pub began_ms: u64, pub over_ms: Option<u64>,
+                   pub missed: bool, pub seen: bool }
+pub struct Summary { pub active: usize, pub missed: usize }
+pub fn on_list(entry: Entry, now_ms: u64) -> bool;
+pub fn order(entries: &[Entry], now_ms: u64) -> Vec<usize>;
+pub fn turns_in(entries: &[Entry], now_ms: u64) -> Option<u64>;
+pub fn outlived(entries: &[Entry], now_ms: u64) -> Vec<usize>;
+pub fn summary(entries: &[Entry], now_ms: u64) -> Summary;
+pub fn spoken(quiet: bool, listed: bool, before: Phase, after: Phase) -> bool;
+```
+
+**What the shell supplies.** The caller is `kyubi-ui`, with the workers
+in `kyubi-matrix`, written in the same milestone. The core assumes, and
+does not prove:
+
+- **The worker tells of each step as it goes**: `Out` just before its
+  request is sent, and what came of it once. Between two requests of one
+  step (a person's membership is read before the act) the step stays
+  `Out`. It is `Waiting` again when the homeserver asked for a pause, as
+  it answers with `M_LIMIT_EXCEEDED` and has then done nothing
+  (matrix-sdk gives that answer at once with its own retries off,
+  `kyubi-matrix`'s `account/moderation.rs`, `once`).
+- **A step is `Failed` only when it is known that nothing was done.** No
+  answer, or a fault of the server's own, is `Unclear`. One that the
+  core's rules or a room kept read-only held back is `Refused`.
+- **The gate is asked right before each request**, once it is the
+  command's turn. An account sends one bulk request at a time (D681), so
+  a command that waits for its turn asks again when it has it, and takes
+  no turn while the gate says to wait or to hold. The core does not see
+  the turns.
+- `until_ms` is one time for each account, and all its bulk work is
+  asked with it. The time is that of the answer plus what the homeserver
+  asked for. The longest pause the shell accepts, a minute, is its own
+  limit.
+- Once the gate says `End`, the worker reports each step that waits as
+  `NotSent`, and a request it gave up as `Unclear`. Until it has, the
+  task says that it is ending.
+- `cut` is called when the account stopped, on the same thread as the
+  other calls, so that what a worker still reports afterwards finds
+  every step ended and is not taken.
+- The times of an `Entry` and `now_ms` come from one clock that does not
+  go back within a run of kyubi.
+- `missed` is set when the task is over as `Missed` or `Cut`, and `seen`
+  when the view was on screen since.
+- **A message to several rooms** has its own queue, `Run` of
+  [49. Sending to several rooms](#49-sending-to-several-rooms), and a
+  `Work` that is told of it. A message that may still go out by itself
+  is never offered again there (D231). Its step is `Unclear`, which
+  `left` names. So for a broadcast "Try again" is
+  `broadcast::RetryFailed`, with the targets that action names, and not
+  `left`.
+
+**Properties.** The seven states of a step: it waits; it is on its way
+(`Out`); it is done, refused, failed or unclear; or it was never sent.
+The last five are ends.
+
+- BT-1. Steps. A step that waits may go to any other state, and one that
+  is on its way too, so it can wait again. A step that has ended does
+  not change. `hear` takes exactly these moves, changes that step alone,
+  and says whether it did; a place the task does not have is not taken.
+  The number of steps never changes. Second statements: the clauses of
+  `hear`, state by state; `lemma_bt1_moves_in_values`, and
+  `lemma_bt2_a_command_in_values`, a whole command.
+- BT-2. Phases. A task is over exactly when no step waits or is on its
+  way. Until then it is, by what the user wants, running, ending, or
+  paused, which it is said to be (`Held`) only once nothing is on its
+  way, and until then `Holding`. One that is over was cut off (`Cut`);
+  else it is done, when every step is; else it was stopped, when the
+  user cancelled it and a step was never sent; else it has missed
+  something. A task that is over does not change any more. Second
+  statements: the clauses of `phase`, by the steps themselves; the two
+  lemmas in values, `lemma_bt2_a_command_in_values` and
+  `lemma_bt2_ends_in_values`; and `lemma_bt14_the_end_is_said_once`.
+- BT-3. Offers. To pause: when the kind of task can, it was neither
+  paused nor cancelled, and a step waits. To go on: when it is paused
+  and not over. To cancel: when the kind can, it is not over and was not
+  cancelled yet. To try again: when it is over and something is left.
+  Second statements: the clauses of `offers`, by the wish and the steps,
+  where the specification function goes by the phase, the tally and
+  `left`; and the values.
+- BT-4. The user's three. `hold`, `go_on` and `end` do what they are
+  named for exactly when that is offered, and nothing otherwise. None
+  changes a step: a cancel does not say of a step that it was never
+  sent, since the worker may be sending it just then. A cancelled task
+  does not go on again. Second statements: the clauses of the three;
+  `lemma_bt4_a_pause_leaves_no_trace`; and the values, in which a
+  request crosses the cancel.
+- BT-5. Cut off. When the worker is gone, a step that waited was never
+  sent, one on its way is unclear, and the others are as they were. A
+  task that was over already stays as it was. After a restart, what was
+  kept of a task gives the same task, cut off: whenever it was kept,
+  before the worker was gone or after, and also when it is read back a
+  second time. Second statements: the clauses of `cut` and `cut_off`,
+  state by state; `lemma_bt5_a_restart_is_a_cut` and
+  `lemma_bt5_a_cut_in_values`.
+- BT-6. Tally. Each step is counted once, by its state. Second
+  statements: the clause that the seven counts add up to the number of
+  steps, and `lemma_bt6_a_step_moves_from_count_to_count`.
+- BT-7. What is left. Once the task is over, `left` gives the places of
+  the steps that failed, are unclear or were never sent, rising. It
+  leaves out what was done and what the rules refused. While the task
+  goes on it is empty. Second statements: the clauses of `left`, by the
+  steps, and the values of BT-2 and BT-5.
+- BT-8. The gate. After a cancel, `End`; while paused, `Hold`; while the
+  homeserver's pause lasts, `Wait` with what is left of it; else `Go`.
+  So neither a pause nor going on shortens the homeserver's. `wish` says
+  `End` of every task that is over, however it ended, so that a worker
+  that outlives a cut begins nothing. Second statements: the clauses of
+  `gate`, one an answer, each exactly when; the clause of `wish` on a
+  cut task; and `lemma_bt8_a_pause_of_the_servers_in_values`.
+- BT-9. On the list. A task that is not quiet always is. A quiet one
+  that goes on is from five seconds after it began. A quiet one that is
+  over is only if it was over five seconds or more after it began, and
+  then until seven seconds after it began. Second statements: the
+  clauses of `on_list`, in numbers; `lemma_bt9_a_slow_task_in_values`
+  and `lemma_bt9_a_task_comes_once_and_goes_once`.
+- BT-10. The order. The tasks on the list, each once: those that go on
+  first, the one that began first ahead; then the ended, the one that
+  ended last ahead; ties by the lower place. Second statements: the
+  clauses of `order` on the times; `lemma_bt10_an_order_in_values` and
+  `lemma_bt10_the_order_is_the_only_one`.
+- BT-11. When to draw again. The least number of milliseconds, never 0,
+  after which some task is on the list that is not now, or the other way
+  round, though nothing is told; none when that never comes. Stated in
+  those words over `on_list`'s rule. Second statements: the clauses of
+  `turns_in` that name the moment in numbers.
+- BT-12. What is forgotten. Of the quiet tasks, those that are over and
+  not on the list: they never come back. Of the others, those that
+  ended, but for the fifty that ended last. Never one that goes on.
+  Second statements: the clauses of `outlived`;
+  `lemma_bt12_fifty_are_kept_in_values` for any number up to a thousand,
+  ended in turn or at once; and `lemma_bt12_only_ended_loud_ones_count`.
+- BT-13. The button. `active` counts the tasks on the list that go on;
+  `missed` those that are not quiet, ended with a part not done and were
+  not seen since. Second statements: the clauses of `summary` that say
+  when each is 0, and the values of BT-10.
+- BT-14. What is said. A screen reader is told exactly when a task that
+  was not over is; of a quiet one only when it was on the list and is
+  not done. Since a task that is over stays so, its end is said once.
+  Second statements: the clauses of `spoken`;
+  `lemma_bt14_what_is_said_in_values` and
+  `lemma_bt14_the_end_is_said_once`.
+- BT-15. Totality. No function has a precondition, panics or overflows,
+  whatever the times, also when the clock seems to have gone back. The
+  signatures carry it, and Verus and the [API scan](#api-safety-check)
+  check it.
+
+**Readings chosen**, where D680 to D682 are silent or were sharpened:
+
+1. **The last step cannot be paused.** With no step that waits, a pause
+   holds nothing back, and the task ends with the answer that is on its
+   way. The button comes back if the homeserver puts that step off. A
+   cancel is still offered there: a request that takes long, such as an
+   invitation that shares a room's history, is given up after it (D681).
+2. **A command of no steps is done as it begins**, and its end is not
+   said.
+3. **What the rules refused is a part not done**: a task with a refused
+   step is `Missed`, although nothing is left to try again.
+4. **Cancelled is said only when it held something back.** A task whose
+   steps were all done all the same is `Done`; one whose last request
+   was given up is `Missed`.
+5. **A task that was cut off before a restart is cut off after it too.**
+   What is kept of it is then steps that were never sent or are unclear.
+   `cut_off` takes these for unfinished, beside those that wait or are
+   on their way. A `Work` that is made anew, told of each step and then
+   cut would call such a task missed, at the second restart after the
+   cut.
+6. **What was read back can be tried again, never paused or cancelled**,
+   since it is over.
+7. **A cut wins over a cancel.** A task that was ending when its account
+   stopped says that it was cut off.
+8. **A step can be reported as never sent without a cancel.** The task
+   is then `Missed`, not `Stopped`.
+9. **`left` holds what is unclear.** Asked about again, such a person or
+   room is read and judged afresh. For a message that is no help, hence
+   the exception above.
+10. **A quiet task that ends within the first five seconds is never
+    listed**, however it ends, and a failure of it is not told by the
+    button. Whoever asked for it is told where they asked.
+11. **Two seconds count from the moment it was due on the list**, five
+    seconds after it began, and not from when it was drawn.
+12. **The end of a quiet task that is done is not said**
+    ([Q970](open-questions.md#for-the-user)): D680 says that the end of
+    a listed task is said once.
+13. **A time beyond the end of a 64-bit clock never comes**, so nothing
+    is listed or drawn again for it.
+14. **The fifty are of all tasks that are not quiet and have ended**,
+    those cut off and those nobody has looked at included. One that is
+    forgotten counts as cleared, so what D682 keeps of it in the session
+    file goes too.
+
+**Not proved.** Everything under *What the shell supplies*, above all
+that a worker asks the gate before each request and does what it says,
+and that what is asked again goes through the command's own question.
+That two commands of an account take turns is the shell's. That the list
+is drawn again when `turns_in` says so, and that a line's words fit its
+phase.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -33523,7 +33811,7 @@ island lands.
 | The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-26, specified, frozen and proved 2026-12-22 and amended, frozen and proved again 2026-12-23, not built either, and as much for neither role: every state, input and fact against the sentences of [D393 and D396](architecture.md#decision-records); random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online, measures the wait before each, and holds each return against the request that follows it, over resets too; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The end-to-end test of D396, a device that is added between the two answers, is in the item of [B457](bug-ledger.md#entries) in [TODO.md](../TODO.md). The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
-| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
+| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it. For BR-15 to BR-17 and the amended BR-9 to BR-11 (a hold and going on): not built, an open item of [TODO.md](../TODO.md) ("The tests of background tasks and of a broadcast that is held"), by neither Verus role and from D681: `Hold` and `go_on` among the random inputs of the same runs against one queue for each account, and each run also against the same run without its holds |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
@@ -33543,6 +33831,7 @@ island lands.
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| Background tasks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of background tasks and of a broadcast that is held"), by neither Verus role and by an agent that has not read the specification functions of `tasks` ([D77](architecture.md#decision-records)), from D680 to D682 and the prose of section 138: `gate` over the three wishes and the pause at its ends, and `spoken` over every pair of phases, each list built through a `match` with no wildcard; random runs of the five things that happen to a task of up to five steps against a list of words kept apart, with what is offered compared to what the three presses then take, and what was kept at any point read back; and random entries on a clock that moves on, against a list made with the standard library's stable sort, where the moment `turns_in` names is found by asking `on_list` for every millisecond before it |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

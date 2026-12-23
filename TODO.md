@@ -5542,6 +5542,29 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] Prove background tasks and a broadcast that is held
+      ([verification.md §138](docs/verification.md#138-background-tasks),
+      BT-1 to BT-15, and
+      [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
+      BR-11 as amended and BR-15 to BR-17;
+      [D680 to D682](docs/architecture.md#decision-records)). Both are
+      specified and frozen (2026-12-23), and the bodies are stubs: no
+      request may begin, nothing is listed, and a hold changes nothing.
+      Done when the verus-auditor's findings are answered (D89), the
+      verus-prover has written and proved the bodies, the owner has read
+      the top-level statements, since both are on the high-stakes list,
+      and the planned mutants of the two ledger entries are rejected
+      (D84).
+
+- [ ] The tests of background tasks and of a broadcast that is held
+      ([D681, D682](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read the specification
+      functions of `kyubi-core::tasks`, `spec_went_on` or `spec_begins`
+      (D77), in `kyubi-ui`. What they cover is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Background tasks" and "Sending to several rooms". Done when they
+      fail on the frozen spec's stubs and pass on the proved bodies.
+
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by
       neither Verus role and by an agent that has not read

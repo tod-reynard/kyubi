@@ -57280,3 +57280,207 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a later one; every earlier send is no later than its account's held
   one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
   from that of TM-18 without the queue.
+
+### 2026-12-23, Background tasks, not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), a new
+  component, BT-1 to BT-15, for
+  [D680, D681 and D682](architecture.md#decision-records), in a new
+  module, `kyubi-core::tasks` (`Work`, `gate`, `on_list`, `order`,
+  `turns_in`, `outlived`, `summary` and `spoken`). Specified and frozen;
+  not audited; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. The names, the
+  types and the order of the arguments were given by that session.
+
+- **Size**: `tasks.rs` 1,882 lines: twenty public exec functions, all
+  stubs, the specification functions, and sixteen public lemmas in
+  values or over runs with their helpers, all proved. And the `Debug`
+  impls in `fmt.rs`: a task prints its phase and its counts.
+
+- **Effort**: one session. The frozen module: 41 verified and 20 errors,
+  each a stub; with the change to `broadcast` below, the whole crate
+  gives 8,073 verified and 22 errors, all stubs, in seven minutes. The
+  heaviest lemma takes 3.9 million of the 30 million resource units.
+  Failed runs on the way were a `nat` where an `int` was meant (two).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md:
+  the literal clauses of each function, and the lemmas.
+
+- **Mutants**: the specifier wrote throw-away bodies outside the tree,
+  on which every contract verified but those of `order`, `turns_in` and
+  `outlived`, whose bodies were not written; for these three a proof
+  showed that the literal clauses follow from the first ones. The
+  misreadings were then applied to the specification function and, where
+  there was one, the body together, and Verus refused each. For the
+  independent mutation pass (D84) to run again on the proved bodies:
+  - BT-1: (1) a step that is on its way cannot wait again; (2) a failed
+    step can be heard of again.
+  - BT-2: (3) a refused step counts as done; (4) a cancelled task is
+    always `Stopped`; (5) a paused task is `Held` at once, with a
+    request on its way.
+  - BT-3: (6) a pause is offered on the last step; (7) a paused task
+    cannot be cancelled; (8) trying again is offered for what failed
+    only.
+  - BT-4: (9) a cancel marks what waits as never sent.
+  - BT-5: (10) a cut makes a step on its way failed; (11) `cut_off`
+    counts as cut only what waited or was on its way when it was kept.
+  - BT-7: (12) what was refused is left too; (13) `left` answers while
+    the task goes on. Only `left`'s own clause refuses (13).
+  - BT-8: (14) the homeserver's pause is asked before the user's; (15)
+    `wish` of a task that was cut is what it was before. Only `wish`'s
+    own clause refuses (15).
+  - BT-9: (16) the two seconds count from the end; (17) a quiet task
+    that ended within five seconds is shown.
+  - BT-10: (18) of those that go on, the newest first; (19) of the
+    ended, the oldest first; (20) ties by the higher place.
+  - BT-12: (21) fifty-one are kept; (22) quiet tasks, or those that go
+    on, count among the fifty.
+  - BT-13: (23) a quiet task counts as missed (only `summary`'s own
+    clause refuses it); (24) `active` counts a task that is not listed.
+  - BT-14: (25) the end of a quiet task that is done is said; (26) a
+    change from one end to another is said.
+  - Slips, the body alone, not run: (27) `hear` moves the step and
+    answers `false`; (28) `cut_off` keeps what was on its way as it is;
+    (29) `gate` answers `Wait(0)` at the very moment the pause ends;
+    (30) `turns_in` answers 0, or the last moment and not the first;
+    (31) `outlived` forgets a task that goes on when there are more than
+    fifty; (32) `left` starts at 1; (33) sums of times that overflow
+    near the end of a `u64`.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, and `TODO.md`, "The
+  tests of background tasks and of a broadcast that is held", is open
+  for an agent of neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D680 to D682, D132,
+  D231, D233, D234 and D470, and then against the code whose requests it
+  will stand for (`kyubi-matrix`, `account/moderation.rs` and the room
+  commands). What was found there, all in the section's text: a task
+  that was cut off is kept as steps never sent or unclear, so `cut_off`
+  takes these for cut too, or a second restart would call it missed; a
+  worker can outlive a cut by the time its account takes to stop, so
+  `wish` says `End` of a task that is over; and for a broadcast `left`
+  names a message that may still go out, which D231 forbids to offer
+  again, so a broadcast keeps its own "Try again". The stubs, which take
+  nothing and list nothing, fail the contracts. D680's "the end of a
+  listed task is said once" is read as leaving out a quiet task that is
+  done ([Q970](open-questions.md#for-the-user)). Not yet audited (D89).
+  On the high-stakes list, so its top-level statements are for the owner
+  to read. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; and what the
+  shell supplies and does, listed in the section.
+
+- **Notes**: for the prover. `Work` has a type invariant, under which
+  Verus refuses a mutable call on a field (`self.items.set(..)`): take
+  the vector out or build a new one, and assign the field whole. The
+  sums of times are over `int` in the specification; a body needs
+  checked additions, and a sum that does not fit is a moment that never
+  comes. `order` can be an insertion by `spec_before`;
+  `lemma_bt10_the_order_is_the_only_one` says no other list will do.
+
+### 2026-12-23, Sending to several rooms (a run that is held), not verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  an extension for [D681](architecture.md#decision-records): BR-15 to
+  BR-17, new, and the words and clauses of BR-9 to BR-11 that a hold
+  changes. `Heard::Hold`, `Run::go_on` and `Run::held`, in
+  `kyubi-core::broadcast`. Specified and frozen; not audited. Not
+  proved: `Run::step`, whose arm for a hold is a stub, and `Run::go_on`.
+  The earlier entry is "Sending to several rooms, verified"
+  (2026-12-22).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: as in the entry above, the same session.
+
+- **Size**: 1 field, 1 variant, 2 public exec functions, of which `held`
+  reads a field and is whole, 3 specification functions and 2 public
+  lemmas with their helpers.
+
+- **Effort**: part of the session above. The frozen module: 207 verified
+  and 2 errors, the stubs `step` and `go_on`. Failed runs: with the new
+  definitions `lemma_br2_a_parent_in_values`, which had nothing to do
+  with them, went over its resource limit, and
+  `lemma_br16_a_held_run_in_values` came near it. Both are split into
+  private lemmas; the first keeps its statement word for word, and now
+  takes 2.6 million units and the second 3.7 million.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BR-15 and BR-17: the clauses of `step` on
+  `held`, `Send` and `Done`; BR-16: the clauses of `go_on` in the run's
+  own states, `lemma_br16_a_hold_leaves_no_trace`; and for all three
+  `lemma_br16_a_held_run_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, for the specification function and the body
+  together: (1) BR-15, when a send ends in a held run the account's next
+  target is asked for: the clause that a held run never answers `Send`,
+  and the values; (2) BR-15, a hold after a stop holds the run: the type
+  invariant and the values; (3) BR-15, a stop leaves the run held: the
+  same; (4) BR-16, going on asks for a target of an account whose send
+  is still under way: the clause that no account has two, and the values
+  (`early`); (5) BR-16, it asks for one target of all, and not one of
+  each account: the clause that no account idles, and the values; (6)
+  BR-16, it asks for every target that waits: the clause that no account
+  has two; (7) BR-17, a held run is done once nothing is under way: the
+  clause on `Done`. Slips, the body alone: (8) `go_on` marks the targets
+  and answers none; (9) it answers them and leaves them waiting; (10) it
+  leaves the run held; (11) a stop of a held run answers `Wait` though
+  nothing is under way.
+
+- **Second check**: partial. `broadcast_rules_tests` tests BR-1 to BR-14
+  and knows no hold. The same `TODO.md` item as above has the rest.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D681, D132 and D231,
+  and against the caller, `kyubi-ui`'s `workspace/broadcast.rs`, which
+  builds `Heard` and matches on `Next` and so needs no change. A stub
+  that ignores a hold, or goes on with nothing, fails the contract. With
+  throw-away bodies outside the tree the clauses of `step` verified, but
+  for the invariant on the way through a stop (*Notes*), and a proof
+  showed that the literal clauses of `go_on` follow from its first ones.
+  Not yet audited (D89). On the high-stakes list, so `step` and `go_on`
+  are for the owner to read. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: `step` and `go_on` until the proof. Until then a
+  hold is ignored: the run goes on as before.
+
+- **Notes**: for the prover. A stop of a held run changes two fields,
+  and neither order of assigning them keeps the type invariant: stopped
+  and held is excluded, and neither stopped nor held says that no
+  account idles. `*self` is assigned whole there, for example after a
+  swap with an empty run, whose invariant needs `spec_run_holds`
+  revealed.

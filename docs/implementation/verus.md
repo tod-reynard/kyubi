@@ -73,8 +73,8 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `image_packs`, `command_search`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
+`message_text`, `command`, `image_packs`, `command_search`, `tasks`,
+plus `trusted`. The names for components 8 to 18 are **proposed**. A new
 decision gets its own module, or a fold into an existing one as
 verification.md proposes, never a helper in the shell crate that needed
 it. Kept sends (component 99) are `send_queue`'s. Message edits and
@@ -245,6 +245,7 @@ From
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`BT-`** is the prefix of background tasks (component 138).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
@@ -1651,8 +1652,10 @@ that every other statement named. What that means in kyubi:
   95 (joining and leaving a room), 115 (moderation) and 96 (what a
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names). A
-  new component that decides what leaves the machine, what is shown in
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
+  138 (background tasks: BT-4, BT-5, BT-7 and BT-8, what is sent after a
+  pause, a cancel or a restart, and what is asked about again). A new
+  component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it
