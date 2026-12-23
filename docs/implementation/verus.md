@@ -83,6 +83,8 @@ helper in the shell crate that needed it. Kept sends (component 99) are
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s.
 
+Sealed settings (component 129) are `sealed_settings`'s.
+
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
 crates that touch library types. The principle is **decided**; the
@@ -247,6 +249,7 @@ From
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`SD-`** is the prefix of sealed settings (component 129).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
@@ -1658,6 +1661,9 @@ that every other statement named. What that means in kyubi:
   130 (encrypted databases: DB-1 to DB-6). A new component that decides
   what leaves the machine, what is shown in clear, or what is kept
   secret joins the list.
+
+Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
+account's settings count as unread.
 
 ### Checking a spec by mutating it
 

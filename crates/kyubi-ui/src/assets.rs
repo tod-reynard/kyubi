@@ -189,6 +189,8 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A scroll with lines on it: the log.
+    Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.

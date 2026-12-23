@@ -1769,10 +1769,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   the selected account (`account_manager::RemoveAccount`), `shift-f` the
   same dialog without the sign-out (`account_manager::ForgetAccount`), a
   `Dialog` (`kyubi.panel.account_manager.<p>.removal`); the panel's
-  context then says `removing`. Its `CheckBox`
-  (`.removal.keep_settings`) says whether the account's settings are
-  kept, deleted by default; `alt-k` toggles it
-  (`account_removal::KeepSettings`). `enter`
+  context then says `removing`. The account's settings go with it (until
+  2026-12-23 a `CheckBox` offered to keep them, D620). `enter`
   (`account_removal::Confirm`) has the account's own actor read whether
   this is its last device and whether recovery is set up, and asks the
   core whether the removal begins. With the keys at stake an `Alert`
@@ -1831,8 +1829,9 @@ again. The fields publish no value.
 The view `Notifications`, titled "Inbox"
 ([D430, D431](architecture.md#decision-records)). It answers "what did I
 miss" over every account of the window's profile. `space o n`,
-`secondary-shift-m`, the palette and the button in the status line open
-it as a tab of the bottom dock.
+`secondary-shift-m` and the palette open it as a tab of the bottom dock,
+and the button in the [status bar](#the-status-bar) shows it there and
+puts it away again.
 
 - **The head** holds the filters (All, Mentions, Direct, Threads,
   Invites), "Show read" and "Mark all read".
@@ -2098,6 +2097,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
+| `space d n` / `d g` | `notifications::ToggleInbox` / `workspace::ToggleLog`: show the inbox / the log viewer, or hide its dock while it is on screen there (built 2026-12-23, D436) | yes |
 | `space d <` / `d >` | `workspace::ResizeDock`: the focused side dock, or from the centre the most recent side dock in `mru`, narrower / wider by 2 em | yes |
 | `space d -` / `d +` | `workspace::ResizeDock`: the bottom dock shorter / taller by 1 line | yes |
 | `space m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the right / bottom dock / centre; the left dock is the navigator's (D94) | yes |
@@ -2561,7 +2561,7 @@ the form, 2026-12-17.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
-| `enter` / `ctrl-enter` / `alt-r` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
+| `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### Features view
 
@@ -4108,7 +4108,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
-| The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
+| The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
 
@@ -5651,7 +5651,8 @@ documents is the message in it, the text an action leaves.
 | Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
-| Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | opens the inbox | `notifications::OpenInbox` |
+| Log | a scroll | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
+| Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
 - **How long a message stays.** 60 ms for each character, at least 6 s
@@ -5672,13 +5673,21 @@ documents is the message in it, the text an action leaves.
   muted. Offline, sync error, locked, unsupported server, sign in again,
   signed out and stopped are in the warning colour. Nobody needs a
   colour to tell: a syncing account has no word but its route.
-- **A right click** on the bar offers to hide the keys, the accounts or
-  the bar, and to keep messages until they are dismissed. The same are
-  palette entries (`status_bar::Toggle`) and settings
-  (`appearance.status_bar.{shown,keys,accounts,keep_messages}`).
+- **The inbox's and the log's buttons** show a view and put it away
+  again ([D436](architecture.md#decision-records)). Where the bottom
+  dock is hidden or shows something else, a press brings the view to the
+  front and gives it the keyboard. Where the view is on screen in a
+  dock, the button has a ground of its own, and a press hides that dock;
+  one that hides itself is left instead. In the centre a press only goes
+  to the view.
+- **A right click** on the bar offers to hide the keys, the log's
+  button, the accounts or the bar, and to keep messages until they are
+  dismissed. The same are palette entries (`status_bar::Toggle`) and
+  settings
+  (`appearance.status_bar.{shown,keys,log,accounts,keep_messages}`).
 - **In a narrow window** the keys go first, whole ones at a time, then
-  the user ID is cut, then the room's name. The view, "Do not disturb"
-  and the accounts stay.
+  the user ID is cut, then the room's name. The view, "Do not disturb",
+  the log, the inbox and the accounts stay.
 
 ## Themes and appearance
 
