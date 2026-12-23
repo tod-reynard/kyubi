@@ -53,19 +53,20 @@
 //! the clipboard alone, never to the status line, a snapshot or a log.
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Window, div,
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
+use super::questions::Answer;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::clipboard::{self, ClipboardError};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
+use crate::theme::scaled;
 
 /// The answers to a link's question, `matrix:` URIs given as text, and
 /// permalinks.
@@ -202,22 +203,20 @@ impl LinkAsk {
         }
     }
 
-    /// The keys the dialog lists.
-    fn keys(&self) -> Vec<&'static str> {
-        match self {
-            Self::Open { .. } => vec![
-                "enter: open in the browser",
-                "ctrl-c: copy link",
-                "escape: cancel",
-            ],
-            Self::Copy { .. } => vec!["enter: copy link", "escape: cancel"],
-            Self::Join { .. } => vec!["enter: join", "ctrl-c: copy link", "escape: cancel"],
-            Self::Chat { .. } => vec![
-                "enter: start the chat",
-                "ctrl-c: copy link",
-                "escape: cancel",
-            ],
+    /// The answers the dialog has buttons for.
+    fn answers(&self) -> Vec<Answer> {
+        let (yes, copies) = match self {
+            Self::Open { .. } => ("Open in the browser", true),
+            Self::Copy { .. } => ("Copy link", false),
+            Self::Join { .. } => ("Join", true),
+            Self::Chat { .. } => ("Start the chat", true),
+        };
+        let mut answers = vec![Answer::strong("yes", yes.to_owned(), actions::Confirm)];
+        if copies {
+            answers.push(Answer::plain("copy", "Copy link".to_owned(), actions::Copy));
         }
+        answers.push(Answer::cancel(actions::Cancel));
+        answers
     }
 }
 
@@ -348,18 +347,20 @@ impl Workspace {
     }
 
     /// `link::Copy`: copies the link the focused panel's question shows.
-    pub(super) fn link_copy(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((_, _, ask)) = self.take_link() else {
+    pub(super) fn link_copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((panel, _, ask)) = self.take_link() else {
             return;
         };
+        self.chat_declined(panel, window, cx);
         self.copy_link(ask.href(), cx);
         self.data_revision += 1;
         cx.notify();
     }
 
     /// `link::Cancel`: drops the focused panel's question.
-    pub(super) fn link_cancel(&mut self, cx: &mut Context<'_, Self>) {
-        if self.take_link().is_some() {
+    pub(super) fn link_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((panel, ..)) = self.take_link() {
+            self.chat_declined(panel, window, cx);
             self.status = None;
             self.data_revision += 1;
             cx.notify();
@@ -405,7 +406,7 @@ impl Workspace {
         };
         let panel = focused.raw();
         let Some(row) = self.timeline_ui.get(&panel).and_then(|ui| ui.selected) else {
-            self.status = Some("Refused: no row selected".into());
+            self.status = Some("Refused: no message selected".into());
             cx.notify();
             return;
         };
@@ -474,33 +475,22 @@ impl Workspace {
 
     /// Panel `p`'s question, while one waits: an `AlertDialog`
     /// labelled with the question, the full link as text with no role or
-    /// label, and the keys that answer it.
+    /// label, and a button for each answer.
     pub(super) fn render_link_ask(&self, p: u64) -> Option<AnyElement> {
         let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
         let t = &self.tokens;
         let text = ask.text();
+        let id = format!("kyubi.panel.{}.{p}.link", self.message_view(p));
         Some(
-            div()
-                .id(SharedString::from(format!("link-ask-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.{}.{p}.link", self.message_view(p)))
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
+            self.question(Role::AlertDialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(div().text_sm().child(ask.href().to_owned()))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .children(ask.keys()),
+                        .text_size(scaled(12.))
+                        .text_color(t.link)
+                        .child(ask.href().to_owned()),
                 )
+                .child(self.answers(p, &id, ask.answers(), &[]))
                 .into_any_element(),
         )
     }

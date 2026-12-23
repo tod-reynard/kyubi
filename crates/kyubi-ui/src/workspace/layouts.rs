@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Context, Entity, Window};
+use gpui::{Context, Entity, Window};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::{
     Axis, Layout, LayoutDesc, NodeDesc, NodeRef, PanelDesc, PanelId, ProfileRef, Region,
@@ -180,17 +180,11 @@ impl TimelineState {
         self.threads.keep(live);
     }
 
-    /// Whether panel `now` has no draft and nothing that waits for the user,
-    /// so that another panel's state may take its place. If it has, each
-    /// keeps its own.
-    fn is_free(&self, now: u64, cx: &App) -> bool {
-        let written = |composer: Option<&Entity<TextareaState>>| {
-            composer.is_some_and(|c| !c.read(cx).value().is_empty())
-        };
-        !written(self.composers.get(&now))
-            && self.ui.get(&now).is_none_or(TimelineUi::is_idle)
-            && !written(self.threads.composer(now))
-            && self.threads.is_idle(now)
+    /// Whether panel `now` has nothing that waits for the user, so that
+    /// another panel's state may take its place. If it has, each keeps its
+    /// own. Both show their room's one draft (D412).
+    fn is_free(&self, now: u64) -> bool {
+        self.ui.get(&now).is_none_or(TimelineUi::is_idle) && self.threads.is_idle(now)
     }
 
     /// Takes the state of `left`'s panel `old` over to panel `now`, which
@@ -249,13 +243,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> (Layout, TimelineState) {
+        self.absorb_drafts(cx);
         let old = self.layout.focused_panel();
         let read = self.layout.facts(old).filter(|_| {
             let kind = self.panel_kind(old);
             matches!(kind, PanelKind::Timeline(..) | PanelKind::Thread(..))
         });
         let now = layout.focused_panel();
-        let carries = read.is_some() && layout.facts(now) == read && state.is_free(now.raw(), cx);
+        let carries = read.is_some() && layout.facts(now) == read && state.is_free(now.raw());
         let mut ended = false;
         for panel in self.edits.open() {
             if !carries || panel != old.raw() {
@@ -307,12 +302,16 @@ impl Workspace {
         self.composers.clear();
         self.timeline_ui.clear();
         self.edits.clear();
+        self.drafts.forget_panels();
+        self.completion.forget_panels();
         self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
+        self.sidebars.forget_panels();
         self.manage.forget_panels();
+        self.acting.keep(&none);
         self.end_searches(|_| false);
         self.receipts.forget_panels();
         self.keep_pinned(&none);

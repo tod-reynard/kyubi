@@ -19,7 +19,7 @@
 #[cfg(not(debug_assertions))]
 compile_error!("kyubi-automation is dev-only and never part of a release build (D25)");
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
@@ -28,23 +28,27 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
-    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot,
-    CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot,
-    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
-    HintSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot,
-    LinkAskSnapshot, LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot,
-    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
+    CompletionSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
+    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
     RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
     SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_ui::snapshot::{ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap};
+use kyubi_ui::snapshot::{
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
+};
+use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -52,6 +56,9 @@ use tokio::sync::{mpsc, oneshot};
 // Linked for later requests (layout readout through the feature API).
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
+
+#[cfg(test)]
+mod planted_tests;
 
 /// What the core's reveal decision is asked on every request that would
 /// show something in clear: the gate's inputs from startup. Each such
@@ -493,6 +500,20 @@ fn withhold_copies(reveal: &RevealInputs, stage: &Entity<Stage>, cx: &mut App) -
     withhold
 }
 
+/// Whether a file written at `path` lands right in the directory `dir`: the
+/// app writes only inside its own root. A `..` would lead out of it (B59),
+/// and so would a link that stands at `path` already.
+fn stays_in(path: &Path, dir: &Path) -> bool {
+    let named = path.strip_prefix(dir).is_ok_and(|rest| {
+        let mut parts = rest.components();
+        matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    });
+    named && !path.is_symlink()
+}
+
 /// Ends input whose copies were withheld. Keys that begin a longer binding
 /// wait for the rest, without a limit when they have none of their own, and
 /// would run after this: they are dropped, as GPUI drops them when the
@@ -620,6 +641,12 @@ async fn answer(
                         stage.update(cx, |stage, cx| stage.before_action(cx));
                         match handle {
                             None => {
+                                if !window.is_action_available(&*action, cx) {
+                                    return Err(error(
+                                        ErrorCode::NotAvailable,
+                                        "neither the focused element's dispatch path nor the app handles the action",
+                                    ));
+                                }
                                 window.dispatch_action(action, cx);
                                 Ok(())
                             }
@@ -814,11 +841,10 @@ async fn answer(
                 );
             };
             let path = PathBuf::from(path);
-            // The app writes only inside its own root.
-            if !path.starts_with(screenshots) {
+            if !stays_in(&path, screenshots) {
                 return error(
                     ErrorCode::BadRequest,
-                    "screenshots are written only under the root's screenshot directory",
+                    "screenshots are written only as files of the root's screenshot directory",
                 );
             }
             if let Err(e) = std::fs::create_dir_all(screenshots) {
@@ -1105,6 +1131,56 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     }
 }
 
+/// The open emoji picker.
+/// The names of a pack and of its pictures are somebody's text, as `clear`
+/// allows.
+fn emoji_snapshot(picker: &EmojiPickerSnap, clear: Option<&RevealPermit>) -> EmojiPickerSnapshot {
+    let named = |name: &String| {
+        if picker.picture {
+            shown(name, clear)
+        } else {
+            name.clone()
+        }
+    };
+    EmojiPickerSnapshot {
+        of: picker.of.to_owned(),
+        shows: picker.shows.to_owned(),
+        query_chars: picker.query_chars,
+        listed: picker.listed,
+        category: picker.category.as_ref().map(named),
+        selected: picker.selected.as_ref().map(named),
+    }
+}
+
+/// The composer's open completion menu, its names as `clear` allows.
+fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> CompletionSnapshot {
+    CompletionSnapshot {
+        kind: menu.kind.to_owned(),
+        entries: menu.entries.iter().map(|e| shown(e, clear)).collect(),
+        selected: menu.selected,
+    }
+}
+
+/// The slash command a composer holds. What is wrong with it can repeat a
+/// word of the draft: a name no command has, or a flag's.
+fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
+    CommandSnapshot {
+        usage: command.usage.clone(),
+        here: command.here.clone(),
+        problem: command.problem.as_deref().map(|p| shown(p, clear)),
+    }
+}
+
+/// The question before rooms are joined or left by a command.
+fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
+    RoomsSnapshot {
+        act: question.act.to_owned(),
+        stage: question.stage.to_owned(),
+        dry_run: question.dry_run,
+        rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+    }
+}
+
 /// What holds back the sends of a panel's room, for the wire.
 fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
     UnsentSnapshot {
@@ -1228,7 +1304,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
         switcher: None,
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
-            row: format!("msg:{}", v.row),
+            row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
             scale: v.scale,
             nth: v.nth,
@@ -1249,6 +1325,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 })
                 .collect(),
             going: q.going,
+            dry_run: q.dry_run,
             space_rooms: q.space_rooms,
             reason_chars: q.reason_chars,
         }),
@@ -1399,6 +1476,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            completion,
+            command,
+            rooms,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -1410,6 +1491,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             invitation,
             leaving,
             members,
+            threads,
         } => PanelModel::Timeline {
             invitation: invitation.as_ref().map(|i| {
                 Box::new(InvitationSnapshot {
@@ -1478,6 +1560,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            completion: completion
+                .as_ref()
+                .map(|c| Box::new(completion_snapshot(c, clear))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
+            rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1541,6 +1633,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             members: members.as_ref().map(|m| Box::new(convert_model(m, clear))),
+            threads: threads.as_ref().map(|t| Box::new(convert_model(t, clear))),
         },
         ModelSnap::Settings {
             account,
@@ -1696,6 +1789,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            completion,
+            command,
+            rooms,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -1748,6 +1845,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            completion: completion
+                .as_ref()
+                .map(|c| Box::new(completion_snapshot(c, clear))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
+            rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
@@ -1767,7 +1874,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => PanelModel::Members {
@@ -1791,7 +1897,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
-            identity: identity.map(str::to_owned),
             report: report.as_ref().map(|r| ReportSnapshot {
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),
@@ -1905,6 +2010,90 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             role: role.map(str::to_owned),
             version: version.clone(),
         },
+        ModelSnap::Person {
+            account,
+            account_label,
+            room,
+            room_name,
+            user,
+            state,
+            own,
+            display_name,
+            picture,
+            banner,
+            verified,
+            membership,
+            role,
+            profile,
+            profile_name,
+            status,
+            pronouns,
+            bio,
+            time,
+            other_fields,
+            fields_open,
+            devices,
+            devices_followed,
+            devices_asked,
+            rooms,
+            rooms_asked,
+            selected,
+            chat,
+            report,
+        } => {
+            let text = |text: &Option<String>| text.as_deref().map(|t| shown(t, clear));
+            PanelModel::Person {
+                account: format!("acct:{account}"),
+                account_label: shown(account_label, clear),
+                room: format!("room:{room}"),
+                room_name: shown(room_name, clear),
+                user: format!("user:{user}"),
+                state: (*state).to_owned(),
+                own: *own,
+                name: text(display_name),
+                picture: picture.map(str::to_owned),
+                banner: banner.map(str::to_owned),
+                verified: verified.map(str::to_owned),
+                membership: membership.map(str::to_owned),
+                role: role.map(str::to_owned),
+                profile: profile.map(str::to_owned),
+                profile_name: text(profile_name),
+                status: text(status),
+                pronouns: text(pronouns),
+                bio: text(bio),
+                time: text(time),
+                other_fields: *other_fields,
+                fields_open: *fields_open,
+                devices: devices
+                    .iter()
+                    .map(|device| PersonDeviceSnapshot {
+                        name: text(&device.name),
+                        reads: device.reads.to_owned(),
+                        this: device.this,
+                    })
+                    .collect(),
+                devices_followed: *devices_followed,
+                devices_asked: devices_asked.map(str::to_owned),
+                rooms: rooms
+                    .iter()
+                    .map(|room| PersonRoomSnapshot {
+                        reference: format!("room:{}", room.room),
+                        name: shown(&room.name, clear),
+                    })
+                    .collect(),
+                rooms_asked: rooms_asked.map(str::to_owned),
+                selected: selected.map(|k| format!("room:{k}")),
+                chat: chat.as_ref().map(|c| ChatAskSnapshot {
+                    member: format!("user:{}", c.member),
+                    text: shown(&c.text, clear),
+                }),
+                report: report.as_ref().map(|r| ReportSnapshot {
+                    subject: r.subject.to_owned(),
+                    row: r.row.map(|k| format!("msg:{k}")),
+                    reason_chars: r.reason_chars,
+                }),
+            }
+        }
         ModelSnap::Event {
             account,
             account_label,
@@ -1983,6 +2172,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     participated: e.participated,
                     mentioned: e.mentioned,
                     selected: e.selected,
+                    open: e.open,
                 })
                 .collect(),
             selected: selected.map(|k| format!("thread:{k}")),
@@ -2001,7 +2191,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             removal: manager.removal.as_ref().map(|r| RemovalSnapshot {
                 account: format!("acct:{}", r.account),
                 kind: r.kind.to_owned(),
-                keep_settings: r.keep_settings,
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
             }),
@@ -2122,6 +2311,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             selected,
             range,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -2146,11 +2337,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     target: r.target.clone(),
                     name: r.name.clone(),
                     fields: r.fields.clone(),
+                    chosen: r.chosen,
                 })
                 .collect(),
             selected: *selected,
             range_start: range.map(|(first, _)| first),
             range_end: range.map(|(_, last)| last),
+            chosen: u64::try_from(*chosen).unwrap_or(u64::MAX),
+            marking: *marking,
             follow: *follow,
             detail: *detail,
             field: field.clone(),
@@ -2226,12 +2420,10 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                 .map(|p| PanelSnapshot {
                     id: p.id,
                     view: p.view.to_owned(),
-                    // A timeline's and an account editor's titles name an
-                    // account or a room.
-                    label: if p.view == "timeline" || p.view == "settings" {
-                        shown(&p.label, clear)
-                    } else {
+                    label: if p.plain_label {
                         p.label.clone()
+                    } else {
+                        shown(&p.label, clear)
                     },
                     preview: p.preview,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),
@@ -2287,6 +2479,54 @@ mod tests {
 
 /// What `do` answers for the action it dispatched, through [`handle`] on a
 /// workspace under GPUI's test platform.
+#[cfg(test)]
+mod screenshot_tests {
+    use std::path::Path;
+
+    use super::stays_in;
+
+    /// B59: a screenshot is a file right in its directory, however its path
+    /// is spelled.
+    #[test]
+    fn a_screenshot_stays_in_its_directory() {
+        let dir = Path::new("root").join("automation").join("screenshots");
+        let at = |rest: &str| dir.join(rest);
+        assert!(stays_in(&at("a.png"), &dir));
+        assert!(stays_in(&at("a..b.png"), &dir));
+        assert!(stays_in(&at("./a.png"), &dir));
+        for out in [
+            "",
+            ".",
+            "..",
+            "../a.png",
+            "../../../a.png",
+            "x/../../a.png",
+            "x/a.png",
+        ] {
+            assert!(!stays_in(&at(out), &dir), "{out:?}");
+        }
+        assert!(!stays_in(Path::new("a.png"), &dir));
+        assert!(!stays_in(
+            &dir.with_file_name("screenshots2").join("a.png"),
+            &dir
+        ));
+    }
+
+    /// A link in the directory would carry the picture out of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_screenshot_is_not_written_through_a_link() {
+        let name = format!("kyubi-screenshot-link-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let link = dir.join("a.png");
+        std::os::unix::fs::symlink("elsewhere.png", &link).expect("a link");
+        let stays = (stays_in(&link, &dir), stays_in(&dir.join("b.png"), &dir));
+        std::fs::remove_dir_all(&dir).expect("the directory goes");
+        assert_eq!(stays, (false, true));
+    }
+}
+
 #[cfg(test)]
 mod do_tests {
     use gpui::{Action, AnyWindowHandle, App, Entity, TestAppContext};
@@ -2532,6 +2772,13 @@ mod do_tests {
             line(cx, &stage),
             (DoAnswer::Dispatched, NO_SOURCE.to_owned())
         );
+        // Without a panel the focused element's path is asked (HS19-5).
+        let Response::Error { code, message } =
+            dispatch(cx, window, &stage, "do_tests::Unhandled", None)
+        else {
+            panic!("an action without a handler was dispatched");
+        };
+        assert!(matches!(code, ErrorCode::NotAvailable), "{message}");
     }
 
     /// AG-11 as the endpoint has it today, which Q331 asks the owner about:
@@ -2994,7 +3241,7 @@ mod reveal {
 
     /// D175: the latest message in a navigator's row is message content.
     #[test]
-    fn a_search_and_a_topic_are_shown_only_under_a_permit_for_text() {
+    fn a_search_a_topic_and_a_profile_are_shown_only_under_a_permit_for_text() {
         let search = ModelSnap::Search {
             account: 1,
             account_label: "first".to_owned(),
@@ -3032,10 +3279,63 @@ mod reveal {
             role: None,
             version: None,
         };
+        let some = |text: &str| Some(text.to_owned());
+        let person = ModelSnap::Person {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: 1,
+            room_name: "general".to_owned(),
+            user: 1,
+            state: "shown",
+            own: false,
+            display_name: some("Hana"),
+            picture: None,
+            banner: None,
+            verified: None,
+            membership: None,
+            role: None,
+            profile: Some("answered"),
+            profile_name: some("Hana on tour"),
+            status: some("Out for tea"),
+            pronouns: some("they/them"),
+            bio: some("Likes trains"),
+            time: some("09:00"),
+            other_fields: 0,
+            fields_open: false,
+            devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
+                name: some("Kitchen tablet"),
+                reads: "reads",
+                this: false,
+            }],
+            devices_followed: true,
+            devices_asked: None,
+            rooms: vec![kyubi_ui::snapshot::PersonRoomSnap {
+                room: 2,
+                name: "gardening".to_owned(),
+            }],
+            rooms_asked: None,
+            selected: None,
+            chat: None,
+            report: None,
+        };
         let text = permit(&fixture(), &[], Reveal::SnapshotText);
         for (model, words) in [
             (search, &["green tea", "Green tea", "Hana", "general"][..]),
             (info, &["Tea and trains", "general"][..]),
+            (
+                person,
+                &[
+                    "Hana",
+                    "Hana on tour",
+                    "Out for tea",
+                    "they/them",
+                    "Likes trains",
+                    "09:00",
+                    "Kitchen tablet",
+                    "gardening",
+                    "general",
+                ][..],
+            ),
         ] {
             let written = |clear| {
                 serde_json::to_string(&convert_model(&model, clear)).expect("a snapshot is JSON")

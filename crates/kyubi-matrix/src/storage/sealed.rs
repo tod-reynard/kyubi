@@ -10,6 +10,7 @@
 //! another file's place does not open. Files are replaced by writing a
 //! temporary file beside them and renaming it.
 
+use std::borrow::Cow;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -36,23 +37,34 @@ pub enum Purpose {
     /// under the account's store key: the store keeps custom values as given
     /// (matrix-sdk-sqlite 0.20.0 `set_custom_value`).
     ThreadMemory,
+    /// The account's drafts, another such custom value (D412).
+    Drafts,
     /// The timed mutes of the account and its rooms (D340), a custom value
     /// in the account's SDK state store, under the account's store key.
     Mutes,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
+    /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
+    /// state key, which all accounts share: the `acct-id` is in the label, so
+    /// that one account's file does not open in another's place.
+    AccountSettings(super::secrets::AcctId),
 }
 
 impl Purpose {
-    fn label(self) -> &'static [u8] {
-        match self {
+    fn label(self) -> Cow<'static, [u8]> {
+        let label: &[u8] = match self {
             Self::Registry => b"kyubi accounts.enc v1",
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
+            Self::Drafts => b"kyubi drafts v1",
             Self::Mutes => b"kyubi mutes v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
-        }
+            Self::AccountSettings(acct) => {
+                return format!("kyubi settings.enc v1 {acct}").into_bytes().into();
+            }
+        };
+        label.into()
     }
 }
 
@@ -84,7 +96,7 @@ pub fn seal(key: &[u8; 32], purpose: Purpose, plaintext: &[u8]) -> Result<Vec<u8
             &nonce,
             Payload {
                 msg: plaintext,
-                aad: purpose.label(),
+                aad: &purpose.label(),
             },
         )
         .map_err(|_aead| SealError::Unreadable)?;
@@ -117,7 +129,7 @@ pub fn open(
             &nonce,
             Payload {
                 msg: ciphertext,
-                aad: purpose.label(),
+                aad: &purpose.label(),
             },
         )
         .map(Zeroizing::new)
@@ -159,7 +171,7 @@ pub fn read_sealed(
 }
 
 /// Writes `bytes` to a temporary file beside `path`, flushes it to disk and
-/// renames it over `path`, so a reader sees the old file or the new one,
+/// renames it over `path`, which on Unix is flushed too, so a reader sees the old file or the new one,
 /// never a partial one. The parent directory is created if needed.
 ///
 /// # Errors
@@ -177,11 +189,22 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     temp_name.push(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
     let temp = dir.join(temp_name);
     let result = (|| {
-        let mut file = std::fs::File::create_new(&temp)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // The owner's alone: a file sealed under a passphrase can be guessed
+        // at by whoever can read it.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temp, path)
+        std::fs::rename(&temp, path)?;
+        // The new name is on the disk too before anything that it replaces
+        // elsewhere goes. Only Unix can open a directory for this.
+        #[cfg(unix)]
+        std::fs::File::open(dir)?.sync_all()?;
+        Ok(())
     })();
     if result.is_err() {
         let _removed = std::fs::remove_file(&temp);

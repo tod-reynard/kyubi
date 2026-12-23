@@ -68,15 +68,21 @@ and time is never read.
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
-`log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `broadcast`, `readers`, `copied`,
-`identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
-`switcher`, `space_order`, `moderation`, `profiles`, `saved_layouts`,
-`wrong_account`, plus `trusted`. The names for components 8 to 18 are
+`log_filter`, `id_escape`, `emoji`, `log_order`, `log_select`,
+`settings_search`, `room_order`, `readers`, `broadcast`, `readers`,
+`copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
+`quiet`, `membership`, `switcher`, `space_order`, `moderation`,
+`profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
+`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
+`command_search`, plus `trusted`. The names for components 8 to 18 are
 **proposed**. A new decision gets its own module, or a fold into an
 existing one as verification.md proposes, never a helper in the shell
 crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s.
+
+Sealed settings (component 129) are `sealed_settings`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -221,14 +227,17 @@ From
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `IR-`
   (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
-  an account), `BA-` (the status bar), `MS-` (message search), `QT-`
-  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
-  (the quick switcher's order), `SO-` (a space's own room order), `MO-`
-  (moderation), `IB-` (the inbox, in `inbox`), `PF-` (profiles), `RF-`
-  (received files), `WR-` (what a re-encoded picture is written with, in
-  `attachment`), `SV-` (names of saved layouts), `WA-` (wrong-account
-  guards). The ranges are in the
-  [summary table](../verification.md#summary).
+  an account), `BA-` (the status bar), `MS-` (message search), `PV-`
+  (the person panel), `QT-` (quiet and its reasons), `JL-` (joining and
+  leaving a room), `QS-` (the quick switcher's order), `SO-` (a space's
+  own room order), `MO-` (moderation), `IB-` (the inbox, in `inbox`),
+  `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
+  picture is written with, in `attachment`), `CM-` (completion, the
+  emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
+  (wrong-account guards), `MH-` (message heads), `MT-` (message text),
+  `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
+  room's sidebar), `IP-` (image packs), `PA-` (the palette's order). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -236,6 +245,9 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`BQ-`** is the prefix of a broadcast's message in the send queue
+  (component 91).
+- **`SD-`** is the prefix of sealed settings (component 129).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
@@ -293,11 +305,12 @@ connect gate), `EgressPermit` (a route off the machine),
 (leaving one room, one way), `ActPermit` (one act on one person in one
 room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
 edit of its power levels), `AclPermit` (one server access list for one
-room), `RevealPermit` (something the automation endpoint shows in clear)
-and `Authorized` (a SOCKS connection). Each has private fields, no
-public constructor other than its verified decision function and no
-`Clone`, and the shell's effect function takes it by value. The core
-cannot make the shell ask for a token, so a shell integration test
+room), `RevealPermit` (something the automation endpoint shows in
+clear), `ReplacePermit` (the rename of an encrypted copy over its
+database) and `Authorized` (a SOCKS connection). Each has private
+fields, no public constructor other than its verified decision function
+and no `Clone`, and the shell's effect function takes it by value. The
+core cannot make the shell ask for a token, so a shell integration test
 checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
@@ -1328,6 +1341,98 @@ the ledger entry is "Adding an account, verified".
   into facts about the host's own bytes once, and every other proof
   about a host starts from those.
 
+Found by the verus-prover's run on MT-1 to MT-8, the same day; the
+ledger entry is "Message text, all but one clause proved".
+
+- **A clause whose outer trigger stands only below an inner quantifier
+  does not follow from itself.**
+  `forall|k| #![trigger s[k]] 0 <= k < s.len() ==> exists|e| p(s[k], e)`
+  fails as a postcondition of a lemma that has the same clause as its
+  only `requires`. In the goal `s[k]` occurs only inside the `exists`,
+  so nothing outside a quantifier names it, and no fact triggered on
+  `s[k]` fires (the cause is inferred, the failure was run). Within a
+  body, `assert forall .. by` proves it, since the block can name
+  `s[k]`; an `ensures` has no such place. In a spec, give the `exists` a
+  name, `==> q(#[trigger] s[k])`, or put a condition on `s[k]` before
+  the `==>`: both verified. A stub that answers an empty list meets the
+  clause and does not show the fault.
+- **`compute_only` evaluates recursive specification functions over
+  texts.** 59 values of `spec_addresses` and `spec_start`, on texts of
+  up to 51 characters, passed at the first run. It does not turn a
+  `char` into its code, so the text is written out as `u32` literals,
+  and `reveal_strlit` with `=~=` says that the string has those codes.
+
+### Findings of 2026-12-23
+
+Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
+the ledger entry is "Message text, typed Matrix names, verified".
+
+- **Hide the rule in a lemma of many values.** Each value is proved in
+  an `assert .. by { .. }` of its own by `compute_only`, but the lemma's
+  `ensures` names the rule once for each value, and the solver unfolds
+  them all beside each other. Twenty values took 22 million units and
+  nineteen took 17. With `hide(spec_names_alone);` as the first
+  statement they took 1.3 and 1.7: congruence is all the solver needs
+  there, and `compute_only` evaluates a hidden function all the same. So
+  no such lemma has to be split into helpers that say its values again.
+- **What a scan keeps from an earlier place needs its bound beside it.**
+  The end of a name, looked up once and kept in a struct for later
+  places, met the specification function and still failed
+  `to <= text.len()`: the `ensures` of the function that found it gives
+  the bound only where it is called. Put it into the invariant of what
+  is kept (`message_text`'s `spec_ahead`).
+- **A focused run through `on-ci.yml` needs
+  `CARGO_BUILD_WARNINGS=warn`** to exit with 0: the workflow denies
+  warnings, and Verus prints some on every run (`just verus` sets it). A
+  proof's result is printed either way.
+
+Found by the verus-prover's run on CL-1 to CL-22, at the pinned release;
+the ledger entry is "The command language, verified".
+
+- **`on-ci.yml` checks one module in under two minutes.** The run writes
+  a crate root that declares only the modules this one reaches into the
+  checkout, and calls `verus` on it as for AA-1 to AA-10 above. Verus
+  took 23 s for the 354 proofs of `command` and its child modules, the
+  rest is the setup.
+- **A trim and a small crate root both hide a lemma near its limit.** A
+  hint can go and the lemma still verify at nine tenths of its rlimit,
+  and the same lemma takes more units, or fewer, from the whole crate's
+  root. `lemma_dashes_end` passed at 27 of 30 million units from the
+  small root and ran out in the gate. After a trim, read the units
+  (`--output-json --time-expanded`) from `lib.rs` too, and split what
+  stands above a third of the limit.
+- **A text cut at the caret: compare steps, not texts.** CL-14 compares
+  reading a draft with reading the draft cut at the caret. A private
+  specification function, `spec_same_step`, says that both readers take
+  the same step at a word; it is proved once for each kind of word, and
+  one induction over the words is left (`command/cut.rs`,
+  `command/caret.rs`).
+- **To show a frozen lemma false, prove `false` from it.** A lemma that
+  `ensures false`, builds the counterexample's table, asserts the
+  premises and calls the frozen one verifies by itself, whether or not
+  the frozen one does. It is the evidence to send to the specifier, and
+  is not committed.
+
+### Findings of 2026-12-23, image packs
+
+Found while image packs (component 118) were proved, at the pinned
+release.
+
+- **A lemma over a `Vec::insert` takes the new list item by item.** With
+  `after == before.insert(at, i)` in its `requires`, a lemma that a
+  sorted list stays sorted cost 5 to 11 million rlimit units by the
+  solver's seed. With the length, `after[at] == i` and a `forall` for
+  each side in its place, it cost 0.7 to 1.4 million, and the exec
+  function proves those facts unaided (`image_packs::lemma_inserted`).
+- **A trim checked with one seed can go too far.** A hint counted as
+  unneeded when the module verified without it; the worked example then
+  met the resource limit with three seeds of four. Run the trimmed text
+  with several (`-V spinoff-all --smt-option smt.random_seed=<n>`).
+- **A walk over a literal list of six entries is not unfolded by fuel.**
+  `reveal_with_fuel` of two such specification functions met the limit.
+  The lemma that says what the walk finds, called for each entry, gives
+  the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1541,14 +1646,22 @@ that every other statement named. What that means in kyubi:
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
-  92 (profiles: PF-1, what launch connects, and PF-15, capture during a
-  switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
-  what an add undoes and leaves on the server, AA-7 to AA-9, the login
-  page and a proxy's address, and AA-11, when OAuth may be used), 95
-  (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards). A
-  new component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
+  a person, and PV-8 to PV-12 and PV-16, which devices are said to
+  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
+  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
+  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
+  login page and a proxy's address, and AA-11, when OAuth may be used),
+  95 (joining and leaving a room), 115 (moderation) and 96 (what a
+  re-encoded picture is written with) and 102 (wrong-account guards) and
+  114 (the command language: CL-8, what is refused before a command
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
+  130 (encrypted databases: DB-1 to DB-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
+
+Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
+account's settings count as unread.
 
 ### Checking a spec by mutating it
 
@@ -1746,6 +1859,12 @@ skill's own gotchas cover Verus in general.
     `new()` with no arguments: name the constructor for what it makes
     (`SettingsMemo::unasked`). And rustdoc refuses a public item whose
     doc comment links to a private function.
+15. **Two closures alike in text are not always one sequence.** A
+    `Seq::new(n, |k: int| ..)` in a proof whose body holds
+    `!= (k == at)` did not count as the same one written in a
+    specification function, even under `=~=` (met 2026-12-23, pinned
+    release). Give the sequence its own private specification function
+    with the same parameters and compare with that (`log_select`).
 
 ## Worked example: a change to `split`
 

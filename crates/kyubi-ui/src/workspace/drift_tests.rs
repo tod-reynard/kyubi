@@ -168,6 +168,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::MarkRecord",
+        "a click with `ctrl` held",
+        &["log::Mark"],
+    ),
+    (
         "log::SelectField",
         "absolute select",
         &["log::NextField", "log::PrevField"],
@@ -233,6 +238,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "create_join::ShowPage",
         "a click on one of the dialog's pages",
         &["create_join::NextPage", "create_join::PrevPage"],
+    ),
+    (
+        "emoji_picker::ShowCategory",
+        "a click on a category of the emoji picker",
+        &["emoji_picker::NextCategory", "emoji_picker::PrevCategory"],
     ),
     (
         "add_account::UseConnection",

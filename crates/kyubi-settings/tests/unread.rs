@@ -7,10 +7,12 @@
 //! from that section's table.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
@@ -60,6 +62,9 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -213,6 +218,10 @@ fn a_lost_layer_keeps_its_place() {
     let settings = load(&dir);
     assert_eq!(value(&settings, CAPTURE), json!(false), "replace");
     assert_eq!(value(&settings, TOR), json!(true), "tighten-only");
+    // The value of the one is the file's that was read, of the other the
+    // lost file's.
+    assert!(!inspect(&settings, &account(), CAPTURE).stands_in());
+    assert!(inspect(&settings, &account(), TOR).stands_in());
     write(&dir, "policy.jsonc", r#"{ "network.require_tor": false }"#);
     assert_eq!(value(&load(&dir), TOR), json!(false), "the policy pins");
     write(&dir, "policy.jsonc", "{");
@@ -220,6 +229,7 @@ fn a_lost_layer_keeps_its_place() {
     let report = inspect(&locked, &account(), CAPTURE);
     assert_eq!(report.value, json!(true));
     assert!(report.locked);
+    assert!(report.stands_in());
 }
 
 /// One setting that cannot be read counts as the safest in its own layer,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The composer's key bindings over gpui-base 0.11.0's input, and what
+//! The composer's key bindings over gpui-base 1.0.0's input, and what
 //! GPUI (gpui 0.3.0) does with a pending sequence in a text input.
 //!
 //! Q44 (docs/open-questions.md) asks whether the composer's overrides of
@@ -12,10 +12,9 @@
 //! nothing into a focused text input. Both are answered here as far as
 //! GPUI's test window can answer them: through the real keymap in a
 //! whole workspace, and through bindings these tests make in a small
-//! field of their own, since the default keymap binds neither `up` nor
-//! `tab` in the composer yet and binds no sequence in a context that
-//! holds a text input (ui-and-keyboard.md, rule 3 of Multi-stroke
-//! sequences).
+//! field of their own, since the default keymap binds no sequence in a
+//! context that holds a text input (ui-and-keyboard.md, rule 3 of
+//! Multi-stroke sequences).
 //!
 //! A test window has no platform IME. It dispatches every keystroke to
 //! the bindings first (`Window::dispatch_keystroke`), so what a binding
@@ -36,7 +35,7 @@ use gpui::{
     AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyBinding, KeyBindingContextPredicate,
     ParentElement as _, Render, Styled as _, Subscription, TestAppContext, VisualTestContext,
-    Window, div,
+    Window, div, px, size,
 };
 use gpui_base::input::{InputEvent, Textarea, TextareaState};
 use kyubi_core::layout::OpenKind;
@@ -44,6 +43,7 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
+
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
@@ -645,7 +645,8 @@ fn colours(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(St
 /// Both composers colour Markdown as it is typed (D180), once the room's
 /// `composer.markdown` is known to be on; a slash command, which is never
 /// sent, takes no colours, and an escaped one's stretches stand where they
-/// are typed. Turning the setting off takes the colours away.
+/// are typed. Turning the setting off takes the colours away, but not a
+/// link's (D269).
 #[gpui::test]
 fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
@@ -721,6 +722,9 @@ fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
     markdown(cx, false);
     assert_eq!(colours(&workspace, cx), [], "off");
     assert_eq!(composer_text(&workspace, cx), "**b**");
+    set(cx, "**b** #garden:example.org");
+    let link = ("#garden:example.org".to_owned(), [false, true, false]);
+    assert_eq!(colours(&workspace, cx), [link], "a link without Markdown");
 }
 
 /// A composer is as tall as its draft, up to ten lines, and one line tall
@@ -752,4 +756,36 @@ fn a_composer_grows_with_its_draft(cx: &mut TestAppContext) {
     assert!(ten > four, "{four:?} {ten:?}");
     assert_eq!(height(cx, 30), ten, "it scrolls past ten lines");
     assert_eq!(height(cx, 1), one);
+}
+
+/// In a panel too narrow for the field and its buttons side by side, the
+/// buttons stand under the field, which keeps a width to type in, and
+/// nothing leaves the panel.
+#[gpui::test]
+fn a_narrow_composer_keeps_its_field(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Queuing {
+        acct: AcctId::new_random(),
+        bodies: Bodies::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let p = panel.raw();
+    let bounds = |cx: &mut VisualTestContext, name: String| {
+        cx.debug_bounds(name.clone().leak())
+            .unwrap_or_else(|| panic!("{name} is drawn"))
+    };
+    for width in [200., 280., 900.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        cx.run_until_parked();
+        let field = bounds(cx, format!("composer-input-{p}"));
+        let send = bounds(cx, format!("composer-send-{p}"));
+        let rows = bounds(cx, format!("rows-{p}"));
+        assert!(field.size.width >= px(100.), "{width}: {field:?}");
+        assert!(send.right() <= rows.right(), "{width}: {send:?} {rows:?}");
+        let under = send.top() >= field.bottom();
+        assert_eq!(under, width < 300., "{width}: {field:?} {send:?}");
+    }
 }

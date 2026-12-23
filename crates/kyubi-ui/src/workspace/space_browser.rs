@@ -64,7 +64,10 @@ use kyubi_matrix::account::spaces::{
     SpaceRef, SpaceTarget, join_reply, space_reply,
 };
 
-use super::space_edit::EditUi;
+use super::key_tip::key_cap;
+use super::questions::Answer;
+use super::space_edit::{EditKind, EditUi};
+use super::space_rows::{BrowserRow, dotted, members_text, standing};
 use super::status::StatusLine;
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, move_in};
@@ -73,18 +76,18 @@ use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::scroll::scrolled;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
-use crate::theme::scaled;
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// What the box says that writes the room's `m.space.parent` (D81).
 const HOME_SPACE: &str = "Also make this space the room's home space";
 
 /// The ID of the module whose resolution enables the view.
-const MODULE: &str = "spaces";
+pub(super) const MODULE: &str = "spaces";
 
 /// A child's membership as the core names it (SH-15): the variant of the
 /// same name, and none for a room the account's client does not hold.
-const fn core_membership(membership: Membership) -> Option<CoreMembership> {
+pub(super) const fn core_membership(membership: Membership) -> Option<CoreMembership> {
     match membership {
         Membership::Joined => Some(CoreMembership::Joined),
         Membership::Invited => Some(CoreMembership::Invited),
@@ -794,7 +797,7 @@ impl Workspace {
         self.browsers.contains_key(&context).then_some(context)
     }
 
-    pub(super) fn refuse(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn refuse(&mut self, why: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {
         self.status = Some(why.into());
         cx.notify();
     }
@@ -906,6 +909,26 @@ impl Workspace {
             Ok(()) => self.start_browser(context, closed.target, cx),
             Err(why) => self.refuse(why, cx),
         }
+    }
+
+    /// The account and the space of space browser `context`; no space where
+    /// the account knows it only by an address, as one it is not in.
+    pub(super) fn browsed_space(&self, context: u64) -> Option<(usize, Option<RoomKey>)> {
+        self.browsers.get(&context).map(|ui| (ui.account, ui.room))
+    }
+
+    /// Makes `context`, a restored panel's, a closed space browser of
+    /// (`account`, `space`), which [`Self::revive_browser`] then opens.
+    pub(super) fn adopt_browser_context(&mut self, context: u64, account: usize, space: RoomKey) {
+        let key = self.next_context;
+        self.next_context += 1;
+        let closed = ClosedBrowser {
+            account,
+            space: key,
+            room: Some(space),
+            target: SpaceTarget::Room(space),
+        };
+        self.closed_browsers.insert(context, closed);
     }
 
     /// Forgets account `index`'s closed space browsers.
@@ -1298,21 +1321,21 @@ impl Workspace {
         entry: u64,
         list: Option<u64>,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> bool {
         let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
             self.refuse("Refused: the focused panel is no space browser", cx);
-            return;
+            return false;
         };
         let Some(leaving) = self.browsers.get(&context).map(|ui| ui.leave.is_some()) else {
             self.refuse("Refused: the focused panel is no space browser", cx);
-            return;
+            return false;
         };
         if leaving {
             self.refuse(
                 "Refused: answer the leave question first (y leave, escape cancel)",
                 cx,
             );
-            return;
+            return false;
         }
         let at = self.browsers.get(&context).and_then(|ui| {
             ui.shown().iter().position(|s| {
@@ -1320,8 +1343,8 @@ impl Workspace {
             })
         });
         let Some(at) = at else {
-            self.refuse("Refused: the space browser lists no such row", cx);
-            return;
+            self.refuse("Refused: that room is not listed any more", cx);
+            return false;
         };
         let asks = if let Some(ui) = self.browsers.get_mut(&context) {
             ui.selection = at;
@@ -1337,6 +1360,7 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+        true
     }
 
     /// `space_browser::SelectLeaveRoom`: selects the room of interned
@@ -1902,22 +1926,24 @@ impl Workspace {
         }
     }
 
-    /// The panel's tab title: the space and the account, so two browsers of
-    /// one space through two accounts are told apart (D38).
+    /// The panel's title: the space and the account, so two browsers of one
+    /// space through two accounts are told apart (D38).
     pub(super) fn browser_title(&self, reader: Reader, context: u64) -> String {
-        let Some(ui) = self.browsers.get(&context) else {
-            return "Space".to_owned();
-        };
-        let label = self
-            .accounts
-            .get(ui.account)
-            .map_or_else(String::new, |a| a.name(reader).to_owned());
-        let name = if ui.name.is_empty() {
-            "Space"
-        } else {
-            ui.name.as_str()
-        };
-        format!("{name} - {label}")
+        let account = self.browsers.get(&context).map(|ui| ui.account);
+        let name = self.browser_name(context);
+        match account.and_then(|a| self.accounts.get(a)) {
+            Some(account) => format!("{name} - {}", account.name(reader)),
+            None => name,
+        }
+    }
+
+    /// The name of the space a browser shows, as its tab has it.
+    pub(super) fn browser_name(&self, context: u64) -> String {
+        self.browsers
+            .get(&context)
+            .map(|ui| ui.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Space".to_owned())
     }
 
     /// The browser's view model for the snapshot.
@@ -2006,18 +2032,6 @@ impl Workspace {
     fn home_box(&self, p: u64, on: bool) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.space_browser.{p}.edit.home");
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)
@@ -2035,16 +2049,21 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .child(mark)
+            .child(self.tick_mark(on))
             .child(HOME_SPACE)
-            .child(div().text_color(t.text_muted).child("x"))
+            .child(key_cap(t, "x"))
             .into_any_element()
     }
 
     /// Draws a space browser: a header that names the space and the
     /// account it is browsed as, the children, the join question while it
     /// waits, and where paging stands.
-    pub(super) fn render_space_browser(&mut self, panel: PanelId, context: u64) -> AnyElement {
+    pub(super) fn render_space_browser(
+        &mut self,
+        panel: PanelId,
+        context: u64,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
         let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
@@ -2057,7 +2076,7 @@ impl Workspace {
         let Some(ui) = self.browsers.get(&context) else {
             return div().into_any_element();
         };
-        let account = ui.account;
+        let (account, room) = (ui.account, ui.room);
         let shown: Vec<(usize, Option<bool>, Option<u64>)> = ui
             .shown()
             .iter()
@@ -2073,7 +2092,22 @@ impl Workspace {
         let selection = ui.selection;
         let confirm = ui.confirm;
         let paging = ui.paging_name();
-        let preview = ui.preview.as_ref().map(preview_snap);
+        let preview = ui.preview.as_ref().map(|preview| {
+            let said = match &preview.state {
+                PreviewState::Loading => "Loading the summary…".to_owned(),
+                PreviewState::Failed => "The server gave no summary.".to_owned(),
+                PreviewState::Shown(found) => dotted(&[
+                    if found.is_space { "Space" } else { "" },
+                    &members_text(found.members),
+                    standing(found.membership, found.join_rule),
+                    match found.world_readable {
+                        Some(true) => "anyone can read its history",
+                        _ => "",
+                    },
+                ]),
+            };
+            (preview_snap(preview), said)
+        });
         let leave = ui
             .leave
             .as_ref()
@@ -2083,15 +2117,9 @@ impl Workspace {
         } else {
             ui.name.clone()
         };
-        let (label, drawn, short) = self.accounts.get(account).map_or_else(
-            || (String::new(), String::new(), String::new()),
-            |a| {
-                (
-                    a.label.clone(),
-                    a.drawn_name().to_owned(),
-                    Self::marker_text(Reader::Eye, a),
-                )
-            },
+        let (label, drawn) = self.accounts.get(account).map_or_else(
+            || (String::new(), String::new()),
+            |a| (a.label.clone(), a.drawn_name().to_owned()),
         );
         // The account's user ID where it is drawn by it (D123), owned so
         // that the row closures below may borrow `self` uniquely.
@@ -2100,175 +2128,97 @@ impl Workspace {
             .get(account)
             .and_then(crate::accounts::AccountModel::drawn_id)
             .map(str::to_owned);
-        let count = rows.len();
+        let leave = leave.map(|(loading, rooms, chosen, cursor)| {
+            let places: Vec<u64> = rooms
+                .iter()
+                .map(|r| self.timeline_context(account, r.room).raw())
+                .collect();
+            (loading, rooms, chosen, cursor, places)
+        });
         let asking = leave.is_some();
+        let places: Vec<u64> = rows
+            .iter()
+            .map(|c| self.timeline_context(account, c.room).raw())
+            .collect();
         let entries: Vec<AnyElement> = rows
             .iter()
+            .zip(places)
             .enumerate()
-            .map(|(i, c)| {
-                let selected = i == selection;
-                let k = self.timeline_context(account, c.room).raw();
-                let kind = if c.is_space { "space" } else { "room" };
-                let state = match c.membership {
-                    Membership::Joined => "joined",
-                    Membership::Invited => "invited",
-                    _ => c.join_rule.name(),
-                };
-                // The local accounts that have joined it, as the core's
-                // `joined_by` names them (SH-7).
-                let joined_ids: Vec<&str> = marks.get(i).map_or_else(Vec::new, |m| {
-                    m.iter()
-                        .filter_map(|a| self.accounts.get(*a))
-                        .filter_map(crate::accounts::AccountModel::drawn_id)
-                        .collect()
-                });
-                let joined = Text::new(|reader| {
-                    let by: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
-                        m.iter()
-                            .filter_map(|a| self.accounts.get(*a))
-                            .map(|a| Self::marker_text(reader, a))
-                            .collect()
-                    });
-                    if by.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", joined by {}", by.join(" "))
-                    }
-                });
+            .map(|(i, (child, k))| {
                 let (depth, open, list) = shown.get(i).copied().unwrap_or((0, None, None));
-                // Drawn indentation stops deepening past 16 levels.
-                let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
-                let open_text = match open {
-                    Some(true) => ", expanded",
-                    Some(false) => ", collapsed",
-                    None => "",
+                let row = BrowserRow {
+                    child,
+                    list,
+                    depth,
+                    open,
+                    joined: marks.get(i).map_or(&[], Vec::as_slice),
+                    selected: i == selection,
+                    // The keys move the leave question's choice while it
+                    // waits.
+                    keyed: !asking,
+                    at: (i, rows.len()),
                 };
-                let twisty = match open {
-                    Some(true) => "v",
-                    Some(false) => ">",
-                    None => " ",
-                };
-                div()
-                    .id(SharedString::from(match list {
-                        None => format!("sbentry-{p}-{k}"),
-                        Some(list) => format!("sbentry-{p}-{k}-{list}"),
-                    }))
-                    .role(Role::ListBoxOption)
-                    .aria_label(format!(
-                        "{}, {kind}, {} members, {state}{}{open_text}, as {label}",
-                        c.name, c.members, joined.label
-                    ))
-                    .aria_selected(selected)
-                    .aria_level(depth + 1)
-                    .when_some(open, StatefulInteractiveElement::aria_expanded)
-                    .aria_position_in_set(i + 1)
-                    .aria_size_of_set(count)
-                    // A row shown in place adds the number its
-                    // expansion pages under, which does not move when
-                    // rows above it change.
-                    // The keys move the leave question's choice while it waits.
-                    .when(
-                        selected && !asking,
-                        StatefulInteractiveElement::aria_active_descendant,
-                    )
-                    .selectable(
-                        match list {
-                            None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
-                            Some(list) => {
-                                format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
-                            }
-                        },
-                        Some(p),
-                        Box::new(actions::Select { entry: k, list }),
-                    )
-                    .px_1()
-                    .pl(scaled(4.0 + 16.0 * indent))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .when(selected, |d| d.bg(t.selection))
-                    .child(div().text_color(t.text_muted).child(twisty))
-                    .child(div().text_color(t.text_muted).child(kind))
-                    .child(crate::emoji::text(c.name.clone()))
-                    .child(div().flex_1().min_w_0().text_color(t.text_muted).child(
-                        super::navigator_view::id_wrap(
-                            &format!("{} members, {state}{}", c.members, joined.drawn),
-                            &joined_ids,
-                            &format!("sbrow-{p}-{i}"),
-                        ),
-                    ))
-                    .into_any_element()
+                self.browser_row(panel, account, &row, k, cx)
             })
             .collect();
+        let base = format!("kyubi.panel.space_browser.{p}");
+        let asked = |text: &str, name: &str| {
+            super::navigator_view::id_wrap(text, own_id.as_deref().as_slice(), name)
+        };
         let question = confirm.and_then(|room| {
             rows.iter().find(|c| c.room == room).map(|c| {
-                div()
-                    .id(SharedString::from(format!("sbconfirm-{p}")))
-                    .role(Role::AlertDialog)
-                    .aria_label(format!("Join {} as {label}?", c.name))
-                    .accessibility_id(format!("kyubi.panel.space_browser.{p}.confirm"))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(super::navigator_view::id_wrap(
-                                &format!("Join {} as {drawn}?  y join  escape cancel", c.name),
-                                own_id.as_deref().as_slice(),
-                                &format!("sbconfirm-{p}-text"),
-                            )),
-                    )
+                let id = format!("{base}.confirm");
+                let answers = vec![
+                    Answer::module("join", "Join", true, "spaces::ConfirmJoin", cx),
+                    Answer::module("cancel", "Cancel", false, "spaces::CancelJoin", cx),
+                ];
+                self.question(
+                    Role::AlertDialog,
+                    &id,
+                    format!("Join {} as {label}?", c.name),
+                )
+                .child(asked(
+                    &format!("Join {} as {drawn}?", c.name),
+                    &format!("sbconfirm-{p}-text"),
+                ))
+                .child(self.answers(
+                    p,
+                    &id,
+                    answers.into_iter().flatten().collect(),
+                    &[],
+                ))
             })
         });
-        let summary = preview.map(|s| {
+        let summary = preview.map(|(s, text)| {
             let title = s.name.clone().unwrap_or_else(|| "Unnamed room".to_owned());
-            let text = match s.state {
-                "loading" => "Loading the summary".to_owned(),
-                "failed" => "The server gave no summary".to_owned(),
-                _ => format!(
-                    "{}, {} members, {}, {}{}",
-                    if s.is_space { "space" } else { "room" },
-                    s.members,
-                    s.join_rule,
-                    s.membership,
-                    match s.world_readable {
-                        Some(true) => ", history readable by anyone",
-                        _ => "",
-                    }
-                ),
-            };
-            div()
-                .id(SharedString::from(format!("sbpreview-{p}")))
-                .role(Role::Group)
-                .aria_label(format!("Summary of {title}, as {label}: {text}"))
-                .accessibility_id(format!("kyubi.panel.space_browser.{p}.preview"))
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(t.divider)
-                .child(crate::emoji::text(title))
-                .child(div().text_color(t.text_muted).child(text))
-                .children(s.topic.clone().map(crate::emoji::text))
-                .child(
-                    div()
-                        .text_color(t.text_muted)
-                        .text_sm()
-                        .child("escape  close"),
-                )
+            let id = format!("{base}.preview");
+            let close = Answer::module("close", "Close", false, "spaces::ClosePreview", cx);
+            self.question(
+                Role::Group,
+                &id,
+                format!("Summary of {title}, as {label}: {text}"),
+            )
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(crate::emoji::text(title)),
+            )
+            .child(self.question_note(text))
+            .children(s.topic.clone().map(crate::emoji::text))
+            .child(self.answers(p, &id, close.into_iter().collect(), &[]))
         });
-        let leaving = leave.map(|(loading, rooms, chosen, cursor)| {
+        let leaving = leave.map(|(loading, rooms, chosen, cursor, places)| {
             let size = rooms.len();
             let items: Vec<AnyElement> = rooms
                 .iter()
                 .zip(&chosen)
+                .zip(places)
                 .enumerate()
-                .map(|(i, (r, chosen))| {
-                    let k = self.timeline_context(account, r.room).raw();
+                .map(|(i, ((r, chosen), k))| {
                     let selected = i == cursor;
-                    let mark = if *chosen { "[x]" } else { "[ ]" };
+                    let mut press: Vec<Box<dyn gpui::Action>> =
+                        vec![Box::new(actions::SelectLeaveRoom { room: k })];
+                    press.extend(cx.build_action("spaces::ToggleLeaveRoom", None).ok());
                     let note = match (r.is_target, r.last_owner) {
                         (true, true) => " (this space; you are its last owner)",
                         (true, false) => " (this space)",
@@ -2287,49 +2237,53 @@ impl Workspace {
                         .keys_on(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
-                        .selectable(
-                            format!("kyubi.panel.space_browser.{p}.leave.{k}"),
-                            Some(p),
-                            Box::new(actions::SelectLeaveRoom { room: k }),
-                        )
-                        .px_1()
+                        .debug_selector(|| format!("{base}.leave.{k}"))
+                        .pressable(format!("{base}.leave.{k}"), click_all(p, press))
+                        .cursor_pointer()
+                        .px(scaled(6.))
+                        .py(scaled(3.))
+                        .rounded(RADIUS_CONTROL)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(8.))
                         .when(selected, |d| d.bg(t.selection))
-                        .child(crate::emoji::text(format!("{mark} {}{note}", r.name)))
+                        .child(self.tick_mark(*chosen))
+                        .child(crate::emoji::text(format!("{}{note}", r.name)))
                         .into_any_element()
                 })
                 .collect();
-            let prompt = if loading {
-                format!("Leave {space_name} as {drawn}? Listing its rooms")
+            let id = format!("{base}.leave");
+            let mut answers = vec![Answer::module(
+                "cancel",
+                "Cancel",
+                false,
+                "spaces::CancelLeave",
+                cx,
+            )];
+            if !loading {
+                answers.insert(
+                    0,
+                    Answer::module("leave", "Leave", true, "spaces::ConfirmLeave", cx),
+                );
+            }
+            let note = if loading {
+                "Listing its rooms…"
             } else {
-                format!("Leave {space_name} as {drawn}?  x choose  y leave  escape cancel")
+                "The ticked rooms are left with it."
             };
-            div()
-                .id(SharedString::from(format!("sbleave-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(format!("Leave {space_name} as {label}?"))
-                .accessibility_id(format!("kyubi.panel.space_browser.{p}.leave"))
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(t.divider)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(super::navigator_view::id_wrap(
-                                    &prompt,
-                                    own_id.as_deref().as_slice(),
-                                    &format!("sbleave-{p}-text"),
-                                )),
-                        ),
-                )
-                .children(items)
+            self.question(
+                Role::AlertDialog,
+                &id,
+                format!("Leave {space_name} as {label}?"),
+            )
+            .child(asked(
+                &format!("Leave {space_name} as {drawn}?"),
+                &format!("sbleave-{p}-text"),
+            ))
+            .child(self.question_note(note))
+            .child(div().flex().flex_col().children(items))
+            .child(self.answers(p, &id, answers.into_iter().flatten().collect(), &[]))
         });
         let editing = self
             .browsers
@@ -2339,13 +2293,27 @@ impl Workspace {
                 let editor = e.snap().account.and_then(|n| self.accounts.get(n - 1));
                 let prompt =
                     Text::new(|reader| e.prompt(&space_name, editor.map(|a| a.name(reader))));
-                div()
-                    .id(SharedString::from(format!("sbedit-{p}")))
-                    .role(Role::AlertDialog)
-                    .aria_label(prompt.label)
-                    .accessibility_id(format!("kyubi.panel.space_browser.{p}.edit"))
-                    .border_t_1()
-                    .border_color(t.divider)
+                let id = format!("{base}.edit");
+                let (ready, others) = e.offers();
+                let go = match e.kind {
+                    EditKind::Add { chosen: None } => "Choose the room",
+                    EditKind::Add { chosen: Some(_) } => "Add",
+                    EditKind::Remove { .. } => "Remove",
+                };
+                let answers = [
+                    ready.then(|| Answer::module("go", go, true, "spaces::ConfirmEdit", cx)),
+                    others.then(|| {
+                        Answer::module("other", "Other account", false, "spaces::NextEditor", cx)
+                    }),
+                    Some(Answer::module(
+                        "cancel",
+                        "Cancel",
+                        false,
+                        "spaces::CancelEdit",
+                        cx,
+                    )),
+                ];
+                self.question(Role::AlertDialog, &id, prompt.label)
                     .child(super::navigator_view::id_wrap(
                         &prompt.drawn,
                         editor
@@ -2354,34 +2322,29 @@ impl Workspace {
                         &format!("sbedit-{p}-text"),
                     ))
                     .children(e.home().map(|on| self.home_box(p, on)))
+                    .child(self.answers(
+                        p,
+                        &id,
+                        answers.into_iter().flatten().flatten().collect(),
+                        &[],
+                    ))
             });
-        let footer = match paging {
-            "more" => "m  load more",
-            "loading" => "Loading",
-            "failed" => "Loading failed; m tries again",
-            _ => "",
+        let (footer, more) = match paging {
+            "more" => ("", Some("Load more")),
+            "loading" => ("Loading…", None),
+            "failed" => ("Loading failed.", Some("Try again")),
+            _ => ("", None),
         };
+        let more =
+            more.and_then(|text| Answer::module("more", text, false, "spaces::LoadMore", cx));
         div()
             .id(SharedString::from(format!("space-browser-{p}")))
             .role(Role::Navigation)
             .aria_label(format!("Space browser, {space_name}, as {label}"))
             .flex()
             .flex_col()
-            .gap_1()
             .size_full()
-            .child(
-                div()
-                    .id(SharedString::from(format!("sbheader-{p}")))
-                    .role(Role::Heading)
-                    .aria_label(format!("{space_name}, as {label}"))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(t.divider)
-                    .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
-                    .child(crate::emoji::text(space_name.clone())),
-            )
+            .child(self.browser_header(p, (account, room), &space_name, cx))
             .child(
                 scrolled(
                     format!("sbtree-{p}-scroll"),
@@ -2392,14 +2355,23 @@ impl Workspace {
                         .aria_label(format!("Rooms of {space_name}, as {label}"))
                         .flex()
                         .flex_col()
+                        .py(scaled(6.))
                         .children(entries),
                 )
                 .follow(Some(selection)),
             )
-            .children(question)
-            .children(summary)
-            .children(leaving)
-            .children(editing)
+            .children(
+                [question, summary, leaving, editing]
+                    .into_iter()
+                    .flatten()
+                    .map(|asked| {
+                        div()
+                            .flex_none()
+                            .px(scaled(12.))
+                            .pb(scaled(8.))
+                            .child(asked)
+                    }),
+            )
             .child(
                 div()
                     .id(SharedString::from(format!("sbpaging-{p}")))
@@ -2407,8 +2379,16 @@ impl Workspace {
                     .aria_label(paging)
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.paging"))
                     .text_color(t.text_muted)
-                    .text_sm()
-                    .child(footer),
+                    .text_size(scaled(12.))
+                    .flex_none()
+                    .px(scaled(12.))
+                    .when(more.is_some() || !footer.is_empty(), |d| d.pb(scaled(8.)))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scaled(8.))
+                    .child(footer)
+                    .children(more.map(|more| self.answers(p, &base, vec![more], &[]))),
             )
             .into_any_element()
     }

@@ -50,8 +50,9 @@ pub struct WorkspaceSnap {
 pub struct ViewerSnap {
     /// The panel whose image it shows.
     pub panel: u64,
-    /// The row the image is in, by its interned key.
-    pub row: u64,
+    /// The row the image is in, by its interned key; none for the picture of
+    /// a person view.
+    pub row: Option<u64>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: &'static str,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -168,8 +169,12 @@ pub struct PanelSnap {
     pub id: u64,
     /// Its view kind.
     pub view: &'static str,
-    /// Its accessible label: the view's title, or a timeline's room name.
+    /// Its accessible label: the view's title, with the names of the
+    /// account, the room or the person it is about.
     pub label: String,
+    /// Whether the label is the view kind's own title, which names nobody.
+    /// Any other may hold a name, so only this one is no secret.
+    pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
     /// Its view model, for the views that have one.
@@ -258,6 +263,14 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// The composer's completion menu, while it is open.
+        completion: Option<Box<CompletionSnap>>,
+        /// The slash command the composer holds, while it holds one.
+        command: Option<Box<crate::workspace::CommandSnap>>,
+        /// The question before rooms are joined or left by a command.
+        rooms: Option<Box<crate::workspace::RoomsSnap>>,
+        /// The emoji picker, while it is open over this panel.
+        emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The pinned-events list above the rows, while it is shown.
         pinned: Option<PinnedSnap>,
         /// The report dialog, while it is open.
@@ -293,6 +306,8 @@ pub enum ModelSnap {
         /// the panel's room, without the report dialog, which is the
         /// panel's.
         members: Option<Box<Self>>,
+        /// The room's threads, while they are drawn at the timeline's side.
+        threads: Option<Box<Self>>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -387,6 +402,14 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// The composer's completion menu, while it is open.
+        completion: Option<Box<CompletionSnap>>,
+        /// The slash command the composer holds, while it holds one.
+        command: Option<Box<crate::workspace::CommandSnap>>,
+        /// The question before rooms are joined or left by a command.
+        rooms: Option<Box<crate::workspace::RoomsSnap>>,
+        /// The emoji picker, while it is open over this panel.
+        emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
@@ -421,9 +444,6 @@ pub enum ModelSnap {
         members: Vec<MemberSnap>,
         /// The selected member's key.
         selected: Option<u64>,
-        /// The selected member's identity, as the account trusts it:
-        /// `reading`, `verified`, `unverified`, `unknown` or `failed`.
-        identity: Option<&'static str>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         report: Option<ReportSnap>,
         /// The question before a new direct chat with a member, while it
@@ -519,6 +539,71 @@ pub enum ModelSnap {
         role: Option<&'static str>,
         /// The room version.
         version: Option<String>,
+    },
+    /// A person view (D440): who somebody is, as one account knows them. The
+    /// user ID, the device IDs and what is in the profile fields kyubi does
+    /// not know are not here (D92).
+    Person {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The interned key of the room they were met in.
+        room: u64,
+        /// That room's display name.
+        room_name: String,
+        /// The person's interned key.
+        user: u64,
+        /// `loading`, `shown` or `unknown`.
+        state: &'static str,
+        /// Whether it is the account's own user.
+        own: bool,
+        /// Their display name.
+        display_name: Option<String>,
+        /// How far the large picture is, as a message's image; none where
+        /// they have none.
+        picture: Option<&'static str>,
+        /// The same of the banner.
+        banner: Option<&'static str>,
+        /// `unknown`, `no`, `yes` or `changed`.
+        verified: Option<&'static str>,
+        /// Their membership of the room.
+        membership: Option<&'static str>,
+        /// Their role in the room.
+        role: Option<&'static str>,
+        /// How far asking for the profile got: `no`, `running`, `answered`,
+        /// `missing` or `failed`.
+        profile: Option<&'static str>,
+        /// The profile's own display name.
+        profile_name: Option<String>,
+        /// Their status.
+        status: Option<String>,
+        /// Their pronouns.
+        pronouns: Option<String>,
+        /// What they wrote about themselves.
+        bio: Option<String>,
+        /// The time it is for them.
+        time: Option<String>,
+        /// How many profile fields kyubi does not know.
+        other_fields: usize,
+        /// Whether those are shown.
+        fields_open: bool,
+        /// Their devices.
+        devices: Vec<PersonDeviceSnap>,
+        /// Whether the account keeps the list of devices up to date.
+        devices_followed: bool,
+        /// How far asking for the devices got.
+        devices_asked: Option<&'static str>,
+        /// The rooms both are in.
+        rooms: Vec<PersonRoomSnap>,
+        /// How far asking for those got.
+        rooms_asked: Option<&'static str>,
+        /// The selected room's key.
+        selected: Option<u64>,
+        /// The question before a new direct chat.
+        chat: Option<ChatAskSnap>,
+        /// The open report dialog.
+        report: Option<ReportSnap>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
@@ -642,11 +727,16 @@ pub enum ModelSnap {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnap>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The selected range's first and last record in the table's order,
+        /// The open range's first and last record in the table's order,
         /// while one is.
         range: Option<(u64, u64)>,
+        /// How many records are selected.
+        chosen: usize,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are.
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -679,6 +769,8 @@ pub struct LogRowSnap {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take.
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view.
@@ -789,6 +881,8 @@ pub struct ThreadEntrySnap {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether the thread is open in a thread panel.
+    pub open: bool,
 }
 
 /// One child of a space browser.
@@ -1112,6 +1206,38 @@ pub struct DeletionSnap {
     pub reason_chars: Option<usize>,
 }
 
+/// The open emoji picker (`emoji_picker.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiPickerSnap {
+    /// What it picks for: `composer` or `reaction`.
+    pub of: &'static str,
+    /// What it lists: `emoji` or `stickers`.
+    pub shows: &'static str,
+    /// How many characters the filter holds.
+    pub query_chars: usize,
+    /// How many emoji or stickers it lists.
+    pub listed: usize,
+    /// The selected emoji's category, or the pack of the selected picture.
+    /// A category stands here while the filter is empty.
+    pub category: Option<String>,
+    /// The selected emoji, or `:name:` of the selected picture.
+    pub selected: Option<String>,
+    /// Whether the selected one is a pack's picture, whose name and whose
+    /// pack's name are somebody's text.
+    pub picture: bool,
+}
+
+/// The composer's open completion menu (`completion.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompletionSnap {
+    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
+    pub kind: &'static str,
+    /// The entries' labels, which hold no user ID.
+    pub entries: Vec<String>,
+    /// The selected entry's place, from 1.
+    pub selected: usize,
+}
+
 /// What holds back the sends of a panel's room (`unsent.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnsentSnap {
@@ -1130,6 +1256,26 @@ pub struct SendAsSnap {
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
     pub text: String,
+}
+
+/// A device of a person view. Its ID is not here (D92).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonDeviceSnap {
+    /// The name its owner gave it.
+    pub name: Option<String>,
+    /// Whether it can read what the account sends, by the reason's name.
+    pub reads: &'static str,
+    /// Whether it is the device kyubi runs as.
+    pub this: bool,
+}
+
+/// A room of a person view, which both are in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonRoomSnap {
+    /// The room's interned key.
+    pub room: u64,
+    /// The room's display name.
+    pub name: String,
 }
 
 /// A members view's question before a new direct chat. It names the

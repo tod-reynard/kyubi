@@ -13,7 +13,8 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -116,10 +117,12 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
     }
     if let Some(viewer) = &snapshot.viewer {
         let place = viewer.nth.map(|nth| format!("{nth}/{}", viewer.count));
+        let mut node = Node::new("dialog", "media viewer");
+        if let Some(row) = &viewer.row {
+            node = node.with_ref(row.clone());
+        }
         window = window.child(
-            Node::new("dialog", "media viewer")
-                .with_ref(viewer.row.clone())
-                .attr("panel", viewer.panel.to_string())
+            node.attr("panel", viewer.panel.to_string())
                 .attr("image", viewer.image.clone())
                 .attr_opt("scale", viewer.scale.map(|scale| scale.to_string()))
                 .attr_opt("place", place),
@@ -327,6 +330,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            completion,
+            command,
+            rooms,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -338,6 +345,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             invitation,
             leaving,
             members,
+            threads,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -399,6 +407,18 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
+            }
+            if let Some(completion) = completion {
+                panel = panel.child(completion_node(completion));
+            }
+            if let Some(command) = command {
+                panel = panel.child(command_node(command));
+            }
+            if let Some(rooms) = rooms {
+                panel = panel.child(rooms_node(rooms));
+            }
+            if let Some(picker) = emoji_picker {
+                panel = panel.child(emoji_picker_node(picker));
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -480,6 +500,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(members) = members {
                 panel = panel.child(model_nodes(Node::new("complementary", "members"), members));
+            }
+            if let Some(threads) = threads {
+                panel = panel.child(model_nodes(Node::new("complementary", "threads"), threads));
             }
             panel
         }
@@ -636,6 +659,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            completion,
+            command,
+            rooms,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -681,6 +708,18 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
             }
+            if let Some(completion) = completion {
+                panel = panel.child(completion_node(completion));
+            }
+            if let Some(command) = command {
+                panel = panel.child(command_node(command));
+            }
+            if let Some(rooms) = rooms {
+                panel = panel.child(rooms_node(rooms));
+            }
+            if let Some(picker) = emoji_picker {
+                panel = panel.child(emoji_picker_node(picker));
+            }
             if let Some(send_as) = send_as {
                 panel = panel.child(
                     Node::new("alertdialog", send_as.text.clone())
@@ -704,7 +743,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => {
@@ -714,8 +752,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("state", state.clone())
                 .attr("membership", membership.clone())
                 .attr("filter", filter.clone())
-                .attr_opt("selected", selected.clone())
-                .attr_opt("identity", identity.clone());
+                .attr_opt("selected", selected.clone());
             for member in members {
                 let mut item = Node::new("listitem", member.reference.clone())
                     .with_ref(member.reference.clone())
@@ -840,6 +877,85 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr_opt("history", history.clone())
             .attr_opt("role", role.clone())
             .attr_opt("version", version.clone()),
+        PanelModel::Person {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            user,
+            state,
+            own,
+            name,
+            picture,
+            banner,
+            verified,
+            membership,
+            role,
+            profile,
+            profile_name,
+            status,
+            pronouns,
+            bio,
+            time,
+            other_fields,
+            fields_open,
+            devices,
+            devices_followed,
+            devices_asked,
+            rooms,
+            rooms_asked,
+            selected,
+            chat,
+            report,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("user", user.clone())
+                .attr("state", state.clone())
+                .flag("own", *own)
+                .attr_opt("name", name.clone())
+                .attr_opt("picture", picture.clone())
+                .attr_opt("banner", banner.clone())
+                .attr_opt("verified", verified.clone())
+                .attr_opt("membership", membership.clone())
+                .attr_opt("role", role.clone())
+                .attr_opt("profile", profile.clone())
+                .attr_opt("profile_name", profile_name.clone())
+                .attr_opt("status", status.clone())
+                .attr_opt("pronouns", pronouns.clone())
+                .attr_opt("bio", bio.clone())
+                .attr_opt("time", time.clone())
+                .attr("other_fields", other_fields.to_string())
+                .flag("fields_open", *fields_open)
+                .flag("devices_followed", *devices_followed)
+                .attr_opt("devices_asked", devices_asked.clone())
+                .attr_opt("rooms_asked", rooms_asked.clone())
+                .attr_opt("selected", selected.clone());
+            for (at, device) in devices.iter().enumerate() {
+                let mut item = Node::new("listitem", format!("device {}", at + 1))
+                    .attr("reads", device.reads.clone())
+                    .flag("this", device.this);
+                item.text.clone_from(&device.name);
+                panel = panel.child(item);
+            }
+            for room in rooms {
+                let mut item = Node::new("button", room.reference.clone())
+                    .with_ref(room.reference.clone())
+                    .flag("selected", selected.as_ref() == Some(&room.reference));
+                item.text = Some(room.name.clone());
+                panel = panel.child(item);
+            }
+            if let Some(chat) = chat {
+                panel = panel.child(
+                    Node::new("alertdialog", chat.text.clone()).attr("chat", chat.member.clone()),
+                );
+            }
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
+            }
+            panel
+        }
         PanelModel::Event {
             account,
             account_label: _,
@@ -895,7 +1011,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("replies", entry.replies.to_string())
                     .attr("mark", entry.mark.clone())
                     .attr("count", entry.count.to_string())
-                    .attr("subscription", entry.subscription.clone());
+                    .attr("subscription", entry.subscription.clone())
+                    .flag("open", entry.open);
                 node.text = Some(entry.root_sender.clone());
                 threads = threads.child(node);
             }
@@ -946,7 +1063,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("dialog", "remove account")
                         .attr("account", removal.account.clone())
                         .attr("kind", removal.kind.clone())
-                        .flag("keep_settings", removal.keep_settings)
                         .attr("stage", removal.stage.clone())
                         .attr_opt("step", removal.step.clone()),
                 ),
@@ -1057,6 +1173,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             range_start,
             range_end,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -1072,6 +1190,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.map(|s| s.to_string()))
                 .attr_opt("range_start", range_start.map(|s| s.to_string()))
                 .attr_opt("range_end", range_end.map(|s| s.to_string()))
+                .attr("chosen", chosen.to_string())
+                .flag("marking", *marking)
                 .flag("follow", *follow)
                 .flag("detail", *detail)
                 .attr_opt("field", field.clone())
@@ -1089,7 +1209,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("level", row.level.clone())
                         .attr_opt("account", row.account.clone())
                         .attr("target", row.target.clone())
-                        .attr("fields", row.fields.join(" ")),
+                        .attr("fields", row.fields.join(" "))
+                        .flag("chosen", row.chosen),
                 );
             }
             panel.child(list)
@@ -1546,6 +1667,42 @@ pub(crate) fn snapshot(
         return Ok(out);
     }
     serde_json::to_value(&snap).map_err(failed)
+}
+
+/// The open emoji picker.
+fn emoji_picker_node(picker: &EmojiPickerSnapshot) -> Node {
+    Node::new("dialog", "emoji".to_owned())
+        .attr("for", picker.of.clone())
+        .attr("shows", picker.shows.clone())
+        .attr("query", format!("{} chars", picker.query_chars))
+        .attr("listed", picker.listed.to_string())
+        .attr_opt("category", picker.category.clone())
+        .attr_opt("selected", picker.selected.clone())
+}
+
+/// The composer's open completion menu.
+fn completion_node(menu: &CompletionSnapshot) -> Node {
+    let mut list = Node::new("listbox", menu.kind.clone());
+    for (n, entry) in menu.entries.iter().enumerate() {
+        list =
+            list.child(Node::new("option", entry.clone()).flag("selected", n + 1 == menu.selected));
+    }
+    list
+}
+
+/// The slash command a composer holds.
+fn command_node(command: &CommandSnapshot) -> Node {
+    Node::new("command", command.usage.clone())
+        .attr_opt("here", command.here.clone())
+        .attr_opt("problem", command.problem.clone())
+}
+
+/// The question before rooms are joined or left by a command.
+fn rooms_node(question: &RoomsSnapshot) -> Node {
+    Node::new("alertdialog", format!("{} rooms", question.act))
+        .attr("stage", question.stage.clone())
+        .attr("rooms", question.rooms.join(" "))
+        .flag("dry_run", question.dry_run)
 }
 
 /// What holds back the sends of a panel's room.

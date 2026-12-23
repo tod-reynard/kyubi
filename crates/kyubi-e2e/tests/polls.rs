@@ -289,7 +289,7 @@ async fn round(kind: RoomKind) {
             .command(Command::SendText {
                 send_as: SendAs::new(kyubi.handle.acct()),
                 room,
-                body: hello.clone(),
+                body: hello.clone().into(),
                 done,
             })
             .expect("the actor takes commands");
@@ -728,15 +728,15 @@ async fn a_poll_in_a_thread_is_tallied_and_takes_a_vote() {
     let poll = send(&peer, &room_id, "org.matrix.msc3381.poll.start", start).await;
     kyubi
         .until("the thread's root", |k| {
-            k.rows
-                .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+            k.rows.iter().any(
+                |r| matches!(&r.content, RowContent::Message { body, .. } if *body == root_body),
+            )
         })
         .await;
     let root_row = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+        .find(|r| matches!(&r.content, RowContent::Message { body, .. } if *body == root_body))
         .map(|r| r.key)
         .expect("the root's row");
     let (done, resolved) = oneshot::channel();

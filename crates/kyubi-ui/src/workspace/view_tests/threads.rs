@@ -22,8 +22,11 @@ use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RootSummary, RowPool, RowThread};
+use kyubi_matrix::account::rows::{
+    Person, RoomEntry, RoomKey, RootSummary, RowPool, RowThread, UserKey,
+};
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
 };
@@ -106,7 +109,7 @@ impl AccountHandle for Recording {
             }) => {
                 let send_confirmed = send_as.confirmed_for == Some(self.acct);
                 if let Ok(mut replies) = self.replies.lock() {
-                    replies.push((body, send_confirmed, confirmed));
+                    replies.push((body.text, send_confirmed, confirmed));
                 }
                 let answer = if self.pooled_root && !confirmed {
                     Err(ThreadError::NeedsConfirmation)
@@ -179,9 +182,14 @@ fn counts(messages: u64) -> UnreadCounts {
 fn entry(thread: u64, messages: u64) -> ThreadEntry {
     ThreadEntry {
         thread: ThreadKey(thread),
-        root_sender: "Carol".to_owned(),
+        root: Person {
+            user: UserKey(9),
+            name: "Carol".to_owned(),
+            id: Some("@carol:example.org".to_owned()),
+            face: Face::default(),
+        },
         root_body: format!("root {thread}"),
-        latest_sender: None,
+        latest: None,
         latest_body: None,
         replies: 1,
         last_activity: 0,
@@ -345,7 +353,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 space: false,
                 encrypted: true,
                 topic: None,
-                face: kyubi_matrix::account::avatars::Face::default(),
+                face: Face::default(),
                 address: "#room:example.org".to_owned(),
                 direct_with: Vec::new(),
                 latest: None,
@@ -781,7 +789,7 @@ fn the_thread_panels_list_reports_its_tail(cx: &mut TestAppContext) {
     );
     assert_eq!(state(cx).0, Some(301));
     let status = cx.update(|_, cx| workspace.read(cx).status.clone());
-    assert!(status.is_some_and(|s| s.contains("did not fit")));
+    assert!(status.is_some_and(|s| s.contains("out of step")));
     assert_eq!(heard(&heard_by, "open ").len(), opened + 1, "opened again");
 }
 
@@ -829,7 +837,7 @@ fn pooled_root(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 fn reply(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, panel: PanelId, body: &str) {
     let body = body.to_owned();
     workspace.update_in(cx, |ws, window, cx| {
-        ws.dispatch_thread_send(panel, body, false, window, cx);
+        ws.dispatch_thread_send(panel, body.into(), false, window, cx);
     });
     cx.run_until_parked();
 }
@@ -1204,4 +1212,62 @@ fn a_typing_notice_ends_in_the_account_that_started_it(cx: &mut TestAppContext) 
     }
     assert!(heard(&first_heard, "typing").is_empty(), "nothing typed");
     assert_eq!(heard(&first_heard, "stop_typing"), [""; 0]);
+}
+
+/// A click on a listed thread opens it, and one on a thread that has
+/// left the list since it was drawn opens none, not the thread selected
+/// before (B210). An entry's label names whoever started the thread, never
+/// by a user ID (B211).
+#[gpui::test]
+fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestAppContext) {
+    use super::super::threads_view::entry_label;
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::OpenThreadList, panel.raw(), window, cx)
+        })
+        .expect("the thread list opens");
+    let mut nameless = entry(3, 0);
+    nameless.root.name = "@carol:example.org".to_owned();
+    nameless.root.id = None;
+    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
+    let label = entry_label(&nameless, false);
+    assert!(!label.contains('@') && !label.contains("example.org"));
+    let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
+        room: RoomKey(1),
+        update: ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: threads.into_iter().collect(),
+        }]),
+    };
+    let entries = vec![entry(1, 0), entry(2, 3), nameless];
+    thread_event(&workspace, cx, list(entries.clone()));
+    let drawn = |cx: &mut VisualTestContext, end: &str| {
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let drawn = crate::a11y::Pressables::drawn(window, cx);
+            let entry = drawn.into_iter().find(|d| d.id.ends_with(end));
+            entry.expect("the entry is drawn")
+        })
+    };
+    cx.dispatch_action(super::super::threads::actions::Select { thread: 1 });
+    cx.run_until_parked();
+    let stale = drawn(cx, ".entry.3");
+    thread_event(&workspace, cx, list(entries[..2].to_vec()));
+    cx.update(|window, cx| (stale.press)(&gpui::ClickEvent::default(), window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::ThreadList(0, RoomKey(1))
+    );
+
+    thread_event(&workspace, cx, list(entries));
+    let at = drawn(cx, ".entry.3").bounds.center();
+    cx.simulate_click(at, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(3))
+    );
 }

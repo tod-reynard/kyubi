@@ -705,19 +705,22 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "accounts.marker_tag").expect("a row");
     assert_eq!(row["value"], "\"A1\"");
     assert_eq!(row["origin"], "account");
-    let accounts: Vec<PathBuf> = std::fs::read_dir(config.join("accounts"))
-        .expect("the accounts directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
+    // Sealed, in the account's data directory, and nothing beside the
+    // application's file (D620).
+    assert!(!config.join("accounts").exists());
+    let sealed: Vec<PathBuf> = std::fs::read_dir(config.with_file_name("data").join("accounts"))
+        .expect("the accounts' data directories")
+        .filter_map(|e| e.ok().map(|e| e.path().join("settings.enc")))
+        .filter(|file| file.exists())
         .collect();
-    assert_eq!(accounts.len(), 1, "only account 1's file was written");
-    let text = std::fs::read_to_string(accounts[0].join("settings.jsonc"))
-        .expect("account 1's settings file");
-    assert!(text.contains("\"accounts.marker_tag\": \"A1\""), "{text}");
+    assert_eq!(sealed.len(), 1, "only account 1's settings were written");
+    let bytes = std::fs::read(&sealed[0]).expect("account 1's settings");
+    let shown = String::from_utf8_lossy(&bytes);
+    assert!(!shown.contains("marker_tag") && !shown.contains("composer"));
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is
     // untouched and the field stays open with the typed text.
-    let bytes = std::fs::read(accounts[0].join("settings.jsonc")).expect("the file");
     ctl.act(
         "settings_editor::Select",
         Some(json!({ "key": "accounts.marker_tag" })),
@@ -738,7 +741,7 @@ fn edit_settings(ctl: &Ctl) {
         "the value does not fit the setting's schema"
     );
     assert_eq!(
-        std::fs::read(accounts[0].join("settings.jsonc")).expect("the file"),
+        std::fs::read(&sealed[0]).expect("the file"),
         bytes,
         "a refused write leaves the file as it was"
     );
@@ -2170,8 +2173,9 @@ fn announcer(ctl: &Ctl, fixture: &Fixture) {
 /// Threads): in account 1's timeline, select the peer's message, open its
 /// thread with `threads::Open`, see the thread panel bound to the same
 /// account with the message as its root, reply in it through its own
-/// composer, close it again, and see the root's row in the room timeline
-/// carry the thread with its reply count.
+/// composer, close it again, see the root's row in the room timeline
+/// carry the thread with its reply count, and list the room's threads
+/// beside its messages and in a panel of their own.
 fn thread_panel(ctl: &Ctl, root: &str) {
     // Account 1's composer has focus, from its last send.
     ctl.act("composer::Leave", None);
@@ -2228,6 +2232,19 @@ fn thread_panel(ctl: &Ctl, root: &str) {
             .as_str()
             .is_some_and(|t| t.starts_with("thread:"))
     );
+
+    // The room's threads at the side of its messages, with the keys, and
+    // hidden again (D610).
+    let listed = |s: &Value| timeline_of(s, "acct:1").map(|a| a["threads"].clone());
+    ctl.act("threads::FocusList", None);
+    ctl.until("the threads in the room", Duration::from_secs(30), |s| {
+        (!listed(s)?["entries"].as_array()?.is_empty()).then_some(())
+    });
+    contract_with_view(ctl, "the threads in the room", "thread-entry-");
+    ctl.act("threads::ToggleList", None);
+    ctl.until("the room without them", Duration::from_secs(10), |s| {
+        listed(s)?.is_null().then_some(())
+    });
 
     // The room's thread list, with the thread in it, under the contract;
     // then account 1's timeline is focused again.
@@ -4366,7 +4383,7 @@ fn select_other_member(ctl: &Ctl, room: &str) {
 ///
 /// The peer runs in the background and answers: it gives itself a
 /// cross-signing identity and waits for a request in `chat`. Once the
-/// members view shows that kyubi holds that identity, so that kyubi's room
+/// peer's profile says that kyubi holds that identity, so that kyubi's room
 /// key for `chat` goes to the peer's signed device
 /// (`IdentityBasedStrategy`), `members::RequestVerification` asks the
 /// selected member, and the verification panel takes the flow through
@@ -4432,22 +4449,15 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
     select_other_member(&ctl, "chat");
     // Kyubi holds the peer's new identity once its sync has brought the
     // device-list change and the key query has run.
-    let started = Instant::now();
-    loop {
-        let snapshot = ctl.snapshot();
-        let identity = members_of(&snapshot, "acct:1", "chat")
-            .and_then(|v| v["identity"].as_str())
-            .map(str::to_owned);
-        if identity.as_deref() == Some("unverified") {
-            break;
-        }
-        assert!(
-            started.elapsed() < VERIFY_STEP,
-            "kyubi never held the peer's identity; last: {identity:?}"
-        );
-        ctl.act("members::Refresh", None);
-        pause(Duration::from_secs(1));
-    }
+    ctl.act("person::Open", None);
+    ctl.until("the peer's identity in the profile", VERIFY_STEP, |s| {
+        panels(s)
+            .into_iter()
+            .filter_map(|p| p.get("model"))
+            .any(|m| m["kind"] == "person" && m["verified"] == "no")
+            .then_some(())
+    });
+    focus_kind(&ctl, "members");
 
     // Kyubi asks; the request goes into `chat`, and the panel opens.
     ctl.act("members::RequestVerification", None);

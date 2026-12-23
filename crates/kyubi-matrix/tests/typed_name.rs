@@ -20,6 +20,7 @@ use kyubi_core::device_name::{
     DialogStage, NameAsk, NameDialog, NamePermit, NameRefusal, typed_permit,
 };
 use kyubi_core::key_pool::AcctId;
+use proptest::prelude::*;
 
 /// The 25 code points of Unicode's `White_Space` property (`PropList.txt`
 /// of Unicode 18.0.0, as verification.md §5 cites it).
@@ -293,5 +294,151 @@ fn an_ask_goes_only_to_its_own_account() {
             typed_permit(ask, accounts().1, &avoid()),
             Err(NameRefusal::OtherAccount)
         ));
+    }
+}
+
+/// What the user, and an actor's answer, may do to an open dialog. A name
+/// is a place in [`NAMES`].
+#[derive(Clone, Debug)]
+enum Act {
+    GoOn,
+    Offer,
+    /// Submit a name, or choose to send it anyway.
+    Submit(usize, bool),
+    /// The answer to the name the dialog waits for.
+    Answer,
+    /// A flag that comes late: for a name, of the dialog of either account.
+    Late(usize, bool),
+    Failed,
+}
+
+/// Names the tests submit; those before [`CLEAN`] hold an entry of
+/// `avoid`, and the first two differ in case alone.
+const NAMES: [&str; 6] = [
+    "osuser",
+    "OSuser",
+    "alice on den-host",
+    "quiet-otter",
+    "",
+    " ",
+];
+const CLEAN: usize = 3;
+
+fn act() -> impl Strategy<Value = Act> {
+    prop_oneof![
+        1 => Just(Act::GoOn),
+        1 => Just(Act::Offer),
+        6 => (0..NAMES.len(), any::<bool>()).prop_map(|(n, anyway)| Act::Submit(n, anyway)),
+        6 => Just(Act::Answer),
+        2 => (0..CLEAN, any::<bool>()).prop_map(|(n, own)| Act::Late(n, own)),
+        1 => Just(Act::Failed),
+    ]
+}
+
+/// What the user has in front of them, as the design tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Warning,
+    Field,
+    Waiting(usize),
+    /// This very name, shown with the entry it holds.
+    Flag(usize),
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// Any run of steps: a name is asked only past the warning, one at a
+    /// time; a flagged name is sent only when the user, looking at that
+    /// very name flagged, chose to send it; and a flag of another account's
+    /// dialog, or of another name, changes nothing.
+    #[test]
+    fn no_run_of_steps_sends_an_unconfirmed_name(
+        acts in proptest::collection::vec(act(), 0..40)
+    ) {
+        let (own, other) = accounts();
+        let mut dialog = NameDialog::open(own);
+        let mut shown = Shown::Warning;
+        let mut asked: Option<(NameAsk, bool)> = None;
+        for act in acts {
+            match act {
+                Act::GoOn => {
+                    prop_assert_eq!(dialog.go_on(), shown == Shown::Warning);
+                    if shown == Shown::Warning {
+                        shown = Shown::Field;
+                    }
+                }
+                Act::Offer => {
+                    let free = matches!(shown, Shown::Field | Shown::Flag(_));
+                    prop_assert_eq!(dialog.offer(), free);
+                    if free {
+                        shown = Shown::Field;
+                    }
+                }
+                Act::Submit(n, anyway) => {
+                    let free = matches!(shown, Shown::Field | Shown::Flag(_));
+                    let ask = dialog.ask(NAMES[n].to_owned(), anyway);
+                    prop_assert_eq!(ask.is_some(), free);
+                    if let Some(ask) = ask {
+                        asked = Some((ask, anyway && shown == Shown::Flag(n)));
+                        shown = Shown::Waiting(n);
+                    }
+                }
+                Act::Answer => {
+                    let (Shown::Waiting(n), Some((ask, chosen))) = (shown, asked.take()) else {
+                        continue;
+                    };
+                    match permit(ask) {
+                        Ok(permit) => {
+                            prop_assert_eq!(permit.name(), NAMES[n]);
+                            prop_assert!(n == CLEAN || (n < CLEAN && chosen));
+                            // The rename is done, and the dialog closes.
+                            return Ok(());
+                        }
+                        Err(NameRefusal::Flagged(flag)) => {
+                            prop_assert!(n < CLEAN && !chosen);
+                            prop_assert!(dialog.flagged(flag));
+                            shown = Shown::Flag(n);
+                        }
+                        Err(_) => {
+                            prop_assert!(n > CLEAN);
+                            prop_assert!(dialog.failed());
+                            shown = Shown::Field;
+                        }
+                    }
+                }
+                Act::Late(n, of_own) => {
+                    let acct = if of_own { own } else { other };
+                    let mut elsewhere = NameDialog::open(acct);
+                    prop_assert!(elsewhere.go_on());
+                    let ask = elsewhere.ask(NAMES[n].to_owned(), false).expect("an ask");
+                    let Err(NameRefusal::Flagged(flag)) = typed_permit(ask, acct, &avoid()) else {
+                        return Err(TestCaseError::fail("the name holds an entry"));
+                    };
+                    let fits = of_own && shown == Shown::Waiting(n);
+                    prop_assert_eq!(dialog.flagged(flag), fits);
+                    if fits {
+                        shown = Shown::Flag(n);
+                        asked = None;
+                    }
+                }
+                Act::Failed => {
+                    let waits = matches!(shown, Shown::Waiting(_));
+                    prop_assert_eq!(dialog.failed(), waits);
+                    if waits {
+                        shown = Shown::Field;
+                        asked = None;
+                    }
+                }
+            }
+            let agrees = match (dialog.stage(), shown) {
+                (DialogStage::Warning, Shown::Warning)
+                | (DialogStage::Naming, Shown::Field)
+                | (DialogStage::Sending, Shown::Waiting(_)) => true,
+                (DialogStage::Flagged(entry), Shown::Flag(n)) => entry == [3, 3, 0][n],
+                _ => false,
+            };
+            prop_assert!(agrees, "{:?} is shown", shown);
+        }
     }
 }

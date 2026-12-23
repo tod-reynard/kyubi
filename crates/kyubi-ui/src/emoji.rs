@@ -35,12 +35,20 @@ pub(crate) const REACTION_TEXT: f32 = 11.;
 /// long key cuts whatever is drawn outside it too, so it is as high as the
 /// tallest emoji (B168; `assets::tests::no_emoji_is_cut_in_a_reaction`).
 pub(crate) const REACTION_LINE: f32 = 1.6;
+/// The side of the picture of a custom reaction (D510), in design pixels: as
+/// high as the box.
+pub(crate) const REACTION_PICTURE: f32 = 17.;
 /// What stands beside a reaction's key inside that box, in design pixels,
 /// for an emoji a little wider than its advance.
 pub(crate) const REACTION_PAD: f32 = 1.;
 
+/// The character that keeps a custom emoji's place in a text (D510): the one
+/// glyph of [`BLANK`](crate::assets::BLANK), as wide as an emoji. The picture
+/// is painted over it (`workspace::custom_emoji`).
+pub(crate) const PLACE: &str = "\u{f0004}";
+
 /// The family name of the platform's own emoji face.
-const SYSTEM: &str = if cfg!(windows) {
+pub(crate) const SYSTEM: &str = if cfg!(windows) {
     "Segoe UI Emoji"
 } else if cfg!(target_os = "macos") {
     "Apple Color Emoji"
@@ -412,6 +420,11 @@ pub(crate) mod drawn {
         DRAWN.take()
     }
 }
+
+pub(crate) mod faces;
+
+#[cfg(test)]
+mod presentation_tests;
 
 #[cfg(test)]
 mod tests {

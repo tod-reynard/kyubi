@@ -25,17 +25,17 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement as _,
+    ParentElement as _, Role, Window,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, report_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
+use super::questions::Answer;
 use super::row_actions::Act;
 use super::status::StatusLine;
 use crate::snapshot::ReportSnap;
@@ -100,11 +100,12 @@ impl ReportsUi {
 }
 
 /// What the dialog says it reports, and to whom.
-fn dialog_text(subject: Subject, room_name: &str) -> String {
+fn dialog_text(subject: Subject, room_name: &str, of_person: bool) -> String {
     let what = match subject {
         Subject::Room => format!("the room {room_name}"),
-        Subject::Event(_) => "the selected event".to_owned(),
-        Subject::Sender(_) => "the sender of the selected event".to_owned(),
+        Subject::Event(_) => "the selected message".to_owned(),
+        Subject::Sender(_) => "the sender of the selected message".to_owned(),
+        Subject::Member(_) if of_person => "this person".to_owned(),
         Subject::Member(_) => format!("the selected member of {room_name}"),
     };
     format!(
@@ -224,6 +225,7 @@ impl Workspace {
         match kind {
             Some(super::PanelKind::View(crate::views::ViewKind::Navigator)) => "navigator",
             Some(super::PanelKind::Members(..)) => super::members::MEMBERS_VIEW,
+            Some(super::PanelKind::Person(..)) => super::person::PERSON_VIEW,
             _ => "timeline",
         }
     }
@@ -256,8 +258,33 @@ impl Workspace {
         Ok(())
     }
 
-    /// Puts the reporting module's handlers meant for the members view on
-    /// members panel `panel`'s element, where the core resolves the module
+    /// The same in person view `panel`, for the person it shows, unless they
+    /// are the account's own user or the view asks something else.
+    pub(super) fn open_person_report(
+        &mut self,
+        panel: u64,
+        account: usize,
+        person: kyubi_matrix::account::person::PersonIn,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        if !self.person_reportable(panel) {
+            return Err(HostError::NotHere);
+        }
+        self.open_report_dialog(
+            Subject::Member(person.user),
+            panel,
+            account,
+            person.room,
+            false,
+            window,
+            cx,
+        );
+        Ok(())
+    }
+
+    /// Puts the reporting module's handlers meant for a members or a person
+    /// view on the element of panel `panel`, which is one, where the core resolves the module
     /// active for the panel's account `account`. The module has no room
     /// predicate, so the account's resolution is the room's.
     pub(super) fn install_member_reports(
@@ -280,7 +307,11 @@ impl Workspace {
             .filter(|(id, _)| id.as_str() == MODULE)
             .copied()
             .collect();
-        let here = gpui::KeyContext::parse("Members").unwrap_or_default();
+        let here = match self.panel_numbered(panel).map(|p| self.panel_kind(p)) {
+            Some(super::PanelKind::Person(..)) => "Person",
+            _ => "Members",
+        };
+        let here = gpui::KeyContext::parse(here).unwrap_or_default();
         modules.0.install_actions_where(
             element,
             &resolutions,
@@ -289,6 +320,21 @@ impl Workspace {
             panel,
             |entry| entry.meant_for(&here),
         )
+    }
+
+    /// The action that reports the person a view is on, while `account` has
+    /// the reporting module on: what a button of the view runs.
+    pub(super) fn person_report(
+        &self,
+        account: usize,
+        cx: &gpui::App,
+    ) -> Option<Box<dyn gpui::Action>> {
+        self.features
+            .resolutions(account, None)
+            .iter()
+            .any(|(id, resolution)| id.as_str() == MODULE && resolution.active)
+            .then(|| cx.build_action(super::context_menu::REPORT_USER, None))?
+            .ok()
     }
 
     /// `reporting::ReportRoom` in the navigator: opens the report dialog in
@@ -432,32 +478,21 @@ impl Workspace {
     /// The panel's report dialog, while it is open.
     pub(super) fn render_report(&self, p: u64, room_name: &str) -> Option<AnyElement> {
         let dialog = self.reports.dialogs.get(&p)?;
-        let t = &self.tokens;
-        let text = dialog_text(dialog.subject, room_name);
+        let text = dialog_text(
+            dialog.subject,
+            room_name,
+            dialog.view == super::person::PERSON_VIEW,
+        );
+        let id = format!("kyubi.panel.{}.{p}.report", dialog.view);
+        let answers = vec![
+            Answer::strong("send", "Send the report".to_owned(), actions::Send),
+            Answer::cancel(actions::Cancel),
+        ];
         Some(
-            div()
-                .id(SharedString::from(format!("report-{p}")))
-                .role(Role::Dialog)
-                .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.{}.{p}.report", dialog.view))
-                .key_context("ReportDialog")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
+            self.question(Role::Dialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(Input::new(&dialog.input))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child("enter: send")
-                        .child("escape: cancel"),
-                )
+                .child(self.add_field("Reason", "ReportDialog", &dialog.input))
+                .child(self.answers(p, &id, answers, &[]))
                 .into_any_element(),
         )
     }

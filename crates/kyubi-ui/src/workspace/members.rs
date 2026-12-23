@@ -50,18 +50,6 @@
 //! handlers are installed on the panel where the core resolves the module
 //! active for that account (`reporting.rs`).
 //!
-//! The selected member's identity: when the selection moves to a member,
-//! the view asks the panel's account how it trusts that member's identity
-//! (`Command::MemberIdentityStatus`), which the actor reads from its own
-//! store and sends nothing for
-//! ([accounts-and-crypto.md, Verification](../../../../docs/accounts-and-crypto.md#verification)).
-//! The answer is shown one to one: verified, not verified, or no identity
-//! known. It is kept by (account, member) while a members view has that
-//! member selected, and asked again on `members::Refresh` and whenever one
-//! of the account's verifications moves on. The store turns a member
-//! verified only once a later key query brings the signature back, so an
-//! answer read just as a verification ends may still say "not verified";
-//! `members::Refresh` reads it again.
 
 //!
 //! The same view stands inside a timeline panel as a sidebar at its right
@@ -87,7 +75,7 @@ use crate::a11y::Pressable as _;
 use crate::scroll::scroll_bar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
     SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
     Window, div, px, uniform_list,
@@ -100,7 +88,6 @@ use kyubi_core::members::{MemberSeen, member_order};
 use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{Command, Tab};
-use kyubi_matrix::account::crypto::{IdentityStatus, identity_reply};
 use kyubi_matrix::account::members::{
     ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role as MemberRole,
     chat_reply,
@@ -112,11 +99,13 @@ use super::acting::{ROLES, Target, Wanted};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
+use super::questions::Answer;
+use super::room_sidebar::MEMBERS_WIDTH;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO};
+use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -176,7 +165,7 @@ pub mod actions {
             /// Open the direct room the panel's account shares with the
             /// selected member.
             OpenChat,
-            /// Go back from a timeline's member sidebar to its messages,
+            /// Go back from a timeline's sidebar, its members or its threads, to its messages,
             /// leaving the sidebar open.
             LeaveSidebar,
         ]
@@ -408,42 +397,6 @@ impl Listing {
     }
 }
 
-/// What a members view knows of a member's identity, as the account's
-/// actor read it from its own store.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Identity {
-    /// Asked for, nothing back yet.
-    Reading,
-    /// The actor's answer.
-    Read(IdentityStatus),
-    /// The actor could not read it.
-    Failed,
-}
-
-impl Identity {
-    /// Its name in snapshots.
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Reading => "reading",
-            Self::Read(IdentityStatus::Unknown) => "unknown",
-            Self::Read(IdentityStatus::Verified) => "verified",
-            Self::Read(IdentityStatus::Unverified) => "unverified",
-            Self::Failed => "failed",
-        }
-    }
-
-    /// What the view says of it.
-    const fn text(self) -> &'static str {
-        match self {
-            Self::Reading => "Reading the member's identity",
-            Self::Read(IdentityStatus::Unknown) => "This account knows no identity of the member",
-            Self::Read(IdentityStatus::Verified) => "Identity verified by this account",
-            Self::Read(IdentityStatus::Unverified) => "Identity not verified by this account",
-            Self::Failed => "The member's identity could not be read",
-        }
-    }
-}
-
 /// One (account, room)'s members, as the actor last sent them.
 struct MemberList {
     members: Vec<Member>,
@@ -515,17 +468,8 @@ const fn role_heading(role: MemberRole) -> &'static str {
     }
 }
 
-/// A timeline panel's member sidebar, while it is shown.
-struct Sidebar {
-    focus: FocusHandle,
-    /// Whether the panel's keys go to it rather than to the messages.
-    active: bool,
-}
-
 /// How high one line of a members list is, in design pixels.
 const MEMBER_LINE: f32 = 38.;
-/// How wide the sidebar is, in design pixels.
-const SIDEBAR: f32 = 204.;
 
 impl Default for PanelState {
     fn default() -> Self {
@@ -556,8 +500,8 @@ impl PanelState {
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 
 /// A members panel's filter field.
-struct Filter {
-    input: Entity<InputState>,
+pub(super) struct Filter {
+    pub(super) input: Entity<InputState>,
     _changes: Subscription,
 }
 
@@ -571,12 +515,7 @@ pub(super) struct MembersUi {
     /// Each members panel's state, by `PanelId`.
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
-    filters: HashMap<u64, Filter>,
-    /// The member sidebars shown in timeline panels, by `PanelId`.
-    sidebars: HashMap<u64, Sidebar>,
-    /// The identities of the members selected in a members view, by
-    /// (account, member).
-    identities: HashMap<(usize, UserKey), Identity>,
+    pub(super) filters: HashMap<u64, Filter>,
     /// Identity reads in flight, for the idle signal.
     pending: usize,
 }
@@ -587,7 +526,13 @@ impl MembersUi {
     pub(super) fn forget_panels(&mut self) {
         self.panels.clear();
         self.filters.clear();
-        self.sidebars.clear();
+    }
+
+    /// Forgets panel `panel`'s state and filter field: its member sidebar
+    /// is gone.
+    pub(super) fn forget_panel(&mut self, panel: u64) {
+        self.panels.remove(&panel);
+        self.filters.remove(&panel);
     }
 
     /// Identity reads in flight.
@@ -606,20 +551,26 @@ impl MembersUi {
 /// The member's display name, if they set one. It is the member's own
 /// text, so its line breaks become spaces: every row of the `uniform_list`
 /// is as high as the next.
-fn member_name(member: &Member) -> Option<String> {
+pub(super) fn member_name(member: &Member) -> Option<String> {
     member
         .display_name
         .as_deref()
         .map(|name| name.replace(['\n', '\r'], " "))
 }
 
-/// What a member's row says after the name: the role and the power level
-/// the actor read.
-fn member_power(member: &Member) -> String {
-    match member.power {
-        Power::Creator => member.role.name().to_owned(),
-        Power::Level(level) => format!("{}, power {level}", member.role.name()),
-    }
+/// A member's power level where it is not the one the role usually has:
+/// the role is in the heading above, and says the rest.
+fn member_power(member: &Member) -> Option<String> {
+    let Power::Level(level) = member.power else {
+        return None;
+    };
+    let usual = match member.role {
+        MemberRole::Creator => return None,
+        MemberRole::Administrator => 100,
+        MemberRole::Moderator => 50,
+        MemberRole::User => 0,
+    };
+    (level != usual).then(|| format!("power {level}"))
 }
 
 /// The membership after or before `membership`, wrapping.
@@ -766,31 +717,9 @@ impl Workspace {
         self.members_of(panel)
     }
 
-    /// Whether timeline panel `panel` shows its member sidebar.
-    pub(super) fn members_shown(&self, panel: u64) -> bool {
-        self.members.sidebars.contains_key(&panel)
-    }
-
-    /// The focus handle of panel `panel`'s member sidebar, while the
-    /// panel's keys go to it.
-    pub(super) fn active_sidebar(&self, panel: u64) -> Option<&FocusHandle> {
-        self.members
-            .sidebars
-            .get(&panel)
-            .filter(|s| s.active)
-            .map(|s| &s.focus)
-    }
-
     /// The member selected in panel `panel`'s members view or sidebar.
     pub(super) fn members_selected(&self, panel: u64) -> Option<UserKey> {
         self.members.panels.get(&panel)?.selected
-    }
-
-    /// Says whether panel `panel`'s keys go to its member sidebar.
-    pub(super) fn activate_sidebar(&mut self, panel: u64, active: bool) {
-        if let Some(sidebar) = self.members.sidebars.get_mut(&panel) {
-            sidebar.active = active;
-        }
     }
 
     /// What the `accessibility_id`s of panel `panel`'s member list start
@@ -803,61 +732,15 @@ impl Workspace {
         }
     }
 
-    /// The focused timeline panel and its room, or none, which the status
-    /// line says.
-    fn sidebar_place(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, usize, RoomKey)> {
-        let panel = self.layout.focused_panel();
-        if let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
-            return Some((panel.raw(), account, room));
-        }
-        self.status = Some("Refused: the focused panel is no timeline".into());
-        cx.notify();
-        None
-    }
-
-    /// `timeline::ToggleMembers`: shows the focused timeline's members at
-    /// its side and follows them, or hides them. Whether they are shown is
-    /// saved with the window (D118).
-    pub(super) fn toggle_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((p, account, room)) = self.sidebar_place(cx) else {
-            return;
-        };
-        if self.members.sidebars.remove(&p).is_some() {
-            // Its list is followed no more once nothing shows it
-            // (`reconcile_members`).
-            self.members.panels.remove(&p);
-            self.members.filters.remove(&p);
-            self.sync_focus(window, cx);
-        } else {
-            self.show_member_sidebar(p, account, room, cx);
-        }
-        self.status = None;
-        self.data_revision += 1;
-        self.open_state_changed(cx);
-        cx.notify();
-    }
-
-    /// Shows the members of (account, room) at the side of timeline panel
-    /// `p` and follows them: for `timeline::ToggleMembers`, and for a
-    /// restored panel whose member list was shown when it was saved
-    /// (`session.rs`, D118). The keys stay with the timeline.
-    pub(super) fn show_member_sidebar(
+    /// Fills the member sidebar timeline panel `p` was just given with the
+    /// members of (account, room), and follows them.
+    pub(super) fn fill_member_sidebar(
         &mut self,
         p: u64,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.members.sidebars.contains_key(&p) {
-            return;
-        }
-        self.members.sidebars.insert(
-            p,
-            Sidebar {
-                focus: cx.focus_handle(),
-                active: false,
-            },
-        );
         if self.members.lists.contains_key(&(account, room)) {
             self.order_members(p, cx);
         } else {
@@ -865,34 +748,12 @@ impl Workspace {
         }
     }
 
-    /// `timeline::FocusMembers`: puts the keys in the focused timeline's
-    /// member sidebar, showing it first if it is hidden.
-    pub(super) fn focus_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((p, ..)) = self.sidebar_place(cx) else {
-            return;
-        };
-        if !self.members_shown(p) {
-            self.toggle_members(window, cx);
-        }
-        self.activate_sidebar(p, true);
-        if self
-            .members
-            .panels
-            .get(&p)
-            .is_none_or(|s| s.selected.is_none())
-        {
+    /// Selects the first member of the focused panel `p`'s member sidebar
+    /// when none is.
+    pub(super) fn select_first_member(&mut self, p: u64, cx: &mut Context<'_, Self>) {
+        if self.members_selected(p).is_none() {
             self.step_member(Step::Next, cx);
         }
-        self.sync_focus(window, cx);
-        cx.notify();
-    }
-
-    /// `members::LeaveSidebar`: the keys go back to the messages.
-    pub(super) fn leave_sidebar(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let p = self.layout.focused_panel().raw();
-        self.activate_sidebar(p, false);
-        self.sync_focus(window, cx);
-        cx.notify();
     }
 
     /// Reads the list of (`account`, `room`) again, whole, if a view shows it.
@@ -907,89 +768,11 @@ impl Workspace {
         }
     }
 
-    /// `members::Refresh`: reads the focused members view's list again, and
-    /// its selected member's identity.
+    /// `members::Refresh`: reads the focused members view's list again.
     pub(super) fn refresh_members(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         if let Some((account, room)) = self.members_of(panel) {
             self.ask_members(account, room, MembersCommand::Refresh { room }, cx);
-            if let Some(user) = self
-                .members
-                .panels
-                .get(&panel.raw())
-                .and_then(|s| s.selected)
-            {
-                self.ask_identity(account, user, true, cx);
-            }
-        }
-    }
-
-    /// Asks account `account`'s actor, and no other (D11), how it trusts
-    /// member `user`'s identity (`Command::MemberIdentityStatus`: a read of
-    /// its own store; nothing is sent). An answer held or on its way is
-    /// kept unless `again`.
-    fn ask_identity(
-        &mut self,
-        account: usize,
-        user: UserKey,
-        again: bool,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if !again && self.members.identities.contains_key(&(account, user)) {
-            return;
-        }
-        let Some(model) = self.accounts.get(account) else {
-            return;
-        };
-        let (done, answer) = identity_reply();
-        if model
-            .handle
-            .command(Command::MemberIdentityStatus { user, done })
-            .is_err()
-        {
-            self.members
-                .identities
-                .insert((account, user), Identity::Failed);
-            return;
-        }
-        self.members
-            .identities
-            .insert((account, user), Identity::Reading);
-        self.members.pending += 1;
-        cx.spawn(async move |this, cx| {
-            let outcome = answer.await;
-            let _updated = this.update(cx, |this, cx| {
-                this.members.pending = this.members.pending.saturating_sub(1);
-                let identity = match outcome {
-                    Ok(Ok(status)) => Identity::Read(status),
-                    Ok(Err(_)) | Err(_) => Identity::Failed,
-                };
-                // An answer for a member no view selects any more is dropped
-                // with its entry. The actor answers in the order it was
-                // asked, so each answer is newer than the one held.
-                if let Some(held) = this.members.identities.get_mut(&(account, user)) {
-                    *held = identity;
-                }
-                this.data_revision += 1;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// One of account `account`'s verifications moved on: the identities
-    /// its members views show are read again, since a verification is what
-    /// changes them.
-    pub(super) fn verification_moved(&mut self, account: usize, cx: &mut Context<'_, Self>) {
-        let users: Vec<UserKey> = self
-            .members
-            .identities
-            .keys()
-            .filter(|(a, _)| *a == account)
-            .map(|(_, u)| *u)
-            .collect();
-        for user in users {
-            self.ask_identity(account, user, true, cx);
         }
     }
 
@@ -1130,8 +913,6 @@ impl Workspace {
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.members.panels.retain(|raw, _| live.contains(raw));
         self.members.filters.retain(|raw, _| live.contains(raw));
-        self.members.sidebars.retain(|raw, _| live.contains(raw));
-        self.keep_identities();
         let shown: Vec<(u64, (usize, RoomKey))> = panels
             .iter()
             .filter_map(|p| Some((p.raw(), self.members_of(*p)?)))
@@ -1236,10 +1017,6 @@ impl Workspace {
         if let Some(i) = to {
             state.scroll_to(i);
         }
-        if let Some(user) = state.selected {
-            self.ask_identity(account, user, false, cx);
-        }
-        self.keep_identities();
         self.data_revision += 1;
         cx.notify();
     }
@@ -1268,32 +1045,8 @@ impl Workspace {
         state.lost = false;
         state.scroll_to(at);
         self.status = None;
-        self.ask_identity(account, UserKey(member), false, cx);
-        self.keep_identities();
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// Forgets the identities no members view has selected.
-    fn keep_identities(&mut self) {
-        let selected: Vec<(usize, UserKey)> = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|p| {
-                let (account, _) = self.members_of(p)?;
-                Some((account, self.members.panels.get(&p.raw())?.selected?))
-            })
-            .collect();
-        self.members
-            .identities
-            .retain(|key, _| selected.contains(key));
-    }
-
-    /// The identity members view `panel` shows for its selected member.
-    fn selected_identity(&self, panel: u64, account: usize) -> Option<Identity> {
-        let user = self.members.panels.get(&panel)?.selected?;
-        self.members.identities.get(&(account, user)).copied()
     }
 
     /// `members::NextMembership` and `PrevMembership`: shows the next or
@@ -1564,6 +1317,8 @@ impl Workspace {
             pattern: false,
             yes: false,
             choose: act == MemberAct::SetRole,
+            dry: false,
+            typed: None,
         };
         self.act_on_people(wanted, window, cx);
     }
@@ -1583,7 +1338,7 @@ impl Workspace {
             return;
         };
         let Some(user) = row.sender else {
-            self.status = Some("Refused: the selected row has no sender".into());
+            self.status = Some("Refused: nobody sent what is selected".into());
             cx.notify();
             return;
         };
@@ -1602,6 +1357,8 @@ impl Workspace {
             pattern: false,
             yes: false,
             choose: false,
+            dry: false,
+            typed: None,
         };
         self.act_on_people(wanted, window, cx);
     }
@@ -1804,13 +1561,13 @@ impl Workspace {
     /// no member: the list's selection and the question may differ.
     fn render_member_chat(&self, p: u64) -> Option<AnyElement> {
         self.members.panels.get(&p)?.chat?;
-        Some(self.dialog(
-            format!("members-{p}-chat"),
-            format!("{}.chat", self.members_id(p)),
+        Some(self.ask(
+            p,
+            &format!("{}.chat", self.members_id(p)),
             CHAT_ASK.to_owned(),
             vec![
-                "enter: start the chat".to_owned(),
-                "escape: cancel".to_owned(),
+                Answer::strong("start", "Start the chat".to_owned(), actions::StartDm),
+                Answer::cancel(actions::CancelStartDm),
             ],
             &[],
         ))
@@ -1856,7 +1613,17 @@ impl Workspace {
                 Line::Role(role, count) => Some(self.role_line(*role, *count)),
                 Line::Member(at) => {
                     let member = members.get(*state.shown.get(*at)?)?;
-                    Some(self.member_line(panel, (account, room), member, *at, state))
+                    let line = self.member_line(panel, (account, room), member, *at, state);
+                    // The list gives an entry with margins the width of its
+                    // text, which would then never be cut with dots.
+                    Some(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(line)
+                            .into_any_element(),
+                    )
                 }
             })
             .collect()
@@ -1898,9 +1665,7 @@ impl Workspace {
         let marking = !state.marked.is_empty();
         let name = member_name(member);
         let power = member_power(member);
-        let holds_keys = self.members.sidebars.get(&panel).is_none_or(|s| s.active);
-        // The sidebar is narrow, and its headings say the roles.
-        let wide = !self.members_shown(panel);
+        let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
         let tooltip = name.as_ref().map_or_else(
             || member.user_id.clone(),
@@ -1937,10 +1702,17 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
-            .aria_label(if marked {
-                format!("{label}, {power}, marked")
-            } else {
-                format!("{label}, {power}")
+            .aria_label({
+                let mut said = format!("{label}, {}", member.role.name());
+                for more in power
+                    .iter()
+                    .map(String::as_str)
+                    .chain(marked.then_some("marked"))
+                {
+                    said.push_str(", ");
+                    said.push_str(more);
+                }
+                said
             })
             // A sidebar's list is chosen in only while it has the keys: the
             // focus is the timeline's otherwise, and so is what a reader
@@ -2004,25 +1776,28 @@ impl Workspace {
                         }),
                 )
             })
-            .child(self.person_avatar(
-                account,
-                room,
-                member.face,
-                member.display_name.as_deref().unwrap_or(&member.user_id),
-                24.,
-                None,
-            ))
-            .child(names)
-            .when(wide, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .text_size(scaled(11.5))
-                        .text_color(t.text_muted)
-                        .child(power),
+            .child(
+                self.person_avatar(
+                    account,
+                    room,
+                    member.face,
+                    member.display_name.as_deref().unwrap_or(&member.user_id),
+                    24.,
+                    None,
                 )
-            })
+                .id(SharedString::from(format!("members-{panel}-{key}-avatar")))
+                .debug_selector(|| format!("members-{panel}-{key}-avatar"))
+                .map(|d| super::timeline_view::opens_person(d, panel, Some(member.user))),
+            )
+            .child(names)
+            .children(power.map(|power| {
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(power)
+            }))
             .into_any_element()
     }
 
@@ -2036,9 +1811,8 @@ impl Workspace {
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let t = &self.tokens;
         let p = panel.raw();
-        let Some(sidebar) = self.members.sidebars.get(&p) else {
+        let Some(focus) = self.sidebar_focus(p) else {
             return div().into_any_element();
         };
         let context = if self.member_chat_asking(p) {
@@ -2046,29 +1820,18 @@ impl Workspace {
         } else {
             "Navigation Members MembersSidebar"
         };
-        let region = div()
-            .id(SharedString::from(format!("members-{p}-sidebar")))
+        let region = self
+            .sidebar_box(
+                panel,
+                format!("members-{p}-sidebar"),
+                MEMBERS_WIDTH,
+                focus,
+                cx,
+            )
             .role(Role::Complementary)
             .aria_label("Members")
             .accessibility_id(self.members_id(p))
-            .key_context(context)
-            .track_focus(&sidebar.focus)
-            .relative()
-            .child(self.sidebar_area(p))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.activate_sidebar(p, true);
-                    cx.notify();
-                }),
-            )
-            .flex_none()
-            .w(scaled(SIDEBAR))
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(if sidebar.active { t.accent } else { t.divider });
+            .key_context(context);
         let close = self.icon_button(
             format!("{}.close", self.members_id(p)),
             Icon::Close,
@@ -2107,8 +1870,8 @@ impl Workspace {
     }
 
     /// The membership shown with `close` beside it, the filter field, the
-    /// list's state, its members with the selection, the selected member's
-    /// identity, and the question before a new direct chat.
+    /// list's state, its members with the selection, and the question before
+    /// a new direct chat.
     fn render_member_list(
         &self,
         p: u64,
@@ -2123,10 +1886,17 @@ impl Workspace {
         let membership = state.map_or(Membership::Joined, |s| s.membership);
         let count = state.map_or(0, |s| s.shown.len());
         let lines = state.map_or(0, |s| s.lines.len());
+        let reading = count == 0 && matches!(list.map(|l| l.listing), None | Some(Listing::Asked));
+        let filtered = self
+            .members
+            .filters
+            .get(&p)
+            .is_some_and(|filter| !filter.input.read(cx).value().trim().is_empty());
         let status = match list.map(|l| l.listing) {
-            None | Some(Listing::Asked) if count == 0 => Some("Reading the members"),
+            _ if reading => Some("Loading members\u{2026}"),
             Some(Listing::Failed) => Some("The members could not be read"),
-            _ if count == 0 => Some("No members"),
+            _ if count == 0 && filtered => Some("Nobody here has that name"),
+            _ if count == 0 => Some("Nobody"),
             _ => None,
         };
         let room_name = self
@@ -2134,7 +1904,12 @@ impl Workspace {
             .get(account)
             .map_or_else(String::new, |m| m.room_name(room));
         let id = self.members_id(p);
-        let shown = format!("{} members: {count}", membership.name());
+        // Nobody is counted before the list has come.
+        let shown = if reading {
+            format!("{} members", membership.name())
+        } else {
+            format!("{} members: {count}", membership.name())
+        };
         let heading = match membership {
             Membership::Joined => "Members".to_owned(),
             Membership::Asking => "Asking to join".to_owned(),
@@ -2194,12 +1969,14 @@ impl Workspace {
                             .text_size(scaled(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(heading)
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::NORMAL)
-                                    .text_color(t.text_muted)
-                                    .child(count.to_string()),
-                            ),
+                            .when(!reading, |d| {
+                                d.child(
+                                    div()
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(t.text_muted)
+                                        .child(count.to_string()),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -2224,19 +2001,32 @@ impl Workspace {
                         .key_context("MembersFilter")
                         .relative()
                         .child(crate::a11y::field_target(format!("{id}.filter"), focus))
+                        .child(crate::a11y::field_border(&filter.input, t.divider))
                         .flex_none()
                         .mx(scaled(8.))
                         .mt(scaled(7.))
                         .h(scaled(26.))
                         .px(scaled(8.))
                         .flex()
+                        .flex_row()
                         .items_center()
+                        .gap(scaled(6.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
-                        .border_color(t.divider)
                         .bg(t.background)
                         .text_size(scaled(12.))
-                        .child(Input::new(&filter.input)),
+                        .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(Input::new(&filter.input)),
+                        )
+                        .children(
+                            self.frame_keys
+                                .member_filter(p)
+                                .map(|keys| self.key_cap(&keys)),
+                        ),
                 )
             })
             .children(self.render_member_lists(p, &id, account, room, membership))
@@ -2259,10 +2049,6 @@ impl Workspace {
             // Under the list, so that no row moves from under the pointer as
             // the first mark brings it up.
             .children(self.render_marked_bar(p, &id))
-            .children(
-                self.selected_identity(p, account)
-                    .map(|identity| note("identity", identity.text())),
-            )
             .children(self.render_member_chat(p))
             .into_any_element()
     }
@@ -2439,9 +2225,6 @@ impl Workspace {
                 .map_or_default(|f| f.input.read(cx).value().to_string()),
             members,
             selected: state.and_then(|s| s.selected).map(|k| k.0),
-            identity: self
-                .selected_identity(panel.raw(), account)
-                .map(Identity::name),
             report: self.report_snap(panel.raw(), cx),
             chat: state.and_then(|s| s.chat).map(|member| ChatAskSnap {
                 member: member.0,
@@ -2459,10 +2242,6 @@ impl MembersUi {
         vec![
             ("MembersUi.panels", self.panels.keys().copied().collect()),
             ("MembersUi.filters", self.filters.keys().copied().collect()),
-            (
-                "MembersUi.sidebars",
-                self.sidebars.keys().copied().collect(),
-            ),
         ]
     }
 }

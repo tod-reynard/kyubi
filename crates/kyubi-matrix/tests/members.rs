@@ -22,7 +22,7 @@ use kyubi_matrix::account::members::{
 };
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
 use matrix_sdk::ruma::events::room::member::MembershipState;
-use matrix_sdk::ruma::{RoomVersionId, event_id, int, room_id, user_id};
+use matrix_sdk::ruma::{RoomVersionId, UserId, event_id, int, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
@@ -129,6 +129,37 @@ async fn the_members_arrive_by_key_with_membership_power_and_role() {
     let listed = members::list(&client, &keys, room)
         .await
         .expect("the members are read");
+    // Those a composer may mention: who is in the room or invited, without
+    // the account, which may notify the whole room. With every member in the
+    // store the homeserver is not asked again.
+    for full in [false, true] {
+        let mentionable = members::mentionable(&client, &keys, room, full)
+            .await
+            .expect("the store reads");
+        let mut people: Vec<(String, Option<String>)> = mentionable
+            .people
+            .iter()
+            .map(|p| (p.user_id.clone(), p.display_name.clone()))
+            .collect();
+        people.sort();
+        let named = |id: &str, name: Option<&str>| (id.to_owned(), name.map(ToOwned::to_owned));
+        assert_eq!(
+            people,
+            [
+                named("@alice:hs.test", Some("Alice")),
+                named("@bob:hs.test", None),
+                named("@erin:hs.test", Some("Erin")),
+            ]
+        );
+        assert!(mentionable.everyone && mentionable.whole);
+        let banned = mentionable.banned.iter().map(|p| p.user_id.as_str());
+        assert_eq!(banned.collect::<Vec<_>>(), ["@dave:hs.test"]);
+    }
+    assert!(
+        members::mentionable(&client, &keys, RoomKey(9_999), false)
+            .await
+            .is_none()
+    );
     let mut wanted: Vec<Seen> = vec![
         (
             "@alice:hs.test".to_owned(),
@@ -418,6 +449,85 @@ async fn a_refreshed_list_has_what_the_sync_left_out() {
         .await;
     members.command(MembersCommand::Refresh { room });
     assert_eq!(joined(&next_list(&mut received, room).await), 1);
+}
+
+/// Whom a pattern is held against is read from the server although the store
+/// has every member, and whoever left is not among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn everybody_is_read_anew() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let own = client.user_id().expect("logged in").to_owned();
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    let me = factory
+        .member(&own)
+        .event_id(event_id!("$m1:hs.test"))
+        .into_raw();
+    let person = |user: &UserId, membership, id| {
+        factory
+            .member(user)
+            .membership(membership)
+            .event_id(id)
+            .into_raw()
+    };
+    let grace = user_id!("@grace:hs.test");
+    let before = server
+        .mock_get_members()
+        .ok(vec![
+            me.clone(),
+            person(grace, MembershipState::Join, event_id!("$m2:hs.test")),
+        ])
+        .expect(1)
+        .mount_as_scoped()
+        .await;
+    let _room = server
+        .sync_room(&client, JoinedRoomBuilder::new(room_id))
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let known = members::everybody(&client, &keys, room).await;
+    assert_eq!(known.expect("the server answers").len(), 2);
+    drop(before);
+
+    server
+        .mock_get_members()
+        .ok(vec![
+            me,
+            person(grace, MembershipState::Leave, event_id!("$m3:hs.test")),
+            person(
+                user_id!("@heidi:hs.test"),
+                MembershipState::Join,
+                event_id!("$m4:hs.test"),
+            ),
+            person(
+                user_id!("@ivan:hs.test"),
+                MembershipState::Ban,
+                event_id!("$m5:hs.test"),
+            ),
+        ])
+        .mock_once()
+        .mount()
+        .await;
+    let known = members::everybody(&client, &keys, room).await;
+    let mut known: Vec<(String, bool)> = known
+        .expect("the server answers")
+        .into_iter()
+        .map(|m| (m.user_id, m.own))
+        .collect();
+    known.sort();
+    let mut wanted = [
+        (own.to_string(), true),
+        ("@heidi:hs.test".to_owned(), false),
+        ("@ivan:hs.test".to_owned(), false),
+    ];
+    wanted.sort();
+    assert_eq!(known, wanted);
+    assert!(
+        members::everybody(&client, &keys, RoomKey(9_999))
+            .await
+            .is_none()
+    );
 }
 
 /// `OpenChat` answers the joined direct room the account shares with a

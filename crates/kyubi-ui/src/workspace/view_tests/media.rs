@@ -10,15 +10,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{
-    Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    point, px,
+    Bounds, Entity, Focusable as _, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
-use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowImage, TimelineRow};
+use kyubi_matrix::account::rows::{
+    FileKind, Reaction, RoomKey, RowFile, RowImage, RowKey, RowPool, Shield, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
@@ -36,6 +39,8 @@ struct Asked {
     files: Vec<(FileKey, oneshot::Sender<Result<ReceivedFile, NotFetched>>)>,
     images: Vec<(FileKey, oneshot::Sender<PreviewAnswer>)>,
     links: Vec<LinkCommand>,
+    /// The rows reacted to, with what, and whether that was confirmed.
+    reactions: Vec<(u64, String, bool)>,
 }
 
 /// An actor that keeps what it is asked for, to be answered by the test.
@@ -55,6 +60,12 @@ impl AccountHandle for Holding {
             Command::FetchFile { file, done, .. } => asked.files.push((file, done)),
             Command::Links(command) => asked.links.push(command),
             Command::ViewImage { file, done, .. } => asked.images.push((file, done)),
+            Command::React {
+                row,
+                key,
+                confirmed,
+                ..
+            } => asked.reactions.push((row.0, key, confirmed)),
             _ => {}
         }
         Ok(())
@@ -82,6 +93,7 @@ fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             size: Some((400, 200)),
             bytes: Some(2_000_000),
             captioned: false,
+            sticker: false,
         });
     }
     row
@@ -151,6 +163,15 @@ impl Shown<'_> {
         self.settle();
     }
 
+    /// Has the keys of preset `kyubi`, not the vim-like ones the tests start
+    /// with.
+    fn kyubi_keys(&mut self) {
+        self.cx.update(|_, cx| {
+            cx.clear_key_bindings();
+            crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
+        });
+    }
+
     fn status(&mut self) -> Option<String> {
         status(&self.workspace, self.cx)
     }
@@ -166,6 +187,56 @@ impl Shown<'_> {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let waited = asked.images.iter().filter(|(_, done)| !done.is_closed());
         waited.map(|(file, _)| file.0).collect()
+    }
+
+    /// What was sent since this was last asked.
+    fn reacted(&self) -> Vec<(u64, String, bool)> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut asked.reactions)
+    }
+
+    /// Changes row `key` of the room.
+    fn change(&mut self, key: u64, change: impl FnOnce(&mut TimelineRow)) {
+        self.workspace.update(self.cx, |ws, cx| {
+            let row = ws
+                .accounts
+                .get_mut(0)
+                .and_then(|m| m.timelines.get_mut(&RoomKey(1)))
+                .and_then(|rows| rows.iter_mut().find(|row| row.key.0 == key));
+            change(row.expect("the row is loaded"));
+            cx.notify();
+        });
+        self.settle();
+    }
+
+    /// The timeline's selected row, and the one its composer answers.
+    fn answering(&self) -> (Option<u64>, Option<u64>) {
+        self.workspace.read_with(self.cx, |ws, _| {
+            let ui = ws.timeline_ui.get(&self.panel);
+            (
+                ui.and_then(|ui| ui.selected).map(|row| row.0),
+                ui.and_then(|ui| ui.reply_to.as_ref()).map(|to| to.0.0),
+            )
+        })
+    }
+
+    /// Whether the keys go to the room's composer.
+    fn writes(&mut self) -> bool {
+        let (workspace, panel) = (self.workspace.clone(), self.panel);
+        self.cx.update(|window, cx| {
+            let composer = workspace.read(cx).composers.get(&panel);
+            composer.is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window))
+        })
+    }
+
+    /// Clicks the middle of what is drawn as `selector`.
+    fn click(&mut self, selector: &'static str) {
+        let at = self.cx.debug_bounds(selector);
+        assert!(at.is_some(), "{selector} is not drawn");
+        if let Some(at) = at {
+            self.cx.simulate_click(at.center(), Modifiers::default());
+        }
+        self.settle();
     }
 
     /// Answers the last file asked for.
@@ -370,7 +441,7 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
     shown.keys("o");
     let first = ViewerSnap {
         panel: shown.panel,
-        row: 3,
+        row: Some(3),
         image: "loading",
         scale: None,
         nth: Some(1),
@@ -391,20 +462,20 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
 
     shown.keys("right");
     let at = |shown: &mut Shown<'_>| shown.viewer().map(|v| (v.row, v.image, v.nth));
-    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    assert_eq!(at(&mut shown), Some((Some(7), "loading", Some(2))));
     assert_eq!(shown.images(), [7]);
     shown.keys("l");
-    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    assert_eq!(at(&mut shown), Some((Some(7), "loading", Some(2))));
     shown.keys("left");
-    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "loading", Some(1))));
     assert_eq!(shown.images(), [3], "nobody waits for the other any more");
 
     shown.image(PreviewAnswer::Failed);
-    assert_eq!(at(&mut shown), Some((3, "failed", Some(1))));
-    shown.keys("r");
-    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "failed", Some(1))));
+    shown.keys("f5");
+    assert_eq!(at(&mut shown), Some((Some(3), "loading", Some(1))));
     shown.image(PreviewAnswer::TooLarge);
-    assert_eq!(at(&mut shown), Some((3, "too_large", Some(1))));
+    assert_eq!(at(&mut shown), Some((Some(3), "too_large", Some(1))));
 
     shown.keys("escape");
     assert_eq!(shown.viewer(), None);
@@ -500,7 +571,7 @@ fn a_click_on_an_image_opens_it(cx: &mut TestAppContext) {
         .cx
         .simulate_click(image.center(), Modifiers::default());
     shown.settle();
-    assert_eq!(shown.viewer().map(|v| v.row), Some(3));
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(3));
     shown.keys("s");
     assert_eq!(shown.files(), [3]);
     shown.run(viewer::Save);
@@ -568,7 +639,7 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
     }
     // Its own keys still work.
     shown.keys("l");
-    assert_eq!(shown.viewer().map(|v| v.row), Some(7));
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));
 
     shown.run(crate::accounts::FocusComposer);
     assert_eq!(shown.viewer(), None);
@@ -607,24 +678,72 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
     );
 }
 
+/// Gives row `key` a preview of `width` by `height` pixels.
+fn preview(shown: &mut Shown<'_>, key: u64, width: u32, height: u32) {
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let place = (0, RoomKey(1), PreviewKey(key));
+        ws.previews.answered(place, pixels(width, height), 0);
+        cx.notify();
+    });
+}
+
+/// From the first frame of the viewer on, an image stands in its place: the
+/// preview until the image itself can be drawn, over the same part of the
+/// window, and no frame without either (B246). So it is when the viewer goes
+/// on to another image, whose preview no row has drawn.
+#[gpui::test]
+fn no_frame_is_without_an_image(cx: &mut TestAppContext) {
+    use crate::picture::painted;
+    /// The viewer's image in the frame drawn now.
+    fn frame(shown: &mut Shown<'_>) -> (Bounds<Pixels>, i32) {
+        painted::take();
+        draw(shown.cx);
+        let stage = shown
+            .cx
+            .debug_bounds("media-viewer-stage")
+            .expect("the stage is drawn");
+        // The rows' own previews are painted too, under the viewer.
+        let (at, size) = painted::take()
+            .pop()
+            .expect("the frame has an image in the viewer");
+        assert!((at.center().x - stage.center().x).abs() <= px(1.));
+        assert!((at.center().y - stage.center().y).abs() <= px(1.));
+        (at, size.width.0)
+    }
+
+    let mut shown = shown(cx, 3);
+    preview(&mut shown, 3, 40, 20);
+    preview(&mut shown, 7, 40, 20);
+    shown.settle();
+    for key in ["o", "right"] {
+        shown.cx.simulate_keystrokes(key);
+        let (place, wide) = frame(&mut shown);
+        assert_eq!(wide, 40, "the preview, in its own pixels");
+        // The test window has two device pixels for each of its own.
+        assert_eq!(place.size, size(px(200.), px(100.)), "as it was declared");
+        let (_, done) = {
+            let mut asked = shown.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.images.pop().expect("an image was asked for")
+        };
+        done.send(pixels(400, 200)).expect("the viewer waits");
+        // One task at a time, as frames may fall between any two.
+        let mut widths = Vec::new();
+        while shown.cx.executor().tick() {
+            let (at, wide) = frame(&mut shown);
+            assert_eq!(at, place, "nothing moves");
+            widths.push(wide);
+        }
+        assert_eq!(widths.last(), Some(&400), "the image itself: {widths:?}");
+        assert!(widths.is_sorted(), "{widths:?}");
+    }
+}
+
 /// A click on the preview that stands in for the image does nothing, and
 /// neither does the second of the double click that opened the viewer.
 #[gpui::test]
 fn a_click_while_it_loads_keeps_the_viewer(cx: &mut TestAppContext) {
     let mut shown = shown(cx, 3);
-    shown.workspace.update(shown.cx, |ws, cx| {
-        let pixels = PreviewPixels {
-            width: 40,
-            height: 20,
-            rgba: vec![200; 3200],
-        };
-        ws.previews.answered(
-            (0, RoomKey(1), PreviewKey(3)),
-            PreviewAnswer::Loaded(pixels),
-            0,
-        );
-        cx.notify();
-    });
+    preview(&mut shown, 3, 40, 20);
     shown.keys("o");
     let stage = shown
         .cx
@@ -660,6 +779,151 @@ fn a_click_while_it_loads_keeps_the_viewer(cx: &mut TestAppContext) {
     shown.cx.simulate_click(corner, Modifiers::default());
     shown.settle();
     assert_eq!(shown.viewer(), None, "a click beside it");
+}
+
+/// The timeline's keys for a reply work in the viewer, as its button does, on
+/// the message of the image shown and not on the one selected under it: the
+/// viewer closes, and the composer answers that message (D303).
+#[gpui::test]
+fn the_viewer_answers_the_message_it_shows(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.kyubi_keys();
+    shown.keys("o right");
+    assert_eq!(shown.answering(), (Some(3), None));
+    shown.keys("enter");
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.answering(), (Some(7), Some(7)));
+    assert!(shown.writes());
+
+    // The first drops the reply, the second leaves the composer.
+    shown.keys("escape escape");
+    shown.workspace.update(shown.cx, |ws, _| {
+        ws.timeline_ui.entry(shown.panel).or_default().selected = Some(RowKey(3));
+    });
+    shown.keys("o");
+    shown.click("media-viewer-reply");
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.answering(), (Some(3), Some(3)));
+    assert!(shown.writes());
+}
+
+/// The vim-like preset answers with its own keys, and steps with `h` and `l`.
+#[gpui::test]
+fn the_viewer_has_the_vim_like_keys(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.keys("o l shift-r");
+    assert!(shown.cx.debug_bounds("emoji-picker").is_some());
+    shown.keys("enter");
+    assert_eq!(shown.reacted().first().map(|sent| sent.0), Some(7));
+    shown.keys("h r");
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.answering(), (Some(3), Some(3)));
+}
+
+/// So do its keys for reactions, and a button for each that the message has
+/// or is quick to give. The viewer stays, and so does the selection (D303).
+#[gpui::test]
+fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
+    let sent = |row: u64, key: &str| vec![(row, key.to_owned(), false)];
+    let mut shown = shown(cx, 3);
+    shown.kyubi_keys();
+    shown.keys("o right");
+    for (keys, reaction) in [
+        ("l", "\u{1f44d}"),
+        ("h", "\u{2764}\u{fe0f}"),
+        ("d", "\u{1f44e}"),
+    ] {
+        shown.keys(keys);
+        assert_eq!(shown.reacted(), sent(7, reaction), "{keys}");
+    }
+    shown.click("media-viewer-heart");
+    assert_eq!(shown.reacted(), sent(7, "\u{2764}\u{fe0f}"));
+
+    // A heart as another client sends it takes the quick one's place.
+    shown.change(7, |row| {
+        row.reactions = vec![Reaction {
+            image: None,
+            key: "\u{2764}".to_owned(),
+            count: 2,
+            own: false,
+            others: Vec::new(),
+        }];
+    });
+    assert!(shown.cx.debug_bounds("media-viewer-heart").is_none());
+    assert!(shown.cx.debug_bounds("media-viewer-thumbs_up").is_some());
+    shown.click("media-viewer-reaction-1");
+    assert_eq!(shown.reacted(), sent(7, "\u{2764}"));
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));
+    assert_eq!(shown.answering(), (Some(3), None));
+}
+
+/// The emoji picker opens over the viewer and has the keys, the viewer's own
+/// letters among them. What it picks goes to the message shown, and then, or
+/// when it is closed, the viewer has the keys again (D303).
+#[gpui::test]
+fn the_viewer_picks_a_reaction(cx: &mut TestAppContext) {
+    let picks = |shown: &mut Shown<'_>| shown.cx.debug_bounds("emoji-picker").is_some();
+    let mut shown = shown(cx, 3);
+    shown.kyubi_keys();
+    shown.keys("o right r");
+    assert!(picks(&mut shown));
+    // Every one of these is a key of the viewer.
+    shown.keys("s q u i d");
+    assert!(picks(&mut shown));
+    shown.keys("enter");
+    assert!(!picks(&mut shown));
+    assert_eq!(
+        shown.reacted(),
+        [(7, "\u{1f991}".to_owned(), false)],
+        "a squid"
+    );
+    shown.keys("left");
+    assert_eq!(shown.viewer().and_then(|v| v.row), Some(3));
+
+    // A press beside the picker closes the picker alone.
+    let button = shown.cx.debug_bounds("media-viewer-react");
+    shown.click("media-viewer-react");
+    assert!(picks(&mut shown));
+    let under = shown.cx.debug_bounds("media-viewer-react");
+    assert_eq!(under, button, "the open picker moves no button");
+    let stage = shown.cx.debug_bounds("media-viewer-stage");
+    let corner = stage.expect("the stage is drawn").origin + point(px(3.), px(3.));
+    shown.cx.simulate_click(corner, Modifiers::default());
+    shown.settle();
+    assert!(!picks(&mut shown));
+    assert!(shown.viewer().is_some());
+    shown.keys("r");
+    assert!(picks(&mut shown));
+    shown.keys("escape");
+    assert!(!picks(&mut shown));
+    assert_eq!(shown.reacted(), []);
+    shown.keys("escape");
+    assert_eq!(shown.viewer(), None);
+    // The picker goes with a viewer that closes by itself.
+    shown.keys("o r");
+    shown.change(3, |row| row.source = None);
+    assert_eq!(shown.viewer(), None);
+    assert!(!picks(&mut shown));
+}
+
+/// A reaction that has to be confirmed closes the viewer, so that the
+/// question can be seen and answered, and is sent once it is (D46, D303).
+#[gpui::test]
+fn a_question_about_a_reaction_closes_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.change(7, |row| {
+        row.pool = Some(RowPool::Shown {
+            by: AcctId::new_random(),
+            room: RoomKey(1),
+            shield: Shield::None,
+        });
+    });
+    shown.kyubi_keys();
+    shown.keys("o right l");
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.reacted(), []);
+    shown.keys("enter");
+    assert_eq!(shown.reacted(), [(7, "\u{1f44d}".to_owned(), true)]);
 }
 
 /// A file that comes to the chosen name after the dialog's answer is not

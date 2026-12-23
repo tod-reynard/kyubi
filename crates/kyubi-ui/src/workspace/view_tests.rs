@@ -30,7 +30,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
 use kyubi_matrix::account::attachments::RoomAttachments;
-use kyubi_matrix::account::device::{Avoided, RenameError};
+use kyubi_matrix::account::device::{Avoided, RenameCommand, RenameError};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -39,6 +39,7 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::RenameSnap;
+use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
@@ -85,7 +86,7 @@ impl AccountHandle for Asking {
             _ => return Ok(()),
         };
         if let Ok(mut sent) = self.sent.lock() {
-            sent.push((body, send_as.confirmed_for));
+            sent.push((body.text, send_as.confirmed_for));
         }
         let confirmed = send_as.confirmed_for == Some(self.acct);
         if let Some(done) = done {
@@ -259,7 +260,7 @@ fn the_send_as_dialog_holds_a_message_until_it_is_answered(cx: &mut TestAppConte
 
     workspace.update_in(cx, |ws, window, cx| {
         let pending = PendingSend::Text {
-            body: "hello".to_owned(),
+            body: "hello".into(),
             reply: None,
         };
         ws.dispatch_send(panel, 0, RoomKey(1), pending, false, window, cx);
@@ -275,7 +276,7 @@ fn the_send_as_dialog_holds_a_message_until_it_is_answered(cx: &mut TestAppConte
 
     workspace.update_in(cx, |ws, window, cx| {
         let pending = PendingSend::Text {
-            body: "second".to_owned(),
+            body: "second".into(),
             reply: None,
         };
         ws.dispatch_send(panel, 0, RoomKey(1), pending, false, window, cx);
@@ -326,6 +327,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
     let child = |room, name: &str| SpaceChild {
         room,
         handle: handle(room),
+        face: kyubi_matrix::account::avatars::Face::default(),
         name: name.to_owned(),
         topic: None,
         members: 2,
@@ -482,9 +484,11 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
         type_in(cx, true, answer);
         cx.dispatch_action(poll::AddAnswer);
     }
-    cx.dispatch_action(poll::MoreSelections);
-    cx.dispatch_action(poll::ToggleDisclosed);
-    cx.run_until_parked();
+    type_in(cx, true, "Cake");
+    click(cx, ".poll.add");
+    click(cx, ".poll.remove");
+    click(cx, ".poll.more");
+    click(cx, ".poll.undisclosed");
     assert_eq!(
         draft(cx),
         Some(PollDraftSnap {
@@ -557,7 +561,7 @@ impl AccountHandle for Locating {
 
 /// A message row with `key`, pinned or not.
 pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
-    use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow};
+    use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, SentAs, TimelineRow};
     TimelineRow {
         time: None,
         key: RowKey(key),
@@ -568,9 +572,11 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: format!("message {key}"),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,
@@ -1058,7 +1064,7 @@ fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
     });
     let thread_panel = thread_panel.expect("the thread panel opened and is focused");
     workspace.update_in(cx, |ws, window, cx| {
-        ws.dispatch_thread_send(thread_panel, "a reply".to_owned(), false, window, cx);
+        ws.dispatch_thread_send(thread_panel, "a reply".into(), false, window, cx);
     });
     cx.run_until_parked();
     assert_eq!(
@@ -1099,7 +1105,8 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
@@ -1178,7 +1185,8 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| {
         cx.set_global(SettingsGlobal(settings));
         crate::notify::init(cx, crate::notify::Delivery::Withheld);
@@ -1551,7 +1559,7 @@ fn thread_waiting(
 /// While a reply waits behind a timeline panel's confirmation, a second
 /// send that has to wait is refused (SA-15, D70): the status line says
 /// why, the reply and its target stay behind the dialog, and the refused
-/// reply's own target is set again. `send_as::Confirm` then sends the reply
+/// reply keeps its own target. `send_as::Confirm` then sends the reply
 /// that waited.
 #[gpui::test]
 fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppContext) {
@@ -1575,7 +1583,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
         room: RoomKey(1),
     };
     let reply = |body: &str, row: u64| PendingSend::Text {
-        body: body.to_owned(),
+        body: body.into(),
         reply: Some((RowKey(row), false, target)),
     };
     let send = |cx: &mut VisualTestContext, pending: PendingSend| {
@@ -1589,6 +1597,11 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     let (what, _) = waiting(&workspace, cx).expect("the reply waits");
     assert_eq!(what, "reply");
 
+    // As the composer sends it: its target stays there meanwhile.
+    workspace.update(cx, |ws, _| {
+        let ui = ws.timeline_ui.entry(panel).or_default();
+        ui.reply_to = Some((RowKey(6), false, target));
+    });
     send(cx, reply("second", 6));
     let (status, waits, reply_to) = cx.update(|_, cx| {
         let ws = workspace.read(cx);
@@ -1606,13 +1619,13 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
     assert_eq!(
         waits,
-        Some(("first".to_owned(), RowKey(5))),
+        Some(("first".into(), RowKey(5))),
         "the reply that waited stays, with its target"
     );
     assert_eq!(
         reply_to,
         Some(RowKey(6)),
-        "the refused reply's target is set again"
+        "the refused reply keeps its target"
     );
     assert!(waiting(&workspace, cx).is_some(), "the dialog stays");
 
@@ -1661,7 +1674,7 @@ fn a_send_while_a_thread_reply_waits_is_refused(cx: &mut TestAppContext) {
     let send = |cx: &mut VisualTestContext, body: &str| {
         let body = body.to_owned();
         workspace.update_in(cx, |ws, window, cx| {
-            ws.dispatch_thread_send(thread, body, false, window, cx);
+            ws.dispatch_thread_send(thread, body.into(), false, window, cx);
         });
         cx.run_until_parked();
     };
@@ -1734,6 +1747,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     let child = |room, is_space, membership| SpaceChild {
         room,
         handle: SpaceRef::of(&keys, room).expect("an interned room"),
+        face: kyubi_matrix::account::avatars::Face::default(),
         name: String::new(),
         topic: None,
         members: 1,
@@ -1882,6 +1896,15 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// What is marked by what is on screen and what was used last: docks'
+/// buttons, dimmed panels, the keys' row, fields and the way back
+/// (`view_tests/marks.rs`, D491, D493 to D495).
+mod marks;
+
+/// Addresses, actions and emoji alone in a message
+/// (`view_tests/message_text.rs`, D266).
+mod message_text;
+
 /// A read-only room's notice and the question before a paste as another
 /// account (`view_tests/wrong_account.rs`, D350, D351).
 mod wrong_account;
@@ -1928,6 +1951,9 @@ mod spaces;
 /// workspace hands out (`view_tests/threads.rs`).
 mod threads;
 
+/// The members or the threads at a timeline's side (`room_sidebar.rs`).
+mod room_sidebar;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
@@ -1949,6 +1975,9 @@ mod status_bar;
 
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;
+
+/// The person view (`view_tests/person.rs`, D440).
+mod person;
 
 /// The search view and the room info view.
 mod search;
@@ -1985,6 +2014,19 @@ mod forward;
 /// (`view_tests/message_edit.rs`).
 mod message_edit;
 
+/// One draft per room or thread, in every panel and across restarts (D412)
+/// (`view_tests/drafts.rs`).
+mod drafts;
+
+/// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
+mod commands;
+/// The completion menu and the emoji picker, with a fake account that says
+/// whom it may mention (`view_tests/completion.rs`).
+mod completion;
+
+/// Custom emoji and stickers (`custom_emoji.rs`, `stickers.rs`).
+mod custom_emoji;
+
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
@@ -1998,10 +2040,16 @@ mod announcements;
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
 
+/// The turns several accounts' requests for older rows take
+/// (`view_tests/page_turns.rs`).
+mod page_turns;
+
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Emoji typed in the fields.
+mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
 
@@ -2012,9 +2060,11 @@ mod probe {
     use std::cell::RefCell;
 
     use gpui::{App, Window};
+    use kyubi_core::command::Follows;
     use kyubi_core::egress::Transport;
     use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
-    use kyubi_feature_api::composer::{ArgError, SlashCommand};
+    use kyubi_feature_api::command_line::Parsed;
+    use kyubi_feature_api::composer::{ArgError, CommandSpec, SlashCommand};
     use kyubi_feature_api::gate::{
         DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
     };
@@ -2053,17 +2103,24 @@ mod probe {
         pub(super) static PROBED: RefCell<Vec<Probed>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn parse(rest: &str) -> Result<Box<dyn gpui::Action>, ArgError> {
-        rest.trim()
+    fn parse(given: &Parsed) -> Result<Box<dyn gpui::Action>, ArgError> {
+        given
+            .rest
+            .text
+            .trim()
             .parse()
             .map(|n| Box::new(Probe { n }) as Box<dyn gpui::Action>)
             .map_err(|_unparsed| ArgError("a number is needed"))
     }
 
     static COMMANDS: [SlashCommand; 1] = [SlashCommand {
-        name: "probe",
-        usage: "/probe <n>",
-        summary: "Record where the probe ran",
+        spec: CommandSpec {
+            name: "probe",
+            summary: "Record where the probe ran",
+            follows: Follows::Message { needed: true },
+            rest: "<n>",
+            ..CommandSpec::PLAIN
+        },
         keeps_draft: false,
         parse,
     }];
@@ -2154,7 +2211,7 @@ impl AccountHandle for Queuing {
         match command {
             Command::SendText { body, done, .. } => {
                 if let Ok(mut bodies) = self.bodies.lock() {
-                    bodies.push((body, None));
+                    bodies.push((body.text, None));
                 }
                 let _answered = done.send(Ok(()));
             }
@@ -2162,7 +2219,7 @@ impl AccountHandle for Queuing {
                 body, thread, done, ..
             }) => {
                 if let Ok(mut bodies) = self.bodies.lock() {
-                    bodies.push((body, Some(thread)));
+                    bodies.push((body.text, Some(thread)));
                 }
                 let _answered = done.send(Ok(()));
             }
@@ -2307,7 +2364,11 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
         send(cx, thread, true, "/nope"),
         (
             "/nope".to_owned(),
-            Some("Refused: there is no command /nope".to_owned()),
+            Some(
+                "Refused: there is no command /nope. Start with // to send a message that begins \
+                 with a slash"
+                    .to_owned()
+            ),
             Vec::new()
         ),
         "an unknown name keeps the draft"
@@ -2632,7 +2693,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
         "hello",
         "the draft stays"
     );
-    assert_eq!(reply_to(cx), None, "the target waits with the reply");
+    assert_eq!(reply_to(cx), Some(RowKey(5)), "with what it answers");
 
     cx.dispatch_action(send_as::Cancel);
     cx.run_until_parked();
@@ -2642,11 +2703,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
         "hello",
         "the draft stays"
     );
-    assert_eq!(
-        reply_to(cx),
-        Some(RowKey(5)),
-        "the reply's target is set again"
-    );
+    assert_eq!(reply_to(cx), Some(RowKey(5)), "the reply's target stays");
 
     type_and_send(&workspace, cx, timeline, false, "hello");
     assert!(waiting(&workspace, cx).is_some(), "asked again");
@@ -2848,7 +2905,7 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
 
     workspace.update(cx, |ws, cx| {
         let focused = ws.layout.focused_panel();
-        assert!(ws.select_key(focused, RowKey(3), cx));
+        assert!(ws.select_key(focused, RowKey(3), AskedBy::Press, cx));
     });
     feed(
         &workspace,
@@ -2908,7 +2965,7 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
         "an unfit diff changes neither the list nor the selection"
     );
     assert_eq!(rows, Some(5), "nor the mirror");
-    assert!(status.is_some_and(|s| s.contains("did not fit")));
+    assert!(status.is_some_and(|s| s.contains("out of step")));
     assert_eq!(
         opened.lock().map_or(0, |o| *o),
         opened_before + 1,
@@ -3136,6 +3193,21 @@ impl AccountHandle for Renaming {
     }
 }
 
+/// Clicks the middle of the one drawn element whose accessibility ID ends
+/// with `end`.
+pub(super) fn click(cx: &mut VisualTestContext, end: &str) {
+    let at = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let drawn = crate::a11y::Pressables::drawn(window, cx);
+        let mut found = drawn.into_iter().filter(|d| d.id.ends_with(end));
+        let one = found.next().unwrap_or_else(|| panic!("{end} is drawn"));
+        assert!(found.next().is_none(), "one element is {end}");
+        one.bounds.center()
+    });
+    cx.simulate_click(at, gpui::Modifiers::default());
+    cx.run_until_parked();
+}
+
 /// The focused account manager's rename dialog in the snapshot.
 fn rename_snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<RenameSnap> {
     cx.update(|_, cx| {
@@ -3156,6 +3228,59 @@ fn type_name(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, name: &s
         }
     });
     cx.run_until_parked();
+}
+
+/// The accounts panel and its rename dialog need no keys: each step has a
+/// button, and each button shows the key that does the same while the
+/// panel has the focus (D261).
+#[gpui::test]
+fn a_device_is_renamed_by_clicks_alone(cx: &mut TestAppContext) {
+    let seen = Renames::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Renaming {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+    click(cx, ".account.rename");
+    assert_eq!(stage(cx), Some("warning"));
+    let keys = |cx: &mut VisualTestContext, name: &str| {
+        // The keys are read from the last frame, for the next.
+        for _ in 0..2 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        cx.update(|_, cx| workspace.read(cx).frame_keys.answer(name))
+    };
+    assert_eq!(
+        keys(cx, "device_rename::Continue").as_deref(),
+        Some("enter")
+    );
+    assert_eq!(
+        keys(cx, "device_rename::Submit"),
+        None,
+        "nothing to send yet"
+    );
+    click(cx, ".rename.cancel");
+    assert_eq!(stage(cx), None);
+
+    click(cx, ".account.rename");
+    click(cx, ".rename.continue");
+    click(cx, ".rename.generate");
+    let named = rename_snap(&workspace, cx).expect("the dialog is open");
+    assert_eq!(named.stage, "naming");
+    assert!(named.name_chars > 0, "a name was suggested");
+    assert_eq!(keys(cx, "device_rename::Submit").as_deref(), Some("enter"));
+    type_name(&workspace, cx, "alice-laptop");
+    click(cx, ".rename.submit");
+    assert_eq!(stage(cx), Some("flagged"));
+    click(cx, ".rename.anyway");
+    assert_eq!(stage(cx), None, "renamed: the dialog closed");
+    let sent = seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(sent.last(), Some(&("alice-laptop".to_owned(), true)));
 }
 
 /// The rename dialog shows the warning that device names are public and
@@ -3181,11 +3306,7 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
     cx.run_until_parked();
     let renames = || seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
 
-    cx.dispatch_action(manager::RenameDevice);
-    cx.run_until_parked();
-    assert_eq!(rename_snap(&workspace, cx), None, "no account is selected");
-    cx.dispatch_action(manager::Select { account: 1 });
-    cx.run_until_parked();
+    // An only account needs no selecting.
     let selected = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
@@ -3193,7 +3314,7 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
             _ => None,
         }
     });
-    assert_eq!(selected, Some(1), "Select names the account by position");
+    assert_eq!(selected, Some(1));
     cx.dispatch_action(manager::RenameDevice);
     cx.run_until_parked();
     let warning = rename_snap(&workspace, cx).expect("the dialog is open");
@@ -3251,6 +3372,78 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
         None,
         "renamed: the dialog closed"
     );
+}
+
+/// An actor that keeps each rename it is asked for, to answer it later.
+#[derive(Clone)]
+struct LateRenames {
+    acct: AcctId,
+    kept: Arc<Mutex<Vec<RenameCommand>>>,
+}
+
+impl AccountHandle for LateRenames {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let (Command::RenameDevice(rename), Ok(mut kept)) = (command, self.kept.lock()) {
+            kept.push(rename);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// B62: the answer to a rename reaches the dialog that asked for it alone. A
+/// dialog opened after that one was cancelled is neither closed nor flagged
+/// by it, though it waits for an answer of its own.
+#[gpui::test]
+fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
+    use super::account_manager::{manager_actions as manager, rename_actions as rename};
+
+    let actor = LateRenames {
+        acct: AcctId::new_random(),
+        kept: Arc::default(),
+    };
+    let answer = |cx: &mut VisualTestContext, answer: Result<(), RenameError>| {
+        let first = actor.kept.lock().expect("no test panics").remove(0);
+        first.done.send(answer).expect("the window waits");
+        cx.run_until_parked();
+    };
+    let (workspace, cx) = workspace(cx, Arc::new(actor.clone()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(manager::SelectNext);
+    let ask = |cx: &mut VisualTestContext, name: &str| {
+        cx.dispatch_action(manager::RenameDevice);
+        cx.dispatch_action(rename::Continue);
+        cx.run_until_parked();
+        type_name(&workspace, cx, name);
+        cx.dispatch_action(rename::Submit);
+        cx.run_until_parked();
+    };
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+
+    for name in ["first", "second", "third"] {
+        ask(cx, name);
+        assert_eq!(stage(cx), Some("sending"));
+        if name != "third" {
+            cx.dispatch_action(rename::Cancel);
+            cx.run_until_parked();
+        }
+    }
+    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    assert_eq!(stage(cx), Some("sending"), "the first was flagged");
+    answer(cx, Ok(()));
+    assert_eq!(stage(cx), Some("sending"), "the second was renamed");
+    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    assert_eq!(stage(cx), Some("flagged"), "its own answer");
 }
 
 /// `device_rename::Generate` offers a name from the verified generator,

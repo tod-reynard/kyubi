@@ -127,7 +127,7 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
     );
     assert_eq!(claims.commands.len(), 0, "no {}", stringify!(commands));
     let actions: Vec<&str> = claims.actions.iter().map(|(_, a)| *a).collect();
-    assert_eq!(actions.len(), 14);
+    assert_eq!(actions.len(), 17);
     for action in &actions {
         assert!(action.starts_with("threads::"), "{action}");
     }

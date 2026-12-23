@@ -14,7 +14,7 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
@@ -39,6 +39,7 @@ fn message(key: u64) -> TimelineRow {
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: format!("message {key}"),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: Some(Arc::new(RowSource {
@@ -48,12 +49,15 @@ fn message(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,
@@ -317,7 +321,8 @@ fn hint_labels_use_the_focused_panel_s_profile(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (workspace, cx, _panel) = shown(cx, messages(1..=5));
     workspace.update(cx, |ws, _| ws.accounts[0].profile = "work".to_owned());

@@ -60,11 +60,11 @@ use gpui::{
     Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
-use kyubi_core::layout::{AcctRef, PanelId};
+use kyubi_core::layout::{AcctRef, Drawn, PanelId, Region};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
 };
-use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
@@ -76,7 +76,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state
 use super::drag_tests::entry;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests};
+use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -329,16 +329,23 @@ impl AccountHandle for Quiet {
             Command::Saved(SavedCommand::Name {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let name = |room: &RoomKey| Some(SavedId::new(format!("!{}:hs.test", room.0)));
                 let rooms = rooms.iter().map(name).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Names { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Names {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             Command::Saved(SavedCommand::Find {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let key = |id: &SavedId| {
@@ -347,7 +354,12 @@ impl AccountHandle for Quiet {
                 };
                 let rooms = rooms.iter().map(key).collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _sent = done.send(Found { rooms, threads });
+                let people = people.iter().map(|_| None).collect();
+                let _sent = done.send(Found {
+                    rooms,
+                    threads,
+                    people,
+                });
             }
             _ => {}
         }
@@ -501,6 +513,7 @@ pub(super) fn settings(case: u64) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// The next run's number. The tests of one process share it, so that no
@@ -925,6 +938,9 @@ impl Running {
         if let Err(e) = self.drawn_agrees() {
             self.fail(&format!("drawn against snapshot: {e}"));
         }
+        if let Err(e) = self.arranged() {
+            self.fail(&format!("arrangement: {e}"));
+        }
         if let Some(Step::Background(_)) = step
             && let Err(e) = self.selections_follow(before)
         {
@@ -1053,6 +1069,85 @@ impl Running {
         })
     }
 
+    /// Each dock is drawn at the size, and beside or over the centre, as the
+    /// core says for this window (LT-23), each group exactly when the core
+    /// draws it (LT-27), and the groups of the centre, or a zoomed one, fill
+    /// what the docks beside it leave (B277).
+    fn arranged(&mut self) -> Result<(), String> {
+        const NEAR: f32 = 1.5;
+        let workspace = self.workspace.clone();
+        let (docks, groups, zoomed, rem, window) = self.cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let (em, lines) = ws.window_units;
+            let all = ws.layout.dock_extents(em, lines);
+            let empty = |r| ws.layout.root(r).is_none();
+            let docks = [
+                (Region::Left, all.left),
+                (Region::Right, all.right),
+                (Region::Bottom, all.bottom),
+            ]
+            .map(|(r, d)| (r, if empty(r) { 0 } else { d.size }, d.overlay));
+            let groups: Vec<_> = [Region::Centre, Region::Left, Region::Right, Region::Bottom]
+                .into_iter()
+                .flat_map(|r| ws.layout.reading_order(r).into_iter().map(move |g| (r, g)))
+                .map(|(r, g)| {
+                    let drawn = ws.layout.draw_state(g, em, lines) != Drawn::Hidden;
+                    (r, node_name(g), drawn)
+                })
+                .collect();
+            let zoomed = ws.layout.zoomed().is_some();
+            let rem = f32::from(window.rem_size());
+            let width = f32::from(window.viewport_size().width);
+            (docks, groups, zoomed, rem, width)
+        });
+        let cx = &mut self.cx;
+        let mut place = |selector: String| {
+            let name: &'static str = Box::leak(selector.into_boxed_str());
+            cx.debug_bounds(name)
+        };
+        let (mut from, mut to) = (0., window);
+        for (region, size, overlay) in docks {
+            let now = place(format!("region-{}", region_name(region)));
+            if now.is_some() != (size > 0) {
+                return Err(format!("the {region} is {size} units, drawn at {now:?}"));
+            }
+            let Some(now) = now.filter(|_| region != Region::Bottom) else {
+                continue;
+            };
+            let (width, units) = (f32::from(now.size.width), f64::from(size));
+            #[expect(clippy::cast_possible_truncation, reason = "at most 120 text units")]
+            let wanted = (units as f32 * rem).min(window);
+            if (width - wanted).abs() > NEAR {
+                return Err(format!("the {region} is {width} wide, not {wanted}"));
+            }
+            match region {
+                _ if overlay => {}
+                Region::Left => from = f32::from(now.right()),
+                _ => to = f32::from(now.left()),
+            }
+        }
+        let mut ends: Option<(f32, f32)> = None;
+        for (region, name, drawn) in groups {
+            let now = place(format!("group-{name}"));
+            if now.is_some() != drawn {
+                return Err(format!(
+                    "a group of the {region}: {drawn}, drawn at {now:?}"
+                ));
+            }
+            if let Some(now) = now.filter(|_| zoomed || region == Region::Centre) {
+                let (left, right) = (f32::from(now.left()), f32::from(now.right()));
+                let (a, b) = ends.unwrap_or((left, right));
+                ends = Some((a.min(left), b.max(right)));
+            }
+        }
+        match ends {
+            Some((a, b)) if (a - from).abs() <= NEAR && (b - to).abs() <= NEAR => Ok(()),
+            _ => Err(format!(
+                "the centre has {from} to {to}, and its groups {ends:?}"
+            )),
+        }
+    }
+
     /// A selection follows its entry across a background event, while the
     /// entry stays listed.
     fn selections_follow(&mut self, before: &Before) -> Result<(), String> {
@@ -1123,14 +1218,27 @@ impl Running {
         let first = workspace.update(&mut self.cx, |ws, _| {
             for a in 0..ws.accounts.len() {
                 let rooms: Vec<RoomKey> = ws.accounts[a].rooms.iter().map(|r| r.room).collect();
+                let people: Vec<UserKey> = ws
+                    .layout
+                    .panels()
+                    .into_iter()
+                    .filter_map(|p| match ws.panel_kind(p) {
+                        PanelKind::Person(account, person) if account == a => Some(person.user),
+                        _ => None,
+                    })
+                    .collect();
                 let names = Names {
                     rooms: rooms
                         .iter()
                         .map(|r| Some(SavedId::new(format!("!r{}a{a}:hs.test", r.0))))
                         .collect(),
                     threads: Vec::new(),
+                    people: people
+                        .iter()
+                        .map(|u| Some(SavedId::new(format!("@u{}:hs.test", u.0))))
+                        .collect(),
                 };
-                ws.session.named(a, &rooms, &[], names);
+                ws.session.named(a, &rooms, &[], &people, names);
             }
             ws.session_file()
         });
@@ -1156,7 +1264,20 @@ impl Running {
                     })
                     .collect();
                 let threads = ask.threads.iter().map(|_| None).collect();
-                let _counts = ws.account_found(&ask, &Found { rooms, threads }, window_, cx);
+                let people = ask
+                    .people
+                    .iter()
+                    .map(|id| {
+                        let key = id.as_str().strip_prefix("@u")?.split_once(':')?.0;
+                        key.parse().ok().map(UserKey)
+                    })
+                    .collect();
+                let found = Found {
+                    rooms,
+                    threads,
+                    people,
+                };
+                let _counts = ws.account_found(&ask, &found, window_, cx);
             }
         });
         self.cx.run_until_parked();
@@ -1229,6 +1350,7 @@ fn kind_fits(what: &str, kind: PanelKind) -> bool {
             matches!(kind, PanelKind::Members(..) | PanelKind::Timeline(..))
         }
         "SearchUi.panels" => matches!(kind, PanelKind::Search(..)),
+        "PersonUi.views" => matches!(kind, PanelKind::Person(..)),
         "MembersUi.sidebars" => matches!(kind, PanelKind::Timeline(..)),
         "ThreadsUi.composers" | "ThreadsUi.shown" => matches!(kind, PanelKind::Thread(..)),
         _ => true,
@@ -1393,6 +1515,36 @@ fn a_press_outside_the_palette_closes_it() {
     end(running);
 }
 
+/// B470, as the walk found it: a list with rows of their own heights forgets
+/// them as it is laid out at a new width, and its bar was drawn as if only
+/// the rows in view were there.
+#[test]
+fn a_list_at_a_new_width_keeps_its_scroll_bar() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Press(151, 35));
+    take(&mut running, &Step::Key("ctrl-,"));
+    act(&mut running, Box::new(super::search::actions::InRoom));
+    take(&mut running, &Step::Race(Event::Remove(0), 155, 212));
+    end(running);
+}
+
+/// B279, as the walk found it: the form for a new account took the keys and
+/// left the switcher open, and while one is open the workspace gives focus to
+/// no panel, so a new tab over the form left the keys with its hidden field.
+#[test]
+fn the_form_for_a_new_account_closes_the_switcher() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    act(&mut running, Box::new(crate::actions::switcher::Open));
+    act(&mut running, Box::new(super::add_account::actions::Add));
+    let workspace = running.workspace.clone();
+    let open = running
+        .cx
+        .update(|_, cx| workspace.read(cx).palette.is_some());
+    assert!(!open, "the form for a new account closes the switcher");
+    act(&mut running, Box::new(crate::actions::NewTab));
+    end(running);
+}
+
 /// B239, as the walk found it: the panel the palette was opened over
 /// closed under it, and the entries went on naming the keys of that panel's
 /// element, which the next frame no longer had.
@@ -1506,6 +1658,26 @@ fn a_menu_keeps_its_keys_when_a_panel_closes_under_it() {
     act(&mut running, Box::new(crate::actions::Close));
     take(&mut running, &Step::Key("escape"));
     end(running);
+}
+
+/// B73, as the walk found it: a dock, the account manager and a zoom, then a
+/// press in the window's corner and a copy, left the keys with an element
+/// that no frame drew. It no longer happened when this was written, so the
+/// test has never failed.
+#[test]
+fn the_keys_stay_with_what_is_drawn_after_a_zoom() {
+    use crate::actions::Side::{Bottom, Left, Right};
+    for side in [Left, Right, Bottom] {
+        let mut running = Running::start(KeymapPreset::Kyubi, 0);
+        act(&mut running, Box::new(crate::actions::FocusDock { side }));
+        for keys in ["space l f", "space o a"] {
+            take(&mut running, &Step::Key(keys));
+        }
+        act(&mut running, Box::new(crate::actions::ToggleZoom));
+        take(&mut running, &Step::Press(0, 0));
+        take(&mut running, &Step::Key("ctrl-c"));
+        end(running);
+    }
 }
 
 /// B347, as the walk found it with another seed: the space rail's tiles

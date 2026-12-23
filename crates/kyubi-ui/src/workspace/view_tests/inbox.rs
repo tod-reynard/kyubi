@@ -25,12 +25,14 @@ use kyubi_matrix::account::rows::{
     Membership, RoomActivity, RoomEntry, RoomKey, RowKey, TimelineRow,
 };
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
+use kyubi_matrix::key_pool::FAN_OUT_MAX_GAP_MS;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
+use tokio::sync::oneshot;
 
 use super::super::inbox::InboxSnap;
 use super::super::quiet::NO_HOURS;
-use super::super::timeline_list::FAN_OUT_MAX_GAP_MS;
+use super::super::stage_tests::{Config, connect, show, staged};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
 use super::{model, workspace_in, workspace_of};
@@ -77,6 +79,33 @@ impl AccountHandle for Marking {
                 let _told = done.send(Some(ThreadKey(5)));
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// An actor that keeps the questions where an event stands, for the test to
+/// answer.
+struct Late {
+    acct: AcctId,
+    asked: Mutex<Vec<oneshot::Sender<Option<LinkedEvent>>>>,
+}
+
+impl AccountHandle for Late {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Links(LinkCommand::Locate { done, .. }) = command {
+            self.asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(done);
         }
         Ok(())
     }
@@ -398,6 +427,64 @@ fn it_names_nobody_by_id_and_shows_no_spoiler(cx: &mut TestAppContext) {
         "{said}"
     );
     assert!(said.contains("someone without a display name"), "{said}");
+}
+
+/// Each profile has an inbox of its own (D240): what arrives in the one
+/// behind is not in the inbox the window shows, and is there when the
+/// profile comes forward.
+#[gpui::test]
+fn each_profile_has_an_inbox_of_its_own(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let (home, _) = connect(&stage, cx, "default", accounts(1).0);
+    act(cx, OpenInbox);
+    list(&home, cx, 0, vec![room(1, "general", 0, 0)]);
+    let (work, _) = connect(&stage, cx, "work", accounts(1).0);
+    act(cx, OpenInbox);
+    list(&work, cx, 0, vec![room(1, "planning", 0, 0)]);
+
+    list(&home, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&home, cx, 0, message(1, 10, "at home"));
+    assert_eq!(rows(&work, cx), Vec::<String>::new());
+    list(&work, cx, 0, vec![room(1, "planning", 1, 0)]);
+    arrive(&work, cx, 0, message(1, 10, "at work"));
+    assert_eq!(rows(&work, cx), ["1 room planning", "  at work"]);
+
+    assert_eq!(show(&stage, cx, "default"), home);
+    assert_eq!(rows(&home, cx), ["1 room general", "  at home"]);
+}
+
+/// The answer to where an opened message stands can come after another
+/// profile took the window: its view opens behind, and the keys stay where
+/// they are.
+#[gpui::test]
+fn a_late_answer_leaves_the_keys_to_the_profile_shown(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let late = Arc::new(Late {
+        acct: AcctId::new_random(),
+        asked: Mutex::default(),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (home, _) = connect(&stage, cx, "default", vec![handle]);
+    act(cx, OpenInbox);
+    list(&home, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&home, cx, 0, message(1, 10, "far back"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    assert_eq!(shown(&home, cx), Some((0, 1)));
+
+    let (_work, _) = connect(&stage, cx, "work", accounts(1).0);
+    let had = cx.update(|window, cx| window.focused(cx));
+    assert!(had.is_some());
+    let asked = std::mem::take(&mut *late.asked.lock().unwrap_or_else(PoisonError::into_inner));
+    assert_eq!(asked.len(), 1);
+    for done in asked {
+        let _told = done.send(Some(LinkedEvent::NotLoaded(1)));
+    }
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), had);
+    assert_eq!(shown(&home, cx), None, "the view at the message is open");
 }
 
 /// Two accounts are in one room. A message is listed under the one that
@@ -811,4 +898,34 @@ fn it_works_by_mouse_alone(cx: &mut TestAppContext) {
         composer.is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window))
     });
     assert!(writing, "the room is ready to type in");
+}
+
+/// The room of the selected row can be muted from the inbox, a message's
+/// as well as a room's own. An invitation's cannot: it is not joined.
+#[gpui::test]
+fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let mut invited = room(4, "book club", 0, 0);
+    invited.membership = Membership::Invited;
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0), invited]);
+    arrive(&workspace, cx, 0, message(1, 10, "first"));
+    let titled = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("space q m");
+        cx.run_until_parked();
+        let open = cx.update(|_, cx| workspace.read(cx).quiet_snap(cx).dialog);
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        open.map(|dialog| dialog.title)
+    };
+
+    cx.simulate_keystrokes("g g");
+    assert_eq!(titled(cx), None);
+    let refused = "Refused: you have not joined this room";
+    assert_eq!(status(&workspace, cx).as_deref(), Some(refused));
+    for row in ["the room's", "the message's"] {
+        cx.simulate_keystrokes("j");
+        assert_eq!(titled(cx).as_deref(), Some("Mute general"), "{row}");
+    }
 }

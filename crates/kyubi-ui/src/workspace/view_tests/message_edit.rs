@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_feature_api::host::Broadcast;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
@@ -18,7 +19,8 @@ use kyubi_matrix::account::edits::{Change, Done, RedactRights, Replaces, Unsent}
 use kyubi_matrix::account::held::{Held, What};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, SentAs, Shield,
+    TimelineRow,
 };
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
@@ -137,7 +139,7 @@ fn sent(changes: &Changes) -> Vec<(Option<u64>, u64, Change, bool)> {
 /// every room of these tests but one.
 fn edit_to(text: &str) -> Change {
     Change::Edit {
-        text: text.to_owned(),
+        text: text.into(),
         markdown: false,
     }
 }
@@ -152,12 +154,14 @@ fn own(key: u64) -> TimelineRow {
         encrypted: true,
         shield: Shield::None,
         html: None,
+        addressed: None,
         caption_html: None,
         image: None,
         file: None,
         utd: None,
         replaces: Replaces::Text,
         unsent: None,
+        emoji: Arc::default(),
     }));
     row
 }
@@ -167,6 +171,7 @@ fn formatted(key: u64, html: &str, replaces: Replaces) -> TimelineRow {
     let mut row = own(key);
     row.content = RowContent::Message {
         body: "[Spoiler]".to_owned(),
+        sent_as: SentAs::Text,
     };
     if let Some(source) = row.source.as_mut().map(Arc::make_mut) {
         source.replaces = replaces;
@@ -325,6 +330,33 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<S
         let status = workspace.read(cx).status.clone();
         status.as_deref().map(str::to_owned)
     })
+}
+
+/// What an edit has in the composer is no message to send, so it is not
+/// taken for one that goes to several rooms (B358).
+#[gpui::test]
+fn an_edit_is_not_broadcast(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(2)], false);
+    workspace.update_in(cx, Workspace::edit_last);
+    cx.run_until_parked();
+    let held = draft(&workspace, cx, panel, false);
+    assert_ne!(held, "");
+    workspace.update_in(cx, |ws, window, cx| {
+        let asked = Broadcast {
+            text: None,
+            to: None,
+        };
+        ws.open_broadcast(panel.raw(), asked, window, cx)
+            .expect("a panel with a composer");
+        assert!(ws.broadcasts.flow.is_none());
+    });
+    let says = status(&workspace, cx).expect("it says why");
+    assert!(says.contains("finish the edit"), "{says}");
+    assert_eq!(state(&workspace, cx, panel).0, Some(2));
+    assert_eq!(draft(&workspace, cx, panel, false), held);
+    assert_eq!(sent(&changes), []);
 }
 
 /// `e` on the selected message puts its text in the composer, where typing
@@ -792,7 +824,7 @@ fn an_edit_in_a_thread_goes_by_its_markdown_setting(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let edit = Change::Edit {
-        text: "message 2?".to_owned(),
+        text: "message 2?".into(),
         markdown: true,
     };
     assert_eq!(sent(&changes), [(Some(7), 2, edit, false)]);
@@ -887,7 +919,8 @@ fn an_edit_left_behind_ends(cx: &mut TestAppContext) {
     let _second = split(&workspace, cx);
     let shown = load_layout(&workspace, cx);
     assert_eq!(state(&workspace, cx, shown).0, None);
-    assert_eq!(draft(&workspace, cx, shown, false), "");
+    // The room's one draft, which the edit had put aside, shows here (D412).
+    assert_eq!(draft(&workspace, cx, shown, false), "half a thought");
     assert_eq!(status(&workspace, cx).as_deref(), Some(EDIT_ENDED));
 
     load_layout_named(&workspace, cx, "previous");
@@ -917,6 +950,37 @@ fn a_deletion_answered_in_another_layout_asks_nowhere(cx: &mut TestAppContext) {
     assert_eq!(super::waiting(&workspace, cx), None);
     let says = status(&workspace, cx).expect("it says so");
     assert!(says.contains("Nothing was changed"), "{says}");
+}
+
+/// The text of an edit is not sent to other rooms as a new message, and stays
+/// in the composer (B443).
+#[gpui::test]
+fn an_edit_goes_to_no_other_room(cx: &mut TestAppContext) {
+    let (handle, _) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(1)], false);
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.simulate_input(" and more");
+    cx.run_until_parked();
+    let text = draft(&workspace, cx, panel, false);
+    let send = |cx: &mut VisualTestContext, given: Option<&str>| {
+        let asked = Broadcast {
+            text: given.map(str::to_owned),
+            to: None,
+        };
+        workspace.update_in(cx, |ws, window, cx| {
+            assert_eq!(ws.open_broadcast(panel.raw(), asked, window, cx), Ok(()));
+        });
+        cx.run_until_parked();
+        workspace.read_with(cx, |ws, _| ws.broadcasts.flow.is_some())
+    };
+    assert!(!send(cx, None));
+    let says = status(&workspace, cx).expect("it says so");
+    assert!(says.contains("finish the edit"), "{says}");
+    assert!(!send(cx, Some("something else")));
+    assert_eq!(state(&workspace, cx, panel).0, Some(1));
+    assert_eq!(draft(&workspace, cx, panel, false), text);
 }
 
 /// An edit never goes to another panel's draft: a loaded layout may give the
@@ -1074,7 +1138,7 @@ fn hidden_text_stays_hidden(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let edit = Change::Edit {
-        text: "||secret|| and more".to_owned(),
+        text: "||secret|| and more".into(),
         markdown: true,
     };
     assert_eq!(sent(&changes), [(None, 1, edit, false)]);

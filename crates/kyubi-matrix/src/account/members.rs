@@ -227,6 +227,43 @@ impl ChatError {
     }
 }
 
+/// Somebody a composer may mention (D410).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Candidate {
+    /// The person, interned per process.
+    pub user: UserKey,
+    /// Their display name in the room; `None` when they have none.
+    pub display_name: Option<String>,
+    /// The user ID, for the menu's second line.
+    pub user_id: String,
+    /// Their avatar and colour seed.
+    pub face: Face,
+}
+
+impl std::fmt::Debug for Candidate {
+    /// Without the user ID and the display name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Candidate")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whom a room's composer may mention.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mentionable {
+    /// The joined and invited members, in the SDK's order, without the
+    /// account itself.
+    pub people: Vec<Candidate>,
+    /// Whether the account may notify the whole room (`@room`).
+    pub everyone: bool,
+    /// The banned, whom a command that lifts bans names (D461); in the same
+    /// order.
+    pub banned: Vec<Candidate>,
+    /// Whether these are all, or only those the store holds.
+    pub whole: bool,
+}
+
 /// What [`MembersCommand::OpenChat`] answers: the direct room to open.
 pub type ChatOutcome = Result<RoomKey, ChatError>;
 
@@ -258,6 +295,28 @@ pub enum MembersCommand {
     Close {
         /// The room.
         room: RoomKey,
+    },
+    /// Whom a composer of the room may mention. With `full`, the account's
+    /// homeserver is asked for the members where the store does not hold
+    /// them all, as [`MembersCommand::Open`] does; without it only the store
+    /// is read.
+    Mentionable {
+        /// The room.
+        room: RoomKey,
+        /// Whether to ask the homeserver.
+        full: bool,
+        /// Answered with them, or `None` when they could not be read.
+        done: oneshot::Sender<Option<Mentionable>>,
+    },
+    /// Everybody who is in the room, is invited to it, asks to join it or is
+    /// banned from it: whom a slash command's pattern is held against (D461).
+    /// They are read from the homeserver, as [`MembersCommand::Refresh`] does:
+    /// a pattern must not miss whom a sync left out (B410).
+    Everybody {
+        /// The room.
+        room: RoomKey,
+        /// Answered with them, or `None` when they could not be read.
+        done: oneshot::Sender<Option<Vec<Member>>>,
     },
     /// The joined direct room this account shares with a member, for the
     /// members view to open: the core's `link_opens` over the client's
@@ -366,6 +425,36 @@ impl Members {
                 if let Some(followed) = self.open.remove(&room) {
                     self.unfollow(followed);
                 }
+            }
+            MembersCommand::Mentionable { room, full, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let busy = self.busy.raise();
+                drop(tokio::spawn(
+                    async move {
+                        let _busy = busy;
+                        let answer = mentionable(&client, &keys, room, full).await;
+                        tracing::info!(
+                            name: log_events::ACCOUNT_MENTIONABLE_READ,
+                            ok = answer.is_some(),
+                            full
+                        );
+                        let _gone = done.send(answer);
+                    }
+                    .in_current_span(),
+                ));
+            }
+            MembersCommand::Everybody { room, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let busy = self.busy.raise();
+                drop(tokio::spawn(
+                    async move {
+                        let _busy = busy;
+                        let _gone = done.send(everybody(&client, &keys, room).await);
+                    }
+                    .in_current_span(),
+                ));
             }
             MembersCommand::OpenChat { member, done } => {
                 let answer = match chat(&self.client, &self.keys, member, false) {
@@ -561,6 +650,18 @@ pub async fn list(client: &Client, keys: &Keys, room: RoomKey) -> MembersOutcome
     result
 }
 
+/// Everybody of `room` but those who left, read anew from the account's own
+/// homeserver.
+pub async fn everybody(client: &Client, keys: &Keys, room: RoomKey) -> Option<Vec<Member>> {
+    let sdk_room = client.get_room(&keys.room_id(room)?)?;
+    sdk_room.mark_members_missing();
+    let read = read_members(client, keys, &sdk_room, Read::Full).await;
+    log_read(&read);
+    let mut members = read.ok()?;
+    members.retain(|member| member.membership != Membership::Left);
+    Some(members)
+}
+
 async fn read_members(
     client: &Client,
     keys: &Keys,
@@ -598,9 +699,53 @@ async fn read_members(
         .collect())
 }
 
+/// Whom the account may mention in `room`: from the store, and with `full`
+/// from its homeserver where the store does not hold every member.
+pub async fn mentionable(
+    client: &Client,
+    keys: &Keys,
+    room: RoomKey,
+    full: bool,
+) -> Option<Mentionable> {
+    let sdk_room = client.get_room(&keys.room_id(room)?)?;
+    let present = RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN;
+    let members = if full {
+        sdk_room.members(present).await
+    } else {
+        sdk_room.members_no_sync(present).await
+    }
+    .ok()?;
+    let own = sdk_room.own_user_id();
+    let everyone = sdk_room
+        .power_levels()
+        .await
+        .is_ok_and(|levels| levels.user_can_trigger_room_notification(own));
+    let (banned, people): (Vec<_>, Vec<_>) = members
+        .iter()
+        .filter(|m| m.user_id() != own)
+        .partition(|m| *m.membership() == MembershipState::Ban);
+    let candidates = |members: Vec<&RoomMember>| {
+        members
+            .into_iter()
+            .map(|m| Candidate {
+                user: keys.user(m.user_id()),
+                display_name: m.display_name().map(ToOwned::to_owned),
+                user_id: m.user_id().to_string(),
+                face: keys.user_face(m.user_id(), m.avatar_url()),
+            })
+            .collect()
+    };
+    Some(Mentionable {
+        people: candidates(people),
+        banned: candidates(banned),
+        everyone,
+        whole: sdk_room.are_members_synced(),
+    })
+}
+
 /// The view's membership of an SDK membership; `None` for one it does not
 /// list (one ruma does not know).
-fn membership(state: &MembershipState) -> Option<Membership> {
+pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
     match state {
         MembershipState::Join => Some(Membership::Joined),
         MembershipState::Invite => Some(Membership::Invited),

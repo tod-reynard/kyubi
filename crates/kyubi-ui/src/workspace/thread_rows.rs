@@ -26,6 +26,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::page_turns::AskedBy;
 use super::threads::{badge_text, mark_name};
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
@@ -44,9 +45,11 @@ fn root_badge(summary: &RootSummary) -> Option<ThreadBadge> {
     summary.info.map(|info| thread_badge(info.facts()))
 }
 
-/// How many replies a thread has, in words.
-fn replies_text(replies: u32) -> String {
+/// How many replies a thread has, in words. 0 is a count nobody knows, or
+/// a thread whose replies were all deleted: it is only named a thread.
+pub(super) fn replies_text(replies: u32) -> String {
     match replies {
+        0 => "Thread".to_owned(),
         1 => "1 reply".to_owned(),
         n => format!("{n} replies"),
     }
@@ -119,7 +122,7 @@ pub(super) enum RootRefusal {
 impl RootRefusal {
     fn text(self) -> &'static str {
         match self {
-            Self::NotInThread => "Refused: that row is not in a thread",
+            Self::NotInThread => "Refused: that message is not in a thread",
             Self::NotLoaded(_) => "Refused: the thread's root is not loaded",
         }
     }
@@ -255,7 +258,7 @@ impl Workspace {
             .map(RowKey)
             .or_else(|| self.timeline_ui.get(&p).and_then(|u| u.selected))
         else {
-            self.status = Some("Refused: no row selected".into());
+            self.status = Some("Refused: no message selected".into());
             cx.notify();
             return;
         };
@@ -270,8 +273,8 @@ impl Workspace {
             Ok(root) => {
                 // Selected where the core finds its row, and scrolled into
                 // view.
-                if !self.select_key(panel, root, cx) {
-                    self.status = Some("Refused: the timeline lists no such row".into());
+                if !self.select_key(panel, root, AskedBy::Press, cx) {
+                    self.status = Some("Refused: that message is not here any more".into());
                 }
             }
             Err(RootRefusal::NotLoaded(thread)) => {
@@ -289,7 +292,7 @@ mod tests {
     use std::sync::Arc;
 
     use kyubi_core::thread_rules::{Subscription, UnreadCounts};
-    use kyubi_matrix::account::rows::{RowContent, SendState};
+    use kyubi_matrix::account::rows::{RowContent, SendState, SentAs};
     use kyubi_matrix::account::threads::ThreadInfo;
 
     use super::*;
@@ -305,9 +308,11 @@ mod tests {
             send_state: SendState::Remote,
             content: RowContent::Message {
                 body: format!("message {key}"),
+                sent_as: SentAs::Text,
             },
             pool: None,
             source: None,
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread,

@@ -26,6 +26,7 @@ use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, Broadca
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
+use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
@@ -86,7 +87,7 @@ fn message(n: u64) -> Value {
 /// The number of the message a row shows, if it shows one of [`message`]'s.
 fn number(row: &TimelineRow) -> Option<u64> {
     match &row.content {
-        RowContent::Message { body } => body.strip_prefix("message ")?.parse().ok(),
+        RowContent::Message { body, .. } => body.strip_prefix("message ")?.parse().ok(),
         _ => None,
     }
 }
@@ -257,6 +258,14 @@ pub(crate) struct Account {
     pub(crate) rights: Vec<RedactRights>,
     /// What holds back the room's sends, as the actor said it last.
     pub(crate) held: Option<Held>,
+    /// The rooms the actor lists.
+    pub(crate) listed: Vector<RoomEntry>,
+    /// The room's image packs, as each answer gave them.
+    pub(crate) packs: Vec<Vec<ImagePack>>,
+    /// The same of other rooms.
+    pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
+    /// Whether the actor listed a space.
+    pub(crate) spaces: bool,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -309,15 +318,15 @@ impl Account {
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
-        let room = tokio::time::timeout(STEP, async {
+        let (room, listed) = tokio::time::timeout(STEP, async {
             loop {
                 if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
                     let mut listed = Vector::new();
                     for diff in diffs {
                         diff.apply(&mut listed);
                     }
-                    if let Some(entry) = listed.iter().next() {
-                        return entry.room;
+                    if let Some(room) = listed.iter().next().map(|entry: &RoomEntry| entry.room) {
+                        return (room, listed);
                     }
                 }
             }
@@ -335,6 +344,10 @@ impl Account {
             thread_rows: Vector::new(),
             rights: Vec::new(),
             held: None,
+            listed,
+            packs: Vec::new(),
+            other_packs: Vec::new(),
+            spaces: false,
             resets: Vec::new(),
         }
     }
@@ -351,11 +364,26 @@ impl Account {
         {
             self.held = *held;
         }
+        self.spaces |= matches!(event, AccountEvent::Spaces(_));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
                 for diff in diffs {
                     diff.apply(&mut self.thread_rows);
+                }
+                return;
+            }
+            AccountEvent::Rooms(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.listed);
+                }
+                return;
+            }
+            AccountEvent::ImagePacks { room, packs } => {
+                if room == self.room {
+                    self.packs.push(packs);
+                } else {
+                    self.other_packs.push((room, packs));
                 }
                 return;
             }
@@ -385,6 +413,18 @@ impl Account {
         })
         .await
         .expect("the events settle");
+    }
+
+    /// Takes the actor's events until `met` holds.
+    pub(crate) async fn until(&mut self, met: impl Fn(&Self) -> bool) {
+        tokio::time::timeout(STEP, async {
+            while !met(self) {
+                let event = self.events.recv().await;
+                self.take(event.expect("the actor runs"));
+            }
+        })
+        .await
+        .expect("the events come");
     }
 
     /// Takes the actor's events until `answer` comes.
@@ -846,7 +886,7 @@ async fn every_send_goes_out_as_markdown() {
     account.command(Command::SendText {
         send_as,
         room,
-        body: text(1),
+        body: text(1).into(),
         done,
     });
     account.answer(sent).await.expect("the message is queued");
@@ -857,7 +897,7 @@ async fn every_send_goes_out_as_markdown() {
         target,
         room,
         row,
-        body: text(2),
+        body: text(2).into(),
         confirmed: false,
         done,
     });
@@ -873,7 +913,7 @@ async fn every_send_goes_out_as_markdown() {
         target,
         room,
         thread,
-        body: text(3),
+        body: text(3).into(),
         confirmed: false,
         done,
     }));
@@ -1011,6 +1051,61 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
     assert_eq!(sent[1].get("m.relates_to"), None);
     account.stop().await;
+}
+
+/// An account that is stopped while a broadcast's message is on its way
+/// answers that it may still go, and keeps it in a queue that stays
+/// stopped, for the next start (D232, B186).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_account_keeps_a_broadcasts_message() {
+    let account = Account::start("broadcast-stop", 3, 3).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .with_delay(Duration::from_secs(60))
+        .ok(event_id!("$late:hs.test"))
+        .mount()
+        .await;
+    let (done, mut sent) = oneshot::channel();
+    account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+        send_as: SendAs::new(account.handle.acct()),
+        room: account.room,
+        thread: None,
+        body: "hello".to_owned(),
+        file: None,
+        again: false,
+        done,
+    })));
+    let room = account.client.rooms().remove(0);
+    let queue = room.send_queue();
+    tokio::time::timeout(STEP, async {
+        while queue.subscribe().await.expect("the queue").0.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the message is queued");
+    assert!(sent.try_recv().is_err(), "it has no outcome yet");
+
+    let (done, stopped) = oneshot::channel();
+    account.command(Command::Stop { done });
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the actor stops in time")
+        .expect("the actor stopped");
+    let told = sent.try_recv().expect("answered before the stop is");
+    assert!(matches!(told, Err(BroadcastError::StillQueued)), "{told:?}");
+    assert!(!queue.is_enabled(), "nothing starts the queue again");
+    assert_eq!(queue.subscribe().await.expect("the queue").0.len(), 1);
+    let _removed = std::fs::remove_dir_all(&account.dir);
 }
 
 /// Where the settings refuse a file for what was found in it; `InThreads` is
@@ -1239,7 +1334,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::SendText {
             send_as,
             room,
-            body: "hello".to_owned(),
+            body: "hello".into(),
             done,
         });
         let text = account.answer(text).await;

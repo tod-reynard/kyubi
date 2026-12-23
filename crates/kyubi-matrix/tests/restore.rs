@@ -19,12 +19,15 @@ use std::time::{Duration, Instant};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::add_account::Left;
 use kyubi_core::network::Environment;
+use kyubi_core::person::{Cause, DeviceReads, Unsent};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
     AddError, AddFailed, AddFailure, ClientSettings, Manager, PasswordLogin, RestoreInputs,
     Restored, Seeds,
 };
-use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading, url_parts};
+use kyubi_matrix::account::person::{PersonCommand, PersonEvent, PersonIn};
+use kyubi_matrix::account::saved::{SavedCommand, SavedId};
+use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
 use kyubi_matrix::storage::{
     AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, Registry, SecretName, SecretStore,
@@ -78,6 +81,9 @@ impl Drop for Temp {
 pub(crate) struct MemoryStore {
     pub(crate) entries: Mutex<Vec<(String, Vec<u8>)>>,
     reads: Mutex<HashMap<String, usize>>,
+    /// When set, the next write of a session waits for it, as a locked
+    /// keyring makes it, after it took it from here.
+    pub(crate) held: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl MemoryStore {
@@ -113,6 +119,16 @@ impl SecretStore for MemoryStore {
     }
 
     fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        if matches!(name, SecretName::Session(_)) {
+            let held = self
+                .held
+                .lock()
+                .map_err(|_poison| StoreError::BadName)?
+                .take();
+            if let Some(held) = held {
+                let _let_go = held.recv();
+            }
+        }
         let mut entries = self.entries.lock().map_err(|_poison| StoreError::BadName)?;
         entries.retain(|(n, _)| *n != name.user());
         entries.push((name.user(), value.to_vec()));
@@ -1259,6 +1275,73 @@ fn a_login_as_another_user_is_signed_out_again() {
     });
 }
 
+/// D233: kyubi quits at any moment of an account's start without the process
+/// aborting or hanging. The moments are spread over twice what a start took.
+#[test]
+fn quitting_while_an_account_starts_does_not_abort() {
+    run(async {
+        let temp = Temp::new("quit-starting");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+        let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let started = step(
+            "the account is added",
+            first.add_password(PasswordLogin {
+                homeserver: homeserver.clone(),
+                user: "restore".to_owned(),
+                password: "synthetic".to_owned(),
+                profile: DEFAULT_PROFILE.to_owned(),
+            }),
+        )
+        .await
+        .expect("answered")
+        .expect("the account is added");
+        stop("the added actor stops", &started.handle).await;
+        drop((started, first));
+
+        let restore = async || {
+            let manager = Arc::new(manager(&temp, &store, std::slice::from_ref(&homeserver)));
+            let listed = step(
+                "the restore lists",
+                manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![3, 4])),
+            )
+            .await
+            .expect("the list");
+            (manager, listed)
+        };
+        let quit = async |manager: Arc<Manager>| {
+            let quitting = tokio::task::spawn_blocking(move || manager.end());
+            step("the quit ends", quitting).await.expect("no panic");
+        };
+        let begun = Instant::now();
+        let (manager, mut listed) = restore().await;
+        step("the account runs", async {
+            while !matches!(
+                listed[0].events.recv().await.expect("the actor runs"),
+                AccountEvent::Rooms(_)
+            ) {}
+        })
+        .await;
+        let took = begun.elapsed();
+        quit(manager).await;
+        for part in 0..12 {
+            let (manager, _listed) = restore().await;
+            tokio::time::sleep(took * part / 6).await;
+            quit(manager).await;
+        }
+    });
+}
+
 /// Q71 and the state-at-rest item: an account added through the account
 /// manager restores after a restart, with its stores opened under its own
 /// key, while its server is gone: the client is built from the store's
@@ -1528,7 +1611,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
             ipv4_only: false,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::default(),
-            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
+            send_to: SendTo::CrossSignedDevices,
             threading: Threading::On {
                 subscriptions: true,
             },
@@ -1612,7 +1695,7 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
             ipv4_only: false,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSigned,
-            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
+            send_to: SendTo::CrossSignedDevices,
             threading: Threading::Off,
         };
         // The pool knows the registry's accounts only when it is given to
@@ -1639,6 +1722,98 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
             ReceiveFrom::CrossSigned
         );
         stop("the restored actor stops", &listed[0].handle).await;
+    });
+}
+
+/// What the person panel of an account says its own device gets of the
+/// account's room keys, once its actor has read it.
+async fn own_device_reads(handle: &ActorHandle, events: &mut Events) -> DeviceReads {
+    let (done, found) = oneshot::channel();
+    handle
+        .command(Command::Saved(SavedCommand::Find {
+            rooms: vec![SavedId::new("!restored:hs.test".to_owned())],
+            threads: Vec::new(),
+            people: vec![SavedId::new("@example:localhost".to_owned())],
+            done,
+        }))
+        .expect("the actor runs");
+    let found = step("the room is found", found).await.expect("answered");
+    let person = PersonIn {
+        room: found.rooms[0].expect("the account is in the room"),
+        user: found.people[0].expect("an ID"),
+    };
+    handle
+        .command(Command::Person(PersonCommand::Open {
+            person,
+            cause: Cause::Restored,
+        }))
+        .expect("the actor runs");
+    step("the own user is read", async {
+        loop {
+            if let AccountEvent::Person(PersonEvent::Read {
+                details: Some(details),
+                ..
+            }) = events.recv().await.expect("the actor runs")
+            {
+                assert!(details.own);
+                let here = details.devices.iter().find(|device| device.this);
+                return here.expect("the store has the own device").reads;
+            }
+        }
+    })
+    .await
+}
+
+/// The person panel says which devices get the keys by the
+/// `encryption.send_to` the account's client was built with, added or
+/// restored: with `cross-signed-devices`, an account without a
+/// cross-signing identity can send to no device at all, and with
+/// `all-devices` its own one reads.
+#[test]
+fn the_person_panel_goes_by_the_accounts_own_send_to() {
+    run(async {
+        let temp = Temp::new("send-to");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+
+        let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let (acct, handle, mut events) = add_synced(&first, &homeserver).await;
+        assert_eq!(
+            own_device_reads(&handle, &mut events).await,
+            DeviceReads::NothingSent(Unsent::NoOwnIdentity),
+            "a new login takes its profile's value, the default"
+        );
+        stop("the added actor stops", &handle).await;
+        drop((events, handle, first));
+
+        let own = ClientSettings {
+            send_to: SendTo::AllDevices,
+            ..direct()
+        };
+        let second = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let inputs = RestoreInputs {
+            accounts: HashMap::from([(acct, own)]),
+            ..RestoreInputs::default()
+        };
+        let listed = second.restore_with(DEFAULT_PROFILE, inputs, seeds(vec![7, 8]));
+        let mut listed = step("the restore lists", listed).await.expect("the list");
+        assert_eq!(listed.len(), 1);
+        let restored = &mut listed[0];
+        assert_eq!(
+            own_device_reads(&restored.handle, &mut restored.events).await,
+            DeviceReads::Reads
+        );
+        stop("the restored actor stops", &restored.handle).await;
     });
 }
 

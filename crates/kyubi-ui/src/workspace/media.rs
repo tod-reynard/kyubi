@@ -37,6 +37,7 @@ use tokio::sync::oneshot;
 use super::Workspace;
 use super::key_tip::Words;
 use super::previews::in_words;
+use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
 use super::status::StatusLine;
 use crate::a11y::Pressable as _;
@@ -233,6 +234,18 @@ fn card_words(file: &RowFile, step: Option<Step>) -> String {
     }
 }
 
+/// Said of a message that holds neither a file nor a link.
+const NOTHING: &str = "Refused: the message has nothing to open";
+
+/// The first link of message `row` in `panel`.
+fn first_link(panel: PanelId, row: RowKey) -> OpenLink {
+    OpenLink {
+        panel: Some(panel.raw()),
+        row: Some(row.0),
+        link: 0,
+    }
+}
+
 impl Workspace {
     /// The rows `panel` shows of messages, with their account and room, for a
     /// timeline, a thread or an event panel.
@@ -246,7 +259,7 @@ impl Workspace {
 
     /// The message `row` names in the panel `panel` names, or the selected
     /// one in the focused panel ([`Self::message_row`]).
-    fn find_message(
+    pub(super) fn find_message(
         &self,
         panel: Option<u64>,
         row: Option<u64>,
@@ -261,17 +274,12 @@ impl Workspace {
 
     /// What `media::Open` does with the selected message.
     fn opens(&self, panel: PanelId, row: &TimelineRow) -> Opens {
-        let link = OpenLink {
-            panel: Some(panel.raw()),
-            row: Some(row.key.0),
-            link: 0,
-        };
         let file = match file_of(row).map(|file| file.kind) {
             None => MessageFile::None,
             Some(FileKind::Image) => MessageFile::Image,
             Some(FileKind::Video | FileKind::Audio | FileKind::File) => MessageFile::Other,
         };
-        message_opens(file, self.find_link(&link).is_ok())
+        message_opens(file, self.find_link(&first_link(panel, row.key)).is_ok())
     }
 
     /// Whether the selected message holds a file, and whether it holds
@@ -314,14 +322,12 @@ impl Workspace {
                 self.save_media(&save, window, cx);
             }
             Opens::Link => {
-                let link = OpenLink {
-                    panel: raw,
-                    row: key,
-                    link: 0,
-                };
-                self.open_link(&link, window, cx);
+                self.open_link(&first_link(panel, row), window, cx);
             }
-            Opens::Nothing => self.say("Refused: the message has nothing to open", cx),
+            Opens::Nothing => {
+                let hidden = self.find_link(&first_link(panel, row)).err() == Some(HIDDEN_LINK);
+                self.say(if hidden { HIDDEN_LINK } else { NOTHING }, cx);
+            }
         }
     }
 

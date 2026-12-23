@@ -16,7 +16,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SentEvent};
 use kyubi_matrix::account::rows::{
-    FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 
@@ -43,6 +43,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: "hello".to_owned(),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: Some(Arc::new(RowSource {
@@ -52,12 +53,15 @@ pub(super) fn message(key: u64) -> TimelineRow {
             shield: Shield::Grey("UnverifiedIdentity"),
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,
@@ -85,11 +89,13 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         ..message(key)
     }
@@ -163,7 +169,7 @@ fn the_source_opens_in_a_panel_of_its_own(cx: &mut TestAppContext) {
     cx.dispatch_action(ViewSource);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no row selected")
+        Some("Refused: no message selected")
     );
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
@@ -350,11 +356,13 @@ fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         ..message(6)
     };

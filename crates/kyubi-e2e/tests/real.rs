@@ -362,6 +362,7 @@ impl Kyubi {
                 | AccountEvent::IdentityReset(_)
                 | AccountEvent::NewRecoveryKey(_)
                 | AccountEvent::TorRequired
+                | AccountEvent::DatabaseShut
                 | AccountEvent::InviteFailed { .. }
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
@@ -373,6 +374,7 @@ impl Kyubi {
                 | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
+                | AccountEvent::Person(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
                 | AccountEvent::Held { .. }
@@ -381,6 +383,7 @@ impl Kyubi {
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Preview { .. }
+                | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
@@ -420,7 +423,7 @@ impl Kyubi {
     fn shows(&self, body: &str) -> bool {
         self.rows
             .iter()
-            .any(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+            .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if b == body))
     }
 }
 
@@ -441,7 +444,7 @@ async fn kyubi_actor_logs_in_sends_and_a_peer_reads_it() {
         .command(Command::SendText {
             send_as: kyubi_matrix::account::send_as::SendAs::new(kyubi.handle.acct()),
             room,
-            body: body.clone(),
+            body: body.clone().into(),
             done,
         })
         .expect("the actor takes commands");
@@ -532,7 +535,7 @@ async fn a_peer_message_reaches_kyubis_timeline_rows() {
     let row = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+        .find(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         .expect("the row");
     assert!(!row.own, "the row is not kyubi's own");
     assert_eq!(row.send_state, SendState::Remote);

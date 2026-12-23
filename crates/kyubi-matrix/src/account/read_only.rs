@@ -26,12 +26,14 @@ use matrix_sdk::{Client, Room};
 use super::actor::{Command, SendError};
 use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend};
 use super::crypto::CryptoError;
+use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
 use super::moderation::ModerationCommand;
 use super::new_room::CreateError;
+use super::person::PersonCommand;
 use super::pins::{PinCommand, PinError};
 use super::polls::PollCommand;
 use super::quiet::QuietCommand;
@@ -124,6 +126,9 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::SendText { room, .. }
         | Command::SendAttachment { room, .. }
         | Command::SendReply { room, .. } => Asks::Room(Act::Message, *room, LookupFor::Room),
+        Command::SendSticker(send) => {
+            Asks::Room(Act::Message, send.room, LookupFor::of(send.thread.as_ref()))
+        }
         Command::Threads(ThreadCommand::Send { room, .. }) => {
             Asks::Room(Act::Message, *room, LookupFor::Thread)
         }
@@ -196,11 +201,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
-        | Command::MemberIdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
@@ -241,6 +246,9 @@ fn asks(command: &Command) -> Asks<'_> {
             PinCommand::OpenList { .. } | PinCommand::CloseList { .. } | PinCommand::Locate { .. },
         )
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
+        | Command::Person(
+            PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+        )
         | Command::Search(
             SearchCommand::Open { .. }
             | SearchCommand::Query { .. }
@@ -272,7 +280,16 @@ fn asks(command: &Command) -> Asks<'_> {
             MembersCommand::Open { .. }
             | MembersCommand::Refresh { .. }
             | MembersCommand::Close { .. }
+            | MembersCommand::Mentionable { .. }
+            | MembersCommand::Everybody { .. }
             | MembersCommand::OpenChat { .. },
+        )
+        // A draft is sealed in the account's own store.
+        | Command::Drafts(
+            DraftCommand::Load { .. }
+            | DraftCommand::Store { .. }
+            | DraftCommand::Settle { .. }
+            | DraftCommand::FindReply { .. },
         )
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
@@ -502,6 +519,7 @@ fn refuse(command: Command, why: HeldBack) {
         | Command::SendAttachment { done, .. }
         | Command::SendReply { done, .. }
         | Command::React { done, .. } => done.send(Err(SendError::HeldBack(why))).is_ok(),
+        Command::SendSticker(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::ChangeMessage(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Polls(command) => {
             command.refuse(SendError::HeldBack(why));

@@ -26,6 +26,7 @@ use kyubi_core::identity_reset::{
     ResetAction, ResetInput, ResetStep, ServerAnswer, Stage, StepAnswer, StoreReads, StoredKey,
     Why, ask_answer, authentication, check_answer,
 };
+use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::{
     CrossSigningResetAuthType, CrossSigningResetHandle, recovery::RecoveryError,
 };
@@ -186,6 +187,11 @@ impl Reset {
             stage: Stage::Idle,
             handle: None,
         }
+    }
+
+    /// Where the reset stands.
+    pub(super) const fn stage(&self) -> Stage {
+        self.stage
     }
 
     /// Whether a reset is under way, so the account's new recovery key has
@@ -568,29 +574,48 @@ async fn offer_again(client: &Client, asked: &Asked, given: Given, auth: AuthDat
 
 /// Signs this device with the account's identity, unless it is signed.
 async fn sign_device(client: &Client) -> Result<(), CryptoError> {
-    let encryption = client.encryption();
-    let user = client.user_id().ok_or(CryptoError::NoSession)?;
-    let signed = |device: Option<matrix_sdk::encryption::identities::Device>| {
-        device.is_some_and(|d| d.is_cross_signed_by_owner())
-    };
-    let own = || encryption.get_own_device();
-    if signed(own().await.map_err(CryptoError::at("device lookup"))?) {
+    if own_device(client).await?.is_cross_signed_by_owner() {
         return Ok(());
     }
     // The signature may be on the server and not in the store yet.
-    encryption
-        .request_user_identity(user)
-        .await
-        .map_err(CryptoError::at("identity query"))?;
-    let device = own().await.map_err(CryptoError::at("device lookup"))?;
-    if signed(device.clone()) {
+    ask_and_sign(client).await
+}
+
+/// This device as the store has it.
+async fn own_device(client: &Client) -> Result<Device, CryptoError> {
+    let device = client.encryption().get_own_device().await;
+    device
+        .map_err(CryptoError::at("device lookup"))?
+        .ok_or(CryptoError::NoSession)
+}
+
+/// Asks the homeserver for the account's own user's keys, whatever the store
+/// has: the SDK reads anew whether this device is verified after such an
+/// answer and at no other time. Then signs the device if the server has it
+/// unsigned, and asks once more, since a signature that was uploaded is in
+/// neither the store nor that reading.
+pub(super) async fn ask_and_sign(client: &Client) -> Result<(), CryptoError> {
+    ask_own_user(client).await?;
+    let device = own_device(client).await?;
+    if device.is_cross_signed_by_owner() {
         return Ok(());
     }
     device
-        .ok_or(CryptoError::NoSession)?
         .verify()
         .await
-        .map_err(CryptoError::at("device signature"))
+        .map_err(CryptoError::at("device signature"))?;
+    // The device is signed, whether or not this is answered.
+    let _seen = ask_own_user(client).await;
+    Ok(())
+}
+
+/// Asks the homeserver for the account's own user's keys, which has the store
+/// hold every device the user has by then, and signs nothing.
+pub(super) async fn ask_own_user(client: &Client) -> Result<(), CryptoError> {
+    let user = client.user_id().ok_or(CryptoError::NoSession)?;
+    let answer = client.encryption().request_user_identity(user).await;
+    answer.map_err(CryptoError::at("identity query"))?;
+    Ok(())
 }
 
 /// Deletes the account's key backup on its server and forgets its key.

@@ -668,39 +668,89 @@ Rules. Status: **proposed**.
 
 ### Composer slash commands
 
+The composer has commands of its own, and a feature module adds more
+([D460, D461 and D462](architecture.md#decision-records); built
+2026-12-23):
+
+| Command | What it does | Flags |
+|---|---|---|
+| `/me`, `/notice` | send the message as an emote or a notice | |
+| `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
+| `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
+| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
+| `/join` | join rooms by address, and open the room where there is one | `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/leave`, `/part` | leave this room, or the rooms named | `-n`, `--dry-run` |
+| `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
+| `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
+| `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
+| `/invite` | invite people | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/topic`, `/roomname` | change what the room is about, or its name | `--clear`, `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+
+`/msg` puts the message in the chat's composer and does not send it: the
+composer's own checks and its hint about encryption stand before a first
+message to somebody. Where there is no direct chat, the question a link
+to a person asks comes first (LA-9). `/leave` always asks, and has no
+`--yes`, since a room may let nobody back in. `/join` asks where it
+names several rooms.
+
+The commands about people take any number of them, each a mention or a
+whole user ID, and all but `/invite` and `/op` take patterns such as
+`@*:spam.example`. `--in`, any number of times, names the rooms to act
+in instead of this one; a space there stands for itself and the joined
+rooms in it, nested ones too. A pattern is held against the members of
+each room, read anew from the homeserver, and means those there is
+something to do to: not the account itself, nor for `/ban` whoever is
+banned already. The list then goes to the moderation question
+([D470](architecture.md#decision-records)), which decides what is asked
+and what `--yes` skips. `/deop` is refused where everyone's level
+differs between the rooms named. Whom the menu offers follows the
+command too: the banned for `/unban`, and the people of the room `--in`
+named last. `/topic` and `/roomname` change one room at once and list
+several first; there `--in` with a space means that space alone, since
+one name for all of its rooms is never meant. The draft of a command
+that could not be carried out stays in the composer.
+
+A command is described by its table, which the core's reader
+([verification.md §114](verification.md#114-the-command-language)), the
+completion menu and the usage line share:
+
 ```rust
 pub struct SlashCommand {
-    pub name: &'static str,             // "poll"
-    pub usage: &'static str,            // "/poll <question> | <answer> | ..."
-    pub summary: &'static str,
-    pub parse: fn(&str) -> Result<Box<dyn gpui::Action>, ArgError>,
+    pub spec: CommandSpec,   // name, aliases, summary, flags, arguments, what follows
+    pub keeps_draft: bool,   // the action takes the draft out itself
+    pub parse: fn(&Parsed) -> Result<Box<dyn gpui::Action>, ArgError>,
 }
 ```
 
-The composer splits `/name rest`, calls the command's `parse` and
-dispatches the returned action. It never sends the text as a message.
-Text starting with `//` is sent literally, with one slash removed. The
-split and the `//` rule are a `kyubi-core` function over the composer's
-text: `kyubi_core::composer::split_draft`
-([verification.md §32](verification.md#32-the-composers-draft),
-verified 2026-12-05), which the composers of timeline and thread panels
-ask before they send (since 2026-12-05 and 2026-12-07; `kyubi-ui`'s
-`workspace/slash.rs`). The action is dispatched from the composer, so it
-reaches the module's handlers on the panel around it, which are
-installed where the module is active for the panel's (account, room). A
-command's `parse` returns a GPUI action, so it is conversion at the
-boundary; any rule it applies to the arguments beyond splitting them is
-a core function it calls. A command name already taken by the core or
-another module is a startup error. Since 2026-12-05 the startup check
-finds a name two modules register (RG-11, reported like an action name:
-a debug build refuses, a release build keeps the first), and since
-2026-12-07 one a module takes from the core, whose commands go to the
-check first; the composer has no command of its own yet. A command whose
-action only opens something and may still be cancelled sets
-`keeps_draft` (2026-12-22), and the composer then keeps its text until
-the action takes it. Commands of inactive modules complete with a "not
-available in this room" hint instead of disappearing, so the user learns
-why. Status: **proposed**.
+`kyubi_core::composer::split_draft`
+([verification.md §32](verification.md#32-the-composers-draft)) says
+whether a draft is a message, an escaped one (`//`, sent with one slash)
+or a command, for the composers of timeline and thread panels alike
+(`kyubi-ui`'s `workspace/slash.rs`).
+`kyubi_feature_api::command_line::read` then gives the core the
+command's table and turns its answer into flags, people, rooms and a
+message. A draft that is a command is never sent as it stands: an
+unknown name, a mistake, and a known name behind a space (` /leave`)
+keep the draft, and the status line says what is wrong, with the name or
+flag that was probably meant. A command of the composer's own makes the
+message that is sent (`workspace/command_table.rs`), acts on rooms
+(`workspace/room_commands.rs`) or hands a list of people to the
+moderation question (`workspace/people_commands.rs`).
+
+A module's `parse` gets what was read and returns a GPUI action,
+dispatched from the composer, so it reaches the module's handlers on the
+panel around it, which are installed where the module is active for the
+panel's (account, room). `parse` is conversion at the boundary; any rule
+it applies beyond that is a core function it calls. A command name
+already taken by the core or another module is a startup error (RG-11,
+reported like an action name: a debug build refuses, a release build
+keeps the first); the composer's own names, aliases included, go to the
+check first. A command of a module that is inactive in the room is
+refused with "not available in this room", so the user learns why.
 
 ### Account lifecycle hooks
 
@@ -1396,7 +1446,7 @@ fallback never fetches media and never follows URLs from an unknown
 event. Formatted content is sanitized like any other message.
 *Built (2026-12-13, M6 task 12A):* a representation that is not
 `text/plain` goes through the rich-text sanitizer a message's
-`formatted_body` goes through (`kyubi_ui::html` and the core's
+`formatted_body` goes through (`kyubi_matrix::html` and the core's
 `sanitize`, HS-1 to HS-8), parsed on GPUI's background executor the
 first time its row is drawn, and the row shows the text the sanitizer
 keeps, with each spoiler masked: "Formatted text" until the parse is in,
@@ -1777,7 +1827,11 @@ is true when `threads.subscriptions` is on. The SDK still checks
 leave the main timeline. Each root item shows its `thread_summary`:
 reply count, latest reply sender and snippet, and an unread dot. With
 threads off, the focus is `hide_threaded_events: false` and thread
-replies appear inline, with a "in thread" link to the root.
+replies appear inline, with a "in thread" link to the root. A room
+opened before the account knows whether the module is active is built
+again once it does (B612). matrix-sdk 0.20.1 stores an event without its
+summary and makes none for a thread it reads back, so a root without one
+shows the replies the store holds (B611).
 
 **Thread panel.** A thread opens as a panel of view *thread*. The view
 is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
@@ -1829,12 +1883,13 @@ module's gate. It is backed by matrix-sdk-ui's
 `subscribe_to_items_updates()` streams changes. Each item has its root
 event, latest event and reply count
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source)).
-Rows show the root snippet, reply count, last activity, unread and
-mention markers, and subscription state. A filter toggles "all" or
+Rows show who started the thread, the root snippet, the reply count and
+the latest reply, last activity, and unread and mention markers (D260);
+the subscription state is in the label. A filter toggles "all" or
 "subscribed or participated", which without thread subscriptions also
-shows the threads the user was mentioned in (TH-10). Enter opens the
-thread panel. Pagination runs only while the panel is visible and only
-for its own account.
+shows the threads the user was mentioned in (TH-10). Enter or a click
+opens the thread panel. Pagination runs only while the panel is visible
+and only for its own account.
 
 **Threaded receipts.** The SDK picks the receipt's thread from the
 timeline's focus: `ReceiptThread::Thread(root)` in a thread timeline,
@@ -1944,15 +1999,19 @@ of the root's item; `msg_like.rs` and `state_transaction.rs` in the
 locked 0.20.0 source, read 2026-12-04; the event cache keeps thread
 summaries whatever the client's threading support, so roots are
 summarised with the module off too, tested), and an inline reply its
-thread, both by the key the thread list uses. Where the timeline hides
-thread replies, the forwarder also reads each root's facts, as the
-thread list does, and reads them again on the room's event-cache and
-room-info updates; the timeline panel asks the core's `thread_badge` for
-the mark it draws under the row. With threads off, the "in thread" link
-under an inline reply is `timeline::SelectThreadRoot` (`g r`), a core
-timeline action because the module's actions are not installed there; it
-selects the root when the root is loaded, and opens a root that is not
-in an event panel beside the timeline
+thread, both by the key the thread list uses. Since 2026-12-22 the
+forwarder also counts the replies the account's event cache holds and
+takes the larger number, because the SDK's own stays 0 for a thread that
+was opened before its replies were read back (B212); a count of 0 is
+drawn as "Thread", with no number. Where the timeline hides thread
+replies, the forwarder also reads each root's facts, as the thread list
+does, and reads them again on the room's event-cache and room-info
+updates; the timeline panel asks the core's `thread_badge` for the mark
+it draws under the row. With threads off, the "in thread" link under an
+inline reply is `timeline::SelectThreadRoot` (`g r`), a core timeline
+action because the module's actions are not installed there; it selects
+the root when the root is loaded, and opens a root that is not in an
+event panel beside the timeline
 ([D68](architecture.md#decision-records), built 2026-12-07). What is not
 built is in [TODO.md](../TODO.md), the threads module item.
 
@@ -2097,7 +2156,8 @@ number of its own on the panel's account's actor and under the core's
 (SH-5, SH-6). After an add or remove, the browser loads its space from
 the first page again (2026-12-05). Rows show name, topic, member count,
 join rule, room type (space or room), and whether each local account has
-joined. Actions:
+joined. How a row is drawn, and what a click on it does, is D263
+([architecture.md](architecture.md#decision-records)). Actions:
 
 - `spaces::Join` joins with a chosen account. The default is the panel's
   account, and the account is always shown before confirming.
@@ -2408,9 +2468,10 @@ several. It defines no event type: every message is an ordinary
   and the run reach several accounts and stand over the window, so
   `kyubi-ui` hosts them (`workspace/broadcast.rs`), as it hosts the
   space browser, through the view host's `broadcast`.
-- **`/broadcast <text>`** opens the picker; `--group`, `--shown` and
-  `--open` before the text send to what is open without it, and `--`
-  ends the flags. The core reads them (`read_flags`, BR-13).
+- **`/broadcast <text>`** opens the picker; `--group` (`-g`), `--shown`
+  (`-s`) and `--open` (`-o`) before the text send to what is open
+  without it, and `--` ends the flags. They are read as every command's
+  are ([Composer slash commands](#composer-slash-commands)).
 - **The decisions** are `kyubi_core::broadcast`
   ([verification.md §49](verification.md#49-sending-to-several-rooms)):
   which rooms a relation names, who may receive, what a tick does,
@@ -2474,17 +2535,18 @@ with what each one reveals and how each network policy routes it.
 | 2676 | Edits | v1.4 | `m.replace` / none | `Timeline::edit`, `edit_revisions` | core | core | Custom-type edits: see [Limits](#limits-of-the-module-path) |
 | 2677 | Reactions | v1.7 | `m.reaction`, `m.annotation` / none | `Timeline::toggle_reaction` | core | core | |
 | 2781 | Replies without fallbacks | v1.13 | `m.in_reply_to` / none | `Timeline::send_reply` | core | core | Reply fallbacks removed in v1.13 |
-| 4142, 4210 | Mentions | `m.mentions` changed in v1.7; 4142 v1.16; 4210 v1.17 | `m.mentions` / none | ruma `RoomMessageEventContent::mentions`, passed through by the timeline | core | core | v1.16: do not copy the replied-to event's mentions. v1.17: body-based mention push rules removed |
+| 4142, 4210 | Mentions | `m.mentions` changed in v1.7; 4142 v1.16; 4210 v1.17 | `m.mentions` / none | ruma `RoomMessageEventContent::mentions`; the composer writes it on every message ([D410](architecture.md#decision-records)) | core | core | v1.16: do not copy the replied-to event's mentions. v1.17: body-based mention push rules removed |
 | 2867 | Marked unread | v1.12 | `m.marked_unread` / `com.famedly.marked_unread` | `Room::set_unread_flag` (writes the stable type) | core | core | Read both names |
 | (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | [Pinned events](#pinned-events); module built 2026-12-03. Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
-| 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms` / `im.ponies.room_emotes`, `im.ponies.emote_rooms` | `matrix_sdk_ui::image_packs::image_packs`; `Account::set_image_pack_enabled_globally` | `image_packs` | later | v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
+| 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
+| 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read, since the SDK gives out neither |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | Merged, unreleased | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | Merged, unreleased | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
 | 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere `features.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
-| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); it stays an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user), 2026-12-03) |
+| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Read since 2026-12-22 by the core's [profile view](ui-and-keyboard.md#profile) (D440), which also shows the proposed biography (MSC4440), pronouns (MSC4247), status (MSC4426) and banner (MSC4427) under their stable and unstable names; none is written. Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); it stays an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user), 2026-12-03) |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), kept by [D46](architecture.md#decision-records); a failed share is [Q70](open-questions.md#for-the-user) (answered) |
 | 4289, 4291, 4297 | Room version 12 | v1.16 (default version) | room version `12` / `org.matrix.hydra.11` | ruma `RoomVersionId::V12`, `RoomVersionRules` | core | core | See [below](#room-version-12-consequences) |

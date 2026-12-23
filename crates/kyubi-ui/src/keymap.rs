@@ -227,16 +227,19 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 }
 
 /// Where a key acts on the selected message at once. `!Input` and the others
-/// look at the whole context stack, so the keys are free again in the member
-/// list beside the messages, while a question waits for its answer and while
+/// look at the whole context stack, so the keys are free again in the members
+/// or the threads beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
-const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
+const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !confirming \
                    && !send_confirming && !link_asking && !dialog_open && !deleting \
                    && !paste_asking";
 
 /// [`ROW`] in a thread panel.
 const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
                           && !paste_asking";
+
+/// The media viewer, but for the emoji picker's field in it.
+const VIEWER: &str = "MediaViewer && !Input";
 
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
@@ -264,6 +267,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    const COMPLETING: &str = "(Composer && completing) > Input";
     // While the card of who reacted is open and no dialog is.
     const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
@@ -330,6 +334,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::ToggleDock { side: Side::Bottom },
             WS,
         ),
+        vim("space d g", actions::ToggleLog, WS),
         vim(
             "space d a h",
             actions::ToggleDockAutoHide { side: Side::Left },
@@ -571,6 +576,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
+        all("tab", accounts::composer::Complete, "Composer > Input"),
+        all("secondary-e", accounts::composer::PickEmoji, "Composer"),
+        // The composer's completion menu (D410).
+        all("up", accounts::composer::PrevCompletion, COMPLETING),
+        all("down", accounts::composer::NextCompletion, COMPLETING),
+        all("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
+        all("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
+        all("shift-tab", accounts::composer::PrevCompletion, COMPLETING),
+        all("tab", accounts::composer::Accept::default(), COMPLETING),
+        bare("@", accounts::MentionSender, ROW),
+        bare("@", accounts::MentionSender, THREAD_ROW),
     ]);
     // Editing and deleting the selected message (ui-and-keyboard.md, Default
     // keymap: TimelineEvent; D250), and the question before a deletion,
@@ -800,6 +816,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-m", members::FocusMembers, TL),
             bare("m", members::ToggleMembers, SIDEBAR),
             all("escape", members::LeaveSidebar, SIDEBAR),
+            all("escape", members::LeaveSidebar, "ThreadsSidebar && !Input"),
             bare("j", members::SelectNext, MEMBERS),
             all("down", members::SelectNext, MEMBERS),
             bare("k", members::SelectPrev, MEMBERS),
@@ -881,6 +898,44 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, INFO),
         ]);
     }
+    // The person view (ui-and-keyboard.md, Person): `u` opens it from a
+    // message and from a member, wherever either is shown.
+    {
+        use crate::workspace::person_actions as person;
+        const FROM: &str = "(Timeline || ThreadPanel && !send_confirming || EventPanel || Members && !chat_asking) \
+             && !Input";
+        const PERSON: &str = "Person && !Input && !chat_asking";
+        const ASKING: &str = "Person && chat_asking && !Input";
+        rows.extend([
+            bare("u", person::Open::default(), FROM),
+            bare("shift-u", person::OpenRight::default(), FROM),
+            bare("y", person::CopyId, PERSON),
+            bare("r", person::Refresh, PERSON),
+            bare("v", person::ViewPicture, PERSON),
+            bare("b", person::LoadBanner, PERSON),
+            bare("m", person::Message, PERSON),
+            bare("shift-v", person::Verify, PERSON),
+            bare("d", person::CheckDevices, PERSON),
+            bare("shift-d", person::ToggleDevices, PERSON),
+            bare("shift-m", person::ToggleRooms, PERSON),
+            bare("i", person::ToggleFields, PERSON),
+            bare("shift-j", person::SelectNextRoom, PERSON),
+            all("shift-down", person::SelectNextRoom, PERSON),
+            bare("shift-k", person::SelectPreviousRoom, PERSON),
+            all("shift-up", person::SelectPreviousRoom, PERSON),
+            all("enter", person::OpenRoom::default(), PERSON),
+            bare("j", source::ScrollDown, PERSON),
+            all("down", source::ScrollDown, PERSON),
+            bare("k", source::ScrollUp, PERSON),
+            all("up", source::ScrollUp, PERSON),
+            bare("g g", source::ScrollToTop, PERSON),
+            all("home", source::ScrollToTop, PERSON),
+            bare("shift-g", source::ScrollToBottom, PERSON),
+            all("end", source::ScrollToBottom, PERSON),
+            all("enter", person::StartChat, ASKING),
+            all("escape", person::CancelChat, ASKING),
+        ]);
+    }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
     // pushes `Input` inside `LogFilter`, and the session filter's field
     // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's. In
@@ -950,6 +1005,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", log::SortNextColumn, LOG),
             bare("shift-s", log::ReverseSort, LOG),
             bare("v", log::SelectRange, LOG),
+            bare("x", log::Mark, LOG),
+            bare("u", log::ClearMarks, LOG),
             all("secondary-a", log::SelectAll, LOG),
             bare("y", log::CopySelected, LOG),
             standard("secondary-c", log::CopySelected, LOG),
@@ -982,6 +1039,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const STOPPED: &str = "Verification && reset_stopped && !Input";
         const PASSWORD: &str = "ResetPassword > Input";
         rows.extend([
+            // The window that asks for the passphrase (D392).
+            all(
+                "enter",
+                crate::unlock::actions::Submit,
+                "UnlockPassphrase > Input",
+            ),
+            all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
@@ -1037,7 +1101,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     {
         use crate::workspace::membership_actions as room;
         const PAGE: &str = "Invitation && !Input";
+        use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
+        const ROOMS: &str = "RoomsQuestion && !Input";
         rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
@@ -1057,6 +1123,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", room::leave_question::Confirm, ASKING),
             bare("n", room::leave_question::Cancel, ASKING),
             all("escape", room::leave_question::Cancel, ASKING),
+            bare("y", rooms::Confirm, ROOMS),
+            all("secondary-enter", rooms::Confirm, ROOMS),
+            bare("n", rooms::Cancel, ROOMS),
+            all("escape", rooms::Cancel, ROOMS),
         ]);
     }
     // Acts on people (ui-and-keyboard.md, Removing, banning and roles;
@@ -1166,6 +1236,29 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-down", poll::FewerSelections, field),
             ]
         }));
+    }
+    // The emoji picker, whose filter holds the keys (D411).
+    {
+        use crate::workspace::emoji_picker_actions as emoji;
+        const EMOJI: &str = "EmojiPicker > Input";
+        let more = emoji::Take {
+            keep_open: true,
+            ..emoji::Take::default()
+        };
+        rows.extend([
+            all("left", emoji::SelectLeft, EMOJI),
+            all("right", emoji::SelectRight, EMOJI),
+            all("up", emoji::SelectUp, EMOJI),
+            all("down", emoji::SelectDown, EMOJI),
+            all("ctrl-pagedown", emoji::NextCategory, EMOJI),
+            all("ctrl-pageup", emoji::PrevCategory, EMOJI),
+            all("alt-t", emoji::NextTone, EMOJI),
+            // The key that opened it turns it over (D512).
+            all("secondary-e", emoji::ToggleStickers, EMOJI),
+            all("enter", emoji::Take::default(), EMOJI),
+            all("shift-enter", more, EMOJI),
+            all("escape", emoji::Close, EMOJI),
+        ]);
     }
     // Sending to several rooms (`broadcast::Open`, whose own key is the
     // module's): the picker's filter pushes `Input` inside
@@ -1290,7 +1383,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
-            all("alt-k", removal::KeepSettings, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
             all("escape", rename::Cancel, DIALOG),
@@ -1355,6 +1447,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "MarkingAllRead && !Input";
         rows.extend([
             vim("space o n", inbox::OpenInbox, WS),
+            vim("space d n", inbox::ToggleInbox, WS),
             vim("space n n", inbox::OpenNextUnread, WS),
             vim("space n d", inbox::DoNotDisturb::default(), WS),
             bare("j", inbox::SelectNext, IN),
@@ -1413,6 +1506,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", quiet::Close, DIALOG),
         ]);
     }
+    rows.extend(jump_rows(os));
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from
@@ -1441,12 +1535,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
         all("right", viewer::Next, VIEWER),
-        bare("h", viewer::Previous, VIEWER),
-        bare("l", viewer::Next, VIEWER),
+        // The `kyubi` preset reacts with these two, as in a timeline (D303).
+        vim("h", viewer::Previous, VIEWER),
+        vim("l", viewer::Next, VIEWER),
         all("up", viewer::ZoomIn, VIEWER),
         all("down", viewer::ZoomOut, VIEWER),
         bare("k", viewer::ZoomIn, VIEWER),
@@ -1458,7 +1552,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("end", viewer::ActualSize, VIEWER),
         bare("0", viewer::Fit, VIEWER),
         bare("1", viewer::ActualSize, VIEWER),
-        all("enter", viewer::ToggleSize, VIEWER),
+        classic("enter", viewer::ToggleSize, VIEWER),
+        bare("z", viewer::ToggleSize, VIEWER),
         all("shift-left", viewer::PanLeft, VIEWER),
         all("shift-right", viewer::PanRight, VIEWER),
         all("shift-up", viewer::PanUp, VIEWER),
@@ -1470,7 +1565,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
         all("f5", viewer::Retry, VIEWER),
-        bare("r", viewer::Retry, VIEWER),
+        vim("r", accounts::Reply, VIEWER),
+        vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
@@ -1483,12 +1579,35 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     rows
 }
 
+/// Back and forward through what had the focus, by the keys browsers and
+/// editors have for it on `os`, in every preset and in text too (D494):
+/// `alt` with an arrow, and on macOS, where that moves by word in text,
+/// `cmd` with a bracket. Outside text the arrows work there as well, for
+/// the layouts that type a bracket with `alt`.
+fn jump_rows(os: OperatingSystem) -> Vec<Row> {
+    const WS: &str = "Workspace";
+    // Over the input's own meaning of the chord, if it has one.
+    const IN_TEXT: &str = "Workspace > Input";
+    let mac = matches!(os, OperatingSystem::Mac);
+    let arrows = if mac { "Workspace && !Input" } else { WS };
+    let mut rows = vec![
+        all("alt-left", actions::JumpBack, arrows),
+        all("alt-right", actions::JumpForward, arrows),
+    ];
+    if mac {
+        for context in [WS, IN_TEXT] {
+            rows.push(all("cmd-[", actions::JumpBack, context));
+            rows.push(all("cmd-]", actions::JumpForward, context));
+        }
+    }
+    rows
+}
+
 /// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys
 /// that act on the selected message, the panel modifier's chords for
 /// panels and docks, and `secondary` chords that open things and act on
 /// the app. Every chord holds in text too.
 fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
-    const WS: &str = "Workspace && !Input";
     let mut rows = vec![
         // In text too, over the input's own meaning of the chord, if it
         // has one: at the same depth the later binding wins.
@@ -1496,20 +1615,19 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("secondary-w", actions::Close, "TabGroup > Input"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
-        kyubi("alt-left", actions::JumpBack, WS),
-        kyubi("alt-right", actions::JumpForward, WS),
         kyubi("enter", accounts::Reply, ROW),
         kyubi("r", accounts::PickReaction, ROW),
+        // On the message of the image shown (D303).
+        kyubi("enter", accounts::Reply, VIEWER),
+        kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for (keys, reaction) in [
-        ("l", "\u{1f44d}"),
-        ("h", "\u{2764}\u{fe0f}"),
-        ("d", "\u{1f44e}"),
-    ] {
-        let action = accounts::React {
-            key: reaction.to_owned(),
-        };
-        rows.push(kyubi(keys, action, ROW));
+    for row in [ROW, VIEWER] {
+        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
+            let action = accounts::React {
+                key: quick.reaction.to_owned(),
+            };
+            kyubi(quick.keys, action, row)
+        }));
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());

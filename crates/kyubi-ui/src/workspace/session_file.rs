@@ -37,7 +37,7 @@
 //! profiles' entries, so a save that follows writes them back
 //! ([`Unparsed`]). Beside its layout, an entry holds what is open in it
 //! that is not the layout tree's (D118): each timeline panel's member list
-//! ([`PanelFile::members`]) and each account's navigator ([`NavFile`]);
+//! or its threads ([`PanelFile::sidebar`]) and each account's navigator ([`NavFile`]);
 //! and the window's state and bounds (D121, [`GeometryFile`]); and the
 //! layouts the profile keeps under a name ([`SavedLayouts`], D480), which are
 //! read apart from it, so that an entry that is not of the form still gives
@@ -49,6 +49,7 @@ use kyubi_core::layout::{
     Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
     PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
 };
+use kyubi_core::room_sidebar::SidebarList;
 use serde::{Deserialize, Serialize};
 
 /// The form's version; a file of another is not read.
@@ -493,6 +494,9 @@ pub(crate) struct PanelFile {
     /// The thread its context names, by its root's event ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thread: Option<Id>,
+    /// The person its context names, by user ID (D440).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) user: Option<Id>,
     /// For a thread panel, the timeline it was opened from, which the next
     /// thread opened there replaces it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -504,9 +508,32 @@ pub(crate) struct PanelFile {
     /// (D118).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) members: bool,
+    /// For a timeline panel, whether its threads are shown there instead
+    /// (D610). The members win in a file that says both.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) threads: bool,
     /// The fields this build does not read, written back as they were.
     #[serde(flatten)]
     pub(crate) rest: Extra,
+}
+
+impl PanelFile {
+    /// The list a timeline panel has at its side.
+    pub(crate) const fn sidebar(&self) -> Option<SidebarList> {
+        if self.members {
+            Some(SidebarList::Members)
+        } else if self.threads {
+            Some(SidebarList::Threads)
+        } else {
+            None
+        }
+    }
+
+    /// Notes that a timeline panel has `list` at its side.
+    pub(crate) fn set_sidebar(&mut self, list: Option<SidebarList>) {
+        self.members = list == Some(SidebarList::Members);
+        self.threads = list == Some(SidebarList::Threads);
+    }
 }
 
 /// A panel's role, as the file names it.

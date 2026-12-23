@@ -13,17 +13,20 @@ use std::collections::HashMap;
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
 use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
+use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::new_room::{CreateRoom, NewRoomKind};
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY, ReadOnly};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey, RowKey, UserKey};
@@ -206,6 +209,33 @@ macro_rules! put {
     }};
 }
 
+/// The command that sends a sticker to `room`, or to its `thread`.
+fn sticker(
+    r: &Rooms,
+    room: RoomKey,
+    thread: Option<ThreadKey>,
+    done: oneshot::Sender<Result<(), SendError>>,
+) -> Command {
+    Command::SendSticker(StickerSend {
+        send_as: SendAs::new(r.acct),
+        room,
+        target: Target { acct: r.acct, room },
+        thread,
+        answers: None,
+        image: Box::new(PackImage {
+            uri: "mxc://hs.test/nap".into(),
+            picture: PreviewKey(1),
+            shortcode: "nap".into(),
+            description: "a nap".into(),
+            emoji: false,
+            sticker: true,
+            stated: Stated::default(),
+        }),
+        confirmed: true,
+        done,
+    })
+}
+
 /// Every command that writes in `room`, by a name for the test's messages,
 /// and what the gate did with it.
 async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static str, Answer)> {
@@ -214,7 +244,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
     let row = RowKey(1);
     let thread = ThreadKey(1);
     let names = PollNames::Unstable;
-    let body = || "hello".to_owned();
+    let body = || DraftText::from("hello");
     vec![
         (
             "text",
@@ -263,6 +293,14 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 done
             })),
         ),
+        (
+            "sticker",
+            put!(r, gate, |done| sticker(r, room, None, done)),
+        ),
+        (
+            "sticker in a thread",
+            put!(r, gate, |done| sticker(r, room, Some(thread), done)),
+        ),
         ("edit", change(r, gate, room, None, edit()).await),
         (
             "deletion",
@@ -279,7 +317,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: None,
-                    body: body(),
+                    body: body().text,
                     again: false,
                     file: None,
                     done
@@ -293,7 +331,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: Some(thread),
-                    body: body(),
+                    body: body().text,
                     again: false,
                     file: None,
                     done
@@ -318,8 +356,8 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 send_as,
                 room,
                 names,
-                question: body(),
-                answers: vec![body()],
+                question: body().text,
+                answers: vec![body().text],
                 kind: NewPollKind::Disclosed,
                 max_selections: 1,
                 done
@@ -456,7 +494,7 @@ async fn a_thread_block_refuses_in_threads_alone() {
 
 fn edit() -> Change {
     Change::Edit {
-        text: "hello".to_owned(),
+        text: "hello".into(),
         markdown: true,
     }
 }

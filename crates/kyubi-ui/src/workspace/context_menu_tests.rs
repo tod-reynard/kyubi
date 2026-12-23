@@ -55,7 +55,7 @@ pub(super) fn drawn(cx: &mut VisualTestContext, start: &str, end: &str) -> Point
 }
 
 /// Where the last frame drew the element with debug selector `selector`.
-fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+pub(super) fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     // `debug_bounds` takes a `&'static str`; a test leaks a few bytes.
     let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
     cx.debug_bounds(name)
@@ -86,7 +86,7 @@ pub(super) fn pick(cx: &mut VisualTestContext, id: &str) {
 }
 
 /// Drags from `from` to `to`, over a point between them.
-fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+pub(super) fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
     let none = Modifiers::default();
     cx.simulate_mouse_down(from, MouseButton::Left, none);
     for at in [from + (to - from) * 0.5, to] {
@@ -260,7 +260,7 @@ fn a_dock_is_not_closed_or_split_as_the_centre_is(cx: &mut TestAppContext) {
         let shown = dock(workspace, region, cx).1;
         assert!(shown != Visibility::Hidden, "{region} stays");
         let said = status(workspace, cx).unwrap_or_default();
-        let named = format!("Refused: the {region} is not closed or split; ");
+        let named = format!("Refused: the {region} cannot be closed, split or collapsed; ");
         assert!(said.starts_with(&named), "{said}");
         assert!(said.ends_with(" hides it"), "{said}");
     }
@@ -405,11 +405,10 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
             0
         ))
     );
-    let off = bounds(cx, "context-menu").origin - at;
-    assert!(
-        off.x.abs() < px(1.) && off.y.abs() < px(1.),
-        "{off:?} from the pointer"
-    );
+    let beside = bounds(cx, "context-menu");
+    let gap = beside.left() - at.x;
+    assert!(gap > px(4.) && gap < px(12.), "{gap:?} for the tip");
+    assert!(beside.top() < at.y && at.y < beside.top() + px(30.));
     assert_eq!(groups(&workspace, cx), [vec![1]], "nothing opened yet");
     // A right click elsewhere opens the menu of what is there instead.
     let third = entry_of(&workspace, 3, cx);
@@ -544,6 +543,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "split_right",
             "split_down",
             "zoom",
+            "collapse",
             "save_layout",
             "layouts",
             "to_right",
@@ -582,6 +582,66 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
     assert_eq!(groups(&workspace, cx), [vec![2], vec![3]]);
 }
 
+/// A narrow room header leaves buttons out, the splits first, and never the
+/// one that closes it. A button in their place has them all in its menu,
+/// and so has the header's.
+#[gpui::test]
+fn a_narrow_header_has_the_rest_in_its_menu(cx: &mut TestAppContext) {
+    fn buttons(cx: &mut VisualTestContext, panel: u64) -> Vec<String> {
+        let start = format!("kyubi.panel.timeline.{panel}.");
+        let names = [
+            "search",
+            "info",
+            "members",
+            "split_right",
+            "split_down",
+            "more",
+            "close",
+        ];
+        cx.update(|window, cx| {
+            Pressables::drawn(window, cx)
+                .iter()
+                .filter_map(|d| d.id.strip_prefix(&start))
+                .filter(|id| names.contains(id))
+                .map(str::to_owned)
+                .collect()
+        })
+    }
+    let (workspace, cx, panel) = messages(cx);
+    // The dock beside it would give way first.
+    run(cx, actions::ToggleDock { side: Side::Left });
+    let resize = |width: f32, cx: &mut VisualTestContext| {
+        cx.simulate_resize(gpui::size(px(width), px(700.)));
+        cx.run_until_parked();
+    };
+    resize(700., cx);
+    let all = [
+        "search",
+        "info",
+        "members",
+        "split_right",
+        "split_down",
+        "close",
+    ];
+    assert_eq!(buttons(cx, panel), all);
+    resize(450., cx);
+    assert_eq!(
+        buttons(cx, panel),
+        ["search", "info", "members", "more", "close"]
+    );
+    resize(300., cx);
+    assert_eq!(buttons(cx, panel), ["more", "close"]);
+    let at = drawn(cx, "kyubi.panel.timeline.", ".more");
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    let shown = entries(&workspace, cx);
+    for id in ["search", "info", "members", "split_right", "split_down"] {
+        assert!(shown.contains(&id), "{id} in {shown:?}");
+    }
+    pick(cx, "split_right");
+    assert_eq!(groups(&workspace, cx).len(), 2);
+}
+
 /// The navigator's menu only shows and hides it, a dock's button in the
 /// window bar has the dock's menu, and an account's names the account.
 #[gpui::test]
@@ -599,8 +659,10 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::AutoHide);
     let on = Some(Subject::Dock { side: Side::Left });
     run(cx, Open { on, at: None });
+    // Hidden, and still by itself when it is not in use (D491).
     pick(cx, "toggle");
-    assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::Hidden);
+    assert_eq!(dock(&workspace, Region::Left, cx).1, Visibility::AutoHide);
+    assert!(!workspace.read_with(cx, |ws, _| ws.dock_is_drawn(Region::Left)));
     run(cx, actions::OpenNavigator);
     let at = drawn(cx, "kyubi.panel.navigator.", ".account.1");
     right_click(cx, at);
@@ -641,7 +703,10 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     let (panel, _) = focused(&workspace, cx);
     let at = drawn(cx, "kyubi.panel.", ".member.42");
     right_click(cx, at);
-    assert_eq!(entries(&workspace, cx), ["chat", "verify"]);
+    assert_eq!(
+        entries(&workspace, cx),
+        ["profile", "profile_right", "chat", "verify"]
+    );
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }

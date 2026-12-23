@@ -9,9 +9,9 @@
 //! `shift-d` (`account_manager::RemoveAccount`) opens the dialog for the
 //! selected account, to sign its device out and delete everything kyubi
 //! holds for it; `shift-f` (`account_manager::ForgetAccount`) opens it to
-//! do the same without the sign-out. The dialog asks whether to keep the
-//! account's settings (`alt-k`, `account_removal::KeepSettings`; deleting
-//! them is the default) and `enter` confirms (`account_removal::Confirm`).
+//! do the same without the sign-out. `enter` confirms
+//! (`account_removal::Confirm`). The account's settings go with it: they
+//! are sealed with the rest of what kyubi holds for it (D620).
 //! For "Remove account" the account's own actor then reads whether this is
 //! its last device and whether recovery is set up, and the core decides
 //! whether the removal begins: with the keys at stake the dialog shows the
@@ -48,6 +48,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
+use super::questions::Answer;
 use kyubi_matrix::storage::AcctId;
 
 use super::staged::InPlace as _;
@@ -72,9 +73,6 @@ pub mod removal_actions {
             /// opens the account's verification panel and starts the
             /// setup there.
             SetUpRecoveryFirst,
-            /// Keep the account's settings, or delete them again (the
-            /// default).
-            KeepSettings,
             /// Close the dialog without removing anything.
             Cancel,
         ]
@@ -84,8 +82,7 @@ pub mod removal_actions {
 /// The warning the dialog shows when the keys are at stake (ST-16).
 pub(super) const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
      recovery set up (or that could not be checked): once it is removed, its encrypted history \
-     can become unreadable everywhere. Set up recovery first with alt-r, or go on with \
-     ctrl-enter.";
+     can become unreadable everywhere.";
 
 /// Where a removal dialog is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,7 +124,6 @@ struct RemovalDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
     kind: RemovalKind,
-    keep_settings: bool,
     stage: Stage,
 }
 
@@ -146,7 +142,6 @@ pub(super) enum RemovalAct {
     Confirm,
     ConfirmKeyLoss,
     SetUpRecoveryFirst,
-    KeepSettings,
     Cancel,
 }
 
@@ -157,8 +152,6 @@ pub struct RemovalSnap {
     pub account: usize,
     /// `remove` or `forget_locally`.
     pub kind: &'static str,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading`, `key_loss`, `running` or `failed`.
     pub stage: &'static str,
     /// The step the run is at, or ended at: `sign_out`, `close_panels`,
@@ -211,7 +204,6 @@ impl Workspace {
             .or_insert_with(|| RemovalDialog {
                 account,
                 kind,
-                keep_settings: false,
                 stage: Stage::Confirm,
             });
         self.data_revision += 1;
@@ -233,9 +225,6 @@ impl Workspace {
             return;
         };
         match (act, dialog.stage) {
-            (RemovalAct::KeepSettings, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
-                dialog.keep_settings = !dialog.keep_settings;
-            }
             (RemovalAct::Cancel, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
                 self.removal.dialogs.remove(&panel);
                 self.sync_focus(window, cx);
@@ -382,7 +371,7 @@ impl Workspace {
             last_device: facts.last_device,
             recovery_set_up: facts.recovery_set_up,
             key_loss_confirmed,
-            keep_settings: dialog.keep_settings,
+            keep_settings: false,
         };
         match manager.begin_removal(model.acct, request) {
             Ok(ticket) => {
@@ -531,7 +520,7 @@ impl Workspace {
         self.removal.pending = self.removal.pending.saturating_sub(1);
         self.close_run_dialog(panel, acct);
         self.status = Some(StatusLine::failed(
-            "Removal stopped: a step did not answer; restart kyubi",
+            "Removal stopped: a step did not answer; restart Kyubi",
         ));
         self.data_revision += 1;
         cx.notify();
@@ -586,6 +575,10 @@ impl Workspace {
         self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
+        self.packs.forget_account(index);
+        self.drafts.forget_account(index);
+        self.completion.forget_account(index);
+        self.room_commands.forget_account(index);
         self.joined.forget_account(index);
         self.media.forget_account(index);
         self.forwards.forget_account(index);
@@ -598,6 +591,7 @@ impl Workspace {
         self.forget_quiet_account(index, cx);
         self.forget_search_account(index);
         self.forget_room_info_account(index);
+        self.forget_person_account(index);
         self.unread.forget_account(index);
         self.tor_told.remove(&acct);
         if self.nav.account == index
@@ -638,62 +632,55 @@ impl Workspace {
             }
         });
         let base = format!("kyubi.panel.account_manager.{p}.removal");
-        let settings = if dialog.keep_settings {
-            "The account's settings are kept (alt-k deletes them)"
-        } else {
-            "The account's settings are deleted (alt-k keeps them)"
-        };
         let progress = match dialog.stage {
             Stage::Confirm | Stage::KeyLoss => None,
             Stage::Reading => Some("Checking the account's keys".to_owned()),
             Stage::Running(step) => Some(format!("Removing: {}", step_name(step))),
             Stage::Failed(step) => Some(format!(
-                "Stopped at {}; the account is still listed. enter runs the removal again",
+                "Stopped at {}; the account is still listed",
                 step_name(step)
             )),
         };
-        let keys = match dialog.stage {
-            Stage::Confirm | Stage::Failed(_) => {
-                "enter: remove      alt-k: keep or delete the settings      escape: cancel"
-            }
-            Stage::KeyLoss => {
-                "alt-r: set up recovery first      ctrl-enter: go on anyway      escape: cancel"
-            }
-            Stage::Reading | Stage::Running(_) => "",
+        let yes = |text: &str| Answer::strong("confirm", text.to_owned(), removal_actions::Confirm);
+        let mut answers = match dialog.stage {
+            Stage::Confirm => vec![yes(match dialog.kind {
+                RemovalKind::Remove => "Remove",
+                RemovalKind::ForgetLocally => "Forget",
+            })],
+            Stage::Failed(_) => vec![yes("Try again")],
+            Stage::KeyLoss => vec![
+                Answer::strong(
+                    "set_up_recovery",
+                    "Set up recovery first".to_owned(),
+                    removal_actions::SetUpRecoveryFirst,
+                ),
+                Answer::plain(
+                    "confirm_key_loss",
+                    "Go on anyway".to_owned(),
+                    removal_actions::ConfirmKeyLoss,
+                ),
+            ],
+            Stage::Reading | Stage::Running(_) => Vec::new(),
         };
+        if !answers.is_empty() {
+            answers.push(Answer::cancel(removal_actions::Cancel));
+        }
+        let ids = account.and_then(crate::accounts::AccountModel::drawn_id);
         Some(
-            div()
-                .id(SharedString::from(format!("removal-dialog-{p}")))
-                .role(Role::Dialog)
-                .aria_label(title.label)
-                .accessibility_id(base.clone())
+            self.question(Role::Dialog, &base, title.label)
                 .key_context("AccountRemoval")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(title.drawn)
-                .child(
-                    div()
-                        .id(SharedString::from(format!("removal-settings-{p}")))
-                        .role(Role::CheckBox)
-                        .aria_label("Keep the account's settings")
-                        .aria_toggled(if dialog.keep_settings {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                        .accessibility_id(format!("{base}.keep_settings"))
-                        .child(settings),
-                )
+                .child(super::navigator_view::id_wrap(
+                    &title.drawn,
+                    ids.as_slice(),
+                    &format!("{base}-text"),
+                ))
                 .children((dialog.stage == Stage::KeyLoss).then(|| {
                     div()
                         .id(SharedString::from(format!("removal-key-loss-{p}")))
                         .role(Role::Alert)
                         .aria_label(KEY_LOSS_WARNING)
                         .accessibility_id(format!("{base}.key_loss"))
+                        .text_color(t.warning)
                         .child(KEY_LOSS_WARNING)
                 }))
                 .children(progress.map(|text| {
@@ -702,9 +689,10 @@ impl Workspace {
                         .role(Role::Status)
                         .aria_label(text.clone())
                         .accessibility_id(format!("{base}.progress"))
+                        .text_color(t.text_muted)
                         .child(text)
                 }))
-                .child(div().text_color(t.text_muted).child(keys))
+                .children((!answers.is_empty()).then(|| self.answers(p, &base, answers, &[])))
                 .into_any_element(),
         )
     }
@@ -714,7 +702,6 @@ impl Workspace {
         self.removal.dialogs.get(&p).map(|dialog| RemovalSnap {
             account: dialog.account + 1,
             kind: kind_name(dialog.kind),
-            keep_settings: dialog.keep_settings,
             stage: dialog.stage.name(),
             step: dialog.stage.step().map(step_name),
         })

@@ -59,6 +59,7 @@ use super::notify::ProfileInterners;
 use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
+use super::runtime::Runtimes;
 use super::tor_service::{AccountTor, TorService};
 use super::{
     AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, SendTo,
@@ -294,6 +295,8 @@ pub(super) struct Shared {
     /// The accounts that still wait for their start delay: nothing of them
     /// has been built.
     waiting: Arc<Mutex<HashSet<AcctId>>>,
+    /// The runtimes of the accounts that run or are being added.
+    pub(super) runtimes: Runtimes,
     /// Whether kyubi is quitting: no account starts from then on.
     closing: Arc<AtomicBool>,
     /// The Tor helper of the `tor` accounts, when kyubi has one.
@@ -380,6 +383,7 @@ impl Manager {
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
                 waiting: Arc::default(),
+                runtimes: Runtimes::default(),
                 closing: Arc::default(),
                 tor: None,
                 answer_limit: super::adding::ANSWER_LIMIT,
@@ -740,6 +744,15 @@ impl Manager {
     /// that waits for its start delay, does not start any more.
     pub fn close(&self) {
         self.shared.closing.store(true, Ordering::SeqCst);
+    }
+
+    /// Ends every account where it stands, as kyubi quits, once the writes
+    /// they have begun are done: a session whose tokens were just refreshed
+    /// is lost with its write. It waits five seconds at most, and blocks its
+    /// thread for as long.
+    pub fn end(&self) {
+        self.close();
+        self.shared.runtimes.end_all();
     }
 
     /// Names `<config>`, whose `accounts/<acct-id>/` a removal's
@@ -1150,7 +1163,7 @@ async fn start_restored(
         return;
     };
     launch(
-        &shared,
+        shared,
         settings,
         Launch {
             acct: entry.acct,
@@ -1194,9 +1207,53 @@ pub(super) struct Launch {
     pub halt: Option<Halt>,
 }
 
-/// Builds the account's client, restores its session and starts its actor.
-/// A failure is the account's state, and told as an event.
-pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Launch) {
+/// How long an account that is to end at once may take over ending in
+/// order, such as handing a token to the secret store, before its runtime
+/// ends with whatever it still sends.
+const CUT: Duration = Duration::from_secs(2);
+
+/// Runs the account on a runtime of its own until its actor has ended or was
+/// not started, then ends the runtime with everything of the account that is
+/// left in it, and answers the actor's stops last (D233). An actor that is
+/// told to end and has not within [`CUT`] ends with the runtime.
+pub(super) async fn launch(shared: Shared, settings: ClientSettings, mut start: Launch) {
+    let Ok(runtime) = shared.runtimes.start() else {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
+        let _stepped = start.state.stopped();
+        return;
+    };
+    let (acct, state, pool) = (start.acct, start.state.clone(), shared.key_pool.clone());
+    let halts = start.pending.halts(start.halt.clone());
+    let mut left = start.pending.leave_stops();
+    runtime
+        .handle()
+        .spawn(launch_here(shared, settings, start).in_current_span());
+    let ended = tokio::select! {
+        biased;
+        stops = &mut left => Some(stops),
+        () = async {
+            halts.wait().await;
+            tokio::time::sleep(CUT).await;
+        } => None,
+    };
+    runtime.end().await;
+    let stops = if let Some(stops) = ended {
+        stops
+    } else {
+        // What the actor does last, had it come to it.
+        pool.stopped(acct);
+        let _stepped = state.stopped();
+        left.await
+    };
+    if let Ok(stops) = stops {
+        stops.answer();
+    }
+}
+
+/// Builds the account's client, restores its session and starts its actor,
+/// all on the runtime this runs on. A failure is the account's state, and
+/// told as an event.
+async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
     let Launch {
         acct,
         homeserver,
@@ -1297,6 +1354,8 @@ pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Lau
         // The value the client was built with, read back from it (KS-22
         // reads it), so the pool and the client cannot differ.
         receive_from: built_receive_from(&client),
+        backup_download: settings.backup_download,
+        send_to: settings.send_to,
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&profile)),
         facts_timer: Some(facts_timer),
@@ -1327,6 +1386,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     let refused_for_tor = tor_required(error);
     let step = match error {
         _ if refused_for_tor => "require_tor",
+        LoginError::Build(BuildError::Databases(_) | BuildError::DatabaseShut) => "databases",
         LoginError::Build(_) => "build",
         _ => "session",
     };
@@ -1334,6 +1394,9 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);
+    }
+    if matches!(error, LoginError::Build(BuildError::DatabaseShut)) {
+        let _told = pending.events().send(AccountEvent::DatabaseShut);
     }
     // The actor ends before it ran (Q227).
     let _stepped = state.stopped();

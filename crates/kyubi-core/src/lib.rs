@@ -41,7 +41,8 @@
 //! For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
-//! ([`log_order`]). For
+//! ([`log_order`]), and which rows a click or a key chooses
+//! ([`log_select`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -50,6 +51,9 @@
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
+//! For the panel of one person: what it asks the homeserver, which rooms are
+//! mutual, whether a device reads what the account sends, and where a long
+//! text is cut ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -61,7 +65,8 @@
 //! For the inbox: which messages it lists and which count as read, its groups
 //! and their order, the next unread room, and where its selection goes
 //! ([`inbox`]). For the status bar: how long a message stays, whether the bar
-//! and the accounts' routes are drawn, and which accounts are ([`status_bar`]).
+//! and the accounts' routes are drawn, which accounts are, and what a press on
+//! a view's button does ([`status_bar`]).
 //! For what an account's send queue kept: when it is tried again
 //! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
 //! the notification decision would show, what the account's push rules mean,
@@ -70,9 +75,11 @@
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]). For a room an account is invited
-//! to, has joined or has asked to join: what it may do about it, which way it
-//! is left, and what leaving it warns of ([`membership`]). Against acting as
+//! which order they are sent ([`broadcast`]); and whether a room's send queue
+//! takes such a message, and what one that failed there comes to
+//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! has asked to join: what it may do about it, which way it is left, and what
+//! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
 //! paste asks first ([`wrong_account`]). For administrators and moderators:
 //! what an account may do to a person in a room or to the room itself, which
@@ -85,7 +92,29 @@
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
-//! becomes of it in the room it is forwarded to ([`message_edit`]).
+//! becomes of it in the room it is forwarded to ([`message_edit`]). For the
+//! messages of a timeline: which are drawn without their sender's name and
+//! avatar, under the message of the same person above them ([`message_heads`]).
+//! For the text of a message: where the web addresses in it stand, which text
+//! of a formatted body is looked through for them, and whether a text is only
+//! emoji ([`message_text`]); and where the Matrix links and names stand that
+//! somebody typed in it, and where each leads. For completing what is typed in
+//! the composer: what a menu offers and which bytes an entry replaces, the
+//! moves in the menu and in the emoji grid, and when a draft is shown, stored
+//! and mirrored ([`completion`]). For slash commands: what the text behind a
+//! command's name says by its table of flags, what the word at the caret is,
+//! and whom a word or a pattern names ([`command`]). For the sidebar of a
+//! timeline panel: whether its room's members or threads are drawn, beside the
+//! messages or over them, and what the lists' buttons and keys leave of it
+//! ([`room_sidebar`]). For image packs: which are listed and in which order,
+//! what an image of one is for, what a custom emoji is called, and when a
+//! room's packs are asked for again ([`image_packs`]). For the command palette:
+//! which commands it lists for what is typed, and in which order
+//! ([`command_search`]).
+//!
+//! For settings that are sealed: which of an account's files counts at its
+//! start and when an old plain one may go, and what becomes of a save, and of
+//! the file, while they are edited as text ([`sealed_settings`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -129,7 +158,15 @@ pub mod attachment;
 
 pub mod broadcast;
 
+pub mod broadcast_queue;
+
 pub mod capture;
+
+pub mod command;
+
+pub mod command_search;
+
+pub mod completion;
 
 pub mod composer;
 
@@ -138,6 +175,8 @@ pub mod copied;
 pub mod ctl;
 
 pub mod custom_event;
+
+pub mod database;
 
 pub mod device_name;
 
@@ -157,6 +196,8 @@ pub mod identity_reset;
 
 pub mod ids;
 
+pub mod image_packs;
+
 pub mod inbox;
 
 pub mod invite;
@@ -171,6 +212,8 @@ pub mod log_filter;
 
 pub mod log_order;
 
+pub mod log_select;
+
 pub mod logs;
 
 pub mod members;
@@ -181,6 +224,10 @@ pub mod message_edit;
 
 pub mod membership;
 
+pub mod message_heads;
+
+pub mod message_text;
+
 pub mod moderation;
 
 pub mod navigator;
@@ -190,6 +237,8 @@ pub mod network;
 pub mod notify;
 
 pub mod palette;
+
+pub mod person;
 
 pub mod pins;
 
@@ -215,9 +264,13 @@ pub mod room_list;
 
 pub mod room_order;
 
+pub mod room_sidebar;
+
 pub mod room_tree;
 
 pub mod saved_layouts;
+
+pub mod sealed_settings;
 
 pub mod send;
 

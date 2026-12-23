@@ -66,10 +66,10 @@ fn lists() -> Vec<Vec<&'static str>> {
     all
 }
 
-/// Who the other user is, from the design's words alone: the account's
-/// own user, whatever the list; a user kyubi cannot place while the list
-/// was not read; one of the user's accounts when the list holds the ID,
-/// byte for byte; anyone else.
+/// Who the other user is, from the design's words: the account's own user,
+/// whatever the list; a user kyubi cannot place while the list was not read;
+/// one of the user's accounts when the list holds the ID; anyone else. That
+/// IDs are compared byte for byte is a reading (Q258).
 fn expected(account: &str, other: &str, own: Option<&[&str]>) -> &'static str {
     if account.as_bytes() == other.as_bytes() {
         "same_user"
@@ -166,6 +166,11 @@ fn a_user_id_is_compared_byte_for_byte() {
     assert_eq!(name(who.kind()), "other");
     let who = party(b"@bob:hs.test", b"@ann:hs.test", Some(&list));
     assert_eq!(name(who.kind()), "own_account");
+    // Nor is one whose ID begins with one of the list, or ends it.
+    for near in [&b"@ann:hs.test:8448"[..], b"@ann:hs.tes", b"@joann:hs.test"] {
+        let who = party(b"@bob:hs.test", near, Some(&list));
+        assert_eq!(name(who.kind()), "other");
+    }
 }
 
 /// A party of this kind, as `party` answers one: `Party` is made nowhere

@@ -38,11 +38,13 @@ fn long_message(key: u64) -> kyubi_matrix::account::rows::TimelineRow {
         shield: kyubi_matrix::account::rows::Shield::None,
         html: None,
         caption_html: None,
+        addressed: None,
         image: None,
         file: None,
         utd: None,
         replaces: kyubi_matrix::account::edits::Replaces::Nothing,
         unsent: None,
+        emoji: Arc::default(),
     }));
     row
 }
@@ -82,7 +84,7 @@ fn a_long_source_scrolls_by_key(cx: &mut TestAppContext) {
     cx.dispatch_action(ScrollDown);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: the focused panel shows no source or room info")
+        Some("Refused: the focused panel shows no source, room info or profile")
     );
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));

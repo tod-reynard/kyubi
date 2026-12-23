@@ -2,75 +2,165 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The composer's slash commands
-//! ([features-and-mscs.md, Composer slash commands](../../../../docs/features-and-mscs.md#composer-slash-commands)).
+//! ([D460](../../../../docs/architecture.md#decision-records);
+//! [features-and-mscs.md, Composer slash commands](../../../../docs/features-and-mscs.md#composer-slash-commands)).
 //!
 //! Before a draft is sent, `kyubi_core::composer::split_draft` says what it
 //! is (SL-1 to SL-5): a message, sent whole; an escaped message, sent from
-//! its second byte; or a command, which is never sent. A command's name is
-//! looked up among the registered commands (`Modules::commands`); a module
-//! inactive for the panel's (account, room) gets the "not available in this
-//! room" hint, an unknown or empty name a refusal, and a known one its
-//! `parse` over the arguments and the action it returns, dispatched from the
-//! composer, so it reaches the handlers of the panel around it: a timeline
-//! panel's or a thread panel's, where the module is active for the panel's
-//! (account, room). Both composers ask here before they send.
+//! its second byte; or a command, which is never sent as it stands. A
+//! command's name is looked up among the composer's own
+//! (`command_table.rs`) and then among the modules' (`Modules::commands`),
+//! where one inactive for the panel's (account, room) gets the "not
+//! available in this room" hint. What stands behind the name is read by the
+//! command's table (`kyubi_feature_api::command_line`, CL-1 to CL-22).
+//! Whatever is wrong keeps the draft and says why, a name nobody has with
+//! the one that was probably meant.
+//!
+//! A command of the composer's own makes the message that is sent, or is
+//! carried out by `room_commands.rs` or `people_commands.rs`; a module's gives an action,
+//! dispatched from the composer, so that it reaches the handlers of the
+//! panel around it. Both composers ask here before they send.
 
 use gpui::{Context, Window};
+use kyubi_core::command::behind_space;
 use kyubi_core::composer::{Draft, split_draft};
+use kyubi_feature_api::ModuleId;
+use kyubi_feature_api::command_line::{self, Parsed};
+use kyubi_feature_api::composer::{CommandSpec, SlashCommand};
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
+use super::command_table::{self, Does, OwnCommand};
 use super::status::StatusLine;
 use crate::features::ModulesGlobal;
 
 /// What became of a draft.
 pub(super) enum Composed {
-    /// Send this text as the message.
-    Send(String),
+    /// Send this as the message.
+    Send(DraftText),
     /// It was a command, which nothing sends: `true` when its draft goes,
     /// `false` when it was refused, or when the command keeps the draft
     /// (`SlashCommand::keeps_draft`).
     Command(bool),
 }
 
-/// What a command's name and arguments come to.
+/// A command as it was typed.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum CommandOutcome {
-    /// The action was dispatched; `true` when the draft goes with it.
-    Run(bool),
-    /// The command's module is not active for the panel's (account, room).
-    Unavailable,
-    /// No name was typed.
-    Empty,
-    /// No registered command has the name.
-    Unknown,
-    /// The arguments do not parse: the command's reason.
-    Arguments(&'static str),
+pub(super) struct Typed<'a> {
+    /// Its name, without the slash.
+    pub(super) name: &'a str,
+    /// Where what stands behind the name starts in the draft, in bytes.
+    pub(super) rest: usize,
 }
 
-/// Splits `body` as the core says. The offsets the core gives stand at the
-/// first byte or at a separator, which are ASCII, so every slice is at a
-/// character boundary.
-pub(super) fn split(body: &str) -> Result<String, (&str, &str)> {
-    match split_draft(body.as_bytes()) {
-        Draft::Message => Ok(body.to_owned()),
-        Draft::Escaped => Ok(body.get(1..).unwrap_or_default().to_owned()),
-        Draft::Command { name_end, rest } => Err((
-            body.get(1..name_end).unwrap_or_default(),
-            body.get(rest..).unwrap_or_default(),
-        )),
+/// A command there is.
+#[derive(Clone, Copy)]
+pub(super) enum Known {
+    /// One of the composer's own.
+    Own(&'static OwnCommand),
+    /// A module's, and whether the module is active for the panel's
+    /// (account, room).
+    Module(SlashCommand, bool),
+}
+
+impl Known {
+    /// How it is written.
+    pub(super) fn spec(&self) -> &CommandSpec {
+        match self {
+            Self::Own(command) => &command.spec,
+            Self::Module(command, _) => &command.spec,
+        }
     }
 }
 
-/// Whether `draft`, a composer's text, is the draft the message `sent` was
-/// made from: the same text, or its escaped form (`//x` sent as `/x`). A
-/// composer is cleared once its message is queued only if it still holds
-/// that draft.
-pub(super) fn sent_from(draft: &str, sent: &str) -> bool {
-    split(draft).is_ok_and(|text| text == sent)
+/// Splits `draft` as the core says. The offsets the core gives stand at the
+/// first byte or at a separator, which are ASCII, so every slice is at a
+/// character boundary. The mentions of an escaped message move with its
+/// text.
+pub(super) fn split(draft: &DraftText) -> Result<DraftText, Typed<'_>> {
+    let body = draft.text.as_str();
+    match split_draft(body.as_bytes()) {
+        Draft::Message => Ok(draft.clone()),
+        Draft::Escaped => {
+            let mut message = draft.clone();
+            message.text.remove(0);
+            for mention in &mut message.mentions {
+                mention.range.start -= 1;
+                mention.range.end -= 1;
+            }
+            Ok(message)
+        }
+        Draft::Command { name_end, rest } => Err(Typed {
+            name: body.get(1..name_end).unwrap_or_default(),
+            rest,
+        }),
+    }
+}
+
+/// The message `draft` is sent as, if it is one: itself, its escaped form,
+/// or what a command in a message's place makes of it.
+fn message_of(draft: &DraftText) -> Option<DraftText> {
+    let typed = match split(draft) {
+        Ok(message) => return Some(message),
+        Err(typed) => typed,
+    };
+    let command = command_table::own(typed.name)?;
+    let Does::Message(make) = command.does else {
+        return None;
+    };
+    let given = command_line::read(&command.spec, draft, typed.rest).ok()?;
+    Some(make(given))
+}
+
+/// Whether `draft` is the one the message `sent` was made from: the same
+/// text and mentions, its escaped form (`//x` sent as `/x`), or a command
+/// that makes that message. A composer is cleared once its message is queued
+/// only if it still holds that draft.
+pub(super) fn sent_from(draft: &DraftText, sent: &DraftText) -> bool {
+    message_of(draft).is_some_and(|message| message == *sent)
 }
 
 impl Workspace {
+    /// Every command there is, for a panel of (`account`, `room`): the
+    /// composer's own, then the modules'.
+    pub(super) fn commands_at(&self, account: usize, room: RoomKey, cx: &gpui::App) -> Vec<Known> {
+        let resolutions = self.features.resolutions(account, Some(room));
+        let active = |module: ModuleId| {
+            resolutions
+                .iter()
+                .any(|(id, resolution)| *id == module && resolution.active)
+        };
+        let modules = cx
+            .try_global::<ModulesGlobal>()
+            .into_iter()
+            .flat_map(|modules| modules.0.commands())
+            .map(|(module, command)| Known::Module(*command, active(*module)));
+        command_table::COMMANDS
+            .iter()
+            .map(Known::Own)
+            .chain(modules)
+            .collect()
+    }
+
+    /// The command that answers to `name`: by its name, or else by another
+    /// one it has.
+    pub(super) fn command_named(
+        &self,
+        name: &str,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> Option<Known> {
+        let all = self.commands_at(account, room, cx);
+        let by_name = all.iter().find(|known| known.spec().name == name);
+        let by_alias = || {
+            all.iter()
+                .find(|known| known.spec().aliases.contains(&name))
+        };
+        by_name.or_else(by_alias).copied()
+    }
+
     /// What the draft `body` of a timeline or thread panel bound to
     /// (`account`, `room`) becomes: the message to send, or a command run
     /// or refused here.
@@ -78,96 +168,262 @@ impl Workspace {
         &mut self,
         account: usize,
         room: RoomKey,
-        body: &str,
+        body: &DraftText,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Composed {
-        let (name, args) = match split(body) {
-            Ok(text) => return Composed::Send(text),
-            Err(command) => command,
+        let typed = match split(body) {
+            Ok(message) => {
+                return match self.slipped(body, account, room, cx) {
+                    Some(why) => self.refuse_command(why, cx),
+                    None => Composed::Send(message),
+                };
+            }
+            Err(typed) => typed,
         };
-        let outcome = self.run_command(account, room, name, args, window, cx);
-        let clears = outcome == CommandOutcome::Run(true);
-        self.status = match outcome {
-            CommandOutcome::Run(_) => None,
-            CommandOutcome::Unavailable => Some(StatusLine::refused(format!(
-                "/{name} is not available in this room"
-            ))),
-            CommandOutcome::Empty => Some("Refused: a command needs a name".into()),
-            CommandOutcome::Unknown => Some(format!("Refused: there is no command /{name}").into()),
-            CommandOutcome::Arguments(why) => Some(format!("Refused: /{name}: {why}").into()),
+        let name = typed.name;
+        if name.is_empty() {
+            return self.refuse_command("Refused: a command needs a name", cx);
+        }
+        let Some(known) = self.command_named(name, account, room, cx) else {
+            let text = self.unknown(name, account, room, cx);
+            return self.refuse_command(text, cx);
         };
-        cx.notify();
-        Composed::Command(clears)
+        if matches!(known, Known::Module(_, false)) {
+            return self.refuse_command(
+                StatusLine::refused(format!("/{name} is not available in this room")),
+                cx,
+            );
+        }
+        let given = match command_line::read(known.spec(), body, typed.rest) {
+            Ok(given) => given,
+            Err(problem) => {
+                return self.refuse_command(format!("Refused: /{name}: {}", problem.text), cx);
+            }
+        };
+        self.run_known(known, name, account, room, given, body, window, cx)
     }
 
-    /// Looks `name` up and dispatches its action with `args`.
-    fn run_command(
-        &mut self,
+    /// Why `body`, a message by its first byte, is not sent: ` /ban @carol`
+    /// is a command with a slip before it, and is told to no room (CL-15).
+    pub(super) fn slipped(
+        &self,
+        body: &DraftText,
         account: usize,
         room: RoomKey,
+        cx: &gpui::App,
+    ) -> Option<String> {
+        let name = behind_space(body.text.as_bytes())?;
+        let typed = body.text.get(name.start..name.end)?;
+        let known = self.command_named(typed, account, room, cx)?;
+        Some(format!(
+            "Refused: a space stands before /{}. Take it out to run the command, or start with \
+             // to send the text",
+            known.spec().name
+        ))
+    }
+
+    /// Runs a command that was read.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the panel's (account, room) and gpui's two"
+    )]
+    fn run_known(
+        &mut self,
+        known: Known,
         name: &str,
-        args: &str,
+        account: usize,
+        room: RoomKey,
+        given: Parsed,
+        body: &DraftText,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> CommandOutcome {
-        if name.is_empty() {
-            return CommandOutcome::Empty;
+    ) -> Composed {
+        match known {
+            Known::Own(command) => match command.does {
+                Does::Message(make) => {
+                    let message = make(given);
+                    if message.text.trim().is_empty() {
+                        return self
+                            .refuse_command(format!("Refused: /{name}: it has no message"), cx);
+                    }
+                    Composed::Send(message)
+                }
+                Does::Rooms(what) => {
+                    self.status = None;
+                    cx.notify();
+                    let went =
+                        self.run_room_command(what, (account, room), given, body, window, cx);
+                    Composed::Command(went)
+                }
+                // The draft goes once the list of people is made.
+                Does::People(what) => {
+                    self.run_people_command(what, name, account, room, &given, body, window, cx);
+                    Composed::Command(false)
+                }
+            },
+            Known::Module(command, _) => match (command.parse)(&given) {
+                Ok(action) => {
+                    self.status = None;
+                    window.dispatch_action(action, cx);
+                    cx.notify();
+                    Composed::Command(!command.keeps_draft)
+                }
+                Err(why) => self.refuse_command(format!("Refused: /{name}: {why}"), cx),
+            },
         }
-        let Some(modules) = cx
-            .try_global::<ModulesGlobal>()
-            .map(|m| std::rc::Rc::clone(&m.0))
-        else {
-            return CommandOutcome::Unknown;
-        };
-        let Some((module, command)) = modules
-            .commands()
+    }
+
+    /// Says why a command did nothing. Its draft stays.
+    fn refuse_command(
+        &mut self,
+        why: impl Into<StatusLine>,
+        cx: &mut Context<'_, Self>,
+    ) -> Composed {
+        self.status = Some(why.into());
+        cx.notify();
+        Composed::Command(false)
+    }
+
+    /// What is said of a name no command has.
+    pub(super) fn unknown(
+        &self,
+        name: &str,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> String {
+        let all = self.commands_at(account, room, cx);
+        let names = all
             .iter()
-            .find(|(_, command)| command.name == name)
-            .copied()
-        else {
-            return CommandOutcome::Unknown;
+            .filter(|known| !matches!(known, Known::Module(_, false)))
+            .flat_map(|known| {
+                let spec = known.spec();
+                std::iter::once(spec.name).chain(spec.aliases.iter().copied())
+            });
+        // A name of other characters may be somebody's, and this text is in
+        // labels and snapshots (D92).
+        let what = if command_line::plain_name(name) {
+            format!("no command /{name}")
+        } else {
+            "no such command".to_owned()
         };
-        let active = self
-            .features
-            .resolutions(account, Some(room))
-            .iter()
-            .any(|(id, resolution)| *id == module && resolution.active);
-        if !active {
-            return CommandOutcome::Unavailable;
-        }
-        match (command.parse)(args) {
-            Ok(action) => {
-                window.dispatch_action(action, cx);
-                CommandOutcome::Run(!command.keeps_draft)
-            }
-            Err(e) => CommandOutcome::Arguments(e.0),
-        }
+        let lower = name.to_lowercase();
+        command_line::meant(&lower, names).map_or_else(
+            || {
+                format!(
+                    "Refused: there is {what}. Start with // to send a message that begins with \
+                     a slash"
+                )
+            },
+            |near| format!("Refused: there is {what}. Did you mean /{near}?"),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{sent_from, split};
+    use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
-    /// A queued message clears the draft it came from, escaped or not, and
-    /// no other.
+    use super::{Typed, message_of, sent_from, split};
+    use crate::workspace::command_table;
+
+    /// A queued message clears the draft it came from, escaped, made by a
+    /// command or neither, and no other.
     #[test]
     fn a_draft_is_matched_to_the_message_sent_from_it() {
-        assert!(sent_from("hello", "hello"));
-        assert!(sent_from("//hi", "/hi"));
-        assert!(!sent_from("//hi", "//hi"));
-        assert!(!sent_from("hello again", "hello"));
-        assert!(!sent_from("/ping", "/ping"));
+        let from = |draft: &str, sent: &str| sent_from(&draft.into(), &sent.into());
+        assert!(from("hello", "hello"));
+        assert!(from("//hi", "/hi"));
+        assert!(!from("//hi", "//hi"));
+        assert!(!from("hello again", "hello"));
+        assert!(!from("/ping", "/ping"));
+        let waves = DraftText {
+            sent_as: SentAs::Emote,
+            ..DraftText::from("waves")
+        };
+        assert!(sent_from(&"/me waves".into(), &waves));
+        assert!(!from("/me waves", "waves"));
+        assert!(!sent_from(&"/leave".into(), &"".into()));
     }
 
     #[test]
     fn a_draft_is_split_as_the_core_says() {
-        assert_eq!(split("hello"), Ok("hello".to_owned()));
-        assert_eq!(split("//not a command"), Ok("/not a command".to_owned()));
-        assert_eq!(split("/poll Lunch? | yes"), Err(("poll", "Lunch? | yes")));
-        assert_eq!(split("/me"), Err(("me", "")));
-        assert_eq!(split("/"), Err(("", "")));
-        assert_eq!(split("/échec ü"), Err(("échec", "ü")));
+        assert_eq!(split(&"hello".into()), Ok("hello".into()));
+        assert_eq!(split(&"//not one".into()), Ok("/not one".into()));
+        let command = |draft: &str, name: &str, behind: &str| {
+            let draft = DraftText::from(draft);
+            let rest = draft.text.len() - behind.len();
+            assert_eq!(split(&draft), Err(Typed { name, rest }));
+        };
+        command("/poll Lunch? | yes", "poll", "Lunch? | yes");
+        command("/me", "me", "");
+        command("/", "", "");
+        command("/échec ü", "échec", "ü");
+        // A mention moves with the text of an escaped message.
+        assert_eq!(
+            split(&with_room("//me @room", 5)),
+            Ok(with_room("/me @room", 4))
+        );
+    }
+
+    /// `text`, whose `@room` stands at `start`.
+    fn with_room(text: &str, start: usize) -> DraftText {
+        DraftText {
+            mentions: vec![DraftMention {
+                range: start..start + 5,
+                to: MentionTo::Everyone,
+            }],
+            ..DraftText::from(text)
+        }
+    }
+
+    /// Each command in a message's place, over its message and the mentions
+    /// in it.
+    #[test]
+    fn a_command_makes_the_message() {
+        let made = |draft: &str| message_of(&draft.into()).expect("a message");
+        let emote = message_of(&with_room("/me thanks @room", 11)).expect("a message");
+        assert_eq!(
+            emote,
+            DraftText {
+                sent_as: SentAs::Emote,
+                ..with_room("thanks @room", 7)
+            }
+        );
+        assert_eq!(made("/notice done").sent_as, SentAs::Notice);
+        assert_eq!(made("/plain **a**").read_as, ReadAs::Typed);
+        assert_eq!(made("/markdown **a**").read_as, ReadAs::Markdown);
+        let hidden = made("/spoiler -r \"the end\" they win");
+        assert_eq!(hidden.text, "they win");
+        let reason = "the end".to_owned();
+        assert_eq!(hidden.read_as, ReadAs::Hidden { reason });
+        // The text of a message is never searched for flags.
+        assert_eq!(made("/me -r --yes 'x").text, "-r --yes 'x");
+        let shrug = made("/shrug who *knows* ");
+        assert_eq!(shrug.text, "who *knows* ¯\\_(ツ)_/¯");
+        assert_eq!(shrug.mentions.len(), 1);
+        assert_eq!(made("/shrug").text, "¯\\_(ツ)_/¯");
+        assert_eq!(message_of(&"/me".into()), None);
+        assert_eq!(message_of(&"/leave".into()), None);
+    }
+
+    /// The core's rules hold for a table like this (CL-8), and no two
+    /// commands share a name.
+    #[test]
+    fn every_table_is_well_formed() {
+        for command in &command_table::COMMANDS {
+            let spec = &command.spec;
+            assert!(
+                kyubi_feature_api::command_line::well_formed(spec),
+                "{}",
+                spec.name
+            );
+        }
+        let mut names = command_table::names();
+        let all = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), all);
     }
 }

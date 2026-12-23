@@ -28,13 +28,12 @@
 
 use std::collections::HashMap;
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::device::{
@@ -42,11 +41,13 @@ use kyubi_matrix::account::device::{
 };
 
 use super::add_account::AddSnap;
+use super::questions::Answer;
 use super::removal::RemovalSnap;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Text;
+use crate::theme::scaled;
 use crate::views::ViewKind;
 
 /// The account manager's actions.
@@ -148,8 +149,23 @@ struct RenameDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
     stage: Stage,
+    /// The number of the rename it asked for last ([`ManagerUi::asked`]),
+    /// 0 before the first.
+    asked: u64,
     /// The field, made once the user goes on past the warning.
     name: Option<Entity<InputState>>,
+}
+
+/// The button that opens the form for a new account, which carries on
+/// where there is `none` yet.
+pub(super) fn add_button(none: bool) -> Answer {
+    let text = "Add an account".to_owned();
+    let open = super::add_account::actions::Add;
+    if none {
+        Answer::strong("add_account", text, open)
+    } else {
+        Answer::plain("add_account", text, open)
+    }
 }
 
 /// The account manager panels' state.
@@ -164,6 +180,9 @@ pub(super) struct ManagerUi {
     last: Option<usize>,
     /// Each panel's open rename dialog, by `PanelId`.
     dialogs: HashMap<u64, RenameDialog>,
+    /// How many renames were asked for. An answer is for the dialog that
+    /// waits for its number, and for no later one (B62).
+    asked: u64,
     /// Renames in flight, for the idle signal.
     pub(super) pending: usize,
 }
@@ -260,14 +279,19 @@ impl Workspace {
     }
 
     /// The account selected in account manager `panel`, while it exists
-    /// and is not removed.
+    /// and is not removed; an only account needs no selecting.
     pub(super) fn manager_selection(&self, panel: u64) -> Option<usize> {
-        self.manager
+        let chosen = self
+            .manager
             .selected
             .get(&panel)
             .copied()
             .flatten()
-            .filter(|&i| self.accounts.get(i).is_some_and(|a| !a.removed))
+            .filter(|&i| self.accounts.get(i).is_some_and(|a| !a.removed));
+        chosen.or_else(|| match self.live_accounts().as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        })
     }
 
     /// Selects account `index`, just added from account manager `panel`,
@@ -307,6 +331,7 @@ impl Workspace {
             .or_insert_with(|| RenameDialog {
                 account,
                 stage: Stage::Warning,
+                asked: 0,
                 name: None,
             });
         self.data_revision += 1;
@@ -415,8 +440,11 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.manager.asked += 1;
+        let asked = self.manager.asked;
         if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
             dialog.stage = Stage::Sending;
+            dialog.asked = asked;
         }
         self.manager.pending += 1;
         self.data_revision += 1;
@@ -425,7 +453,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed((panel, account), name, outcome, window, cx);
+                this.renamed((panel, asked), name, outcome, window, cx);
             });
         })
         .detach();
@@ -436,15 +464,15 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        (panel, account): (u64, usize),
+        (panel, asked): (u64, u64),
         name: String,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // The dialog may be gone and the panel's number another's.
-        let sending =
-            |d: &&mut RenameDialog| d.account == account && matches!(d.stage, Stage::Sending);
+        // The dialog may be gone, the panel's number another's, or another
+        // dialog open in its place.
+        let sending = |d: &&mut RenameDialog| d.asked == asked && matches!(d.stage, Stage::Sending);
         let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {
@@ -497,8 +525,34 @@ impl Workspace {
         }
     }
 
+    /// What can be done with account manager `p`'s selected account.
+    pub(super) fn account_buttons(&self, p: u64) -> Option<AnyElement> {
+        self.manager_selection(p)?;
+        let buttons = vec![
+            Answer::plain(
+                "rename",
+                "Rename this device".to_owned(),
+                manager_actions::RenameDevice,
+            ),
+            Answer::plain(
+                "remove",
+                "Sign out and remove".to_owned(),
+                manager_actions::RemoveAccount,
+            ),
+            Answer::plain(
+                "forget",
+                "Forget on this computer".to_owned(),
+                manager_actions::ForgetAccount,
+            ),
+        ];
+        let id = format!("kyubi.panel.account_manager.{p}.account");
+        Some(self.answers(p, &id, buttons, &[]).into_any_element())
+    }
+
     /// The panel's rename dialog, while it is open.
     pub(super) fn render_rename_dialog(&self, p: u64) -> Option<AnyElement> {
+        use rename_actions::{Cancel, Continue, Generate, SendAnyway, Submit};
+
         let dialog = self.manager.dialogs.get(&p)?;
         let t = &self.tokens;
         let account = self.accounts.get(dialog.account);
@@ -511,60 +565,68 @@ impl Workspace {
         let base = format!("kyubi.panel.account_manager.{p}.rename");
         let flagged = match &dialog.stage {
             Stage::Flagged(holds, _) => Some(format!(
-                "This name holds your {}. Send it anyway (ctrl-enter), or change it.",
+                "This name holds your {}. Change it, or use it anyway.",
                 holds.text()
             )),
             _ => None,
         };
-        let keys = match dialog.stage {
-            Stage::Warning => "enter: go on      escape: cancel",
-            Stage::Flagged(..) => {
-                "ctrl-enter: send anyway      enter: check again      escape: cancel"
-            }
-            Stage::Naming | Stage::Sending => {
-                "alt-g: offer a name      enter: rename      escape: cancel"
-            }
+        let answers = match dialog.stage {
+            Stage::Warning => vec![
+                Answer::strong("continue", "Go on".to_owned(), Continue),
+                Answer::cancel(Cancel),
+            ],
+            Stage::Naming => vec![
+                Answer::strong("submit", "Rename".to_owned(), Submit),
+                Answer::plain("generate", "Suggest a name".to_owned(), Generate),
+                Answer::cancel(Cancel),
+            ],
+            Stage::Flagged(..) => vec![
+                Answer::strong("submit", "Check it again".to_owned(), Submit),
+                Answer::plain("anyway", "Use it anyway".to_owned(), SendAnyway),
+                Answer::plain("generate", "Suggest a name".to_owned(), Generate),
+                Answer::cancel(Cancel),
+            ],
+            Stage::Sending => vec![Answer::plain("cancel", "Close".to_owned(), Cancel)],
         };
+        let ids = account.and_then(crate::accounts::AccountModel::drawn_id);
         Some(
-            div()
-                .id(SharedString::from(format!("rename-dialog-{p}")))
-                .role(Role::Dialog)
-                .aria_label(title.label)
-                .accessibility_id(base.clone())
+            self.question(Role::Dialog, &base, title.label)
                 .key_context("DeviceRename")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(title.drawn)
+                .child(super::navigator_view::id_wrap(
+                    &title.drawn,
+                    ids.as_slice(),
+                    &format!("{base}-text"),
+                ))
                 .child(
                     div()
                         .id(SharedString::from(format!("rename-warning-{p}")))
                         .role(Role::Paragraph)
                         .aria_label(PUBLIC_WARNING)
                         .accessibility_id(format!("{base}.warning"))
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
                         .child(PUBLIC_WARNING),
                 )
-                .when_some(dialog.name.as_ref(), |d, field| {
-                    d.child(
-                        div()
-                            .key_context("DeviceRenameName")
-                            .child(Input::new(field)),
-                    )
-                })
-                .when_some(flagged, |d, text| {
-                    d.child(
-                        div()
-                            .id(SharedString::from(format!("rename-flagged-{p}")))
-                            .role(Role::Alert)
-                            .aria_label(text.clone())
-                            .accessibility_id(format!("{base}.flagged"))
-                            .child(text),
-                    )
-                })
-                .child(div().text_color(t.text_muted).child(keys))
+                .children(
+                    dialog
+                        .name
+                        .as_ref()
+                        .map(|field| self.add_field("Device name", "DeviceRenameName", field)),
+                )
+                .children(flagged.map(|text| {
+                    div()
+                        .id(SharedString::from(format!("rename-flagged-{p}")))
+                        .role(Role::Alert)
+                        .aria_label(text.clone())
+                        .accessibility_id(format!("{base}.flagged"))
+                        .text_color(t.warning)
+                        .child(text)
+                }))
+                .children(
+                    (dialog.stage == Stage::Sending)
+                        .then(|| self.question_note("Waiting for the homeserver…")),
+                )
+                .child(self.answers(p, &base, answers, &[]))
                 .into_any_element(),
         )
     }

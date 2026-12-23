@@ -250,7 +250,7 @@ fn a_held_key_runs_one_menu_entry(cx: &mut TestAppContext) {
 
 /// The reaction chosen in the picker goes to the message it was opened for,
 /// though another is selected by then, and to none where the focus has gone
-/// to another panel. Closing the picker forgets the message.
+/// to another panel, which closes the picker.
 #[gpui::test]
 fn the_picker_keeps_its_message(cx: &mut TestAppContext) {
     let (workspace, actors, cx) = two(cx);
@@ -274,9 +274,9 @@ fn the_picker_keeps_its_message(cx: &mut TestAppContext) {
     for actor in &actors {
         actor.take();
     }
+    let open = cx.update(|_, cx| workspace.read(cx).emoji_picker.is_some());
+    assert!(!open, "it goes with its panel");
     press(cx, "enter");
-    let said = status(&workspace, cx).unwrap_or_default();
-    assert!(said.starts_with("Refused"), "{said}");
     for actor in &actors {
         let heard = actor.take();
         assert!(!heard.iter().any(|h| h.starts_with("react")), "{heard:?}");
@@ -299,6 +299,7 @@ fn a_reaction_to_a_pooled_message_asks_first(cx: &mut TestAppContext) {
             count: 1,
             own: false,
             others: Vec::new(),
+            image: None,
         });
     });
     at_row(&workspace, &actors, 1, cx);

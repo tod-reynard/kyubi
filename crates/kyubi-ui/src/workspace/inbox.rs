@@ -48,12 +48,14 @@ use kyubi_matrix::account::mark_read::{MarkRead, Marked, ReadRoom};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, RowKey};
 use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use tokio::sync::{mpsc, oneshot};
 
 use super::navigator::OpenRoom;
+use super::page_turns::AskedBy;
 use super::people::{UNNAMED_PERSON, plain_name};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::timeline_list::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use super::{PanelKind, Workspace};
 use crate::notify::actions::{self, FilterArg, SplitArg};
 use crate::views::ViewKind;
@@ -182,6 +184,11 @@ impl Line {
         }
     }
 
+    /// Whether the row is an invitation, to a room the account is not in.
+    pub(super) const fn is_invitation(self) -> bool {
+        matches!(self, Self::Room { invited: true, .. })
+    }
+
     /// What the row is of: its room, and the message for a message's row.
     const fn subject(self) -> (Place, Option<u64>) {
         match self {
@@ -277,6 +284,9 @@ impl Default for InboxUi {
 /// The handlers of the inbox's actions.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::OpenInbox, w, cx| this.open_inbox(w, cx)))
+        .on_action(cx.listener(|this, _: &actions::ToggleInbox, w, cx| {
+            this.toggle_view(ViewKind::Notifications, w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::OpenNextUnread, w, cx| {
             this.open_next_unread(w, cx);
         }))
@@ -476,6 +486,13 @@ impl InboxUi {
             self.deleted.truncate(MAX_NOTES);
         }
         self.change(|notes| inbox::note_removed(notes, event));
+    }
+
+    /// When something last happened in a room of account `account`, in
+    /// milliseconds; 0 where the account has not said.
+    pub(super) fn last_active(&self, account: usize, room: RoomKey) -> u64 {
+        let place = (account, room);
+        self.activity.get(&place).map_or(0, |room| room.at)
     }
 
     /// What an account said of its rooms beside their entries.
@@ -914,7 +931,7 @@ impl Workspace {
                 }
                 _ => None,
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let focused = this.layout.focused_panel();
                 let there = this.panel_kind(focused) == PanelKind::Timeline(at.0, at.1);
                 match (found, thread) {
@@ -954,7 +971,7 @@ impl Workspace {
         }
         let mut landed = false;
         for panel in panels {
-            landed |= self.select_key(panel, row, cx);
+            landed |= self.select_key(panel, row, AskedBy::Later, cx);
         }
         if landed {
             self.inbox.landing = None;

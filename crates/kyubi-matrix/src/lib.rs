@@ -11,9 +11,12 @@
 //!   only through `AccountHandle`.
 //! - [`key_pool`]: the local key pool between the accounts of a profile
 //!   (D46), under the verified key-pool policy;
+//! - [`html`]: the parser of a received formatted body, for the core's
+//!   sanitizer;
 //! - [`markdown`]: what a draft is sent as, and where its markup stands
 //!   (D180);
-//! - [`room`]: the invite without MSC4268's history share (Q70).
+//! - [`room`]: the invite without MSC4268's history share (Q70);
+//! - [`typed_links`]: the links typed as plain text (D266, D269).
 //!
 //! The `use ... as _` lines link the planned dependencies not used yet, so
 //! the whole graph builds, lints and passes `cargo deny`.
@@ -22,11 +25,13 @@
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod account;
+pub mod html;
 pub mod key_pool;
 pub mod log_events;
 pub mod markdown;
 pub mod room;
 pub mod storage;
+pub mod typed_links;
 
 use vstd::prelude::*;
 
@@ -40,6 +45,5 @@ mod trusted;
 
 } // verus!
 
-use argon2 as _;
 use eyeball as _;
 use ruma as _;

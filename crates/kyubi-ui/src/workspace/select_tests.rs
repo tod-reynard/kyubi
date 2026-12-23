@@ -17,7 +17,9 @@ use std::sync::Arc;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{MIN_WEIGHT, NodeView, OpenKind, PanelId, Region, WEIGHT_TOTAL};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, RowKey, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomEntry, RoomKey, RowContent, RowKey, SendState, SentAs, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
@@ -119,9 +121,11 @@ fn message(key: u64) -> TimelineRow {
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: format!("message {key}"),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

@@ -207,13 +207,13 @@ impl Workspace {
             .child(
                 div()
                     .key_context(context)
+                    .relative()
+                    .child(crate::a11y::field_border(field, t.divider))
                     .h(scaled(30.))
                     .px(scaled(8.))
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(t.divider)
                     .bg(t.background)
                     .child(
                         div()

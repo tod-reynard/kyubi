@@ -503,9 +503,8 @@ fn stop_for(panel: PanelContext) -> TypingStop {
         .expect("the notice ends")
 }
 
-/// SA-16, SA-17, read from accounts-and-crypto.md: an actor acts for its
-/// own account only, "when the `acct-id` is not the actor's own" it
-/// refuses. A permit is spent by the account whose `acct-id` it names and by
+/// SA-16, SA-17, from D11: receipts and typing notices "go only from the
+/// focused panel's account", so an actor acts for its own alone. A permit is spent by the account whose `acct-id` it names and by
 /// no other, whatever the layout calls the account; and the end of a typing
 /// notice ends one only in the account it names, and only when one is on.
 #[test]

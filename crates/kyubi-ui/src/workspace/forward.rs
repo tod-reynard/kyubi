@@ -26,8 +26,9 @@ use kyubi_core::composer::{Draft, split_draft};
 use kyubi_core::message_edit::{Forwarded, Placed, forwarded_as, place_forward};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::{NotFetched, ReceivedFile};
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, TimelineRow, may_hold_spoiler};
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -37,7 +38,7 @@ use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::switcher::{Destination, How};
-use crate::edit_source::{hides_behind, starting_draft};
+use crate::edit_source::{hides_behind, unnamed_draft};
 
 /// The action that forwards.
 pub mod actions {
@@ -129,8 +130,8 @@ fn forwarded(row: &TimelineRow) -> Forwarded {
 
 /// Whether `row`'s message may hide something its row does not show.
 fn hides(row: &TimelineRow) -> bool {
-    let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
-    html.is_some_and(|html| super::rich_rows::may_hold_spoiler(html))
+    let html = row.rich_html();
+    html.is_some_and(|html| may_hold_spoiler(html))
 }
 
 /// Whether `row`'s message can be forwarded.
@@ -151,15 +152,15 @@ fn refusal(what: Forwarded) -> Option<&'static str> {
     }
 }
 
-/// The draft that gives `row`'s text again in a composer that reads
+/// The draft that gives `row`'s text again, with nothing in it a mention, in a composer that reads
 /// Markdown or not; `None` where it would show what the message hides
 /// (ME-4).
 fn draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
-    let RowContent::Message { body } = &row.content else {
+    let RowContent::Message { body, .. } = &row.content else {
         return None;
     };
-    let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
-    starting_draft(body, html.map(|html| &**html), hides(row), markdown)
+    let html = row.rich_html();
+    unnamed_draft(body, html.map(|html| &**html), hides(row), markdown)
 }
 
 /// The composer's text once `text` is put behind `draft`. A text that begins
@@ -196,7 +197,7 @@ impl Workspace {
             return self.say(why, cx);
         }
         self.status = None;
-        self.open_palette_with(crate::palette::Listing::Forward, window, cx);
+        self.open_palette_with(None, crate::palette::Listing::Forward, window, cx);
         self.forwards.picked = Some(found);
     }
 
@@ -254,7 +255,7 @@ impl Workspace {
             return;
         }
         match self.place(what, at) {
-            Placed::Draft if self.features.knows_room_settings(account, room) => {
+            Placed::Draft if self.may_place(account, room) => {
                 self.place_text(at, &row, window, cx);
             }
             Placed::Draft => self.wait_to_forward(from.account, at, row, window, cx),
@@ -313,14 +314,22 @@ impl Workspace {
         if let Some(waiting) = &mut self.forwards.waiting
             && waiting.account == account
             && self.features.knows_room_settings(account, waiting.room)
+            && self.drafts.answered(account)
             && let Some(read) = waiting.read.take()
         {
             let _heard = read.send(());
         }
     }
 
+    /// Whether a text can go behind the draft of `room` now: the room's
+    /// settings are read, and so is the draft the account's store has for it
+    /// (D412), which the text would take the place of.
+    pub(super) fn may_place(&self, account: usize, room: RoomKey) -> bool {
+        self.features.knows_room_settings(account, room) && self.drafts.answered(account)
+    }
+
     /// Whether the panel of `at` still shows the same.
-    fn still_at(&self, at: MessagePanel) -> bool {
+    pub(super) fn still_at(&self, at: MessagePanel) -> bool {
         let panel = self.panel_numbered(at.panel);
         panel.and_then(|panel| self.message_panel(panel)) == Some(at)
     }
@@ -340,11 +349,17 @@ impl Workspace {
 
     /// Whether the panel `at` can take `what` now (ME-12).
     fn place(&self, what: Forwarded, at: MessagePanel) -> Placed {
-        let ui = self.timeline_ui.get(&at.panel);
         // What waits for an answer besides a text leaves the composer alone.
-        let waits = ui.is_some_and(|ui| {
-            ui.sending || matches!(ui.send_confirm, Some(PendingSend::Text { .. }))
-        });
+        // The room's draft is every panel's (D412), and so is its send.
+        let asks = self
+            .timeline_ui
+            .get(&at.panel)
+            .is_some_and(|ui| matches!(ui.send_confirm, Some(PendingSend::Text { .. })));
+        let waits = asks
+            || self
+                .panel_numbered(at.panel)
+                .and_then(|panel| self.messages_at(panel))
+                .is_some_and(|at| self.sending_at(at) || self.asks_elsewhere(at).is_some());
         let reviewing = self.review_dialogs.dialogs.contains_key(&at.panel);
         place_forward(what, self.is_editing(at.panel), waits, reviewing)
     }
@@ -386,16 +401,18 @@ impl Workspace {
         let Some(text) = draft_of(row, markdown) else {
             return self.say(HIDES, cx);
         };
-        let before = composer.read(cx).value().to_string();
-        let draft = behind(&before, &text);
+        // A panel opened just now shows the room's draft first.
+        self.mirror_drafts(window, cx);
+        let before = self.draft_in(&composer, at.account, cx);
+        let mut draft = DraftText::from(behind(&before.text, &text).as_str());
+        let kept = before.text.trim_end().len();
+        let mentions = before.mentions.iter();
+        let mentions = mentions.filter(|mention| mention.range.end <= kept);
+        draft.mentions = mentions.cloned().collect();
         if hides(row) && !hides_behind(&before, &text, &draft, markdown) {
             return self.say(HIDES_BEHIND, cx);
         }
-        composer.update(cx, |state, cx| {
-            let end = draft.len();
-            state.set_value(draft, window, cx);
-            state.set_selected_range(end..end, cx);
-        });
+        self.put_draft(&composer, at.account, &draft, window, cx);
         // A draft keeps the panel (D99).
         self.keep_preview(at.panel, cx);
         self.data_revision += 1;

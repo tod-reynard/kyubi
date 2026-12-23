@@ -14,9 +14,11 @@ use eyeball_im::VectorDiff;
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 use kyubi_core::action_answer::DoAnswer;
+use kyubi_core::capture::{CaptureCall, CaptureRead};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -31,6 +33,7 @@ use super::staged::InPlace as _;
 use super::view_tests::model;
 use super::{PanelKind, Workspace};
 use crate::actions::profile;
+use crate::capture::NOTICE;
 use crate::settings::SettingsGlobal;
 use crate::stage::{ProfileState, Stage};
 
@@ -72,6 +75,7 @@ impl Config {
             new_file_format: FileFormat::Jsonc,
         })
         .expect("the settings load")
+        .with_memory_accounts()
     }
 }
 
@@ -154,6 +158,8 @@ struct Actor {
     /// Kept until the test ends it, when `slow`.
     waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     slow: bool,
+    /// The drafts it was given to store before a `Stop`.
+    drafts: Mutex<Vec<String>>,
 }
 
 impl Actor {
@@ -171,6 +177,10 @@ impl Actor {
 
     fn keep(&self, done: tokio::sync::oneshot::Sender<()>) {
         self.waiting.lock().expect("one thread").push(done);
+    }
+
+    fn take(&self, draft: String) {
+        self.drafts.lock().expect("one thread").push(draft);
     }
 
     fn end(&self) {
@@ -193,6 +203,15 @@ impl AccountHandle for Actor {
             } else {
                 let _gone = done.send(());
             }
+        } else if let Command::Drafts(DraftCommand::Store {
+            draft: Some(draft),
+            done,
+            ..
+        }) = command
+            && self.stops() == 0
+        {
+            self.take(draft.text.text);
+            let _gone = done.send(true);
         }
         Ok(())
     }
@@ -404,6 +423,52 @@ fn a_disconnect_stops_one_profile(cx: &mut TestAppContext) {
     assert_ne!(again, work, "a workspace of its own again");
     assert_eq!(in_window(&stage, cx).as_deref(), Some("work"));
     no_saves(&[&default, &work, &again], cx);
+}
+
+/// What is typed is given to its account before the account is stopped,
+/// however soon that is: when its profile is disconnected, when it moves to
+/// another profile, and when kyubi quits with several profiles connected
+/// (D412).
+#[gpui::test]
+fn drafts_are_given_before_an_account_stops(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}"), ("club", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let [stays, moves, work, club] = std::array::from_fn(|_| Actor::new(false));
+    let write = |ws: &Entity<Workspace>, cx: &mut VisualTestContext, account, text: &str| {
+        ws.update_in(cx, |ws, window, cx| {
+            ws.open_room(account, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        ws.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.focused_panel().raw();
+            let composer = ws.composers[&panel].clone();
+            composer.update(cx, |state, cx| state.set_value(text, window, cx));
+        });
+    };
+    let drafts = |actor: &Actor| actor.drafts.lock().expect("one thread").clone();
+
+    let (ws, _) = connected(&stage, cx, "work", &[&work]);
+    write(&ws, cx, 0, "at work");
+    dispatch(cx, profile::Unload { name: None });
+    assert_eq!((drafts(&work), work.stops()), (vec!["at work".into()], 1));
+
+    let (ws, _) = connected(&stage, cx, "default", &[&stays, &moves]);
+    write(&ws, cx, 1, "on its way");
+    let to_work = profile::MoveAccount {
+        account: Some(2),
+        to: Some("work".into()),
+        ..profile::MoveAccount::default()
+    };
+    dispatch(cx, to_work);
+    assert_eq!(drafts(&moves), ["on its way"]);
+    assert_eq!(moves.stops(), 1);
+
+    write(&ws, cx, 0, "at home");
+    let (ws, _) = connected(&stage, cx, "club", &[&club]);
+    write(&ws, cx, 0, "at the club");
+    cx.simulate_keystrokes("ctrl-q");
+    assert_eq!(drafts(&stays), ["at home"]);
+    assert_eq!(drafts(&club), ["at the club"]);
 }
 
 /// While something is still being sent, the first disconnect asks and the
@@ -998,4 +1063,102 @@ fn a_quick_second_switch_keeps_the_window_hidden(cx: &mut TestAppContext) {
         assert!(stage.hides(), "no frame has been drawn since");
     });
     no_saves(&seen.iter().collect::<Vec<_>>(), cx);
+}
+
+/// Says in `workspace`'s line what a call that did `call` after `read` leads
+/// to, as on a platform that hides windows, and gives the notice.
+fn captured(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    read: CaptureRead,
+    call: CaptureCall,
+) -> Option<String> {
+    workspace.update(cx, |ws, cx| {
+        ws.say_capture(read, call, cx);
+        ws.notice.as_deref().map(str::to_owned)
+    })
+}
+
+/// B60: a failed read or a failed call says what happened and gives no advice
+/// to change the setting; what the call before said is gone, and any other
+/// notice stays. The first-hidden notice comes with the first good read.
+#[gpui::test]
+fn the_status_line_says_what_the_capture_call_did(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let ws = show(&stage, cx, "work");
+    ws.update(cx, |ws, _| ws.notice = Some("Joined".into()));
+    let hidden = "The screen-capture setting could not be read; the window stays hidden from \
+                  capture. Joined";
+    let mut said = |read, call| captured(&ws, cx, read, call).unwrap_or_default();
+    let good = CaptureRead::Value(true);
+    for _again in 0..2 {
+        assert_eq!(said(CaptureRead::Failed, CaptureCall::Excluded), hidden);
+    }
+    assert_eq!(
+        said(CaptureRead::Failed, CaptureCall::Unsupported),
+        "The screen-capture setting could not be read. Joined"
+    );
+    assert_eq!(
+        said(CaptureRead::Failed, CaptureCall::Failed { hide: true }),
+        "The screen-capture setting could not be read. The window could not be hidden from \
+         screen capture and may be open to it. Joined"
+    );
+    assert_eq!(
+        said(
+            CaptureRead::Value(false),
+            CaptureCall::Failed { hide: false }
+        ),
+        "The window could not be opened to screen capture and may still be hidden from it. Joined"
+    );
+    for _again in 0..2 {
+        let first = format!("Joined {NOTICE}");
+        assert_eq!(said(good, CaptureCall::Excluded), first);
+    }
+    assert_eq!(
+        said(CaptureRead::Value(false), CaptureCall::Shown),
+        "Joined"
+    );
+    assert_eq!(said(good, CaptureCall::Excluded), "Joined", "once");
+    no_saves(&[&ws], cx);
+}
+
+/// B471: a first-hidden notice that still stands when its profile leaves the
+/// window goes to the next one that is hidden; one that was dismissed does
+/// not come back.
+#[gpui::test]
+fn the_first_hidden_notice_goes_with_the_window(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}"), ("home", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let first = Some(NOTICE.to_owned());
+    let hide = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        captured(ws, cx, CaptureRead::Value(true), CaptureCall::Excluded)
+    };
+    let resting = stage.read_with(cx, |stage, _| stage.workspace().clone());
+    assert_eq!(hide(&resting, cx), first);
+    let work = show(&stage, cx, "work");
+    assert_eq!(resting.read_with(cx, |ws, _| ws.notice.clone()), None);
+    assert_eq!(hide(&work, cx), first, "nobody could read the other");
+    work.update(cx, Workspace::dismiss_message);
+    let home = show(&stage, cx, "home");
+    assert_eq!(hide(&home, cx), None, "it was read");
+    no_saves(&[&work, &home], cx);
+}
+
+/// D147, B60: a value that stands in for one that could not be read is a
+/// failed read, and one from a file that was read is not, whatever else could
+/// not be read.
+#[gpui::test]
+fn a_damaged_file_is_a_failed_read_of_the_capture_setting(cx: &mut TestAppContext) {
+    let config = Config::new(&[
+        ("damaged", "{"),
+        ("open", r#"{ "privacy.screen_capture.exclude": false }"#),
+    ]);
+    let (stage, cx) = staged(cx, &config, None);
+    let read = |cx: &mut VisualTestContext, name: &str| {
+        let ws = show(&stage, cx, name);
+        ws.read_with(cx, Workspace::capture_read)
+    };
+    assert_eq!(read(cx, "damaged"), CaptureRead::Failed);
+    assert_eq!(read(cx, "open"), CaptureRead::Value(false));
 }

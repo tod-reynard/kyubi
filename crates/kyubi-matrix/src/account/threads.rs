@@ -35,10 +35,15 @@ use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
 };
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
+use matrix_sdk::ruma::events::{
+    AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
@@ -57,11 +62,12 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
+use super::mentions::DraftText;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
-use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
+use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -139,12 +145,12 @@ pub fn subscription_name(subscription: Subscription) -> &'static str {
 pub struct ThreadEntry {
     /// The thread.
     pub thread: ThreadKey,
-    /// The root's sender, by display name.
-    pub root_sender: String,
+    /// Who sent the root.
+    pub root: Person,
     /// The root's text, or empty for an event without one.
     pub root_body: String,
-    /// The latest reply's sender, if the server summarised one.
-    pub latest_sender: Option<String>,
+    /// Who sent the latest reply, if the server summarised one.
+    pub latest: Option<Person>,
     /// The latest reply's text.
     pub latest_body: Option<String>,
     /// How many replies the thread has.
@@ -214,7 +220,7 @@ pub enum ThreadEvent {
         /// The thread.
         thread: ThreadKey,
         /// Its root's sender and text, for the panel's header.
-        root: Option<(String, String)>,
+        root: Option<(Person, String)>,
         /// The facts.
         info: ThreadInfo,
     },
@@ -274,6 +280,8 @@ pub(crate) enum ThreadMessage {
     Text(Box<RoomMessageEventContentWithoutRelation>),
     /// A file the user reviewed, under its permit.
     File(AttachmentPermit, Reviewed),
+    /// A sticker.
+    Sticker(Box<StickerEventContent>),
 }
 
 impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
@@ -318,7 +326,7 @@ impl ThreadCommand {
     }
 
     /// The text of a command that sends one.
-    pub fn text(&self) -> Option<&str> {
+    pub fn text(&self) -> Option<&DraftText> {
         match self {
             Self::Send { body, .. } => Some(body),
             _ => None,
@@ -341,10 +349,10 @@ impl ThreadCommand {
 /// A thread command from the UI.
 #[derive(Debug)]
 pub enum ThreadCommand {
-    /// Whether the room timelines opened from now on hide thread replies
+    /// Whether the room timelines hide thread replies
     /// (`TimelineFocus::Live { hide_threaded_events }`): the threads
-    /// module's account-level resolution, which its hook sends. A timeline
-    /// already open keeps its focus.
+    /// module's account-level resolution, which its hook sends. The actor
+    /// builds a timeline that is open already again where this changes.
     HideThreaded {
         /// Hide them.
         hide: bool,
@@ -388,8 +396,8 @@ pub enum ThreadCommand {
         room: RoomKey,
         /// The thread.
         thread: ThreadKey,
-        /// The text.
-        body: String,
+        /// The text, and whom it mentions.
+        body: DraftText,
         /// Whether the user confirmed replying to a root the key pool
         /// decrypted (D46).
         confirmed: bool,
@@ -902,7 +910,7 @@ impl Threads {
             keys: self.keys.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
-            read_by: ReadBy::new(self.keys.clone()),
+            read_by: ReadBy::new(self.keys.clone(), None),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
         // Up to 30 events of the thread's history, through the thread's
@@ -951,15 +959,24 @@ impl Threads {
         else {
             return false;
         };
-        let Some(open) = self.timelines.get(&(*room, *thread)) else {
+        self.asks_at(*room, *thread, main(*room)).await
+    }
+
+    /// Whether a reply in `thread` of `room` asks the user first, because
+    /// the pool decrypted its root. `main` is the room's open live timeline.
+    pub(crate) async fn asks_at(
+        &self,
+        room: RoomKey,
+        thread: ThreadKey,
+        main: Option<Arc<Timeline>>,
+    ) -> bool {
+        let Some(open) = self.timelines.get(&(room, thread)) else {
             return false;
         };
-        let Some((_, root)) = self.ids.root(*thread) else {
+        let Some((_, root)) = self.ids.root(thread) else {
             return false;
         };
-        let provenance = self
-            .root_provenance(&open.timeline, main(*room), &root)
-            .await;
+        let provenance = self.root_provenance(&open.timeline, main, &root).await;
         needs_confirmation(RowAction::Reply, provenance)
     }
 
@@ -1012,6 +1029,10 @@ impl Threads {
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e)))?
             }
+            // The SDK adds the thread's relation.
+            ThreadMessage::Sticker(sticker) => Box::pin(open.timeline.send((*sticker).into()))
+                .await
+                .map_err(|e| ThreadError::Queue(Box::new(e)))?,
             ThreadMessage::File(file, item) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
@@ -1149,6 +1170,7 @@ impl Threads {
             room,
             sdk_room,
             client: self.client.clone(),
+            keys: self.keys.clone(),
             ids: self.ids.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
@@ -1191,8 +1213,29 @@ pub struct Roots {
     /// Reads the roots' facts; `None` in a timeline that shows thread
     /// replies inline, where no root carries any.
     memory: Option<ThreadMemory>,
-    /// The roots' facts as last read, by root.
-    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, ThreadInfo>>>,
+    /// The roots' facts as last read, by root; `None` for a message that
+    /// was looked at and roots no thread.
+    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, Option<RootFacts>>>>,
+}
+
+/// What was read of a root besides its timeline item.
+#[derive(Clone, PartialEq, Eq)]
+struct RootFacts {
+    info: ThreadInfo,
+    held: HeldReplies,
+}
+
+/// The replies of a thread that the account's event cache holds. matrix-sdk
+/// 0.20.1 counts them itself only when a synced reply or a reload touches the
+/// thread; until then a thread it registered, by opening one or reading its
+/// receipts, says 0 (B212). And a thread it was told of only with its root,
+/// read back from the homeserver, is no thread to it once the root comes from
+/// its store, which keeps nothing of it (B611).
+#[derive(Clone, Default, PartialEq, Eq)]
+struct HeldReplies {
+    count: u32,
+    /// Who sent the newest, and its text.
+    latest: Option<(OwnedUserId, String)>,
 }
 
 impl Roots {
@@ -1201,7 +1244,7 @@ impl Roots {
         self.memory.is_some()
     }
 
-    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, ThreadInfo>> {
+    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, Option<RootFacts>>> {
         self.facts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1217,29 +1260,32 @@ impl Roots {
         };
         let content = event.content();
         let room = room.to_owned();
-        if let Some(summary) = content.thread_summary() {
+        let facts = event
+            .event_id()
+            .and_then(|root| self.facts().get(root).cloned().flatten());
+        let summary = content.thread_summary();
+        if summary.is_some() || facts.is_some() {
             let Some(root) = event.event_id() else {
                 return;
             };
-            let (latest_sender, latest_body) = match &summary.latest_event {
-                TimelineDetails::Ready(latest) => (
+            let told = summary.as_ref().map_or(0, |s| s.num_replies);
+            let (latest_sender, latest_body) = match summary.map(|s| s.latest_event) {
+                Some(TimelineDetails::Ready(latest)) => (
                     Some(profile_name(&latest.sender_profile, &latest.sender)),
-                    Some(
-                        latest
-                            .content
-                            .as_message()
-                            .map_or_else(String::new, |m| m.body().to_owned()),
-                    ),
+                    Some(quoted(&latest.content).unwrap_or_default()),
                 ),
-                _ => (None, None),
+                _ => facts
+                    .as_ref()
+                    .and_then(|f| f.held.latest.clone())
+                    .map(|(sender, body)| (sender.to_string(), body))
+                    .unzip(),
             };
-            let info = self.facts().get(root).copied();
             row.thread = Some(RowThread::Root(Arc::new(RootSummary {
                 thread: self.ids.key(&room, &root.to_owned()),
-                replies: summary.num_replies,
+                replies: told.max(facts.as_ref().map_or(0, |f| f.held.count)),
                 latest_sender,
                 latest_body,
-                info,
+                info: facts.map(|f| f.info),
             })));
         } else if let Some(root) = content.thread_root() {
             row.thread = Some(RowThread::Reply {
@@ -1248,9 +1294,25 @@ impl Roots {
         }
     }
 
+    /// Who wrote the latest reply in the thread `item` roots, as
+    /// [`Self::attach`] shows it. matrix-sdk-ui 0.20.1 reads their profile
+    /// once, with the root, and not again when the member list comes, as it
+    /// does a row's own sender (B610).
+    pub(super) fn latest_replier(&self, item: &TimelineItem) -> Option<OwnedUserId> {
+        let event = item.as_event()?;
+        let told = event.content().as_msglike()?.thread_summary.as_ref();
+        if let Some(TimelineDetails::Ready(latest)) = told.map(|s| &s.latest_event) {
+            return Some(latest.sender.clone());
+        }
+        let facts = self.facts();
+        let held = &facts.get(event.event_id()?)?.as_ref()?.held;
+        held.latest.as_ref().map(|(sender, _)| sender.clone())
+    }
+
     /// Reads the facts of the thread roots among `items`, `room`'s main
     /// timeline's items: every root when `all`, else the roots not read
-    /// yet. Answers whether any root's facts changed, so the forwarder
+    /// yet. A message the SDK knows no thread of is looked at once, for
+    /// replies the account holds. Answers whether any root's facts changed, so the forwarder
     /// sends their rows again. Nothing is read in a timeline that shows
     /// thread replies inline.
     pub async fn refresh(
@@ -1263,29 +1325,47 @@ impl Roots {
             return false;
         };
         let own = self.client.user_id().map(ToOwned::to_owned);
-        let wanted: Vec<(OwnedEventId, bool, bool)> = {
+        let wanted: Vec<(OwnedEventId, bool, bool, bool)> = {
             let facts = self.facts();
             items
                 .iter()
                 .filter_map(|item| {
                     let event = item.as_event()?;
-                    let summary = event.content().thread_summary()?;
+                    let content = event.content().as_msglike()?;
                     let root = event.event_id()?;
-                    if !all && facts.contains_key(root) {
+                    let summary = content.thread_summary.as_ref();
+                    if content.thread_root.is_some() && summary.is_none() {
+                        return None;
+                    }
+                    let looked_at = facts.contains_key(root);
+                    let read = matches!(facts.get(root), Some(Some(_)));
+                    let known = read || summary.is_some();
+                    let done = if known { read && !all } else { looked_at };
+                    if done {
                         return None;
                     }
                     let own_reply = matches!(
-                        &summary.latest_event,
-                        TimelineDetails::Ready(latest) if Some(&latest.sender) == own.as_ref()
+                        summary.map(|s| &s.latest_event),
+                        Some(TimelineDetails::Ready(latest)) if Some(&latest.sender) == own.as_ref()
                     );
-                    Some((root.to_owned(), event.is_own(), own_reply))
+                    Some((root.to_owned(), event.is_own(), own_reply, known))
                 })
                 .collect()
         };
         let mut changed = false;
-        for (root, own_root, own_reply) in wanted {
-            let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
-            changed |= self.facts().insert(root, info) != Some(info);
+        for (root, own_root, own_reply, known) in wanted {
+            let held = held_replies(&self.client, room, &root).await;
+            let facts = if known || held.count > 0 {
+                let latest = held.latest.as_ref();
+                let own_reply =
+                    own_reply || latest.is_some_and(|(sender, _)| Some(sender) == own.as_ref());
+                let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
+                Some(RootFacts { info, held })
+            } else {
+                None
+            };
+            let before = self.facts().insert(root, facts.clone());
+            changed |= before.flatten() != facts;
         }
         changed
     }
@@ -1413,6 +1493,45 @@ async fn read_info(
     }
 }
 
+/// The replies of the thread `root` the event cache of `room` holds, with no
+/// request; none when it cannot be read.
+async fn held_replies(client: &Client, room: &Room, root: &EventId) -> HeldReplies {
+    let Some(caches) = client.event_cache() else {
+        return HeldReplies::default();
+    };
+    let Ok((cache, _tasks)) = caches.room(room.room_id()).await else {
+        return HeldReplies::default();
+    };
+    match cache
+        .find_event_relations(root, Some(vec![RelationType::Thread]))
+        .await
+    {
+        Ok(replies) => HeldReplies {
+            count: u32::try_from(replies.len()).unwrap_or(u32::MAX),
+            latest: replies
+                .iter()
+                .filter_map(|reply| reply.raw().deserialize().ok())
+                .max_by_key(AnySyncTimelineEvent::origin_server_ts)
+                .map(|reply| (reply.sender().to_owned(), reply_text(&reply))),
+        },
+        Err(_) => HeldReplies::default(),
+    }
+}
+
+/// The text of a reply, a sticker's description included: empty for one
+/// that has neither.
+fn reply_text(reply: &AnySyncTimelineEvent) -> String {
+    match reply {
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        )) => rows::quoted_text(&message.content.msgtype),
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(
+            SyncMessageLikeEvent::Original(sticker),
+        )) => sticker.content.body.clone(),
+        _ => String::new(),
+    }
+}
+
 fn no_counts() -> UnreadCounts {
     UnreadCounts {
         messages: 0,
@@ -1430,24 +1549,20 @@ fn main_counts(room: &Room) -> UnreadCounts {
     }
 }
 
-/// The display name of an event's sender, or its user ID.
-fn sender_name(event: &ThreadListItemEvent) -> String {
-    match &event.sender_profile {
-        TimelineDetails::Ready(profile) => profile
-            .display_name
-            .clone()
-            .unwrap_or_else(|| event.sender.to_string()),
-        _ => event.sender.to_string(),
-    }
+/// A person of a room, by the profile the SDK has of them there.
+fn person(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> Person {
+    let (name, avatar) = match profile {
+        TimelineDetails::Ready(profile) => {
+            (profile.display_name.clone(), profile.avatar_url.as_deref())
+        }
+        _ => (None, None),
+    };
+    Person::new(keys, user, name, avatar)
 }
 
 /// An event's text, if it is a message.
 fn body(event: &ThreadListItemEvent) -> String {
-    event
-        .content
-        .as_ref()
-        .and_then(|c| c.as_message().map(|m| m.body().to_owned()))
-        .unwrap_or_default()
+    event.content.as_ref().and_then(quoted).unwrap_or_default()
 }
 
 /// The one writer of a thread list's entries and paging.
@@ -1455,6 +1570,7 @@ struct ForwardList {
     room: RoomKey,
     sdk_room: Room,
     client: Client,
+    keys: Keys,
     ids: ThreadKeys,
     memory: ThreadMemory,
     events: mpsc::UnboundedSender<AccountEvent>,
@@ -1478,9 +1594,9 @@ impl ForwardList {
         let latest = item.latest_event.as_ref();
         ThreadEntry {
             thread,
-            root_sender: sender_name(root),
+            root: person(&self.keys, &root.sender, &root.sender_profile),
             root_body: body(root),
-            latest_sender: latest.map(sender_name),
+            latest: latest.map(|e| person(&self.keys, &e.sender, &e.sender_profile)),
             latest_body: latest.map(body),
             replies: item.num_replies,
             last_activity: latest.map_or(root.timestamp, |e| e.timestamp).get().into(),
@@ -1789,7 +1905,7 @@ impl ForwardThread {
     fn read_items(
         &self,
         items: &eyeball_im::Vector<Arc<TimelineItem>>,
-    ) -> (Option<(String, String)>, bool, bool) {
+    ) -> (Option<(Person, String)>, bool, bool) {
         let mut root = None;
         let mut own_root = false;
         let mut own_reply = false;
@@ -1800,18 +1916,9 @@ impl ForwardThread {
             let own = event.is_own();
             if event.event_id() == Some(&*self.root) {
                 own_root = own;
-                let name = match event.sender_profile() {
-                    TimelineDetails::Ready(p) => p
-                        .display_name
-                        .clone()
-                        .unwrap_or_else(|| event.sender().to_string()),
-                    _ => event.sender().to_string(),
-                };
-                let text = event
-                    .content()
-                    .as_message()
-                    .map_or_else(String::new, |m| m.body().to_owned());
-                root = Some((name, text));
+                let sender = person(&self.keys, event.sender(), event.sender_profile());
+                let text = quoted(event.content()).unwrap_or_default();
+                root = Some((sender, text));
             } else if own {
                 own_reply = true;
             }
@@ -2044,7 +2151,7 @@ mod tests {
             polls: None,
             seat: Some(seat.clone()),
             sdk_room: fixture.room.clone(),
-            read_by: ReadBy::new(keys.clone()),
+            read_by: ReadBy::new(keys.clone(), None),
             keys,
             memory: ThreadMemory::new(fixture.client.clone(), key),
             events,

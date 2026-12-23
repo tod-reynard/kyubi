@@ -132,10 +132,13 @@ actions!(
         /// edited, pinned, the key pool's and its send state, as the icons
         /// before its time show them.
         ShowRowNotes,
+        /// Mention the sender of the selected message in the composer, and
+        /// go there.
+        MentionSender,
         /// Show who reacted to the selected row, and each reaction large,
         /// or close that again.
         ShowReactions,
-        /// Pick a reaction to the selected row from a list.
+        /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
 );
@@ -180,8 +183,37 @@ pub struct SelectRow {
 }
 
 fn thumbs_up() -> String {
-    "\u{1f44d}".to_owned()
+    QUICK_REACTIONS[0].reaction.to_owned()
 }
+
+/// A reaction with a key, and in the media viewer a button, of its own.
+pub(crate) struct QuickReaction {
+    /// Its key in the `kyubi` preset.
+    pub(crate) keys: &'static str,
+    /// What it sends.
+    pub(crate) reaction: &'static str,
+    /// Its name.
+    pub(crate) name: &'static str,
+}
+
+/// The quick reactions.
+pub(crate) const QUICK_REACTIONS: [QuickReaction; 3] = [
+    QuickReaction {
+        keys: "l",
+        reaction: "\u{1f44d}",
+        name: "Thumbs up",
+    },
+    QuickReaction {
+        keys: "h",
+        reaction: "\u{2764}\u{fe0f}",
+        name: "Heart",
+    },
+    QuickReaction {
+        keys: "d",
+        reaction: "\u{1f44e}",
+        name: "Thumbs down",
+    },
+];
 
 /// The confirmation before acting on a row the key pool decrypted (D46;
 /// accounts-and-crypto.md, Acting on a pooled message).
@@ -239,16 +271,53 @@ pub mod composer {
         composer,
         [
             /// Clear the reply, or leave the composer: what `escape` does
-            /// there. The core answers the one step a press does (`kyubi_core::composer::escape_step`, SL-10), which
-            /// today is to clear the reply target, or else to leave the
-            /// composer and focus the timeline.
+            /// there. The core answers the one step a press does
+            /// (`kyubi_core::composer::escape_step`, SL-10): close the
+            /// completion menu, cancel the edit, clear the reply target,
+            /// or else leave the composer and focus the timeline.
             Leave,
+            /// Select the next entry of the composer's completion menu.
+            NextCompletion,
+            /// Select the previous entry of the composer's completion menu.
+            PrevCompletion,
+            /// Complete the word before the caret as a person's name to
+            /// mention: what `tab` does in the composer. Without a menu it
+            /// opens one, from which a second `tab` takes the selected
+            /// entry (`composer::Accept`).
+            Complete,
+            /// Pick an emoji for the composer from the emoji picker.
+            PickEmoji,
+            /// Pick a sticker to send from the stickers of the room's image
+            /// packs.
+            PickSticker,
+            /// Put a `/` in the empty composer, which lists the slash
+            /// commands.
+            StartCommand,
         ]
     );
 
+    /// Run a slash command as if it were typed in the focused composer, and
+    /// leave the draft there alone (D462).
+    #[derive(Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+    #[action(namespace = composer)]
+    pub struct RunCommand {
+        /// The command with its slash, such as `/me waves`.
+        pub line: String,
+    }
+
+    impl std::fmt::Debug for RunCommand {
+        /// What a person wrote is never printed.
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("RunCommand")
+                .field("bytes", &self.line.len())
+                .finish()
+        }
+    }
+
     /// Send the draft: what `enter` does in the composer, or
-    /// `secondary-enter` with `secondary`. The core answers whether the press sends the draft through the panel's
-    /// account or accepts a completion (`kyubi_core::composer::enter_step`,
+    /// `secondary-enter` with `secondary`. The core answers whether the
+    /// press sends the draft through the panel's account or accepts a
+    /// completion (`kyubi_core::composer::enter_step`,
     /// SL-12 and SL-13). With no arguments it is `enter`.
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = composer)]
@@ -256,6 +325,16 @@ pub mod composer {
         /// Whether the key is `secondary-enter`, which always sends.
         #[serde(default)]
         pub secondary: bool,
+    }
+
+    /// Put an entry of the composer's open completion menu in the draft:
+    /// the selected one, or the one at place `entry`, from 1.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct Accept {
+        /// The entry's place, from 1; none takes the selected entry.
+        #[serde(default)]
+        pub entry: Option<usize>,
     }
 
     /// Attach a file in a timeline panel: the platform's file dialog asks
@@ -439,6 +518,9 @@ pub mod navigator {
 /// drawn name is their user ID: no label or snapshot carries a user ID
 /// (D92, D25).
 pub const UNNAMED_SENDER: &str = "A sender without a display name";
+
+/// What labels call a person whose drawn name is their user ID.
+pub const UNNAMED_PERSON: &str = "A person without a display name";
 
 /// A row's sender as labels, announcements and snapshots name them: their
 /// display name, or [`UNNAMED_SENDER`] where the drawn name is a user ID.
@@ -697,14 +779,18 @@ impl AccountModel {
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
+            | AccountEvent::Person(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // And a room's image packs too (`workspace/custom_emoji.rs`).
+            | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
+            | AccountEvent::DatabaseShut
             // And a notification's facts to the window's notifier, and what
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)

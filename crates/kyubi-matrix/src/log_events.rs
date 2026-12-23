@@ -69,6 +69,9 @@ pub const ACCOUNT_VERIFICATION_CHANGED: &str = "account.verification_changed";
 /// The room subscriptions of running in-room verifications were set;
 /// `rooms` counts them.
 pub const ACCOUNT_VERIFICATION_ROOMS: &str = "account.verification_rooms";
+/// The replies of a verification in a room did not leave at once; the
+/// encryption's sync sends them with its next request.
+pub const ACCOUNT_REPLIES_LATE: &str = "account.replies_late";
 /// The recovery state changed.
 pub const ACCOUNT_RECOVERY_CHANGED: &str = "account.recovery_changed";
 /// The key-backup state changed.
@@ -80,6 +83,10 @@ pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
 /// A reset of the account's identity moved on; `stage` is the core's name
 /// for where it stands.
 pub const ACCOUNT_IDENTITY_RESET: &str = "account.identity_reset";
+/// The account asked for its own keys again, since its device reads as
+/// unverified (D393); `number` counts such requests since the account's
+/// start.
+pub const ACCOUNT_OWN_KEYS_ASKED: &str = "account.own_keys_asked";
 /// The device was signed out for "Remove account" (`Client::logout`); `ok`
 /// says whether the server accepted it.
 pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
@@ -113,9 +120,16 @@ pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`; `active`
+/// `seed`, `keys`, `require_tor`, `databases`, `build`, `session` or `actor`; `active`
 /// is a profile that was already active.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
+/// A database that was not encrypted was to be moved into an encrypted one
+/// (D630). `store` is `state`, `crypto`, `events`, `media` or `other`;
+/// `outcome` is `encrypted`, `kept` (it is used as it is in this run) or
+/// `shut` (the account does not start); `reason` is what the move failed at,
+/// or `none`, and `code` SQLite's or the operating system's number for why,
+/// or 0.
+pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
@@ -149,6 +163,15 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// The stored drafts were asked for; `read` says whether the store could be
+/// read.
+pub const ACCOUNT_DRAFTS_READ: &str = "account.drafts_read";
+/// A draft was stored or taken away; `written` says whether the store took
+/// it.
+pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
+/// Whom a room's composer may mention was read; `ok` says whether it could
+/// be and `full` whether the homeserver may have been asked.
+pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
 /// A timed mute was set or taken off (D340); `written` says whether the
 /// store took it.
 pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
@@ -175,6 +198,13 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// The person panel asked the homeserver, or something that lets nothing
+/// out happened; `profile`, `mutual` and `devices` say which requests go
+/// out (PV-1 to PV-4).
+pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// One of the person panel's requests ended; `what` is `profile`,
+/// `mutual_rooms` or `devices`, `outcome` how.
+pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
 /// account could not decrypt. The query is never logged.
@@ -239,11 +269,17 @@ pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
-/// An automatic read receipt or typing notice was carried out under the
-/// core's permit (D11, D61); `kind` is `read`, `typing` or `typing_stop`,
-/// `thread` whether a read receipt was for a thread's timeline, `public`
-/// whether it was public, and `sent` whether a request went out.
+/// The request of an automatic read receipt or typing notice went out under
+/// the core's permit (D11, D61); `kind` is `read`, `typing` or
+/// `typing_stop`, `thread` whether a read receipt was for a thread's
+/// timeline, and `public` whether it was public: a private one goes to the
+/// homeserver alone.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
+/// No request was needed for an automatic read receipt or typing notice:
+/// the receipt would not have moved on, or typing notices are off for the
+/// room, or none was on to end. `kind` and `thread` as for
+/// `account.receipt_sent`.
+pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
 /// `reason` is `read_only` or `setting_unread`.
@@ -266,6 +302,12 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A room's image packs were read from the account's store; `packs` counts
+/// them.
+pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
+/// The homeserver was asked for the older-named image packs; `rooms` counts
+/// the rooms asked about and `ok` says whether it answered.
+pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// A message's file was fetched to be saved, or not; `outcome` is
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
@@ -339,6 +381,9 @@ pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
 /// handles as a lag of its room-key stream (KS-45); `permit` is the new
 /// answer and `rows` counts the account's own rows read again.
 pub const KEY_POOL_LAG: &str = "key_pool.lag";
+/// The account asked its own key backup for one session's key (KS-42);
+/// `outcome` names how that ended.
+pub const BACKUP_KEY_FETCHED: &str = "backup.key_fetched";
 /// The account's own client was asked about a row of its own; `permit`
 /// is whether it was read under an `OwnReadPermit`, and `answer` names
 /// what it gave.
@@ -509,6 +554,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("rooms", "number")],
     },
     EventDecl {
+        name: ACCOUNT_REPLIES_LATE,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
         name: ACCOUNT_RECOVERY_CHANGED,
         level: "info",
         fields: &[("state", "string")],
@@ -527,6 +577,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_IDENTITY_RESET,
         level: "info",
         fields: &[("stage", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_KEYS_ASKED,
+        level: "info",
+        fields: &[("number", "number")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_ENABLED,
@@ -593,6 +648,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("step", "string")],
     },
     EventDecl {
+        name: ACCOUNT_DATABASE_MOVED,
+        level: "info",
+        fields: &[
+            ("store", "string"),
+            ("outcome", "string"),
+            ("reason", "string"),
+            ("code", "number"),
+        ],
+    },
+    EventDecl {
         name: ACCOUNT_INVITE_SENT,
         level: "info",
         fields: &[("history", "boolean"), ("ok", "boolean")],
@@ -657,6 +722,21 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("written", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_DRAFTS_READ,
+        level: "info",
+        fields: &[("read", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_DRAFTS_WRITTEN,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MENTIONABLE_READ,
+        level: "info",
+        fields: &[("ok", "boolean"), ("full", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_MUTES_KEPT,
         level: "info",
         fields: &[("written", "boolean")],
@@ -705,6 +785,20 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ASKED,
+        level: "info",
+        fields: &[
+            ("profile", "boolean"),
+            ("mutual", "boolean"),
+            ("devices", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ANSWERED,
+        level: "info",
+        fields: &[("what", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_SEARCH_RUN,
@@ -826,8 +920,12 @@ pub const EVENTS: &[EventDecl] = &[
             ("kind", "string"),
             ("thread", "boolean"),
             ("public", "boolean"),
-            ("sent", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_NOT_NEEDED,
+        level: "debug",
+        fields: &[("kind", "string"), ("thread", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_MARKED_READ,
@@ -853,6 +951,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS,
+        level: "debug",
+        fields: &[("packs", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_IMAGE_PACKS_ASKED,
+        level: "debug",
+        fields: &[("rooms", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_FILE,
@@ -978,6 +1086,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: KEY_POOL_LAG,
         level: "info",
         fields: &[("permit", "boolean"), ("rows", "number")],
+    },
+    EventDecl {
+        name: BACKUP_KEY_FETCHED,
+        level: "info",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: KEY_POOL_OWN_READ,

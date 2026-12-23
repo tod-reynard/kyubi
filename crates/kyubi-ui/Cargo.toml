@@ -13,11 +13,14 @@ workspace = true
 [dependencies]
 accesskit.workspace = true
 anyhow.workspace = true
+emojis.workspace = true
 eyeball-im.workspace = true
+# The type GPUI's platform trait answers file prompts with
+# (`platform.rs`, D640).
+futures-channel.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 gpui-component.workspace = true
-html5ever.workspace = true
 # The pixel buffer and frame GPUI draws a picture from (D143); the same
 # image 0.25.10 that gpui and kyubi-media build. `bmp`, which gpui turns on
 # too, reads a screenshot pasted on Windows (`workspace/pasted.rs`).
@@ -33,6 +36,8 @@ kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# As futures-channel.
+smallvec.workspace = true
 syntect.workspace = true
 thiserror.workspace = true
 # Channels alone: what a frame draws asks for its avatars through one.

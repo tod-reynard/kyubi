@@ -20,8 +20,10 @@ use std::sync::Mutex;
 use kyubi_core::storage::StateKeyAction;
 use zeroize::Zeroizing;
 
+use super::account_settings::{self, Locked};
 use super::keys::StateKey;
 use super::registry::{NetworkPolicy, REGISTRY_FILE, Registry, RegistryEntry, RegistryError};
+use super::rooms::RoomsRead;
 use super::sealed::SealError;
 use super::secrets::{AcctId, SecretStore, StoreError};
 
@@ -41,13 +43,18 @@ pub enum BookError {
     /// A registry that only a lost key opened could not be set aside.
     #[error("the unreadable account registry could not be set aside")]
     SetAside(#[source] std::io::Error),
-    /// The root held accounts before the harness file was put there, or the
-    /// fixture store lost its key: nothing was changed (ST-18).
+    /// The store has no key for the registry that is there, and is not one
+    /// whose missing key means that it was lost: the root held accounts
+    /// before the harness file was put there, or the fixture store lost its
+    /// key. Nothing was changed (ST-18).
     #[error(
-        "this data root has a harness file and an account registry the harness did not write; \
-         nothing in it was changed"
+        "this data root holds accounts that its secret store has no key for, as when a harness \
+         file is put beside them; nothing in it was changed"
     )]
-    NotTheHarnessRegistry,
+    NotThisStores,
+    /// It could not be told whether there is a registry.
+    #[error("could not look for the account registry")]
+    Look(#[source] std::io::Error),
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
@@ -92,17 +99,19 @@ impl AccountBook {
     ///
     /// # Errors
     ///
-    /// [`BookError::NotTheHarnessRegistry`] when the core refuses, with
+    /// [`BookError::NotThisStores`] when the core refuses, with
     /// nothing changed; when the store or the file system fails; or when the registry is
     /// there with its key but does not open, which this module never
     /// replaces.
     pub fn open(store: &dyn SecretStore, data: &Path) -> Result<Self, BookError> {
         let key = StateKey::read(store).map_err(BookError::Key)?;
         let file = data.join(REGISTRY_FILE);
-        let exists = file.exists();
+        // A look that fails stops the start: taken for "no", it would have a
+        // fresh key and registry made beside the accounts that are there.
+        let exists = file.try_exists().map_err(BookError::Look)?;
         let (key, registry, set_aside) =
             match kyubi_core::storage::state_key_action(store.kind(), key.is_some(), exists) {
-                StateKeyAction::Refuse => return Err(BookError::NotTheHarnessRegistry),
+                StateKeyAction::Refuse => return Err(BookError::NotThisStores),
                 StateKeyAction::UseExisting => {
                     let key = key.ok_or(BookError::Key(StoreError::BadName))?;
                     let registry = Registry::load(data, &key)
@@ -293,6 +302,50 @@ impl AccountBook {
     /// When the directory cannot be listed or a copy cannot be deleted.
     pub fn clear_windows_rejected(&self) -> std::io::Result<usize> {
         super::windows::clear_rejected(&self.data)
+    }
+}
+
+impl AccountBook {
+    /// Reads `acct`'s own settings (`super::account_settings`). Blocking.
+    #[must_use]
+    pub fn read_settings(&self, acct: AcctId) -> RoomsRead {
+        account_settings::read(&self.data, acct, &self.key)
+    }
+
+    /// Seals and writes `acct`'s own settings. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be sealed or written; the file there stays.
+    pub fn write_settings(
+        &self,
+        acct: AcctId,
+        document: &Zeroizing<String>,
+    ) -> Result<(), SealError> {
+        account_settings::write(&self.data, acct, &self.key, document)
+    }
+
+    /// Sets `acct`'s own settings aside, still sealed. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be renamed.
+    pub fn discard_settings(&self, acct: AcctId) -> std::io::Result<()> {
+        account_settings::discard(&self.data, acct)
+    }
+
+    /// Keeps other programs from changing settings of `acct`
+    /// (`super::account_settings::lock`). Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When the lock file cannot be made or locked.
+    pub fn lock_settings(
+        &self,
+        acct: AcctId,
+        what: Locked,
+    ) -> std::io::Result<Option<std::fs::File>> {
+        account_settings::lock(&self.data, acct, what)
     }
 }
 

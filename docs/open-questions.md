@@ -1324,7 +1324,9 @@ document in brackets at the end of an entry is the one that raised it.
   mention with its text, and an insertion inside one is made directly
   behind it, which is what gpui-base 0.11.0's textarea does to its
   inline tokens. Confirm both, or name other rules. [verification.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] Built as specified on 2026-12-22
+  ([D410](architecture.md#decision-records)): the edit first, then the
+  reply, and a mention goes whole.
 
 - **Q177. Which pairs of theme tokens does the contrast check hold to
   which ratio?** The design says the validator "checks text tokens
@@ -2080,6 +2082,9 @@ document in brackets at the end of an entry is the one that raised it.
   sends nothing: it does nothing, or closes the menu. It matters if the
   menu opens with nothing selected, which the design does not say.
   Confirm, or name the other. [verification.md, ui-and-keyboard.md]
+  Since 2026-12-22 the menu always has a selected entry
+  ([D410](architecture.md#decision-records)), so the case does not arise
+  in kyubi today.
 
 - **Q272. What do the timeline's paging keys do (`ctrl-d`, `ctrl-u`,
   `pagedown`, `pageup`)?** The design's whole text is the key table's
@@ -2405,26 +2410,28 @@ document in brackets at the end of an entry is the one that raised it.
   not say what follows a fetch that found nothing. As specified on
   2026-12-13 ([verification.md §3](verification.md#3-key-pool-policy),
   KS-42; the section lists twelve readings and the runs walked through
-  them), proved on 2026-12-13 and not called by the shell: (1) a row
-  fetches at its first sight in a run and at no later one, whatever its
-  fetch gave, a failure in transit included. (2) Fetches are counted by
-  room and session: one at a time, and none in the run once the backup
-  returned a key. (3) After a fetch that found nothing the session is
-  fetched again at the first sight of another of its rows, a later
-  message or an older one paged to, with no limit and no wait; no timer
-  ever fetches, so a single row whose fetch found nothing stays
-  undecryptable until the next run. Confirm, or choose: once a session
-  and run; or a back-off in time as the SDK's own task has (two minutes
-  doubling to a day), which needs a clock in the core. (4) A restored
-  backup resets nothing, because a newly enabled backup key downloads
-  the whole backup (`OneShot`); a new run starts clean, the record being
-  kept in memory only. (5) Only a row with a missing session or an
-  unknown message index fetches. (6) Nothing lets the user ask again,
-  and the first fetch does not wait for the key to arrive, as the SDK's
-  task does: a live message whose key another client writes to the
-  backup a moment later loses that race. Should there be a named action
-  to fetch a row's key again, or a delay before the first fetch? Until
-  this is answered the shell builds no per-row fetch. [verification.md,
+  them), proved on 2026-12-13: (1) a row fetches at its first sight in a
+  run and at no later one, whatever its fetch gave, a failure in transit
+  included. (2) Fetches are counted by room and session: one at a time,
+  and none in the run once the backup returned a key. (3) After a fetch
+  that found nothing the session is fetched again at the first sight of
+  another of its rows, a later message or an older one paged to, with no
+  limit and no wait; no timer ever fetches, so a single row whose fetch
+  found nothing stays undecryptable until the next run. Confirm, or
+  choose: once a session and run; or a back-off in time as the SDK's own
+  task has (two minutes doubling to a day), which needs a clock in the
+  core. (4) A restored backup resets nothing, because a newly enabled
+  backup key downloads the whole backup (`OneShot`); when that download
+  fails, which matrix-sdk only logs, a row seen before the recovery
+  stays undecryptable until the next run; a new run starts clean, the
+  record being kept in memory only. (5) Only a row with a missing
+  session or an unknown message index fetches. (6) Nothing lets the user
+  ask again, and the first fetch does not wait for the key to arrive, as
+  the SDK's task does: a live message whose key another client writes to
+  the backup a moment later loses that race. Should there be a named
+  action to fetch a row's key again, or a delay before the first fetch?
+  Since 2026-12-22 the shell does what is written here (D391), under the
+  setting alone, which is off by default. [verification.md,
   accounts-and-crypto.md]
 
 - **Q310. An onion homeserver written with a trailing dot: refuse it,
@@ -2929,6 +2936,10 @@ document in brackets at the end of an entry is the one that raised it.
   shell can read from the same list? That changes the shell's read and
   the field's meaning, not the core's rule.
 
+  *(g), a working choice of 2026-12-22
+  ([D392](architecture.md#decision-records)):* yes, kyubi stops, says so
+  and changes nothing. The owner may still choose otherwise.
+
 - **Q337. Network decisions with nothing to say yet.** From the audit of
   2026-12-16 ([N](audits/2026-12-16-core-specs/N.md)). Nothing calls
   these today. (a) Does a `tor` account that Tails or Whonix refuses
@@ -2969,17 +2980,21 @@ document in brackets at the end of an entry is the one that raised it.
   [RT](audits/2026-12-16-core-specs/RT.md),
   [G](audits/2026-12-16-core-specs/G.md),
   [P](audits/2026-12-16-core-specs/P.md)). (a) Does an undo, or a paste,
-  bring a mention back? The draft model cannot say so (C-6). (b) While a
-  message is edited, is text that begins with `/` a command? (C-7) (c)
-  Who moves a mention when `//` loses its first slash on sending? (C-9)
-  (d) Does an event panel left open at the end of the timeline show
-  messages sent later? (C-10) (e) Is a message's own colour held to the
-  contrast rule against kyubi's fills for a selected row, code and a
-  revealed spoiler too? (RT-3) (f) Does a list keep a negative `start`?
-  (RT-7) (g) Does the core hide an edit of a module's event before the
-  module is asked to draw it? Today the selection can rest on such a row
-  unseen (G-5). (h) Does an invalid latest vote cancel a user's earlier
-  one, as MSC3381 says? Today the earlier one counts (P-13).
+  bring a mention back? The draft model cannot say so (C-6). As built on
+  2026-12-22 ([D410](architecture.md#decision-records)) the text field's
+  undo does, and a paste is plain text. (b) While a message is edited,
+  is text that begins with `/` a command? (C-7) No, since
+  [D250](architecture.md#decision-records). (c) Who moves a mention when
+  `//` loses its first slash on sending? (C-9) The shell's `slash.rs`,
+  since 2026-12-22. (d) Does an event panel left open at the end of the
+  timeline show messages sent later? (C-10) (e) Is a message's own
+  colour held to the contrast rule against kyubi's fills for a selected
+  row, code and a revealed spoiler too? (RT-3) (f) Does a list keep a
+  negative `start`? (RT-7) (g) Does the core hide an edit of a module's
+  event before the module is asked to draw it? Today the selection can
+  rest on such a row unseen (G-5). (h) Does an invalid latest vote
+  cancel a user's earlier one, as MSC3381 says? Today the earlier one
+  counts (P-13).
 
   [TODO.md, specifications that say the wrong thing]
 
@@ -3799,7 +3814,9 @@ document in brackets at the end of an entry is the one that raised it.
   longer above a short room. Is that range right, and should "leave with
   all my accounts" and the other fan-outs share it? Recommendation: one
   to five seconds. Links: D11; verification.md §11 (Timing schedule) and
-  §36 reading 42; Q370.
+  §36 reading 42; Q370. Since D332 (2026-12-23) the range also says how
+  long after one account's request another's still waits: a random gap
+  of the range, and at once when that is over.
 
 - **Q379. May the requesting account's own client be read again through
   `Room::decrypt_event`, under its own permit, as a second sanctioned
@@ -4439,7 +4456,10 @@ document in brackets at the end of an entry is the one that raised it.
   account's rooms, to a file the user names, with a warning that it
   holds room IDs. The alternatives are a text view of the whole sealed
   file inside the app, or nothing.
-  [plans/settings-scopes.md](plans/settings-scopes.md)
+  [plans/settings-scopes.md](plans/settings-scopes.md) *Answered by the
+  user, 2026-12-23 ([D622](architecture.md#decision-records)):* one
+  account, room or space at a time, in the user's own editor, through a
+  temporary file that names nobody and keeps comments and formatting.
 
 - **Q423. What happens to a room's settings when the room is upgraded?**
   (Raised 2026-12-21, [D146](architecture.md#decision-records).) An
@@ -4611,6 +4631,23 @@ document in brackets at the end of an entry is the one that raised it.
   came into focus, and sends nothing. The line itself is still for the
   owner. [ui-and-keyboard.md, The timeline]
 
+- **Q740. Blocking one device of a person.** Other clients can keep a
+  single device of a person from reading what one sends. matrix-sdk
+  0.20.1 has a local block for it (`LocalTrust::BlackListed`), and
+  honours it under `encryption.send_to` = `all-devices` and
+  `verified-devices`, but its `IdentityBasedStrategy`, which kyubi's
+  default `cross-signed-devices` is, looks only at whether the owner
+  signed the device, and shares the keys with a blocked one all the same
+  (`share_strategy.rs`, read 2026-12-22). So the person panel (D440)
+  shows which devices get the account's keys and offers no block.
+  Choose: (a) wait, and ask matrix-sdk to honour the block there; (b)
+  offer it only where `send_to` is one of the other two values, and say
+  why it is missing otherwise; or (c) patch matrix-sdk (a
+  `[patch.crates-io]` entry, which needs a D-record). The recommendation
+  is (a), and (b) if it takes long: a button that promises to stop a
+  device from reading must always do so. [accounts-and-crypto.md,
+  ui-and-keyboard.md]
+
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them
   may be a vote or the poll's end. Today the back-fill counts as
@@ -4719,6 +4756,20 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+- **Q690. A keyring that forgets.** (Raised 2026-12-22 with
+  [D392](architecture.md#decision-records).) Kyubi asks for a passphrase
+  only where no keyring opens. On a live system such as Tails a Secret
+  Service may well open and lose its keys at shutdown, unless the user
+  made it persistent *[inferred, not tried]*. Kyubi would then store its
+  keys there, and find accounts and no keys at the next start: the
+  registry is set aside and the user signs in again (ST-8). Should kyubi
+  offer the passphrase there, and how would it know such a system: from
+  the user, who turns `privacy.at_rest.key_storage` to `passphrase`, or
+  by itself? **Recommended:** from the user, once that setting is built
+  ([the plan](plans/on-device-data-security.md)), with a line in the
+  documentation; a guess about the system would be wrong on the next
+  one. Someone with Tails should first try what happens.
+
 - **Q770. Which other moderation acts count as ones the account cannot
   take back?** (Raised 2026-12-22 with
   [D470](architecture.md#decision-records).) The question before an act
@@ -4796,6 +4847,38 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended: (b), since only a key that asks for the room should send
   its receipts. The default target avoids the navigator's own group for
   the same reason. [ui-and-keyboard.md, Preview panels]
+
+- **Q920. What becomes of an account whose database is gone beside a
+  copy of it?** (Raised 2026-12-23 by the audits of component 130,
+  [D630](architecture.md#decision-records).) Moving a database into an
+  encrypted one leaves the original or the copy under its name wherever
+  it stops, so this takes a fault from outside: a file system whose
+  rename is not one step, or a file somebody deleted. A new empty
+  database would hide that the account's encryption keys are gone. Built
+  so, and changed if answered otherwise: (a) the account does not start,
+  the status line says why, and the files stay as they are for a person
+  to look at, for the two caches too. Or: (b) a missing cache is made
+  anew, and only the state and the encryption keys stop the account. Or:
+  (c) kyubi offers to use the copy where it opens and passes its checks.
+  Recommended: (a), and (c) if it is ever seen to happen. Part of the
+  same question: at a start kyubi asks the disk to keep the last rename
+  before it opens an encrypted database, and goes on when the disk
+  refuses, since some file systems always do and no account could start
+  there. [verification.md, Encrypted databases; privacy-and-security.md,
+  The SDK's databases]
+
+- **Q560. A long run of one person's messages.** Since
+  [D264](architecture.md#decision-records) a message that follows one of
+  the same person within five minutes has no name of its own. Each is
+  measured against the message above it, so a person who writes for an
+  hour without a longer pause is named once, and the name can be further
+  up than the window shows. Should a run end by itself, after an hour or
+  after a number of messages, or should the name of the first message on
+  screen be drawn at the top while its head is scrolled away?
+  Recommended: neither for now. The selected message says its sender to
+  a screen reader, and scrolling up finds the name. Ending a run after a
+  fixed time is a small change to MH-2; the name at the top is the
+  shell's alone. [ui-and-keyboard.md, The timeline]
 
 ## Settled by a test or prototype
 
@@ -6014,10 +6097,8 @@ document in brackets at the end of an entry is the one that raised it.
     between two inputs, or after its preedit was dropped, is untested. A
     test window also sends `Focus` and `Blur` only once it is active and
     drawn (gpui-pre 0.3.14, `Window::draw`).
-  - **Not built.** kyubi's composers are still one per panel with no
-    shared draft; building the shared draft model on this answer is in
-    [TODO.md](../TODO.md#workspace). No code depends on it yet, so it
-    has no D-record.
+  - **Built** on 2026-12-22 as [D412](architecture.md#decision-records),
+    with one window only.
 
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused
@@ -6105,7 +6186,15 @@ document in brackets at the end of an entry is the one that raised it.
   *[the server's side is inferred from the client's timing]*. No
   matching tuwunel issue was found (matrix-construct/tuwunel issues
   searched 2026-12-12). A report waits for the owner (TODO.md, Late
-  in-room verification events).
+  in-room verification events). *Corrected, 2026-12-23:* a capture of
+  whole requests and answers shows a cause in the SDK that explains the
+  usual delay. The server answered each request within 10 ms and held no
+  event back; kyubi's reply left 30 seconds after the message it
+  answers, as the encryption's long poll ended (B450). The replies are
+  sent at once now ([D394](architecture.md#decision-records)), and none
+  of 72 runs waited for a long poll. The traced run of 2026-12-12 stays
+  unexplained: tuwunel may also be late at times, but nothing seen since
+  needs it, so there is nothing to report.
 
 - **Q126. ffmpeg and tiled HEIC on a pipe.** D51 had ffmpeg read a HEIC
   or AVIF attachment on stdin. Can it decode a tiled (grid) HEIF image,
@@ -6385,6 +6474,16 @@ document in brackets at the end of an entry is the one that raised it.
     next send reloads them and discards its room key (`client.rs`
     L1028), so the message after that comes with a new key, as in the
     first way.
+
+  *Kyubi's own way, 2026-12-23:* the first two are closed by reading the
+  room again once the key is there
+  ([D395](architecture.md#decision-records)). The third stays when the
+  key does not come again.
+
+  *A fifth way, seen 2026-12-23:* a sending device that was added while
+  the account started is not in the store at all, and stays out of it
+  until its user's devices change again ([B457](bug-ledger.md)). It
+  holds for requests between a user's own devices too.
 
   A request sent to-device, between two devices of one user, is lost in
   the same way when the asking device has just logged in: the machine

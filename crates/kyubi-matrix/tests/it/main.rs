@@ -21,12 +21,18 @@ mod adding;
 mod attachments;
 #[path = "../avatars.rs"]
 mod avatars;
+#[path = "../backup_refetch.rs"]
+mod backup_refetch;
 #[path = "../broadcast.rs"]
 mod broadcast;
+#[path = "../broadcast_queue.rs"]
+mod broadcast_queue;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
 mod custom_reactions;
+#[path = "../databases.rs"]
+mod databases;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]
@@ -43,6 +49,8 @@ mod filter;
 mod focused;
 #[path = "../held_by.rs"]
 mod held_by;
+#[path = "../image_packs.rs"]
+mod image_packs;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -63,16 +71,22 @@ mod membership;
 mod message_edits;
 #[path = "../message_search_rules.rs"]
 mod message_search_rules;
+#[path = "../message_text.rs"]
+mod message_text;
 #[path = "../mock_server.rs"]
 mod mock_server;
 #[path = "../moderation.rs"]
 mod moderation;
 #[path = "../notify.rs"]
 mod notify;
+#[path = "../notify_apart.rs"]
+mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
 #[path = "../permalink.rs"]
 mod permalink;
+#[path = "../person.rs"]
+mod person;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]
@@ -85,6 +99,8 @@ mod poll_return;
 mod polls;
 #[path = "../pool_confirm.rs"]
 mod pool_confirm;
+#[path = "../pool_own_answer.rs"]
+mod pool_own_answer;
 #[path = "../preview_rules.rs"]
 mod preview_rules;
 #[path = "../previews.rs"]
@@ -103,6 +119,8 @@ mod removal;
 mod removal_effects;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../require_tor.rs"]
+mod require_tor;
 #[path = "../restore.rs"]
 mod restore;
 #[path = "../room_list.rs"]

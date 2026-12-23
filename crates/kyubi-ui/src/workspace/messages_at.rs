@@ -10,9 +10,11 @@ use eyeball_im::Vector;
 use gpui::{Context, Entity};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::page_turns::AskedBy;
 use super::{PanelKind, Workspace};
 
 /// A panel of messages with a composer, and what it shows.
@@ -29,6 +31,14 @@ pub(super) struct MessagesAt {
 }
 
 impl MessagesAt {
+    /// The room or thread whose draft its composer shows.
+    pub(super) const fn place(self) -> DraftPlace {
+        DraftPlace {
+            room: self.room,
+            thread: self.thread,
+        }
+    }
+
     /// The panel's view in accessibility IDs.
     pub(super) fn view(self) -> &'static str {
         match self.thread {
@@ -83,7 +93,7 @@ impl Workspace {
     }
 
     /// Selects row `key` of `at` and brings it into view, where the panel
-    /// lists it.
+    /// lists it, as the press of a key or a click.
     pub(super) fn choose_message(
         &mut self,
         at: MessagesAt,
@@ -92,7 +102,7 @@ impl Workspace {
     ) {
         match at.thread {
             None => {
-                let _listed = self.select_key(at.panel, key, cx);
+                let _listed = self.select_key(at.panel, key, AskedBy::Press, cx);
             }
             Some(thread) => self.select_in_thread(at, thread, key, cx),
         }
@@ -106,15 +116,9 @@ impl Workspace {
         }
     }
 
-    /// Whether a message from the composer of `at` waits for the actor's
-    /// answer, its draft still in the composer.
+    /// Whether the draft of `at`, sent from any panel, waits for the actor's
+    /// answer.
     pub(super) fn sending_at(&self, at: MessagesAt) -> bool {
-        match at.thread {
-            None => self
-                .timeline_ui
-                .get(&at.panel.raw())
-                .is_some_and(|u| u.sending),
-            Some(_) => self.threads.sending(at.panel.raw()),
-        }
+        self.drafts.sending(at.account, at.place())
     }
 }

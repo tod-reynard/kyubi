@@ -161,7 +161,7 @@ Versions as read on 2026-11-28 for
 | Toolchain | Rust 1.100.0 in the root `rust-toolchain.toml`, with rustfmt and clippy | decided, [D1](../architecture.md#decision-records) |
 | Edition and MSRV | Edition 2024; `rust-version = "1.100"` in each workspace's `[workspace.package]`. The verified crates verify and build on 2024 too ([Q55](../open-questions.md#settled-by-a-test-or-prototype), 2026-11-29) | in the manifests since M0 ([dependencies.md, Rust](../dependencies.md#rust)) |
 | GPUI | `gpui = { package = "gpui-pre", version = "=0.3.14" }`, with `gpui-component` and `gpui-base` `=0.11.0` in `kyubi-ui` only. Never the crates.io `gpui` 0.2.2 | proposed, [D2](../architecture.md#decision-records) |
-| Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio` | one runtime and the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
+| Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio`, and one for each running account | the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)), a runtime for each account proposed ([D233](../architecture.md#decision-records)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
 | Matrix | matrix-sdk and matrix-sdk-ui 0.20.1 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
 | HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
 | TLS | rustls with aws-lc-rs, exactly as matrix-sdk's defaults leave it | decided for the root workspace by [D23](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
@@ -289,9 +289,20 @@ The decisions are in
 - **Two executors.** GPUI runs the main thread and its own background
   pool. The `kyubi` binary builds one multi-thread tokio runtime at
   startup and hands its handle to `gpui_tokio::init_from_handle`; it
-  hosts every account actor, matrix-sdk, the Tor supervisor and file
-  watching. `kyubi-tor` has its own runtime in its own process (D5).
-  Kyubi has no need for tokio's `LocalRuntime`.
+  hosts the Tor supervisor, file watching and what starts and ends
+  accounts. `kyubi-tor` has its own runtime in its own process (D5).
+- **An account has a runtime of its own**
+  ([D233](../architecture.md#decision-records), proposed), made by
+  `kyubi_matrix::account::manager`'s `launch`, on which its client is
+  built and its actor runs; a login has one in `account::adding`. A
+  `tokio::spawn` in the actor's code lands there and ends with the
+  account. Work that has to outlive the account is spawned on the
+  manager's handle. `Manager::end` ends them all when kyubi quits, once
+  the writes they have begun are done. A task that owns the last
+  `Client` is spawned through `Handle::current()`, not `tokio::spawn`:
+  on a runtime that is shutting down, the latter drops it while it holds
+  tokio's context, and the process aborts. Kyubi has no need for tokio's
+  `LocalRuntime`.
 - **Views reach accounts only through the `AccountHandle` trait**, which
   sends commands to the actor and hands back streams, so view tests
   substitute `FakeAccount`. The trait is deliberate: it exists for the
@@ -306,10 +317,11 @@ The decisions are in
   entry types on the tokio side, so the GPUI side never calls
   matrix-sdk. Latest-value status (sync state, Tor bootstrap) goes out
   over `watch`.
-- **Two accounts share only the runtime.** The key-pool coordinator
-  never touches another account's `Client`: it asks that account's actor
-  to decrypt, under a `KeyPoolPermit` from the verified policy, and no
-  key moves between stores ([D46](../architecture.md#decision-records),
+- **Two accounts share no runtime and no client.** The key-pool
+  coordinator never touches another account's `Client`: it asks that
+  account's actor to decrypt, under a `KeyPoolPermit` from the verified
+  policy, and no key moves between stores
+  ([D46](../architecture.md#decision-records),
   [accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)).
   It opens a span per side ([Logging](#logging)).
 - **Actors are sans-IO** ([D18](../architecture.md#decision-records)).
@@ -555,6 +567,7 @@ crate root:
 | Crates with no planned FFI, including those that register through `inventory` (`kyubi-settings`, `kyubi-feature-api`, feature modules) | `#![forbid(unsafe_code)]` | Nothing may lower the level later; `inventory::submit!` compiles under it ([Q53](../open-questions.md#settled-by-a-test-or-prototype)) |
 | `kyubi`, `kyubi-ui`, `kyubi-tor` | none: the workspace `deny` | Their planned platform calls ([Unsafe and platform calls](#unsafe-and-platform-calls)) need `#[expect(unsafe_code)]`, which `forbid` would refuse |
 | `kyubi-platform` | none: the workspace `deny` | The exception D35 names (M2, 2026-11-30): each function that calls the OS carries `#[expect(unsafe_code)]`, and each `unsafe` block holds one operation with a safety comment |
+| `kyubi-sqlite` | none: the workspace `deny` | The exception D631 names (2026-12-23), under the same rules as `kyubi-platform` |
 | `kyubi`, `kyubi-tor` | `#![warn(dead_code_pub_in_binary)]` | Workspace-wide it false-fires on Cargo 1.100 under `--all-targets` (fixed in 1.101) |
 
 Kyubi's reasons for lints the skill leaves off: `expect_used`
@@ -701,13 +714,16 @@ Each sanctioned function carries
   homeserver, and the `visit` of `kyubi-matrix/tests/adding.rs`, the
   `open` of `kyubi-net/tests/loopback.rs` (2026-12-22), a test's
   browser, which opens one only to the loopback listener of the login
-  under test.
+  under test, and the `relayed` of `kyubi-matrix/tests/require_tor.rs`
+  (2026-12-23), which opens one only to the mock homeserver.
 - **Blocking waits with no executor**: `std::thread::sleep` in
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close. Not
-  network sites.
+  the runtime while the stopped account's SQLite connections close, and
+  (2026-12-23) between two tries of the lock of sealed settings in
+  `kyubi_matrix::storage::account_settings`, for two seconds at most.
+  Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -767,6 +783,7 @@ commit with its reason:
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
 | `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 

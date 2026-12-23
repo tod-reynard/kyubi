@@ -40,46 +40,58 @@
 //! `OpenInApp` the panel's account finds what the Matrix link names
 //! (`kyubi_matrix::account::links`); every other answer is the link
 //! opener's (`link_opener.rs`). An `<img>` in the HTML shows its `alt` text
-//! only: nothing is fetched. The image of an image message is drawn above
+//! only: nothing is fetched, unless it is a custom emoji (D510), which loads
+//! as an image preview does (`custom_emoji.rs`). The image of an image message is drawn above
 //! its text (`previews.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
-    IntoElement, ParentElement, Pixels, Rems, Rgba, Role, SharedString, StrikethroughStyle,
-    StyledText, TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
+    AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
+    InteractiveText, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
+    Rems, Rgba, Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle,
+    Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
+use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
-use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
+use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler,
+};
+use kyubi_matrix::markdown::emoji_text;
+use kyubi_matrix::typed_links::typed_links;
 
+use super::custom_emoji::over_text;
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
+use super::page_turns::AskedBy;
+use super::previews::Shown;
 use super::staged::InPlace as _;
 use super::text_select::{self, Said, Selectable};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
+use crate::emoji::PLACE;
+use crate::picture::Picture;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{Tokens, scaled};
+use crate::theme::{TEXT, Tokens, scaled};
 
 /// The rich-text actions: core timeline actions.
 pub mod actions {
@@ -167,7 +179,12 @@ const PILL: Rems = scaled(5.);
 
 /// How strongly a pill's wash shows its colour, the accent's or the
 /// mentioned person's.
-const PILL_WASH: f32 = 0.16;
+pub(super) const PILL_WASH: f32 = 0.16;
+
+/// The size of the text of a message that is only emoji, twice a text's
+/// (D266), and the height of its line.
+const LARGE_EMOJI: f32 = 2.0 * TEXT;
+const LARGE_EMOJI_LINE: f32 = 1.3 * LARGE_EMOJI;
 
 /// The space inside a pill, at each end of its text: a no-break space of
 /// the text itself, so that what is beside the pill keeps its distance.
@@ -191,7 +208,19 @@ struct Inline {
     colour: Option<Rgb>,
 }
 
+/// A custom emoji in a block's text.
+#[derive(Clone)]
+struct InlinePicture {
+    /// The [`PLACE`] that keeps its place.
+    range: Range<usize>,
+    /// The picture's address, which nothing shows.
+    uri: Arc<str>,
+    /// What it is called, as the message says it: `:name:`.
+    name: Arc<str>,
+}
+
 /// One block of drawn text.
+#[derive(Clone)]
 struct Block {
     kind: BlockKind,
     indent: usize,
@@ -201,6 +230,8 @@ struct Block {
     links: Vec<(Range<usize>, usize)>,
     /// The stretches of the text that are Matrix links, drawn as pills.
     pills: Vec<Range<usize>>,
+    /// The custom emoji in the text, each over its [`PLACE`] (D510).
+    pictures: Vec<InlinePicture>,
     /// The stretches of the text inside a spoiler.
     spoilers: Vec<Range<usize>>,
     /// A code block's language, from the class of the `code` inside it.
@@ -210,6 +241,48 @@ struct Block {
     syntax: Vec<(Range<usize>, Syntax)>,
     /// Where the block stands among the message's `details` (D139).
     fold: Fold,
+    /// The stretch that names the sender of an action, drawn in their
+    /// colour (D266).
+    actor: Option<Range<usize>>,
+    /// The table cell the block is in, if it is in one.
+    cell: Option<TableCell>,
+}
+
+/// A cell of a table: a block inside one has the cell's place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TableCell {
+    /// The table's place among the message's.
+    table: usize,
+    /// The cell's row, from 1, and its column, from 0.
+    row: u16,
+    column: u16,
+    header: bool,
+    /// How far in the table stands, and how many quotes it is in.
+    indent: usize,
+    quote: usize,
+}
+
+/// The most columns and rows a table is drawn with, so that a hostile one
+/// costs little more to lay out than its text. What a row holds past the last
+/// column goes on in that column, and rows past the last are lines of text.
+const MOST_COLUMNS: u16 = 16;
+const MOST_ROWS: u16 = 500;
+
+/// What stands between two cells of a row where a table is text.
+pub(super) const CELL_BREAK: &str = " \u{2502} ";
+
+/// What stands before `next` where the blocks of a message are text: a line
+/// break, or [`CELL_BREAK`] between two cells of one row.
+fn break_before(before: Option<&Block>, next: &Block) -> &'static str {
+    let Some(before) = before else {
+        return "";
+    };
+    match (before.cell, next.cell) {
+        (Some(a), Some(b)) if (a.table, a.row) == (b.table, b.row) && a.column != b.column => {
+            CELL_BREAK
+        }
+        _ => "\n",
+    }
 }
 
 /// Where a block stands among a message's `details` elements, each named by
@@ -251,10 +324,42 @@ impl Block {
             styles: Vec::new(),
             links: Vec::new(),
             pills: Vec::new(),
+            pictures: Vec::new(),
             spoilers: Vec::new(),
             language: None,
             syntax: Vec::new(),
             fold: Fold::default(),
+            actor: None,
+            cell: None,
+        }
+    }
+
+    /// The block with `lead`, an action's asterisk and its sender's name,
+    /// before its text (D266).
+    fn led(&self, lead: &str) -> Self {
+        let by = lead.len();
+        let on = |r: &Range<usize>| r.start + by..r.end + by;
+        Self {
+            kind: self.kind,
+            indent: self.indent,
+            text: format!("{lead}{}", self.text),
+            styles: self.styles.iter().map(|(r, s)| (on(r), *s)).collect(),
+            links: self.links.iter().map(|(r, l)| (on(r), *l)).collect(),
+            pills: self.pills.iter().map(on).collect(),
+            pictures: self
+                .pictures
+                .iter()
+                .map(|picture| InlinePicture {
+                    range: on(&picture.range),
+                    ..picture.clone()
+                })
+                .collect(),
+            spoilers: self.spoilers.iter().map(on).collect(),
+            language: self.language.clone(),
+            syntax: self.syntax.iter().map(|(r, s)| (on(r), *s)).collect(),
+            fold: self.fold.clone(),
+            actor: Some(ACTION_MARK.len()..by.saturating_sub(1)),
+            cell: self.cell,
         }
     }
 
@@ -287,6 +392,8 @@ impl Block {
             .map(|(r, place)| (cut(&r), place))
             .filter(|(r, _)| !r.is_empty())
             .collect();
+        // A picture's place is no white space, so none is cut in part.
+        self.pictures.retain(|picture| picture.range.end <= kept);
         for stretches in [&mut self.pills, &mut self.spoilers] {
             *stretches = std::mem::take(stretches)
                 .iter()
@@ -294,6 +401,12 @@ impl Block {
                 .filter(|r| !r.is_empty())
                 .collect();
         }
+    }
+
+    /// Whether any of the stretch `range` is inside a spoiler.
+    fn meets_spoiler(&self, range: &Range<usize>) -> bool {
+        let over = |s: &Range<usize>| s.start < range.end && range.start < s.end;
+        self.spoilers.iter().any(over)
     }
 
     /// Whether every stretch of the block's text that is not white space
@@ -323,6 +436,7 @@ impl Block {
         let mut out = Self::new(self.kind, self.indent);
         out.language.clone_from(&self.language);
         out.fold.clone_from(&self.fold);
+        out.cell = self.cell;
         for piece in copied_pieces(0, self.text.len(), &self.spoilers) {
             let start = out.text.len();
             if piece.masked {
@@ -353,10 +467,62 @@ impl Block {
             out.links
                 .extend(links.filter_map(|(r, place)| Some((moved(r)?, *place))));
             out.pills.extend(self.pills.iter().filter_map(&moved));
+            let pictures = self.pictures.iter();
+            out.pictures.extend(pictures.filter_map(|picture| {
+                let range = moved(&picture.range)?;
+                Some(InlinePicture {
+                    range,
+                    ..picture.clone()
+                })
+            }));
             let syntax = self.syntax.iter();
             out.syntax
                 .extend(syntax.filter_map(|(r, class)| Some((moved(r)?, *class))));
         }
+        out
+    }
+
+    /// The block with the name in place of each custom emoji whose start is
+    /// in `gone`: those with no picture to draw.
+    fn with_names(&self, gone: &[usize]) -> Self {
+        let mut out = Self::new(self.kind, self.indent);
+        out.language.clone_from(&self.language);
+        out.fold.clone_from(&self.fold);
+        out.actor.clone_from(&self.actor);
+        out.cell = self.cell;
+        let is_gone = |picture: &&InlinePicture| gone.contains(&picture.range.start);
+        let mut from = 0;
+        for picture in self.pictures.iter().filter(is_gone) {
+            let before = self.text.get(from..picture.range.start);
+            out.text.push_str(before.unwrap_or_default());
+            out.text.push_str(&picture.name);
+            from = picture.range.end;
+        }
+        out.text.push_str(self.text.get(from..).unwrap_or_default());
+        // A stretch starts and ends beside a place, never inside one.
+        let at = |place: usize| {
+            let before = self.pictures.iter().filter(is_gone);
+            let before = before.filter(|picture| picture.range.end <= place);
+            before.fold(place, |place, picture| {
+                (place + picture.name.len()).saturating_sub(picture.range.len())
+            })
+        };
+        let moved = |r: &Range<usize>| at(r.start)..at(r.end);
+        let styles = self.styles.iter();
+        out.styles = styles.map(|(r, style)| (moved(r), *style)).collect();
+        let links = self.links.iter();
+        out.links = links.map(|(r, place)| (moved(r), *place)).collect();
+        out.pills = self.pills.iter().map(moved).collect();
+        out.spoilers = self.spoilers.iter().map(moved).collect();
+        let syntax = self.syntax.iter();
+        out.syntax = syntax.map(|(r, class)| (moved(r), *class)).collect();
+        let left = self.pictures.iter().filter(|picture| !is_gone(picture));
+        out.pictures = left
+            .map(|picture| InlinePicture {
+                range: moved(&picture.range),
+                ..picture.clone()
+            })
+            .collect();
         out
     }
 
@@ -376,7 +542,8 @@ impl Block {
         }
     }
 
-    /// Appends the text at `range` to `out`, without the pills' padding.
+    /// Appends the text at `range` to `out`, without the pills' padding and
+    /// with the name of each custom emoji.
     fn push_said(&self, out: &mut String, range: &Range<usize>) {
         let Some(text) = self.text.get(range.clone()) else {
             return;
@@ -386,11 +553,16 @@ impl Block {
                 .iter()
                 .any(|r| at == r.start || at + PILL_PAD.len() == r.end)
         };
-        out.extend(
-            text.char_indices()
-                .filter(|(at, c)| !(PILL_PAD.contains(*c) && pad(range.start + at)))
-                .map(|(_, c)| c),
-        );
+        for (at, c) in text.char_indices() {
+            let at = range.start + at;
+            if PILL_PAD.contains(c) && pad(at) {
+                continue;
+            }
+            match self.pictures.iter().find(|p| p.range.start == at) {
+                Some(picture) => out.push_str(&picture.name),
+                None => out.push(c),
+            }
+        }
     }
 }
 
@@ -419,12 +591,64 @@ impl Prepared {
 
     /// What the stretch `range` of block `at`, as it is drawn, is copied as,
     /// with its masked spoilers as text only where the row's are `revealed`.
-    fn said(&self, at: usize, range: &Range<usize>, revealed: bool) -> String {
+    /// `changed` is what is drawn in the block's place, if anything is
+    /// ([`Block::with_names`]).
+    fn said(
+        &self,
+        at: usize,
+        changed: Option<&Block>,
+        range: &Range<usize>,
+        revealed: bool,
+    ) -> String {
         let mut out = String::new();
-        if let Some(block) = self.drawn(revealed).get(at) {
+        let blocks = self.drawn(revealed);
+        if let Some(block) = changed.or_else(|| blocks.get(at)) {
             block.push_shown(&mut out, range, revealed);
+            // The rest of the row follows on the same line.
+            let next = blocks.get(at + 1);
+            if next.is_some_and(|next| break_before(Some(block), next) == CELL_BREAK) {
+                out.push(text_select::CELL_END);
+            }
         }
         out
+    }
+
+    /// The text of an action: `lead` before the first line of text, or on a
+    /// line of its own where the message opens with something else (D266).
+    fn led(&self, lead: &str) -> Self {
+        let led = |all: &[Block]| {
+            let mut blocks = all.iter();
+            let mut led = Vec::with_capacity(all.len() + 1);
+            match all.first() {
+                Some(first)
+                    if first.kind == BlockKind::Text
+                        && first.indent == 0
+                        && first.cell.is_none() =>
+                {
+                    blocks.next();
+                    led.push(first.led(lead));
+                }
+                _ => led.push(Block::new(BlockKind::Text, 0).led(lead)),
+            }
+            led.extend(blocks.cloned());
+            led
+        };
+        Self {
+            blocks: led(&self.blocks),
+            links: self.links.clone(),
+            shortened: self.shortened,
+            details: self.details,
+            labelled: self.labelled.as_deref().map(led),
+        }
+    }
+
+    /// Whether any of link `place`'s text is inside a spoiler, which hides
+    /// the link while it is masked.
+    fn in_spoiler(&self, place: usize) -> bool {
+        self.blocks.iter().any(|block| {
+            let mut links = block.links.iter().filter(|(_, at)| *at == place);
+            links.any(|(range, _)| block.meets_spoiler(range))
+        })
     }
 
     /// Whether any of the text is inside a spoiler.
@@ -436,7 +660,14 @@ impl Prepared {
 /// What a message that may hold a spoiler shows, as its text and in its
 /// label, while nothing has read its body: before its parse is in, when
 /// the sanitizer kept nothing of it, and in a view that draws no rich text.
-pub(super) const SPOILER_PENDING_TEXT: &str = "Message with a spoiler";
+pub(super) const SPOILER_PENDING_TEXT: &str = SPOILER_TEXT;
+
+/// What a link of a message read with another account's key answers.
+pub(super) const POOLED_LINK: &str =
+    "Refused: another account's key opened this message, so open its links from that account";
+
+/// Said of a link that a masked spoiler hides.
+pub(super) const HIDDEN_LINK: &str = "Refused: a spoiler hides the link until it is revealed";
 
 /// What a masked spoiler shows in a high-contrast theme (D400), padded as a
 /// pill's text is.
@@ -445,26 +676,13 @@ const SPOILER_LABEL: &str = "\u{a0}Spoiler\u{a0}";
 /// What stands for a masked spoiler in a row's label and snapshot text.
 const SPOILER_MASK_TEXT: &str = "(spoiler)";
 
-/// Whether `html` may hold a spoiler: it names `data-mx-spoiler` anywhere,
-/// in any ASCII case. The parser lowercases attribute names and decodes no
-/// entity in one, so every spoiler the sanitizer keeps passes this test;
-/// text that merely mentions the name passes it too, which only hides
-/// more.
-pub(super) fn may_hold_spoiler(html: &str) -> bool {
-    const NAME: &[u8] = b"data-mx-spoiler";
-    html.as_bytes()
-        .windows(NAME.len())
-        .any(|w| w.eq_ignore_ascii_case(NAME))
-}
-
 /// A parsed body's text with each spoiler replaced by
 /// [`SPOILER_MASK_TEXT`], block by block.
 fn masked_text(rich: &Prepared) -> String {
     let mut out = String::new();
+    let mut before = None;
     for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
-        if !out.is_empty() {
-            out.push('\n');
-        }
+        out.push_str(break_before(before.replace(block), block));
         block.push_shown(&mut out, &(0..block.text.len()), false);
     }
     out
@@ -474,10 +692,9 @@ fn masked_text(rich: &Prepared) -> String {
 /// [`masked_text`] lays it out.
 fn clear_text(rich: &Prepared) -> String {
     let mut out = String::new();
+    let mut before = None;
     for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
-        if !out.is_empty() {
-            out.push('\n');
-        }
+        out.push_str(break_before(before.replace(block), block));
         block.push_said(&mut out, &(0..block.text.len()));
     }
     out
@@ -494,31 +711,102 @@ pub(super) fn spoiler_free(html: Option<&str>, body: &str) -> String {
     }
 }
 
-/// The HTML a row's rich text is drawn from (D136): its `formatted_body`,
-/// or a media message's formatted caption, whose `body` is the caption in
-/// plain text.
-pub(super) fn rich_html(source: &RowSource) -> Option<&Arc<str>> {
-    source.html.as_ref().or(source.caption_html.as_ref())
+/// What a row's rich text is made from.
+#[derive(Clone)]
+struct RichSource {
+    text: Arc<str>,
+    /// Whether it is plain text with links typed in it, and not HTML (D266,
+    /// D269).
+    plain: bool,
+}
+
+impl RichSource {
+    /// A row's: its HTML, or its plain text where the core finds a link in
+    /// it.
+    fn of(row: &TimelineRow) -> Option<Self> {
+        row.rich_html().map(Self::html).or_else(|| {
+            let text = row.source.as_deref()?.addressed.as_ref()?;
+            Some(Self {
+                text: Arc::clone(text),
+                plain: true,
+            })
+        })
+    }
+
+    fn html(html: &Arc<str>) -> Self {
+        Self {
+            text: Arc::clone(html),
+            plain: false,
+        }
+    }
+
+    fn prepare(&self, theme: Theme) -> Option<Prepared> {
+        if self.plain {
+            prepare_plain(&self.text, theme)
+        } else {
+            prepare(&self.text, theme)
+        }
+    }
+}
+
+/// What stands before the sender's name in an action (D266).
+const ACTION_MARK: &str = "* ";
+
+/// What stands before the text of the action of somebody called `name`.
+fn action_lead(name: &str) -> String {
+    format!("{ACTION_MARK}{name} ")
+}
+
+/// `text`, which row `row` shows, as its label, its snapshot and a list of
+/// messages say it: an action with its sender before it (D266). The name is
+/// the label's, never a Matrix identifier.
+pub(super) fn as_said(row: &TimelineRow, text: String) -> String {
+    if is_action(row) {
+        action_lead(crate::accounts::sender_label(row)) + text.as_str()
+    } else {
+        text
+    }
+}
+
+/// Whether a row is an `m.emote`.
+fn is_action(row: &TimelineRow) -> bool {
+    matches!(
+        row.content,
+        RowContent::Message {
+            sent_as: SentAs::Emote,
+            ..
+        }
+    )
+}
+
+/// Whether a row is an `m.notice`.
+fn is_notice(row: &TimelineRow) -> bool {
+    matches!(&row.content, RowContent::Message { sent_as, .. } if *sent_as == SentAs::Notice)
+}
+
+/// Whether a row's message has no formatting and `text`, its text, is only
+/// emoji (MT-7), which is drawn large (D266).
+fn is_large(row: &TimelineRow, text: &str) -> bool {
+    matches!(&row.content, RowContent::Message { sent_as, .. } if *sent_as != SentAs::Emote)
+        && row.rich_html().is_none()
+        && only_emoji(&crate::emoji::chars(text))
 }
 
 /// A message's text where a view cannot reveal a spoiler (the pinned
 /// list): [`spoiler_free`] over the HTML its rich
 /// text is drawn from, its formatted body or its formatted caption.
 pub(super) fn plain_body(row: &TimelineRow, body: &str) -> String {
-    spoiler_free(
-        row.source.as_deref().and_then(rich_html).map(|h| &**h),
-        body,
-    )
+    spoiler_free(row.rich_html().map(|h| &**h), body)
 }
 
 /// A row's text with its spoilers masked: [`masked`] over the HTML its
 /// rich text is drawn from, its formatted body or its formatted caption.
 fn masked_row(
-    source: Option<&RowSource>,
+    row: &TimelineRow,
     body: &str,
     parsed: impl FnOnce(&Arc<str>) -> Option<Slot>,
 ) -> String {
-    masked(source.and_then(rich_html), body, parsed)
+    masked(row.rich_html(), body, parsed)
 }
 
 /// A message's text with its spoilers masked: `body` when `html`, its
@@ -567,9 +855,7 @@ impl Workspace {
     /// cache: what the `>` quote puts in the composer, since a quote
     /// sends what it holds.
     pub(super) fn masked_body(&self, row: &TimelineRow, body: &str) -> String {
-        masked_row(row.source.as_deref(), body, |h| {
-            cached(h, reading(&self.tokens))
-        })
+        masked_row(row, body, |h| cached(h, reading(&self.tokens)))
     }
 
     /// What the generic fallback shows of `html`, a representation of an
@@ -646,7 +932,8 @@ impl Workspace {
         let theme = reading(&self.tokens);
         for (_, html) in fallback.text.iter().filter(|(plain, _)| !plain) {
             if cached(html, theme).is_none() {
-                parse_in_background(Arc::clone(html), theme, (account, room, row.key), cx);
+                let source = RichSource::html(html);
+                parse_in_background(source, theme, (account, room, row.key), cx);
             }
         }
     }
@@ -680,7 +967,11 @@ enum Open {
         quote: bool,
         code: bool,
         fold: Option<Folding>,
+        /// Whether it is a table whose cells are laid out.
+        table: bool,
     },
+    /// A cell of such a table, with the styles in force before it.
+    Cell(Inline),
     /// An ordered or bullet list, with its next number.
     List(Option<u64>),
     /// An inline with the styles in force before it.
@@ -701,7 +992,15 @@ enum Folding {
 
 /// Turns the sanitizer's tokens into blocks. Branches only on what the core
 /// decided: every kind it kept is drawn.
-fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> Prepared {
+///
+/// With `plain`, the tokens are of plain text, whose white space is all
+/// drawn as it came (D266).
+fn prepare_tokens(
+    input: &[HtmlToken],
+    rich: &[RichToken],
+    shortened: bool,
+    plain: bool,
+) -> Prepared {
     let mut blocks = Vec::new();
     let mut links = Vec::new();
     let mut stack: Vec<Open> = Vec::new();
@@ -709,8 +1008,8 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
     let mut quote = 0_usize;
     let mut code = false;
     let mut current = Block::new(BlockKind::Text, 0);
-    // Whether the next text is the first of a link to a user.
-    let mut names_user = false;
+    // Whether the next text is the first of a link to a user, and the link.
+    let mut names_user: Option<&str> = None;
     // Whether the next text is the first of a Matrix link.
     let mut opens_pill = false;
     // The marker of a list item, put before the item's first text.
@@ -721,6 +1020,10 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
     let mut details: Vec<(usize, usize)> = Vec::new();
     let mut summary: Option<usize> = None;
     let mut folds = 0_usize;
+    // The table open on the walk, as its last cell, and how many there have
+    // been. A table inside a cell is text of that cell.
+    let mut table: Option<TableCell> = None;
+    let mut tables = 0_usize;
 
     let indent = |stack: &[Open], quote: usize| {
         quote + stack.iter().filter(|o| matches!(o, Open::List(_))).count()
@@ -731,8 +1034,12 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                   indent: usize,
                   fold: Fold| {
         let mut done = std::mem::replace(current, Block::new(kind, indent));
+        // The cell a block is in lasts until the walk leaves it.
+        current.cell = done.cell;
         done.fold = fold;
-        done.trim_end();
+        if !plain {
+            done.trim_end();
+        }
         if done.kind == BlockKind::Rule {
             blocks.push(done);
         } else if !done.text.trim().is_empty() {
@@ -751,7 +1058,7 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
     // would open a line, or follow a space, is not drawn.
     let push_text =
         |current: &mut Block, marker: &mut Option<String>, text: &str, inline: Inline| {
-            let keep = inline.code || current.kind == BlockKind::Code;
+            let keep = plain || inline.code || current.kind == BlockKind::Code;
             let opens_line =
                 marker.is_some() || current.text.is_empty() || current.text.ends_with([' ', '\n']);
             let text = if !keep && opens_line {
@@ -801,7 +1108,8 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                         Kind::CodeBlock => code = true,
                         _ => {}
                     }
-                    let block_kind = if quote > 0 && block_kind == BlockKind::Text {
+                    let outside = current.cell.map_or(0, |cell| cell.quote);
+                    let block_kind = if quote > outside && block_kind == BlockKind::Text {
                         BlockKind::Quote
                     } else if code {
                         BlockKind::Code
@@ -844,16 +1152,47 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                         }
                         _ => None,
                     };
+                    let opens_table = matches!(kind, Kind::Table) && table.is_none();
+                    if opens_table {
+                        tables += 1;
+                        table = Some(TableCell {
+                            table: tables,
+                            row: 0,
+                            column: 0,
+                            header: false,
+                            indent: level,
+                            quote,
+                        });
+                    }
+                    if let (Kind::Row, None, Some(table)) = (kind, current.cell, &mut table) {
+                        table.row = table.row.saturating_add(1);
+                        table.column = 0;
+                    }
                     stack.push(list.unwrap_or(Open::Block {
                         quote: matches!(kind, Kind::Quote),
                         code: matches!(kind, Kind::CodeBlock),
                         fold: folding,
+                        table: opens_table,
                     }));
                     continue;
                 }
-                if let Kind::Cell { .. } = kind {
+                if let Kind::Cell { header } = kind {
+                    if let (None, Some(table)) = (current.cell, &mut table)
+                        && (1..=MOST_ROWS).contains(&table.row)
+                    {
+                        let level = indent(&stack, quote);
+                        let fold = Fold::at(&details, summary);
+                        finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
+                        current.cell = Some(TableCell {
+                            header: *header,
+                            ..*table
+                        });
+                        table.column = (table.column + 1).min(MOST_COLUMNS - 1);
+                        stack.push(Open::Cell(inline));
+                        continue;
+                    }
                     if !current.text.is_empty() {
-                        current.text.push_str(" \u{2502} ");
+                        current.text.push_str(CELL_BREAK);
                     }
                     stack.push(Open::Inline(inline));
                     continue;
@@ -880,7 +1219,7 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     Kind::MatrixLink { href } => {
                         inline.mention = true;
                         opens_pill = true;
-                        names_user = user_of(href).is_some();
+                        names_user = user_of(href).is_some().then_some(href.as_str());
                         Some(href)
                     }
                     Kind::Link { href } => Some(href),
@@ -896,13 +1235,25 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
             }
             RichToken::Close => match stack.pop() {
                 Some(Open::Inline(before)) => inline = before,
+                Some(Open::Cell(before)) => {
+                    inline = before;
+                    let level = indent(&stack, quote);
+                    let fold = Fold::at(&details, summary);
+                    let kind = if quote > 0 {
+                        BlockKind::Quote
+                    } else {
+                        BlockKind::Text
+                    };
+                    finish(&mut current, &mut blocks, kind, level, fold);
+                    current.cell = None;
+                }
                 Some(Open::Link(before, start, place)) => {
                     let pill = inline.mention && !opens_pill;
                     if pill {
                         push_text(&mut current, &mut marker, PILL_PAD, inline);
                     }
                     inline = before;
-                    names_user = false;
+                    names_user = None;
                     opens_pill = false;
                     let end = current.text.len();
                     if end > start {
@@ -918,14 +1269,19 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                         quote: q,
                         code: c,
                         fold,
+                        table: closes_table,
                     } = closed
                     {
+                        if closes_table {
+                            table = None;
+                        }
                         quote -= usize::from(q);
                         code &= !c;
                         folding = fold;
                     }
                     let level = indent(&stack, quote);
-                    let kind = if quote > 0 {
+                    let outside = current.cell.map_or(0, |cell| cell.quote);
+                    let kind = if quote > outside {
                         BlockKind::Quote
                     } else if code {
                         BlockKind::Code
@@ -954,10 +1310,13 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     push_text(&mut current, &mut marker, PILL_PAD, inline);
                 }
                 // Clients write a mention as the display name, with or
-                // without the sign.
-                if names_user && !text.trim().is_empty() {
-                    names_user = false;
-                    if !text.trim_start().starts_with('@') {
+                // without the sign. An address found in the text reads as
+                // it was typed (D266).
+                if let Some(href) = names_user
+                    && !text.trim().is_empty()
+                {
+                    names_user = None;
+                    if !text.trim_start().starts_with('@') && text != href {
                         push_text(&mut current, &mut marker, "@", inline);
                     }
                 }
@@ -976,16 +1335,29 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                 );
                 finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
             }
-            RichToken::Image { alt, .. } => {
-                let shown = match alt {
-                    Some(alt) => format!("[image: {alt}]"),
-                    None => "[image]".to_owned(),
+            RichToken::Image { source, src, alt } => {
+                let emoji = match input.get(*source) {
+                    Some(HtmlToken::Open { attrs, .. }) => emoji_text(attrs),
+                    _ => None,
+                };
+                let shown = match (&emoji, alt) {
+                    (Some(_), _) => PLACE.to_owned(),
+                    (None, Some(alt)) => format!("[image: {alt}]"),
+                    (None, None) => "[image]".to_owned(),
                 };
                 if opens_pill {
                     opens_pill = false;
                     push_text(&mut current, &mut marker, PILL_PAD, inline);
                 }
                 push_text(&mut current, &mut marker, &shown, inline);
+                if let Some(name) = emoji {
+                    let end = current.text.len();
+                    current.pictures.push(InlinePicture {
+                        range: end - PLACE.len()..end,
+                        uri: Arc::from(src.as_str()),
+                        name: Arc::from(name),
+                    });
+                }
             }
         }
     }
@@ -1030,6 +1402,72 @@ fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, ind
     }
 }
 
+/// The left margin of a block `indent` steps in.
+fn steps(indent: usize) -> Rems {
+    scaled(16.0 * f32::from(u16::try_from(indent).unwrap_or(u16::MAX)))
+}
+
+/// A table of `cells`, given in reading order, each with a block of its
+/// text: a grid whose columns are as wide as their longest text, and share
+/// what width there is where that is not enough.
+fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
+    let (indent, quote) = cells
+        .first()
+        .map_or((0, 0), |(cell, _)| (cell.indent, cell.quote));
+    let columns = cells.iter().map(|(cell, _)| cell.column + 1).max();
+    // Lines that a selected message's colour still shows.
+    let lines = t.border.opacity(0.5);
+    let mut grid = div()
+        .grid()
+        .grid_cols_max_content(columns.unwrap_or(1))
+        .min_w_0()
+        .rounded(crate::theme::RADIUS_CONTROL)
+        .border_1()
+        .border_color(lines)
+        .overflow_hidden();
+    // The grid's lines: each row's, with a rule's between two rows.
+    let mut line = 0_i16;
+    let mut row = 0;
+    let mut cells = cells.into_iter().peekable();
+    while let Some((cell, text)) = cells.next() {
+        if cell.row != row {
+            if line > 0 {
+                line += 1;
+                grid = grid.child(div().col_span_full().row_start(line).h(px(1.)).bg(lines));
+            }
+            row = cell.row;
+            line += 1;
+        }
+        let mut drawn = div()
+            .col_start(i16::try_from(cell.column + 1).unwrap_or(1))
+            .row_start(line)
+            .min_w_0()
+            .px(scaled(8.))
+            .py(scaled(3.))
+            .flex()
+            .flex_col()
+            .gap(scaled(4.))
+            .when(cell.header, |d| d.font_weight(FontWeight::BOLD))
+            .child(text);
+        while let Some((_, more)) = cells.next_if(|(next, _)| *next == cell) {
+            drawn = drawn.child(more);
+        }
+        grid = grid.child(drawn);
+    }
+    div()
+        .ml(steps(indent))
+        .flex()
+        .min_w_0()
+        .when(quote > 0, |d| {
+            d.pl(scaled(9.))
+                .border_l_2()
+                .border_color(t.border)
+                .text_color(t.text_muted)
+        })
+        .child(grid)
+        .into_any_element()
+}
+
 /// The user ID a Matrix link names, if it names a user.
 fn user_of(href: &str) -> Option<String> {
     let uri = MatrixUri::parse_link(href)?;
@@ -1041,7 +1479,11 @@ fn user_of(href: &str) -> Option<String> {
 
 /// Where the pill of the stretch `range` of `text` is drawn, once its
 /// `layout` is placed: one piece for each line it is on.
-fn pill_pieces(layout: &TextLayout, text: &str, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
+pub(super) fn pill_pieces(
+    layout: &TextLayout,
+    text: &str,
+    range: &Range<usize>,
+) -> Vec<Bounds<Pixels>> {
     let (Some(mut from), Some(stretch)) = (
         layout.position_for_index(range.start),
         text.get(range.clone()),
@@ -1155,15 +1597,130 @@ fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl
     .inset_0()
 }
 
-/// The parsed and sanitized rich text of one HTML body for one theme, or
-/// `None` when the sanitizer keeps nothing.
+/// An invisible element over a placed text, its `layout`, that calls
+/// `press` with the place in `ranges` of the stretch that is clicked: the
+/// left button goes down and up on it, in any part of it. GPUI's own
+/// `InteractiveText::on_click` listens for the release from the frame after
+/// the press on, so it loses a click whose two events come together, as a
+/// touchpad's tap may send them (B215). It comes after the text, whose
+/// layout is placed by then.
+fn text_clicks(
+    id: SharedString,
+    layout: TextLayout,
+    ranges: Vec<Range<usize>>,
+    press: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let placed = layout.clone();
+    canvas(
+        move |_, window, cx| {
+            // The stretch the button went down on, from frame to frame.
+            let down = window.use_keyed_state(id, cx, |_, _| Rc::new(Cell::new(None)));
+            let down: Rc<Cell<Option<usize>>> = Rc::clone(down.read(cx));
+            let hitbox = window.insert_hitbox(placed.bounds(), gpui::HitboxBehavior::Normal);
+            (down, hitbox)
+        },
+        move |_, (down, hitbox), window, _| {
+            let at = move |position| {
+                let ix = layout.index_for_position(position).ok()?;
+                ranges.iter().position(|r| r.contains(&ix))
+            };
+            if at(window.mouse_position()).is_some() {
+                window.set_cursor_style(gpui::CursorStyle::PointingHand, &hitbox);
+            }
+            let at = Rc::new(at);
+            window.on_mouse_event({
+                let (down, hitbox, at) = (Rc::clone(&down), hitbox.clone(), Rc::clone(&at));
+                move |event: &MouseDownEvent, phase, window, _| {
+                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                        down.set(
+                            hitbox
+                                .is_hovered(window)
+                                .then(|| at(event.position))
+                                .flatten(),
+                        );
+                    }
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && let Some(pressed) = down.take()
+                    && hitbox.is_hovered(window)
+                    && at(event.position) == Some(pressed)
+                {
+                    press(pressed, window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// The parsed and sanitized rich text of one HTML body for one
+/// theme, or `None` when the sanitizer keeps nothing.
 pub(super) fn prepare(html: &str, theme: Theme) -> Option<Prepared> {
-    let input = crate::html::tokens(html);
+    prepare_input(crate::html::tokens(html), false, theme)
+}
+
+/// [`prepare`] for a message that is plain text and no HTML (D266).
+fn prepare_plain(text: &str, theme: Theme) -> Option<Prepared> {
+    prepare_input(vec![HtmlToken::Text(text.to_owned())], true, theme)
+}
+
+/// `input` with each link in it that somebody typed as text (D266, D269)
+/// made one, as if its sender had marked it up: the sanitizer then decides
+/// about it as about any other link.
+fn with_typed_links(input: Vec<HtmlToken>) -> Vec<HtmlToken> {
+    let looked = looked_through(&input);
+    let mut out = Vec::with_capacity(input.len());
+    for (token, looked) in input.into_iter().zip(looked) {
+        match token {
+            HtmlToken::Text(text) if looked => push_with_links(&mut out, text),
+            token => out.push(token),
+        }
+    }
+    out
+}
+
+/// Appends `text` to `out`, each link typed in it as one.
+fn push_with_links(out: &mut Vec<HtmlToken>, text: String) {
+    let found = typed_links(&text);
+    if found.is_empty() {
+        out.push(HtmlToken::Text(text));
+        return;
+    }
+    let push = |out: &mut Vec<HtmlToken>, part: Range<usize>| {
+        if let Some(part) = text.get(part).filter(|part| !part.is_empty()) {
+            out.push(HtmlToken::Text(part.to_owned()));
+        }
+    };
+    let mut at = 0;
+    for link in found {
+        push(out, at..link.range.start);
+        at = link.range.end;
+        out.push(HtmlToken::Open {
+            tag: "a".to_owned(),
+            attrs: vec![HtmlAttr {
+                name: "href".to_owned(),
+                value: link.href,
+            }],
+        });
+        push(out, link.range);
+        out.push(HtmlToken::Close);
+    }
+    push(out, at..text.len());
+}
+
+/// The sanitized rich text of `input`, which is of plain text where `plain`
+/// says so.
+fn prepare_input(input: Vec<HtmlToken>, plain: bool, theme: Theme) -> Option<Prepared> {
+    let input = with_typed_links(input);
     let rich = sanitize(&input, Limits::standard(), theme);
     if rich.is_empty() {
         return None;
     }
-    let mut prepared = prepare_tokens(&input, rich.tokens(), rich.shortened());
+    let mut prepared = prepare_tokens(&input, rich.tokens(), rich.shortened(), plain);
     if theme.high_contrast && prepared.has_spoilers() {
         prepared.labelled = Some(prepared.blocks.iter().map(Block::labelled).collect());
     }
@@ -1218,50 +1775,55 @@ pub(super) fn forget_prepared() {
     PREPARED.with_borrow_mut(HashMap::clear);
 }
 
-/// Puts `slot` in the cache for `html`. Rows that are gone hold the
-/// cache's copy of their HTML alone, and go first when it is full; a body
-/// being parsed is held by its task too.
+/// Puts `slot` in the cache for `html`. Bodies whose rows are gone leave it
+/// at the next frame ([`forget_gone`]); a body being parsed is held by its
+/// task too.
 fn store(html: &Arc<str>, theme: Theme, slot: Slot) {
     let key = cache_key(html, theme);
     PREPARED.with_borrow_mut(|cache| {
-        if cache.len() > 1024 && !cache.contains_key(&key) {
-            cache.retain(|_, (held, _)| Arc::strong_count(held) > 1);
-        }
         cache.insert(key, (Arc::clone(html), slot));
     });
 }
 
-/// The prepared body of `html` for an action on its row, parsed on the
+/// Drops from the cache every body whose row is gone: nothing but the
+/// cache holds its HTML. Run once a frame, so what the key pool opened
+/// stays in no cache once the pool is turned off or the account that
+/// opened it is locked or removed (D46).
+pub(super) fn forget_gone() {
+    PREPARED.with_borrow_mut(|cache| cache.retain(|_, (held, _)| Arc::strong_count(held) > 1));
+}
+
+/// The prepared body of `source` for an action on its row, parsed on the
 /// spot when the cache has no answer yet: a row never drawn, or one whose
 /// background parse has not reported. That parse's answer, when it comes,
 /// is the same.
-fn prepared_now(html: &Arc<str>, theme: Theme) -> Option<Arc<Prepared>> {
-    if let Some(Slot::Done(done)) = cached(html, theme) {
+fn prepared_now(source: &RichSource, theme: Theme) -> Option<Arc<Prepared>> {
+    if let Some(Slot::Done(done)) = cached(&source.text, theme) {
         return done;
     }
-    let done = prepare(html, theme).map(Arc::new);
-    store(html, theme, Slot::Done(done.clone()));
+    let done = source.prepare(theme).map(Arc::new);
+    store(&source.text, theme, Slot::Done(done.clone()));
     done
 }
 
-/// Parses `html` for `theme` on the background executor and
+/// Parses `source` for `theme` on the theme executor and
 /// puts the answer in the cache, then has the workspace measure the row
 /// (`account`, `room`, `key`) again. The body is marked as being parsed
 /// first, so a frame drawn meanwhile asks for it no second time.
 fn parse_in_background(
-    html: Arc<str>,
+    source: RichSource,
     theme: Theme,
     (account, room, key): (usize, RoomKey, RowKey),
     cx: &mut Context<'_, Workspace>,
 ) {
-    store(&html, theme, Slot::Pending);
+    store(&source.text, theme, Slot::Pending);
     let task = cx.background_spawn({
-        let html = Arc::clone(&html);
-        async move { prepare(&html, theme).map(Arc::new) }
+        let source = source.clone();
+        async move { source.prepare(theme).map(Arc::new) }
     });
     cx.spawn(async move |this, cx| {
         let done = task.await;
-        store(&html, theme, Slot::Done(done));
+        store(&source.text, theme, Slot::Done(done));
         let _drawn = this.update(cx, |ws, cx| {
             ws.rich_text_ready(account, room, key);
             cx.notify();
@@ -1432,6 +1994,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let text = self.render_rich("timeline", (p, ix), place, row, text, cx);
+        let text = self.toned(row, text);
         self.with_media(p, place, row, true, text)
     }
 
@@ -1451,7 +2014,20 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let text = self.render_rich(view, (p, ix), place, row, text, cx);
+        let text = self.toned(row, text);
         self.with_media(p, place, row, false, text)
+    }
+
+    /// The drawn text of `row` in the colour of its kind: a notice, which
+    /// programs send, is fainter than what people say (D492). Links,
+    /// mentions and colours the sender chose keep theirs.
+    fn toned(&self, row: &TimelineRow, text: AnyElement) -> AnyElement {
+        if is_notice(row) {
+            let quiet = div().min_w_0().text_color(self.tokens.text_muted);
+            quiet.child(text).into_any_element()
+        } else {
+            text
+        }
     }
 
     /// [`Self::render_body`] and [`Self::render_panel_body`], in a panel
@@ -1483,9 +2059,24 @@ impl Workspace {
                 &self.picked,
             )
         };
+        // An action has its sender's name before its text, in their colour
+        // (D266).
+        let lead = is_action(row).then(|| action_lead(&row.sender_name));
+        let actor = HighlightStyle {
+            color: self.identity(Element::TimelineNames, row.face.seed),
+            ..HighlightStyle::default()
+        };
         let plain = |text: String| {
-            let text = SharedString::from(text);
-            let styled = crate::emoji::text(text.clone());
+            let large = is_large(row, &text);
+            let named = lead
+                .as_ref()
+                .map(|lead| (ACTION_MARK.len()..lead.len() - 1, actor));
+            let text = SharedString::from(match &lead {
+                Some(lead) => format!("{lead}{text}"),
+                None => text,
+            });
+            let styled =
+                crate::emoji::styled(text.clone(), named.into_iter().collect(), Vec::new());
             let whole = text.clone();
             let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
             let over = selectable(0, text, &styled, said);
@@ -1493,36 +2084,82 @@ impl Workspace {
                 .debug_selector(|| format!("text-{p}-{}-0", row.key.0))
                 .relative()
                 .cursor_text()
+                .when(large, |d| {
+                    d.text_size(scaled(LARGE_EMOJI))
+                        .line_height(scaled(LARGE_EMOJI_LINE))
+                })
                 .child(styled)
                 .child(over)
                 .into_any_element()
         };
-        let Some(html) = row.source.as_deref().and_then(rich_html) else {
+        let Some(source) = RichSource::of(row) else {
             return plain(text);
         };
         let theme = reading(t);
-        let rich = match cached(html, theme) {
+        let rich = match cached(&source.text, theme) {
             Some(Slot::Done(Some(rich))) => rich,
             Some(Slot::Done(None) | Slot::Pending) => return plain(text),
             None => {
-                parse_in_background(Arc::clone(html), theme, (account, room, row.key), cx);
+                parse_in_background(source, theme, (account, room, row.key), cx);
                 return plain(text);
             }
+        };
+        let rich = match &lead {
+            Some(lead) => Arc::new(rich.led(lead)),
+            None => rich,
         };
         let key = row.key;
         let revealed = self.spoilers_revealed(p, key);
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
+        // The cells of the table being drawn, which goes into the column once
+        // a block outside it follows.
+        let mut cells: Vec<(TableCell, AnyElement)> = Vec::new();
         for (at, block) in rich.drawn(revealed).iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
                 continue;
             }
-            let left = scaled(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
+            if let Some((last, _)) = cells.last()
+                && block.cell.map(|cell| cell.table) != Some(last.table)
+            {
+                column = column.child(draw_table(std::mem::take(&mut cells), t));
+            }
+            // A cell's text is indented within its cell.
+            let left = steps(block.indent - block.cell.map_or(0, |c| c.indent.min(block.indent)));
             if block.kind == BlockKind::Rule {
-                column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.divider));
+                let rule = div().my_1().ml(left).h(px(1.)).bg(t.divider);
+                match block.cell {
+                    Some(cell) => cells.push((cell, rule.into_any_element())),
+                    None => column = column.child(rule),
+                }
                 continue;
             }
+            // Custom emoji (D510): each picture, its place while it loads, or
+            // its name. One in a masked spoiler is not asked for, and neither
+            // is one whose address is none of the row's.
+            let hidden = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+            let mut loaded: HashMap<Arc<str>, Rc<Picture>> = HashMap::new();
+            let mut gone = Vec::new();
+            for picture in block.pictures.iter().filter(|p| !hidden(&p.range)) {
+                let known = row.source.as_deref().and_then(|source| {
+                    let mut emoji = source.emoji.iter();
+                    emoji.find(|emoji| emoji.uri == picture.uri)
+                });
+                match known.map(|emoji| {
+                    let place = (account, room, emoji.preview);
+                    self.previews.draw(place, self.frames)
+                }) {
+                    Some(Shown::Picture(pixels)) => {
+                        loaded.insert(Arc::clone(&picture.uri), pixels);
+                    }
+                    Some(Shown::Loading) => {}
+                    _ => gone.push(picture.range.start),
+                }
+            }
+            let changed = (!gone.is_empty()).then(|| Rc::new(block.with_names(&gone)));
+            let block = changed.as_deref().unwrap_or(block);
+            let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
             // An @-mention's pill and text take the colour of the person its
             // link names where the switch is on (D116); other pills keep the
             // accent.
@@ -1533,7 +2170,8 @@ impl Workspace {
                 let seed = kyubi_matrix::account::avatars::seed(&user);
                 self.identity(Element::TimelineMentions, seed)
             };
-            let message_styles = block.styles.iter().map(|(r, s)| {
+            let named = block.actor.iter().map(|r| (r.clone(), actor));
+            let message_styles = named.chain(block.styles.iter().map(|(r, s)| {
                 let mut style = highlight(*s, revealed, t);
                 // A masked spoiler keeps its mask's colour.
                 if s.mention
@@ -1543,7 +2181,7 @@ impl Workspace {
                     style.color = Some(colour);
                 }
                 (r.clone(), style)
-            });
+            }));
             let highlights = under_syntax(message_styles, &block.syntax, t);
             let code: Vec<(Range<usize>, SharedString)> = block
                 .styles
@@ -1551,16 +2189,24 @@ impl Workspace {
                 .filter(|(_, s)| s.code)
                 .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
                 .collect();
+            let places: Vec<(Range<usize>, SharedString)> = block
+                .pictures
+                .iter()
+                .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
+                .collect();
+            let faces = crate::emoji::merge(&code, &places);
             // Emoji take the emoji face, inside a code span too (D133).
             let styled =
-                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, code);
+                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
+            let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
+            let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
+                .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
+                .collect();
+            let pictures = (!pictures.is_empty())
+                .then(|| over_text(styled.layout().clone(), block.text.clone(), pictures));
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.
-            let masked = |r: &Range<usize>| {
-                let over = |s: &Range<usize>| s.start < r.end && r.start < s.end;
-                !revealed && block.spoilers.iter().any(over)
-            };
             let pills: Vec<(Range<usize>, Hsla)> = block
                 .pills
                 .iter()
@@ -1589,8 +2235,9 @@ impl Workspace {
                 .absolute()
                 .inset_0()
             });
-            // What each link names, but for those a spoiler still hides.
-            let named: Vec<(Range<usize>, SharedString)> = block
+            // What each link names, but for those a spoiler still hides, and
+            // then what each custom emoji is called.
+            let mut named: Vec<(Range<usize>, SharedString)> = block
                 .links
                 .iter()
                 .filter(|(r, _)| !masked(r))
@@ -1600,26 +2247,39 @@ impl Workspace {
                     Some((r.clone(), said.into()))
                 })
                 .collect();
-            // A masked spoiler takes the click before a link inside it, so
-            // the first click reveals and never opens what is still hidden.
+            let emoji = block.pictures.iter().filter(|p| !masked(&p.range));
+            named.extend(emoji.map(|p| (p.range.clone(), SharedString::from(&*p.name))));
+            // A click runs the listener for every range that holds it, so a
+            // link that a spoiler still hides gives none: the first click
+            // reveals and never opens what is hidden (B38).
             let mut ranges: Vec<Range<usize>> = Vec::new();
             let mut targets: Vec<Option<usize>> = Vec::new();
             if !revealed {
                 ranges.extend(block.spoilers.iter().cloned());
                 targets.extend(block.spoilers.iter().map(|_| None));
             }
-            ranges.extend(block.links.iter().map(|(r, _)| r.clone()));
-            targets.extend(block.links.iter().map(|(_, place)| Some(*place)));
+            for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
+                ranges.push(range.clone());
+                targets.push(Some(*place));
+            }
             let said: Said = {
                 let rich = Arc::clone(&rich);
-                Rc::new(move |r| rich.said(at, r, revealed))
+                let changed = changed.clone();
+                Rc::new(move |r| rich.said(at, changed.as_deref(), r, revealed))
             };
             let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
+            let layout_of_clicks = styled.layout().clone();
             let drawn = InteractiveText::new(
                 SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
                 styled,
             )
-            .on_click(ranges, move |ix, window, cx| {
+            .tooltip(move |ix, window, cx| {
+                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                Some(tip(said.clone())(window, cx))
+            })
+            .into_any_element();
+            let id = SharedString::from(format!("press-{p}-{}-{at}", key.0));
+            let clicks = text_clicks(id, layout_of_clicks, ranges, move |ix, window, cx| {
                 // The end of a drag that selected text presses nothing.
                 if text_select::selecting(window, cx) {
                     return;
@@ -1639,12 +2299,7 @@ impl Workspace {
                     None => return,
                 };
                 window.dispatch_action(action, cx);
-            })
-            .tooltip(move |ix, window, cx| {
-                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                Some(tip(said.clone())(window, cx))
-            })
-            .into_any_element();
+            });
             let mut line = div()
                 .debug_selector(|| format!("text-{p}-{}-{at}", key.0))
                 .relative()
@@ -1653,7 +2308,9 @@ impl Workspace {
                 .when(block.fold.summary.is_none(), Styled::cursor_text)
                 .children(under)
                 .child(drawn)
+                .children(pictures)
                 .child(over)
+                .child(clicks)
                 .child(pressed);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
@@ -1674,10 +2331,17 @@ impl Workspace {
                 BlockKind::Small => line.text_xs().text_color(t.text_muted),
                 BlockKind::Text | BlockKind::Rule => line,
             };
-            column = match block.fold.summary {
-                Some(d) => column.child(self.summary_line(line, view, (p, key, d), open(d))),
-                None => column.child(line),
+            let line = match block.fold.summary {
+                Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
+                None => line.into_any_element(),
             };
+            match block.cell {
+                Some(cell) => cells.push((cell, line)),
+                None => column = column.child(line),
+            }
+        }
+        if !cells.is_empty() {
+            column = column.child(draw_table(cells, t));
         }
         if rich.shortened && view != "timeline" {
             // The source panel opens from a timeline panel's row only.
@@ -1808,8 +2472,9 @@ impl Workspace {
             Some(Slot::Done(done)) => done,
             Some(Slot::Pending) | None => None,
         };
-        let rich = row.source.as_deref().and_then(rich_html).and_then(parsed);
-        let fallback = if row.source.as_deref().and_then(rich_html).is_some() {
+        let source = RichSource::of(row);
+        let rich = source.as_ref().and_then(|s| parsed(&s.text));
+        let fallback = if source.is_some() {
             None
         } else {
             self.fallback_html((account, room), row, cx)
@@ -1947,8 +2612,8 @@ impl Workspace {
     ) -> Result<(PanelRow, usize), &'static str> {
         const NONE: &str = "Refused: the message has no details to open";
         let found = self.message_row(action.panel, action.row)?;
-        let html = self.row_html(found).ok_or(NONE)?;
-        let count = prepared_now(&html, reading(&self.tokens)).map_or(0, |rich| rich.details);
+        let source = self.row_rich(found).ok_or(NONE)?;
+        let count = prepared_now(&source, reading(&self.tokens)).map_or(0, |rich| rich.details);
         match action.details {
             _ if count == 0 => Err(NONE),
             Some(d) if d >= count => Err("Refused: the message has no such details"),
@@ -1972,8 +2637,11 @@ impl Workspace {
             Shows::Room | Shows::Thread(_) => self.fallback_html(place, self.row_at(found)?, cx),
             Shows::Event(_) => None,
         };
-        let html = self.row_html(found).or_else(fallback).ok_or(NONE)?;
-        match prepared_now(&html, reading(&self.tokens)) {
+        let source = self
+            .row_rich(found)
+            .or_else(|| fallback().map(|html| RichSource::html(&html)))
+            .ok_or(NONE)?;
+        match prepared_now(&source, reading(&self.tokens)) {
             Some(rich) if rich.has_spoilers() => Ok(found),
             _ => Err(NONE),
         }
@@ -2009,10 +2677,10 @@ impl Workspace {
         .ok_or("Refused: no message selected")
     }
 
-    /// The HTML body of the message `found` names, if it has one.
-    fn row_html(&self, found: PanelRow) -> Option<Arc<str>> {
-        let source = self.row_at(found)?.source.as_deref()?;
-        rich_html(source).cloned()
+    /// What the rich text of the message `found` names is made from, if it
+    /// has any.
+    fn row_rich(&self, found: PanelRow) -> Option<RichSource> {
+        RichSource::of(self.row_at(found)?)
     }
 
     /// `timeline::OpenLink`: does with a link of a message, in the panel
@@ -2053,21 +2721,32 @@ impl Workspace {
         }
     }
 
-    /// The panel, account and target of the link `action` names.
+    /// The panel, account and target of the link `action` names, which no
+    /// masked spoiler hides (B38).
     pub(super) fn find_link(
         &self,
         action: &actions::OpenLink,
     ) -> Result<(u64, usize, String), &'static str> {
         let found = self.message_row(action.panel, action.row)?;
-        let html = self
-            .row_html(found)
+        let row = self.row_at(found);
+        // Following it would act for this account on what only another
+        // could read: a join tells the sender so, and a page may open from
+        // an address the other account hides (D46).
+        if row.is_some_and(|row| row.pool.is_some()) {
+            return Err(POOLED_LINK);
+        }
+        let source = self
+            .row_rich(found)
             .ok_or("Refused: the message has no links")?;
-        let rich = prepared_now(&html, reading(&self.tokens))
+        let rich = prepared_now(&source, reading(&self.tokens))
             .ok_or("Refused: the message has no links")?;
         let href = rich
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
+        if rich.in_spoiler(action.link) && !self.spoilers_revealed(found.at.panel, found.row) {
+            return Err(HIDDEN_LINK);
+        }
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 
@@ -2103,11 +2782,16 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
+                let opens = matches!(outcome, Ok(Ok(LinkTarget::Room { .. })));
+                let message = this.chat_answered((panel, account, &href), opens, window, cx);
                 match outcome {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
+                        if let Some(message) = message {
+                            this.carry(account, room, message, cx);
+                        }
                     }
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
@@ -2124,7 +2808,8 @@ impl Workspace {
         .detach();
     }
 
-    /// After a link opened (`account`, `room`) in the focused panel: selects
+    /// After the answer that a link, a search result or the unread place led
+    /// to (`account`, `room`), open in the focused panel: selects
     /// the event it names where the room's timeline has loaded it, and
     /// opens it in an event panel beside the timeline where it has not
     /// (D68), as `timeline::GoToPinned` does.
@@ -2140,8 +2825,8 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, cx) {
-                    self.status = Some("Refused: the timeline lists no such row".into());
+                if !self.select_key(at, row, AskedBy::Later, cx) {
+                    self.status = Some("Refused: that message is not here any more".into());
                 }
             }
             Some(LinkedEvent::NotLoaded(key)) => {
@@ -2155,7 +2840,7 @@ impl Workspace {
 mod tests {
     use kyubi_core::rich_text::{Rgb, Theme};
 
-    use super::{BlockKind, DETAILS_LABEL, Fold, prepare};
+    use super::{BlockKind, DETAILS_LABEL, Fold, clear_text, prepare};
 
     const WHITE: Theme = Theme {
         background: Rgb {
@@ -2181,6 +2866,64 @@ mod tests {
                 ("4. b".to_owned(), 1),
                 ("\u{2022} c".to_owned(), 1),
             ]
+        );
+    }
+
+    /// Each cell of a table is a block with its place, a table inside a cell
+    /// and what follows the last column stay in their cell, and as text a
+    /// row is one line.
+    #[test]
+    fn a_table_keeps_the_place_of_each_cell() {
+        type Place = Option<(u16, u16, bool)>;
+        let places = |html: &str| -> Vec<(String, Place)> {
+            let blocks = prepare(html, WHITE).map_or_default(|p| p.blocks);
+            blocks
+                .into_iter()
+                .map(|b| (b.text, b.cell.map(|c| (c.row, c.column, c.header))))
+                .collect()
+        };
+        let table = "<p>Beds</p><table><thead><tr><th>Bed</th><th>Who</th></tr></thead>\
+                     <tbody><tr><td></td><td><b>Hana</b> waters</td></tr></tbody></table>after";
+        assert_eq!(
+            places(table),
+            vec![
+                ("Beds".to_owned(), None),
+                ("Bed".to_owned(), Some((1, 0, true))),
+                ("Who".to_owned(), Some((1, 1, true))),
+                ("Hana waters".to_owned(), Some((2, 1, false))),
+                ("after".to_owned(), None),
+            ]
+        );
+        let rich = prepare(table, WHITE).expect("a table has text");
+        assert_eq!(
+            clear_text(&rich),
+            "Beds\nBed \u{2502} Who\nHana waters\nafter"
+        );
+        assert_eq!(
+            places(
+                "<table><tr><td>a<table><tr><td>b</td><td>c</td></tr></table></td>\
+                 <td><p>d</p><p>e</p></td></tr></table>"
+            ),
+            vec![
+                ("a".to_owned(), Some((1, 0, false))),
+                ("b \u{2502} c".to_owned(), Some((1, 0, false))),
+                ("d".to_owned(), Some((1, 1, false))),
+                ("e".to_owned(), Some((1, 1, false))),
+            ]
+        );
+        let wide = format!("<table><tr>{}</tr></table>", "<td>x</td>".repeat(40));
+        assert!(
+            places(&wide)
+                .iter()
+                .all(|(_, cell)| cell.is_some_and(|(_, column, _)| column < super::MOST_COLUMNS))
+        );
+        let long = format!("<table>{}</table>", "<tr><td>x</td></tr>".repeat(600));
+        let rows = places(&long);
+        assert!(rows.iter().any(|(_, cell)| cell.is_none()));
+        assert!(
+            rows.iter()
+                .flat_map(|(_, c)| c)
+                .all(|c| c.0 <= super::MOST_ROWS)
         );
     }
 
@@ -2210,6 +2953,122 @@ mod tests {
         assert_eq!(block.pills, vec![4..16]);
         assert_eq!(block.text.get(4..16), Some("\u{a0}the room\u{a0}"));
         assert_eq!(clear_text(&rich), "see the room!");
+    }
+
+    /// A web address in plain text is a link, and every other character of
+    /// the text is drawn as it came.
+    #[test]
+    fn an_address_in_plain_text_is_a_link() {
+        use super::{clear_text, prepare_plain};
+
+        let text = "\u{1f98a}  see (https://example.org/a_(b)),\n\n  or HTTP://example.org. \n";
+        let rich = prepare_plain(text, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), text);
+        assert_eq!(
+            rich.links,
+            ["https://example.org/a_(b)", "HTTP://example.org"].map(ToOwned::to_owned)
+        );
+        let block = rich.blocks.first().expect("one block");
+        let linked: Vec<&str> = block
+            .links
+            .iter()
+            .filter_map(|(r, _)| block.text.get(r.clone()))
+            .collect();
+        assert_eq!(linked, rich.links);
+        assert_eq!(block.pills.len(), 0);
+    }
+
+    /// In a formatted body the text outside links and code is looked
+    /// through, and markup inside plain text is text.
+    #[test]
+    fn an_address_in_a_formatted_body_is_a_link() {
+        use super::{clear_text, prepare_plain};
+
+        let rich = prepare(
+            "<p>https://a.example &amp; <a href=\"https://b.example\">https://c.example</a> \
+             <code>https://d.example</code></p><blockquote>https://e.example</blockquote>",
+            WHITE,
+        )
+        .expect("kept");
+        assert_eq!(
+            rich.links,
+            [
+                "https://a.example",
+                "https://b.example",
+                "https://e.example"
+            ]
+            .map(ToOwned::to_owned)
+        );
+        let text = "<b>x</b> &amp; https://a.example";
+        let rich = prepare_plain(text, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), text);
+    }
+
+    /// An address that names a user is a mention and reads as it was typed.
+    #[test]
+    fn a_typed_matrix_address_reads_as_typed() {
+        use super::{clear_text, prepare_plain};
+
+        let text = "ask https://matrix.to/#/@alice:example.org!";
+        let rich = prepare_plain(text, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), text);
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.pills.len(), 1);
+    }
+
+    /// A room or a user somebody typed is a pill that reads as it was typed
+    /// and leads to the name's `matrix.to` link, and so does a `matrix:` URI
+    /// to itself; in code they stay text (D269).
+    #[test]
+    fn a_typed_matrix_name_is_a_link() {
+        use super::{clear_text, prepare_plain};
+
+        let text = "@mika:example.org is in #garden:example.org, matrix:r/shed:example.org";
+        let rich = prepare_plain(text, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), text);
+        assert_eq!(
+            rich.links,
+            [
+                "https://matrix.to/#/@mika:example.org",
+                "https://matrix.to/#/%23garden:example.org",
+                "matrix:r/shed:example.org",
+            ]
+            .map(ToOwned::to_owned)
+        );
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.pills.len(), 3);
+        let rich = prepare(
+            "<code>#garden:example.org</code> <b>#shed:example.org</b>",
+            WHITE,
+        )
+        .expect("kept");
+        assert_eq!(rich.links, ["https://matrix.to/#/%23shed:example.org"]);
+    }
+
+    /// An action's sender stands before its first line, whose stretches move
+    /// with the text, and on a line of its own before anything else.
+    #[test]
+    fn an_action_leads_with_its_sender() {
+        use super::{action_lead, clear_text};
+
+        let lead = action_lead("Mika");
+        let rich = prepare(
+            "reads <a href=\"https://a.example\">this</a> <span data-mx-spoiler>now</span>",
+            WHITE,
+        )
+        .expect("kept")
+        .led(&lead);
+        assert_eq!(clear_text(&rich), "* Mika reads this now");
+        let block = rich.blocks.first().expect("one block");
+        let at = |r: &std::ops::Range<usize>| block.text.get(r.clone());
+        assert_eq!(block.actor.as_ref().and_then(at), Some("Mika"));
+        assert_eq!(block.links.first().and_then(|(r, _)| at(r)), Some("this"));
+        assert_eq!(block.spoilers.first().and_then(at), Some("now"));
+
+        let quote = prepare("<blockquote>so</blockquote><p>nods</p>", WHITE)
+            .expect("kept")
+            .led(&lead);
+        assert_eq!(clear_text(&quote), "* Mika \nso\nnods");
     }
 
     /// A link to a user reads `@Display Name`, whether or not its text has
@@ -2253,6 +3112,83 @@ mod tests {
         let block = rich.blocks.first().expect("one block");
         assert_eq!(block.links, vec![(0..10, 0), (15..16, 1)]);
         assert_eq!(block.pills, vec![0..10]);
+    }
+
+    /// A custom emoji keeps one place in the text, which the picture is
+    /// painted over, and is read out by its name. Where it has no picture its
+    /// name stands there, and every stretch behind it moves along (D510).
+    #[test]
+    fn a_custom_emoji_has_a_place_or_its_name() {
+        use super::{PLACE, clear_text};
+
+        let emoji = |name: &str| {
+            format!("<img data-mx-emoticon src=\"mxc://example.org/{name}\" alt=\":{name}:\">")
+        };
+        let (one, two) = (emoji("wave"), emoji("fox"));
+        let link = "<a href=\"https://example.org\">x</a>";
+        let html = format!("a {one}<b>b</b>{two}{link} <img src=\"mxc://a.example/b\" alt=\"c\">");
+        let rich = prepare(&html, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), "a :wave:b:fox:x [image: c]");
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.text, format!("a {PLACE}b{PLACE}x [image: c]"));
+        let uris: Vec<&str> = block.pictures.iter().map(|p| &*p.uri).collect();
+        assert_eq!(uris, ["mxc://example.org/wave", "mxc://example.org/fox"]);
+
+        let start = |n: usize| block.pictures.get(n).expect("a picture").range.start;
+        for (gone, text, bold, link, left) in [
+            (
+                vec![start(0)],
+                format!("a :wave:b{PLACE}x [image: c]"),
+                8..9,
+                13..14,
+                1,
+            ),
+            (
+                vec![start(1)],
+                format!("a {PLACE}b:fox:x [image: c]"),
+                6..7,
+                12..13,
+                1,
+            ),
+            (
+                vec![start(0), start(1)],
+                "a :wave:b:fox:x [image: c]".to_owned(),
+                8..9,
+                14..15,
+                0,
+            ),
+        ] {
+            let block = block.with_names(&gone);
+            assert_eq!(block.text, text);
+            let bolds = block.styles.iter().map(|(range, _)| range.clone());
+            assert!(
+                bolds.clone().any(|range| range == bold),
+                "{:?}",
+                bolds.collect::<Vec<_>>()
+            );
+            assert_eq!(block.links, [(link, 0)]);
+            assert_eq!(block.pictures.len(), left);
+            for picture in &block.pictures {
+                assert_eq!(block.text.get(picture.range.clone()), Some(PLACE));
+            }
+        }
+    }
+
+    /// A custom emoji in an action moves with its text, and its name leaves
+    /// the sender where they stand (D266, D510).
+    #[test]
+    fn a_custom_emoji_in_an_action_keeps_its_place() {
+        use super::{PLACE, clear_text};
+
+        let html = "waves <img data-mx-emoticon src=\"mxc://example.org/a\" alt=\":fox:\"> off";
+        let rich = prepare(html, WHITE).expect("kept").led("* Mika ");
+        assert_eq!(clear_text(&rich), "* Mika waves :fox: off");
+        let block = rich.blocks.first().expect("one block");
+        let picture = block.pictures.first().expect("a picture").range.clone();
+        assert_eq!(block.text.get(picture.clone()), Some(PLACE));
+        let named = block.with_names(&[picture.start]);
+        assert_eq!(named.text, "* Mika waves :fox: off");
+        assert_eq!(named.actor.and_then(|r| named.text.get(r)), Some("Mika"));
     }
 
     #[test]
@@ -2431,6 +3367,80 @@ mod tests {
         assert!(prepare("<mx-reply>quoted</mx-reply>", WHITE).is_none());
     }
 
+    /// "A spoiler nested that deep stays one and its text is never flattened
+    /// out of it" (2026-12-19): in elements far past the limit of 32, in a
+    /// spoiler inside spoilers, and round blocks of every kind, the label,
+    /// the snapshot and a quote read "(spoiler)", and the text shows once
+    /// it is revealed.
+    #[test]
+    fn a_spoiler_hides_its_text_however_it_is_nested() {
+        use super::{clear_text, masked_text, may_hold_spoiler};
+
+        let spoiler = |inner: &str| format!("<span data-mx-spoiler>{inner}</span>");
+        let within = |tag: &str, depth: usize, inner: &str| {
+            let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+            format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+        };
+        let mut bodies = Vec::new();
+        for tag in ["b", "div", "blockquote", "sup", "x-unknown"] {
+            for depth in [1, 30, 31, 32, 33, 40, 200] {
+                bodies.push(within(tag, depth, &spoiler("the butler")));
+                bodies.push(spoiler(&within(tag, depth, "the butler")));
+                let twice = within(tag, depth, &spoiler("the butler"));
+                bodies.push(spoiler(&twice));
+            }
+        }
+        bodies.extend(
+            [
+                "<p>the butler</p>",
+                "<h1>the</h1><p>butler</p>",
+                "<ul><li>the<ol><li>butler</li></ol></li></ul>",
+                "<pre><code class=\"language-rust\">the butler</code></pre>",
+                "<table><tr><th>the</th><td>butler</td></tr></table>",
+                "<details><summary>the</summary>butler</details>",
+                "<a href=\"https://example.org/\">the butler</a>",
+                "<svg><text>the butler</text></svg>",
+            ]
+            .map(spoiler),
+        );
+        for html in bodies {
+            let rich = prepare(&html, WHITE).expect("a spoiler with text is kept");
+            let masked = masked_text(&rich);
+            assert!(masked.contains("(spoiler)"), "{html}: {masked}");
+            assert!(!masked.contains("the"), "{html}: {masked}");
+            assert!(!masked.contains("butler"), "{html}: {masked}");
+            assert!(clear_text(&rich).contains("butler"), "{html}");
+            assert!(may_hold_spoiler(&html));
+        }
+    }
+
+    /// A body that leaves nothing to read or see counts as none, so the row
+    /// shows `body`; a rule or an image of the homeserver is something.
+    #[test]
+    fn a_body_with_nothing_to_show_is_none() {
+        for html in [
+            "",
+            " \n ",
+            "<p></p>",
+            "<p> </p>",
+            "<br>",
+            "<p><br></p>",
+            "<ul><li></li></ul>",
+            "<blockquote><p>\n</p></blockquote>",
+            "<p><img src=\"https://example.org/a.png\"></p>",
+            "<b><i></i></b>",
+            "<a href=\"https://example.org/\"></a>",
+            "<style>p{}</style>",
+            "<!-- a -->",
+            "<span data-mx-spoiler></span>",
+        ] {
+            assert!(prepare(html, WHITE).is_none(), "{html}");
+        }
+        for html in ["<hr>", "<img src=\"mxc://example.org/a\">", "<p>.</p>"] {
+            assert!(prepare(html, WHITE).is_some(), "{html}");
+        }
+    }
+
     /// The sanitizer's corpus through the step that draws it: every link
     /// and spoiler stretch lies within its block's text, on character
     /// boundaries, and names a link the body holds.
@@ -2498,7 +3508,7 @@ mod tests {
         use std::sync::Arc;
 
         use kyubi_matrix::account::rows::{
-            RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+            RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
         };
 
         use super::{SPOILER_PENDING_TEXT, masked_text, plain_body, spoiler_free};
@@ -2518,6 +3528,7 @@ mod tests {
             send_state: SendState::Remote,
             content: RowContent::Message {
                 body: "the end: he was dead".to_owned(),
+                sent_as: SentAs::Text,
             },
             pool: None,
             source: Some(Arc::new(RowSource {
@@ -2527,12 +3538,15 @@ mod tests {
                 shield: Shield::None,
                 html: html.map(Arc::from),
                 caption_html: None,
+                addressed: None,
                 image: None,
                 file: None,
                 utd: None,
                 replaces: kyubi_matrix::account::edits::Replaces::Nothing,
                 unsent: None,
+                emoji: Arc::default(),
             })),
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -2597,7 +3611,7 @@ mod tests {
         use std::sync::Arc;
 
         use kyubi_matrix::account::rows::{
-            RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+            RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
         };
 
         use super::{SPOILER_PENDING_TEXT, Slot, masked_row, plain_body};
@@ -2610,11 +3624,13 @@ mod tests {
             shield: Shield::None,
             html: None,
             caption_html: Some(Arc::from(caption_html)),
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         };
         let row = |source: RowSource| TimelineRow {
             key: RowKey(1),
@@ -2625,9 +3641,11 @@ mod tests {
             send_state: SendState::Remote,
             content: RowContent::Message {
                 body: caption.to_owned(),
+                sent_as: SentAs::Text,
             },
             pool: None,
             source: Some(Arc::new(source)),
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -2640,22 +3658,22 @@ mod tests {
             reactions: Vec::new(),
             readers: Vec::new(),
         };
-        let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
+        let spoiler = row(source("the end: <span data-mx-spoiler>he was dead</span>"));
         let rich = Arc::new(
             prepare("the end: <span data-mx-spoiler>he was dead</span>", WHITE).expect("kept"),
         );
         assert_eq!(
-            masked_row(Some(&spoiler), caption, |_| Some(Slot::Done(Some(rich)))),
+            masked_row(&spoiler, caption, |_| Some(Slot::Done(Some(rich)))),
             "the end: (spoiler)"
         );
         assert_eq!(
-            masked_row(Some(&spoiler), caption, |_| None),
+            masked_row(&spoiler, caption, |_| None),
             SPOILER_PENDING_TEXT
         );
-        assert_eq!(plain_body(&row(spoiler), caption), SPOILER_PENDING_TEXT);
-        let plain = source("the end: <b>he was dead</b>");
-        assert_eq!(masked_row(Some(&plain), caption, |_| None), caption);
-        assert_eq!(plain_body(&row(plain), caption), caption);
+        assert_eq!(plain_body(&spoiler, caption), SPOILER_PENDING_TEXT);
+        let plain = row(source("the end: <b>he was dead</b>"));
+        assert_eq!(masked_row(&plain, caption, |_| None), caption);
+        assert_eq!(plain_body(&plain, caption), caption);
     }
 
     /// Under a high-contrast theme a masked spoiler shows its label, and not
@@ -2704,9 +3722,12 @@ mod tests {
         // The styles are in the text's order and none lies over another.
         assert!(block.styles.windows(2).all(|w| w[0].0.end <= w[1].0.start));
         let whole = 0..block.text.len();
-        assert_eq!(rich.said(0, &whole, false), "a bold (spoiler) and out");
         assert_eq!(
-            rich.said(0, &(0..plain.blocks[0].text.len()), true),
+            rich.said(0, None, &whole, false),
+            "a bold (spoiler) and out"
+        );
+        assert_eq!(
+            rich.said(0, None, &(0..plain.blocks[0].text.len()), true),
             "a bold he was dead and out"
         );
     }

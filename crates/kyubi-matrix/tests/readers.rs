@@ -309,7 +309,7 @@ impl Account {
 fn readers(rows: &Vector<TimelineRow>) -> Vec<(String, Vec<String>)> {
     rows.iter()
         .filter_map(|row| match &row.content {
-            RowContent::Message { body } => Some((
+            RowContent::Message { body, .. } => Some((
                 body.clone(),
                 row.readers.iter().map(|r| r.person.name.clone()).collect(),
             )),
@@ -426,13 +426,62 @@ async fn a_reader_the_sync_left_out_is_named_by_the_member_list() {
     account.stop().await;
 }
 
+/// So is who wrote the latest reply in a thread, on the thread's root
+/// (B610), and named anew when their name changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_latest_to_reply_in_a_thread_is_named_by_the_member_list() {
+    let messages = [message(1, CAROL), reply(2, ERIN)];
+    let mut account = Account::start("late-replier", &messages, true).await;
+    let latest = |a: &Account| {
+        a.rows.iter().find_map(|row| match &row.thread {
+            Some(RowThread::Root(summary)) => summary.latest_sender.clone(),
+            _ => None,
+        })
+    };
+    account
+        .until("Erin by her name", |a| latest(a).as_deref() == Some("Erin"))
+        .await;
+    let renamed = member(ERIN, Some("Erin F"), "$j7:hs.test");
+    account.sync(json!({ "rooms": { ROOM: { "required_state": [renamed] } } }));
+    account
+        .until("Erin by her new name", |a| {
+            latest(a).as_deref() == Some("Erin F")
+        })
+        .await;
+    account.stop().await;
+}
+
+/// A room opened before the account learned that the threads module is on
+/// takes the replies in threads out of its messages once it knows, and
+/// shows them again when the module goes (B612).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_room_follows_the_threads_module() {
+    let messages = [message(1, CAROL), reply(2, BOB)];
+    let mut account = Account::start("follow-threads", &messages, false).await;
+    let bodies = |a: &Account| -> Vec<String> {
+        let rows = readers(&a.rows);
+        rows.into_iter().map(|(body, _)| body).collect()
+    };
+    let count = |a: &Account| bodies(a).len();
+    account
+        .until("the reply among the messages", |a| count(a) == 2)
+        .await;
+    for (hide, shown) in [(true, 1), (false, 2)] {
+        account.command(Command::Threads(ThreadCommand::HideThreaded { hide }));
+        account
+            .until("the module's answer", |a| count(a) == shown)
+            .await;
+    }
+    account.stop().await;
+}
+
 /// Each reaction to the first message, with its count, whether the account
 /// sent it, and the names of the others who did.
 fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
     account
         .rows
         .iter()
-        .filter(|row| matches!(&row.content, RowContent::Message { body } if body == "m1"))
+        .filter(|row| matches!(&row.content, RowContent::Message { body, .. } if body == "m1"))
         .flat_map(|row| &row.reactions)
         .map(|r| {
             let others = r.others.iter().map(|p| p.name.clone()).collect();

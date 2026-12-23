@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
 /// Where a workspace stands.
@@ -142,9 +143,11 @@ impl Workspace {
     pub(crate) fn step_back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.see_window(window, cx);
         self.end_presence();
+        self.hand_back_first_hidden(cx);
         self.palette = None;
         self.menu = None;
         self.room_picker = None;
+        self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
         drop(self.save_now(cx));
@@ -157,6 +160,7 @@ impl Workspace {
     /// accounts are handed over to be stopped.
     pub(crate) fn retire(&mut self, cx: &mut Context<'_, Self>) -> Vec<Arc<dyn AccountHandle>> {
         drop(self.save_now(cx));
+        drop(self.save_drafts_now(cx));
         // Nothing of it is saved after this: its accounts stop, and what
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
@@ -202,6 +206,8 @@ impl Workspace {
         let raw = u32::try_from(index.checked_add(1)?).ok()?;
         let model = self.accounts.get(index).filter(|a| !a.removed)?;
         let parted = (Arc::clone(&model.handle), model.policy);
+        // The other profile's workspace reads them from the account.
+        drop(self.save_drafts_now(cx));
         self.layout
             .close_account(kyubi_core::layout::AcctRef::new(raw))
             .ok()?;
@@ -249,6 +255,7 @@ impl Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))
             .into_any_element()

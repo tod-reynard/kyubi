@@ -6,6 +6,7 @@ PanelSnap {
     id: 2,
     view: "timeline",
     label: "general - Account 1",
+    plain_label: false,
     preview: false,
     model: Some(
         Timeline {
@@ -73,6 +74,10 @@ PanelSnap {
             editing: None,
             deletion: None,
             unsent: None,
+            completion: None,
+            command: None,
+            rooms: None,
+            emoji_picker: None,
             pinned: None,
             report: None,
             confirm: None,
@@ -87,6 +92,7 @@ PanelSnap {
             invitation: None,
             leaving: None,
             members: None,
+            threads: None,
         },
     ),
 }

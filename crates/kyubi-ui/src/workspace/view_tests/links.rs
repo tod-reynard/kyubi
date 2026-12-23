@@ -19,7 +19,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::focused::{FocusCommand, FocusTarget};
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, PermalinkError};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::schema::FileFormat;
@@ -28,7 +28,7 @@ use kyubi_settings::store::{AccountInfo, Options, Settings};
 use super::super::link_opener::{LINK_WAITS, actions as link};
 use super::super::rich_rows::actions::OpenLink;
 use super::super::{PanelKind, Workspace};
-use super::{feed, workspace};
+use super::{click, feed, workspace};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 
@@ -81,7 +81,8 @@ pub(super) fn settings(
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     settings.set_account(
         &acct.to_string(),
         AccountInfo {
@@ -105,6 +106,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
         send_state: SendState::Remote,
         content: RowContent::Message {
             body: "see the page".to_owned(),
+            sent_as: SentAs::Text,
         },
         pool: None,
         source: Some(Arc::new(RowSource {
@@ -114,12 +116,15 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
             shield: Shield::None,
             html: Some(Arc::from(body.as_str())),
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,
@@ -481,7 +486,7 @@ fn the_selected_rows_permalink_is_copied(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(
         status(&workspace, cx).is_some_and(|s| s.starts_with("Refused")),
-        "no row selected"
+        "no message selected"
     );
     assert!(asked.lock().unwrap().is_empty(), "nothing asked");
 
@@ -545,4 +550,30 @@ fn a_matrix_uri_given_as_text_asks_before_it_joins(cx: &mut TestAppContext) {
         [false],
         "sent unconfirmed, whatever its action says"
     );
+}
+
+/// The question before a link opens has a button for each answer, which a
+/// click gives as the key does (D261).
+#[gpui::test]
+fn a_links_question_is_answered_by_clicks(cx: &mut TestAppContext) {
+    let href = "https://example.org/clicked";
+    let (workspace, cx, _) = shown(cx, "clicked", Some((NetworkPolicy::Direct, false)), href);
+    let ask = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(OpenLink::default());
+        cx.run_until_parked();
+        assert_eq!(asked(&workspace, cx), Some(("open", false)));
+    };
+    ask(cx);
+    click(cx, ".link.cancel");
+    assert_eq!(asked(&workspace, cx), None);
+    assert!(cx.read_from_clipboard().is_none());
+    ask(cx);
+    click(cx, ".link.copy");
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some(href));
+    assert_eq!(cx.opened_url(), None);
+    ask(cx);
+    click(cx, ".link.yes");
+    assert_eq!(cx.opened_url().as_deref(), Some(href));
+    assert_eq!(asked(&workspace, cx), None);
 }

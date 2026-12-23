@@ -480,7 +480,7 @@ impl Workspace {
                         self.notifications_settings_changed(cx);
                     }
                     (_, None) => {
-                        self.notice = Some("Do not disturb: on until kyubi exits".into());
+                        self.notice = Some("Do not disturb: on until Kyubi exits".into());
                         self.notifications_settings_changed(cx);
                     }
                 }
@@ -606,7 +606,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the settings load");
+        .expect("the settings load")
+        .with_memory_accounts();
         for acct in [MUTED, LOUD] {
             settings.set_account(
                 acct,

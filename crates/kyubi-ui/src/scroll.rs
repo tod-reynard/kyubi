@@ -13,7 +13,7 @@
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ListState, ParentElement, Pixels,
     RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    px,
+    canvas, div, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
@@ -32,13 +32,32 @@ pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
 /// drawn yet is taken to be tall: the bar spans the whole list, and each
 /// row's own height replaces the guess once it is drawn. Asked before the
 /// list is laid out, since a new row and a new width each forget heights.
-pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Scrollbar {
+///
+/// The list forgets them again while it is laid out, when its width is a new
+/// one, so the bar, laid out after it, asks once more (B470).
+pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Div {
+    guess_heights(list, about);
+    let forgot = list.clone();
+    let again = canvas(
+        move |_, _, _| guess_heights(&forgot, about),
+        |_, (), _, _| {},
+    );
+    div()
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .child(again.absolute().size_0())
+        .child(scroll_bar(list))
+}
+
+/// Takes each row of `list` whose height is not known to be `about` tall.
+fn guess_heights(list: &ListState, about: Pixels) {
     // None while a height is unknown, and for a list that does not scroll,
     // which is short.
     if list.is_scrolled_to_end().is_none() {
         let _same_list = list.clone().with_uniform_item_height(about);
     }
-    scroll_bar(list)
 }
 
 /// A column that scrolls, with its scroll bar beside its children and not
@@ -152,5 +171,83 @@ impl RenderOnce for Scrolled {
                     .track_scroll(&handle),
             )
             .child(scroll_bar(&handle))
+    }
+}
+
+/// What a [`strip`] last brought into view, and for which strip.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Shown {
+    what: u64,
+    at: usize,
+    of: usize,
+    width: Pixels,
+    window: Pixels,
+    /// The width of the item, and how much wider the items are than the
+    /// strip: a name that comes late makes its tab wider.
+    item: Pixels,
+    over: Pixels,
+}
+
+/// A row of items that scrolls sideways, such as a group's tabs.
+#[derive(IntoElement)]
+pub(crate) struct Strip {
+    id: ElementId,
+    area: Stateful<Div>,
+    what: u64,
+    at: usize,
+    of: usize,
+}
+
+/// `area`, whose child `at` of `of`, called `what`, is the one shown: it is
+/// brought into view when it is another than in the last frame, when an
+/// item comes or goes, and when the strip, an item or the window has
+/// another width.
+/// A scroll away from it stays until then.
+pub(crate) fn strip(
+    id: impl Into<SharedString>,
+    area: Stateful<Div>,
+    what: u64,
+    (at, of): (usize, usize),
+) -> Strip {
+    Strip {
+        id: ElementId::Name(id.into()),
+        area,
+        what,
+        at,
+        of,
+    }
+}
+
+impl RenderOnce for Strip {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let kept =
+            window.use_keyed_state(self.id, cx, |_, _| (ScrollHandle::new(), Shown::default()));
+        let (handle, last) = kept.read(cx).clone();
+        let (what, at, of) = (self.what, self.at, self.of);
+        let measure = move |handle: &ScrollHandle, window: &Window| Shown {
+            what,
+            at,
+            of,
+            width: handle.bounds().size.width,
+            window: window.viewport_size().width,
+            item: handle
+                .bounds_for_item(at)
+                .map_or(Pixels::ZERO, |b| b.size.width),
+            over: handle.max_offset().x,
+        };
+        let shown = measure(&handle, window);
+        if shown != last {
+            handle.scroll_to_item(self.at);
+            kept.update(cx, |kept, _| kept.1 = shown);
+        }
+        // The widths are those of the frame before: once this one is laid
+        // out, another is drawn if they changed.
+        let drawn = handle.clone();
+        window.defer(cx, move |window, cx| {
+            if measure(&drawn, window) != shown {
+                cx.notify(kept.entity_id());
+            }
+        });
+        self.area.overflow_x_scroll().track_scroll(&handle)
     }
 }

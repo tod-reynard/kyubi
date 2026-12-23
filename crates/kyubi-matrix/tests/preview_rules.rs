@@ -8,9 +8,11 @@
 //! The account's actor is what fetches a preview, so this crate is their
 //! caller. The expected values come from plans/media.md, section 1, and the
 //! sentences of the properties, with the sizes as numbers of their own.
-//! Whoever wrote them had read the specification functions, so they are no
-//! independent check of the specification (D77; TODO.md, "The image
-//! preview's property test").
+//! Whoever wrote them had read the specification functions. The independent
+//! check (D77) is `by_the_plan` and the test that calls it, written on
+//! 2026-12-23 by neither Verus role from plans/media.md, section 1, alone;
+//! the same hand then read every expected value here against the plan and
+//! the prose of section 82, as the rule is since its second freeze.
 
 use std::iter::successors;
 
@@ -182,6 +184,55 @@ fn pi1_to_pi4_and_pi8_every_image_is_answered_by_its_sentence() {
         }
     }
     assert_eq!(seen.len(), answers().len(), "every answer is given");
+}
+
+/// The plan's rule as a list of what is tried in turn: "for an unencrypted
+/// image, the server thumbnail"; "for an encrypted image, the sender's
+/// `thumbnail_file` when there is one, else the file itself, each without a
+/// click up to 8 MiB and on one up to 64 MiB. The thumbnail comes first, on
+/// a click too, except that an image known to be within 8 MiB is fetched in
+/// place of a thumbnail that is not." A size nobody declared is tried, and
+/// the limit on the body then holds.
+fn by_the_plan(image: &PreviewImage) -> PreviewFetch {
+    if image.pending {
+        return PreviewFetch::Stored;
+    }
+    if !image.encrypted {
+        return SERVED;
+    }
+    let small = |size: Option<u64>| size.is_none_or(|bytes| bytes <= 8 << 20);
+    let allowed = |size: Option<u64>| size.is_none_or(|bytes| bytes <= 64 << 20);
+    let on_a_click = |file| {
+        if image.clicked {
+            file
+        } else {
+            PreviewFetch::NeedsClick
+        }
+    };
+    if let SenderThumbnail::Encrypted { size } = image.thumbnail {
+        if small(size) {
+            return SENT;
+        }
+        let instead = image.size.is_some() && small(image.size);
+        if allowed(size) && !instead {
+            return on_a_click(SENT);
+        }
+    }
+    if small(image.size) {
+        WHOLE
+    } else if allowed(image.size) {
+        on_a_click(WHOLE)
+    } else {
+        PreviewFetch::TooLarge
+    }
+}
+
+/// Every image, by the plan.
+#[test]
+fn every_image_is_answered_by_the_plan() {
+    for image in images() {
+        assert_eq!(preview_fetch(&image), by_the_plan(&image), "{image:?}");
+    }
 }
 
 /// PI-1 to PI-4 and PI-8: the design's cases, one each.

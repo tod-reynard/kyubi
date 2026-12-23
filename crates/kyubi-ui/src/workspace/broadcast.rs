@@ -56,6 +56,7 @@ use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::SendAs;
@@ -270,7 +271,7 @@ pub(super) struct Flow {
     /// The file it sends, whose caption is the text.
     file: Option<SeveralFile>,
     /// What the composer held, to clear when the run starts.
-    draft: Option<String>,
+    draft: Option<DraftText>,
     /// Whether the draft was a reply, which a broadcast is not.
     pub(super) was_reply: bool,
     stage: Stage,
@@ -806,13 +807,14 @@ impl Workspace {
     }
 
     /// What the composer of `panel` holds.
-    fn broadcast_draft(&self, panel: PanelId, cx: &gpui::App) -> Option<String> {
+    fn broadcast_draft(&self, panel: PanelId, cx: &gpui::App) -> Option<DraftText> {
+        let (account, ..) = self.broadcast_place(panel)?;
         let composer = self
             .composers
             .get(&panel.raw())
             .cloned()
             .or_else(|| self.thread_composer(panel))?;
-        Some(composer.read(cx).value().to_string())
+        Some(self.draft_in(&composer, account, cx))
     }
 
     /// Begins `asked` from the timeline or thread panel `panel`
@@ -829,6 +831,12 @@ impl Workspace {
         if self.broadcasts.flow.is_some() {
             return Ok(());
         }
+        // The composer holds the edited message until the edit ends, not a
+        // message to send.
+        if self.is_editing(panel.raw()) {
+            self.broadcast_says("Refused: finish the edit first", cx);
+            return Ok(());
+        }
         // Writing a file's caption, the message is the file.
         if asked.text.is_none() && asked.to.is_none() && self.in_caption(panel.raw(), window, cx) {
             self.review_to_rooms(panel, window, cx);
@@ -837,11 +845,23 @@ impl Workspace {
         let held = self.broadcast_draft(panel, cx).unwrap_or_default();
         // The draft this message was read from; one given another way leaves
         // what the composer holds alone.
-        let own_command = slash::split(&held).is_err_and(|(name, _)| name == "broadcast");
+        let own_command = slash::split(&held).is_err_and(|typed| typed.name == "broadcast");
         let (text, draft) = match asked.text {
-            Some(text) => (text, own_command.then_some(held)),
+            Some(text) => {
+                // A command's message is the end of its draft.
+                let from_it = own_command && held.text.ends_with(&text);
+                (text, from_it.then_some(held))
+            }
             None => match slash::split(&held) {
-                Ok(text) => (text, Some(held)),
+                // A mention goes out as its name and calls nobody: whom it
+                // names is one of this account's room (D410).
+                Ok(message) => {
+                    if let Some(why) = self.slipped(&held, account, room, cx) {
+                        self.broadcast_says(why, cx);
+                        return Ok(());
+                    }
+                    (message.text, Some(held))
+                }
                 Err(_) if own_command => {
                     let _ran = self.compose(account, room, &held, window, cx);
                     return Ok(());
@@ -856,11 +876,14 @@ impl Workspace {
             self.broadcast_says("Refused: write the message first", cx);
             return Ok(());
         }
-        let was_reply = draft.is_some()
-            && self
-                .timeline_ui
-                .get(&panel.raw())
-                .is_some_and(|u| u.reply_to.is_some());
+        let answers = self
+            .timeline_ui
+            .get(&panel.raw())
+            .is_some_and(|u| u.reply_to.is_some())
+            || self
+                .messages_at(panel)
+                .is_some_and(|at| self.drafts.reply_waits(at));
+        let was_reply = draft.is_some() && answers;
         let origin = asked.to.map_or(Origin::Picker, Origin::Flag);
         let Some(composer) = acct_ref(account) else {
             return Err(HostError::NotHere);
@@ -1878,6 +1901,10 @@ impl Workspace {
         }
         if let Some(ui) = self.timeline_ui.get_mut(&raw) {
             ui.reply_to = None;
+        }
+        // The stored draft may answer a message that is not loaded yet.
+        if let Some(at) = self.messages_at(flow.panel) {
+            self.drop_waiting_reply(at, cx);
         }
     }
 

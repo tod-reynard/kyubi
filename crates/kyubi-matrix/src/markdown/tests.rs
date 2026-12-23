@@ -5,7 +5,10 @@
 
 use proptest::prelude::*;
 
-use super::{MAX_FORMATTED, Mark, Outgoing, SpoilerTooLong, marks, render};
+use super::{
+    HtmlToken, MAX_FORMATTED, Mark, NO_NAME, Named, Outgoing, SpoilerTooLong, emoji_text,
+    hidden_with, marks, marks_with, render, render_with, typed_with,
+};
 
 fn sent(draft: &str) -> Outgoing {
     render(draft).expect("the draft is short")
@@ -590,5 +593,255 @@ proptest! {
         for (range, _) in marks(&draft) {
             prop_assert!(draft.get(range).is_some_and(|text| !text.is_empty()));
         }
+    }
+}
+
+const CAROL: &str = "https://matrix.to/#/@carol:example.org";
+
+/// `draft` without its `{` and `}`, and a mention where each pair stood;
+/// `@room` has no link.
+fn mentioning(draft: &str) -> (String, Vec<Named>) {
+    let mut text = String::new();
+    let mut named = Vec::new();
+    let mut start = 0;
+    for c in draft.chars() {
+        match c {
+            '{' => start = text.len(),
+            '}' => {
+                let range = start..text.len();
+                let href = (text.get(range.clone()) != Some("@room")).then(|| CAROL.to_owned());
+                named.push(Named { range, href });
+            }
+            c => text.push(c),
+        }
+    }
+    (text, named)
+}
+
+fn sent_with(draft: &str) -> Outgoing {
+    let (text, named) = mentioning(draft);
+    render_with(&text, &named).expect("the draft is short")
+}
+
+#[test]
+fn a_mention_goes_out_as_a_link() {
+    let carol = |name: &str| format!("<a href=\"{CAROL}\">{name}</a>");
+    let sent = sent_with("hi {@Carol}, 2 * 3");
+    assert_eq!(sent.body, "hi @Carol, 2 * 3");
+    assert_eq!(sent.html, Some(format!("hi {}, 2 * 3", carol("@Carol"))));
+    // Around it Markdown is read, and in it is not.
+    assert_eq!(
+        sent_with("**{@*Ca*_rol_}** and {@<b>}").html,
+        Some(format!(
+            "<strong>{}</strong> and {}",
+            carol("@*Ca*_rol_"),
+            carol("@&lt;b&gt;")
+        ))
+    );
+    assert_eq!(
+        sent_with("{@Carol}\n{@Carol}").html,
+        Some(format!("{0}<br>{0}", carol("@Carol")))
+    );
+}
+
+/// The room has no link, so a message that mentions it alone stays plain.
+#[test]
+fn the_whole_room_is_text() {
+    assert_eq!(sent_with("hi {@room}"), Outgoing::plain("hi @room"));
+    assert_eq!(
+        sent_with("*hi* {@room}").html.as_deref(),
+        Some("<em>hi</em> @room")
+    );
+}
+
+/// In code, in a link and in an address a mention is its text.
+#[test]
+fn a_mention_makes_no_link_where_none_may_stand() {
+    for (draft, html) in [
+        ("`{@Carol}`", "<code>@Carol</code>"),
+        ("```\n{@Carol}\n```", "<pre><code>@Carol</code></pre>"),
+        (
+            "[to {@Carol}](https://example.org/)",
+            "<a href=\"https://example.org/\">to @Carol</a>",
+        ),
+        (
+            "*see* https://example.org/{@Carol}",
+            "<em>see</em> <a href=\"https://example.org/@Carol\">https://example.org/@Carol</a>",
+        ),
+    ] {
+        assert_eq!(sent_with(draft).html.as_deref(), Some(html), "{draft}");
+    }
+}
+
+#[test]
+fn a_hidden_text_leaves_the_mentions_beside_it_in_the_body() {
+    let sent = sent_with("{@Carol} ||{@Carol} did it||");
+    assert_eq!(sent.body, "@Carol [Spoiler]");
+    assert!(
+        sent.html
+            .is_some_and(|html| html.matches(CAROL).count() == 2)
+    );
+}
+
+const CAT: &str = "mxc://example.org/cat";
+
+/// `draft` as sent, with `:cat:` in it wherever it stands a custom emoji.
+fn sent_with_cat(draft: &str) -> Outgoing {
+    let named = draft.match_indices(":cat:").map(|(at, cat)| Named {
+        range: at..at + cat.len(),
+        href: Some(CAT.to_owned()),
+    });
+    render_with(draft, &named.collect::<Vec<_>>()).expect("the draft is short")
+}
+
+/// A custom emoji goes out as the picture the specification gives, and by
+/// its name in the plain text and where no picture may stand (D512).
+#[test]
+fn a_custom_emoji_goes_out_as_its_picture() {
+    let cat =
+        format!("<img data-mx-emoticon src=\"{CAT}\" alt=\":cat:\" title=\":cat:\" height=\"32\">");
+    for (draft, html) in [
+        (":cat:", cat.clone()),
+        ("a :cat: b", format!("a {cat} b")),
+        ("**:cat:**:cat:", format!("<strong>{cat}</strong>{cat}")),
+        ("`:cat:`", "<code>:cat:</code>".to_owned()),
+    ] {
+        let sent = sent_with_cat(draft);
+        assert_eq!(sent.body, draft);
+        assert_eq!(sent.html, Some(html), "{draft}");
+    }
+    let hidden = sent_with_cat(":cat: ||:cat: did it||");
+    assert_eq!(hidden.body, ":cat: [Spoiler]");
+    // An address the homeserver could not have given is text.
+    let named = [Named {
+        range: 0..5,
+        href: Some("mxc://".to_owned()),
+    }];
+    let sent = render_with(":cat:", &named).expect("short");
+    assert!(sent.html.is_none_or(|html| !html.contains("<img")));
+}
+
+/// What stands for a received custom emoji: its title, or else its alt, as
+/// one short line between colons; nothing for any other image.
+#[test]
+fn a_custom_emoji_is_named_by_its_title_or_alt() {
+    let text = |html: &str| match crate::html::tokens(html).first() {
+        Some(HtmlToken::Open { attrs, .. }) => emoji_text(attrs),
+        _ => None,
+    };
+    for (html, name) in [
+        ("<img data-mx-emoticon title=':cat:' alt='dog'>", ":cat:"),
+        ("<img data-mx-emoticon='' title=' ' alt='dog'>", ":dog:"),
+        ("<img DATA-MX-EMOTICON title='a\n b'>", ":a b:"),
+        ("<img data-mx-emoticon>", NO_NAME),
+    ] {
+        assert_eq!(text(html).as_deref(), Some(name), "{html}");
+    }
+    assert_eq!(text("<img title='cat' alt='cat'>"), None);
+    let long = format!("<img data-mx-emoticon title='{}'>", "a".repeat(5000));
+    assert_eq!(text(&long).map(|t| t.chars().count()), Some(102));
+}
+
+/// Without Markdown a mention is still a link, and the rest is text.
+#[test]
+fn a_typed_message_links_its_mentions_alone() {
+    let (text, named) = mentioning("**a** {@Carol}\n<b>");
+    assert_eq!(
+        typed_with(&text, &named),
+        Outgoing {
+            body: text.clone(),
+            html: Some(format!("**a** <a href=\"{CAROL}\">@Carol</a><br>&lt;b&gt;")),
+        }
+    );
+    assert_eq!(typed_with("**a**", &[]), Outgoing::plain("**a**"));
+    let long = format!("@Carol {}", "word ".repeat(20_000));
+    let named = [Named {
+        range: 0..6,
+        href: Some(CAROL.to_owned()),
+    }];
+    assert_eq!(typed_with(&long, &named), Outgoing::plain(&long));
+}
+
+#[test]
+fn the_marks_stand_around_a_mention() {
+    let (text, named) = mentioning("a {@Carol} **b {@Carol}** *c*");
+    assert_eq!(text, "a @Carol **b @Carol** *c*");
+    let marks = marks_with(&text, &named);
+    assert!(marks.contains(&(9..21, Mark::Bold)), "{marks:?}");
+    assert!(marks.contains(&(19..21, Mark::Markup)), "{marks:?}");
+    assert!(marks.contains(&(22..25, Mark::Italic)), "{marks:?}");
+}
+
+/// Mentions that are not in the draft, or not in order, are text.
+#[test]
+fn a_mention_out_of_place_is_text() {
+    let named = |range| Named {
+        range,
+        href: Some(CAROL.to_owned()),
+    };
+    for mentions in [
+        vec![named(3..99)],
+        vec![named(2..2)],
+        vec![named(1..2), named(0..1)],
+        vec![named(0..4), named(2..6)],
+    ] {
+        let sent = render_with("abcdef", &mentions).expect("short");
+        assert_eq!(sent.body, "abcdef");
+        let links = sent.html.map_or(0, |html| html.matches("<a ").count());
+        assert!(links <= 1, "{mentions:?}");
+    }
+}
+
+proptest! {
+    /// Whatever stands around and in a mention, the message holds its text
+    /// and every mark is a stretch of the draft.
+    #[test]
+    fn a_mention_leaves_the_message_whole(
+        before in "[a *_`|>\\[\n\u{f0000}]{0,12}",
+        name in "@[a *_`|<é]{1,8}",
+        after in "[a *_`|>\\]\n]{0,12}",
+    ) {
+        let text = format!("{before}{name}{after}");
+        let named = [Named {
+            range: before.len()..before.len() + name.len(),
+            href: Some(CAROL.to_owned()),
+        }];
+        if let Ok(sent) = render_with(&text, &named) {
+            let hidden = sent.body.contains("[Spoiler]");
+            prop_assert!(hidden || sent.body == text);
+            let html = sent.html.unwrap_or_default().replace("&lt;", "<");
+            prop_assert!(html.contains(&name) || html.is_empty() || name.contains("  "));
+        }
+        for (range, _) in marks_with(&text, &named) {
+            prop_assert!(text.get(range).is_some_and(|t| !t.is_empty()));
+        }
+    }
+}
+
+/// `/spoiler` hides the whole message, which is no Markdown: with what it is
+/// about in the HTML and in the plain text, where nothing hidden stands.
+#[test]
+fn a_hidden_message_tells_its_reason_alone() {
+    let sent = hidden_with("the *butler*\ndid <it>", &[], "a \"book\"").expect("short");
+    assert_eq!(sent.body, "[Spoiler for a \"book\"]");
+    let html = sent.html.expect("formatted");
+    assert_eq!(
+        html,
+        "<span data-mx-spoiler=\"a &quot;book&quot;\">the *butler*<br>did &lt;it&gt;</span>"
+    );
+    let sent = hidden_with("the end", &[], "").expect("short");
+    assert_eq!(sent.body, "[Spoiler]");
+    assert_eq!(
+        sent.html.as_deref(),
+        Some("<span data-mx-spoiler>the end</span>")
+    );
+    // Its mention is hidden with it.
+    let (text, named) = mentioning("by {@Carol}");
+    let sent = hidden_with(&text, &named, "").expect("short");
+    assert_eq!(sent.body, "[Spoiler]");
+    assert!(sent.html.expect("formatted").contains("@Carol</a>"));
+    // What cannot go out hidden does not go out.
+    for text in ["a".repeat(80_000), " \n ".to_owned()] {
+        assert_eq!(hidden_with(&text, &[], ""), Err(SpoilerTooLong));
     }
 }

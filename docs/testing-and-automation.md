@@ -547,16 +547,18 @@ every step it judges: the frame drawn equals the frame a forced full
 redraw draws; nothing is painted over an element but its descendants and
 marked overlays; the focused element is drawn, and focus on a panel's
 own handle is where its rule puts it; every state kept per panel names a
-live panel of its kind; what is drawn agrees with the snapshot; a
-selection follows its entry across a background event; enter in a
-new-tab panel opens the entry last drawn selected; the log filter the
-settings claim is the one running. At its end, save, restore and save
-again gives the same file. The two frame checks are `kyubi-ui`'s
-`paint::checks` (`frame_is_current`, `paint_order`), which any view test
-can call; the paint-order check judges quads alone and its limits are in
-`paint.rs` and `TODO.md`'s item. The test runs a fixed 24 cases from
-proptest seed 1 in every `kyubi-ui` run (14.4 s on a Linux runner,
-2026-12-19); `WALK_CASES` and `SEED` widen it:
+live panel of its kind; what is drawn agrees with the snapshot; the
+docks and the groups have the places and sizes the core gives them, and
+the centre's fill the rest (B277); a selection follows its entry across
+a background event; enter in a new-tab panel opens the entry last drawn
+selected; the log filter the settings claim is the one running. At its
+end, save, restore and save again gives the same file. The two frame
+checks are `kyubi-ui`'s `paint::checks` (`frame_is_current`,
+`paint_order`), which any view test can call; the paint-order check
+judges quads alone and its limits are in `paint.rs` and `TODO.md`'s
+item. The test runs a fixed 24 cases from proptest seed 1 in every
+`kyubi-ui` run (14.4 s on a Linux runner, 2026-12-19); `WALK_CASES` and
+`SEED` widen it:
 
 ```sh
 just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=build \
@@ -1056,6 +1058,7 @@ D6 are claims about failure, so they are tested by causing failures.
 | Crash during a settings write | The adapter's atomic write is interrupted between temporary file and rename | The old file is intact; no half-written file is read |
 | A history share's upload fails (M5) | `kyubi_e2e_peer::relay::Relay`, a loopback HTTP/1.1 relay in front of the harness homeserver, answers media uploads with `413 M_TOO_LARGE` while armed | The invite is not sent; the failure waits for retry or invite without history (Q70; [E2EE scenarios](#e2ee-scenarios)) |
 | A lost network (D107, bug B2) | The same relay, cut: it closes every connection it relays and each new one once accepted, then relays again when restored (`Relay::cut`) | The account shows `Offline`, its restarts fail without leaving it, and it syncs again in the same actor once the network is back; a wake brings it back before its delay, and so does a resume or a network change passed through `wake_all`, the conversion the app calls (D111; the app's own task and the platform's callbacks are not in the test) (`kyubi-e2e`'s `tests/outage.rs`, 2026-12-18 and 2026-12-19) |
+| One of the two syncs comes late (D394, bug B451) | The same relay: `fail_holding` with `Fault::LateOnce` holds the answer to one request, named by path and by what its body holds, until `relay_all`; `count` says how often a request was made | `e2ee::a_ready_that_comes_before_its_key_is_read_again` |
 
 The fake helper and the fault plan live in test support code. Kyubi
 itself gets no fault-injection hooks in release builds. Dev builds may
@@ -2112,7 +2115,7 @@ The test names are:
   most likely because kyubi missed the peer's MAC *[inferred]*. A
   request from the peer user to kyubi is the next test's. Why the test
   uses an existing DM is [Q124](open-questions.md#waiting-on-upstream).
-  Why its SAS steps allow 150 seconds is
+  Its SAS steps allowed 150 seconds until 2026-12-23, for the wait of
   [Q125](open-questions.md#settled-by-a-test-or-prototype).
   *Built, 2026-12-07 (M6), as a view test:* kyubi's side of the scenario
   runs in `kyubi-ui`'s `TestAppContext` test
@@ -2146,6 +2149,19 @@ The test names are:
   `verification::AcceptSas` and `verification::Confirm`, each sent once
   the flow offers it, the seven emoji equal to the ones the peer
   printed. It passed both gui jobs of CI run 49207666917.
+- `a_ready_that_comes_before_its_key_is_read_again` (2026-12-23, D394).
+  The same two users; kyubi signs in through the relay, which holds the
+  answer of the encryption's sync back, and with it the peer's room key.
+  The peer's "ready" does not move the flow; once the key is there, it
+  does. After a pause in which that sync falls idle, kyubi's SAS key and
+  its signature of the peer's identity each leave within 15 seconds. The
+  relay counts the requests for devices: at most five in the flow.
+- `a_request_that_comes_before_its_key_is_shown` (2026-12-23, D395). The
+  user declines a peer's request; the peer asks again under a new room
+  key, which the relay holds back. Kyubi shows a message it cannot
+  decrypt and no request. Once the key is there, it shows the second
+  request, which still stands eight seconds later, and never the first
+  again.
 - `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (written
   2026-12-07). A peer user asks a kyubi account to verify in the direct
   room they share and starts SAS, through `kyubi_e2e_peer::verify`, the
@@ -2179,6 +2195,11 @@ The test names are:
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes
   cross-signed, and shows the old messages decrypted (`OneShot`).
+- `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`. A
+  second device recovers through the loopback relay, which refuses the
+  download of the whole backup. Its rows decrypt one by one under
+  `encryption.backup_download = once-and-per-message` (KS-42) and stay
+  undecryptable under `once`.
 - `msc4268_invite_shares_history_with_the_invitee` and
   `msc4268_failed_share_offers_retry_and_invite_without_history`. One
   kyubi account invites another into an encrypted room with `shared`

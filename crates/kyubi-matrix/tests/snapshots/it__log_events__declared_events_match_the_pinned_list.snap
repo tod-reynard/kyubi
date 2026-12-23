@@ -19,10 +19,12 @@ account.rooms_written info ok:boolean
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number
+account.replies_late warn 
 account.recovery_changed info state:string
 account.backup_changed info state:string
 account.device_changed info state:string
 account.identity_reset info stage:string
+account.own_keys_asked info number:number
 account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
 account.moved info ok:boolean
@@ -35,6 +37,7 @@ account.identity_failed warn
 account.restore_listed info accounts:number,starting:number
 profile.stopped info accounts:number
 account.restore_failed warn step:string
+account.database_moved info store:string,outcome:string,reason:string,code:number
 account.invite_sent info history:boolean,ok:boolean
 account.command_failed warn command:string
 account.server_facts info versions:number,flags:number,capabilities:number
@@ -47,6 +50,9 @@ account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged info ok:boolean,end:boolean
 account.thread_memory info written:boolean
+account.drafts_read info read:boolean
+account.drafts_written info written:boolean
+account.mentionable_read info ok:boolean,full:boolean
 account.mutes_kept info written:boolean
 account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean
@@ -57,6 +63,8 @@ account.members_failed warn reason:string
 account.member_chat_found info 
 account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
+account.person_asked info profile:boolean,mutual:boolean,devices:boolean
+account.person_answered info what:string,outcome:string
 account.search_run info scope:string,looked:number,found:number,unreadable:number
 account.search_older info pages:number,brought:boolean,ok:boolean
 account.search_failed warn stage:string
@@ -77,12 +85,15 @@ account.notification_skipped warn reason:string
 account.missed_asked debug flagged:number,failed:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
-account.receipt_sent info kind:string,thread:boolean,public:boolean,sent:boolean
+account.receipt_sent info kind:string,thread:boolean,public:boolean
+account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read info public:boolean
 account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.image_packs debug packs:number
+account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string
 account.file_saved debug outcome:string
 account.file_viewed debug outcome:string
@@ -108,6 +119,7 @@ key_pool.settled info shown:boolean
 key_pool.unanswered info asked:number
 key_pool.keys_received info keys:number,retried:number
 key_pool.lag info permit:boolean,rows:number
+backup.key_fetched info outcome:string
 key_pool.own_read info permit:boolean,answer:string
 features.duplicate warn dropped:string,kept:string
 account.attachment_prepared info outcome:string,findings:number

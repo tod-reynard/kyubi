@@ -16,11 +16,13 @@ use kyubi_matrix::account::actor::{
     AccountHandle as _, Command, Options, RestartBounds, SendError,
 };
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
+use kyubi_matrix::account::drafts::{Answers, Draft, DraftCommand, DraftPlace};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Done, Place, RedactRights, Replaces};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
+use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{RowContent, RowKey, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::ThreadCommand;
 use kyubi_matrix::storage::AcctId;
@@ -215,7 +217,7 @@ fn row(account: &Account, text: &str) -> RowKey {
     account
         .rows
         .iter()
-        .find(|row| matches!(&row.content, RowContent::Message { body } if body == text))
+        .find(|row| matches!(&row.content, RowContent::Message { body, .. } if body == text))
         .expect("the message's row")
         .key
 }
@@ -293,7 +295,7 @@ const DELETE: Change = Change::Delete {
 };
 
 /// An edit to `text`, as Markdown.
-fn edit(text: impl Into<String>) -> Change {
+fn edit(text: impl Into<DraftText>) -> Change {
     Change::Edit {
         text: text.into(),
         markdown: true,
@@ -508,7 +510,7 @@ async fn a_thread_s_row_is_changed() {
     let reply = |account: &Account, text: &str| {
         let mut rows = account.thread_rows.iter();
         let found =
-            rows.find(|r| matches!(&r.content, RowContent::Message { body } if body == text));
+            rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
         found.map(|r| r.key)
     };
     tokio::time::timeout(STEP, async {
@@ -562,11 +564,11 @@ async fn a_thread_s_row_is_changed() {
 
 /// Sends `body` as the account and waits until it is queued; a reply to
 /// `reply`, if given.
-async fn send(account: &mut Account, body: &str, reply: Option<RowKey>) {
+async fn send(account: &mut Account, body: impl Into<DraftText>, reply: Option<RowKey>) {
     let acct = account.handle.acct();
     let room = account.room;
     let send_as = SendAs::new(acct);
-    let body = body.to_owned();
+    let body = body.into();
     let (done, sent) = oneshot::channel();
     account.command(match reply {
         None => Command::SendText {
@@ -587,6 +589,162 @@ async fn send(account: &mut Account, body: &str, reply: Option<RowKey>) {
     });
     account.answer(sent).await.expect("the message is queued");
     account.settle().await;
+}
+
+/// A mention goes out as a link with the name, and the message names each
+/// person it mentions once and the room, in a new message and in a reply. An
+/// edit mentions whom its text still names: someone taken out of it is not
+/// mentioned any more, and someone the text never showed still is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_says_whom_it_mentions() {
+    let (mut account, _queue) = start("mentions").await;
+    let others = row(&account, "another's");
+    let other = account.rows.iter().find(|r| r.key == others);
+    let other = other.and_then(|r| r.sender).expect("the sender's key");
+    let link = format!("https://matrix.to/#/{OTHER}");
+    let mention = |range, to| DraftMention { range, to };
+    let to = |text: &str, mentions| DraftText {
+        text: text.to_owned(),
+        mentions,
+        ..DraftText::default()
+    };
+    let both = to(
+        "**hi** @Ot*her* @Ot*her* and @room",
+        vec![
+            mention(7..15, MentionTo::User(other)),
+            mention(16..24, MentionTo::User(other)),
+            mention(29..34, MentionTo::Everyone),
+        ],
+    );
+    send(&mut account, both, None).await;
+    let linked = "https://matrix.to/#/@dave:hs.test".to_owned();
+    let answer = to("see @Dave", vec![mention(4..9, MentionTo::Link(linked))]);
+    send(&mut account, answer, Some(others)).await;
+    let sent = requests(&account, "/send/m.room.message/", 2).await;
+    let (message, reply) = (&sent[0].1, &sent[1].1);
+    assert_eq!(message["body"], "**hi** @Ot*her* @Ot*her* and @room");
+    assert_eq!(
+        message["formatted_body"],
+        format!(
+            "<strong>hi</strong> <a href=\"{link}\">@Ot*her*</a> \
+             <a href=\"{link}\">@Ot*her*</a> and @room"
+        )
+    );
+    assert_eq!(
+        message["m.mentions"],
+        json!({ "user_ids": [OTHER], "room": true })
+    );
+    // A reply also mentions whom it answers.
+    let mut named: Vec<&str> = reply["m.mentions"]["user_ids"]
+        .as_array()
+        .expect("whom it mentions")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    named.sort_unstable();
+    assert_eq!(named, [OTHER, "@dave:hs.test"]);
+
+    // The message's text shows no link to OTHER, whom it mentions.
+    let place = place(&account, "a text");
+    let edited = to(
+        "now @Erin",
+        vec![mention(
+            4..9,
+            MentionTo::Link("https://matrix.to/#/@erin:hs.test".to_owned()),
+        )],
+    );
+    let edited = Change::Edit {
+        text: edited,
+        markdown: true,
+    };
+    change(&mut account, place, edited)
+        .await
+        .expect("the edit is queued");
+    let sent = requests(&account, "/send/m.room.message/", 3).await;
+    let edit = &sent[2].1;
+    assert_eq!(
+        edit["m.new_content"]["m.mentions"]["user_ids"],
+        json!([OTHER, "@erin:hs.test"])
+    );
+    assert_eq!(edit["m.mentions"]["user_ids"], json!(["@erin:hs.test"]));
+    account.stop().await;
+}
+
+/// A draft is stored with the message it answers and comes back; the row it
+/// answers is found while the room's timeline holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_is_stored_and_read_again() {
+    let (mut account, _queue) = start("drafts").await;
+    let answered = row(&account, "another's");
+    let place = DraftPlace {
+        room: account.room,
+        thread: None,
+    };
+    let load = |account: &mut Account| {
+        let (done, answer) = oneshot::channel();
+        account.command(Command::Drafts(DraftCommand::Load { done }));
+        answer
+    };
+    let answer = load(&mut account);
+    assert_eq!(account.answer(answer).await, Some(Vec::new()));
+    let draft = Draft {
+        text: "half a tho".into(),
+        answers: Some(Answers::Row(answered)),
+    };
+    let store = |account: &mut Account, draft| {
+        let (done, written) = oneshot::channel();
+        account.command(Command::Drafts(DraftCommand::Store { place, draft, done }));
+        written
+    };
+    let written = store(&mut account, Some(draft));
+    assert!(account.answer(written).await);
+    let answer = load(&mut account);
+    let stored = account.answer(answer).await.expect("the store reads");
+    let [(at, back)] = stored.as_slice() else {
+        panic!("one draft is stored");
+    };
+    assert_eq!((*at, &back.text), (place, &"half a tho".into()));
+    let Some(Answers::Stored(reply)) = back.answers.clone() else {
+        panic!("the draft answers a message");
+    };
+    for (room, found) in [(account.room, Some(answered)), (RoomKey(u64::MAX), None)] {
+        let (done, answer) = oneshot::channel();
+        account.command(Command::Drafts(DraftCommand::FindReply {
+            room,
+            reply: reply.clone(),
+            done,
+        }));
+        assert_eq!(account.answer(answer).await, found);
+    }
+    let written = store(&mut account, None);
+    assert!(account.answer(written).await);
+    let answer = load(&mut account);
+    assert_eq!(account.answer(answer).await, Some(Vec::new()));
+    account.stop().await;
+}
+
+/// Drafts given to the account just before it is stopped are written before
+/// the stop is answered: a profile that is disconnected, or an account that
+/// moves, gives its last words so (D240, D242, D412).
+#[tokio::test(flavor = "multi_thread")]
+async fn drafts_given_before_a_stop_are_written() {
+    let (account, _queue) = start("drafts-stop").await;
+    let place = DraftPlace {
+        room: account.room,
+        thread: None,
+    };
+    let written = ["half a", "half a tho"].map(|text| {
+        let draft = Some(Draft {
+            text: text.into(),
+            answers: None,
+        });
+        let (done, written) = oneshot::channel();
+        account.command(Command::Drafts(DraftCommand::Store { place, draft, done }));
+        written
+    });
+    account.stop().await;
+    let answers = written.map(|mut written| written.try_recv());
+    assert_eq!(answers, [Ok(true), Ok(true)]);
 }
 
 /// A message that waits in the send queue goes out once, as it was edited,
@@ -632,7 +790,7 @@ async fn a_waiting_message_is_edited_before_it_goes_out() {
     // An edit written for a composer that reads no Markdown is not sent as
     // Markdown.
     let plain = Change::Edit {
-        text: "||shown||".to_owned(),
+        text: "||shown||".into(),
         markdown: false,
     };
     let refused = change(&mut account, text, plain).await;

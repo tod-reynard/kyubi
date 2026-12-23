@@ -32,7 +32,7 @@ use gpui::{
     Pixels, Point, Role, SharedString, Stateful, Window,
 };
 use gpui::{div, prelude::*, px, relative};
-use kyubi_core::layout::{Axis, NodeId, NodeView, Region, WEIGHT_TOTAL};
+use kyubi_core::layout::{Axis, Drawn, NodeId, NodeView, Region, WEIGHT_TOTAL};
 
 use super::{RESIZE_STEP, Workspace, node_name, region_name};
 use crate::actions::ResizeSplit;
@@ -72,17 +72,82 @@ fn whole(value: f32) -> i64 {
     value.round() as i64
 }
 
-/// The weight up to and with the child before a divider that would put the
-/// divider under the pointer: `at` pixels into a split `length` long, with
-/// `before` of its `dividers` dividers before this one (EX-1).
-fn weight_at(at: f32, length: f32, before: usize, dividers: usize, total: u32) -> Option<i64> {
+/// The part of a split that its children share by weight, and what comes
+/// before one divider. A collapsed group is drawn as a strip, so its weight
+/// counts for nothing here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Shares {
+    /// The weight of the children drawn at their weight.
+    pub(super) total: u32,
+    /// The weight of those before the divider.
+    up_to: u32,
+    /// How many strips there are.
+    strips: u16,
+    /// How many of them come before the divider.
+    strips_before: u16,
+}
+
+/// The shares of a split whose children weigh `weights`, of which `strips`
+/// are drawn as strips, at the divider before child `child`.
+pub(super) fn shares(strips: &[bool], weights: &[u32], child: usize) -> Shares {
+    let mut shares = Shares {
+        total: 0,
+        up_to: 0,
+        strips: 0,
+        strips_before: 0,
+    };
+    for (at, (strip, weight)) in strips.iter().zip(weights).enumerate() {
+        let before = at < child;
+        if *strip {
+            shares.strips += 1;
+            shares.strips_before += u16::from(before);
+        } else {
+            shares.total += weight;
+            shares.up_to += if before { *weight } else { 0 };
+        }
+    }
+    shares.total = shares.total.max(1);
+    shares
+}
+
+impl Shares {
+    /// The share of the weighted part before the divider.
     #[expect(
         clippy::cast_precision_loss,
-        reason = "a split has a handful of children and a weight of at most 10 000, exact in f32"
+        reason = "weights sum to at most 10 000, exact in f32"
     )]
-    let (before, dividers, total) = (before as f32, dividers as f32, total as f32);
-    let shared = length - dividers;
-    (shared > 0.).then(|| whole((at - before - 0.5) / shared * total))
+    fn share(self) -> f32 {
+        self.up_to as f32 / self.total as f32
+    }
+
+    /// How many pixels strips of `strip` pixels take, before the divider
+    /// and in all.
+    fn fixed(self, strip: f32) -> (f32, f32) {
+        let taken = |count: u16| f32::from(count) * strip;
+        (taken(self.strips_before), taken(self.strips))
+    }
+
+    /// The weight up to and with the child before a divider that would put
+    /// the divider under the pointer: `at` pixels into a split `length`
+    /// long, with `before` of its `dividers` dividers before this one and
+    /// strips of `strip` pixels (EX-1).
+    fn weight_at(
+        self,
+        at: f32,
+        length: f32,
+        before: usize,
+        dividers: usize,
+        strip: f32,
+    ) -> Option<i64> {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a split has a handful of children and a weight of at most 10 000, exact in f32"
+        )]
+        let (before, dividers, total) = (before as f32, dividers as f32, self.total as f32);
+        let (strips_before, strips) = self.fixed(strip);
+        let shared = length - dividers - strips;
+        (shared > 0.).then(|| whole((at - strips_before - before - 0.5) / shared * total))
+    }
 }
 
 /// The size a dock would have with its inner edge under the pointer, in
@@ -172,30 +237,30 @@ impl Workspace {
     }
 
     /// The part of the divider after child `child` of `split` that the mouse
-    /// drags, to be laid over the split after its children: `up_to` is the
-    /// weight of the children before the divider, of `total`, and
-    /// `dividers` how many dividers the split has.
+    /// drags, to be laid over the split after its children: `shares` is
+    /// what comes before the divider, and `dividers` how many dividers the
+    /// split has.
     pub(super) fn divider_handle(
         &self,
         split: NodeId,
         axis: Axis,
         child: usize,
-        (up_to, total): (u32, u32),
+        shares: Shares,
         dividers: usize,
     ) -> AnyElement {
         let name = node_name(split);
-        // The children share what the dividers leave of the split, so the
-        // divider stands at its share of that, past the dividers before it.
+        // The children share what the dividers and the strips leave of the
+        // split, so the divider stands at its share of that, past the
+        // dividers and the strips before it.
         #[expect(
             clippy::cast_precision_loss,
-            reason = "a split has a handful of children and a weight of at most 10 000, exact in f32"
+            reason = "a split has a handful of children, exact in f32"
         )]
-        let (share, before, dividers) = (
-            up_to as f32 / total.max(1) as f32,
-            child as f32,
-            dividers as f32,
-        );
-        let offset = px((HANDLE - 1.).mul_add(-0.5, share.mul_add(-dividers, before)));
+        let (before, dividers) = (child as f32, dividers as f32);
+        let share = shares.share();
+        let (strips_before, strips) = shares.fixed(self.strip);
+        let fixed = share.mul_add(-(dividers + strips), before + strips_before);
+        let offset = px((HANDLE - 1.).mul_add(-0.5, fixed));
         let handle = self.handle(
             format!("divider-handle-{name}-{child}"),
             Resizing::Divider { split, child },
@@ -267,6 +332,13 @@ impl Workspace {
             .on_drag(what, |_, _, _, cx: &mut App| cx.new(|_| Empty))
     }
 
+    /// Which of a split's children the core draws as a strip in a window of
+    /// `win` text units (LT-27).
+    pub(super) fn strips(&self, children: &[NodeId], win: (u32, u32)) -> Vec<bool> {
+        let strip = |child: &NodeId| self.layout.draw_state(*child, win.0, win.1) == Drawn::Strip;
+        children.iter().map(strip).collect()
+    }
+
     /// Lets the dividers of `split`, drawn as `drawn`, follow a drag of
     /// their handles.
     pub(super) fn split_drags(
@@ -312,20 +384,26 @@ impl Workspace {
         bounds: Bounds<Pixels>,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(NodeView::Split { axis, weights, .. }) = self.layout.node(split) else {
+        let Some(NodeView::Split {
+            axis,
+            weights,
+            children,
+        }) = self.layout.node(split)
+        else {
             return;
         };
         let (at, length) = match axis {
             Axis::Horizontal => (at.x - bounds.left(), bounds.size.width),
             Axis::Vertical => (at.y - bounds.top(), bounds.size.height),
         };
-        let total: u32 = weights.iter().sum();
-        let up_to: u32 = weights.iter().take(child + 1).sum();
+        let strips = self.strips(&children, self.window_units);
+        let shares = shares(&strips, &weights, child + 1);
         let dividers = weights.len().saturating_sub(1);
-        let Some(wanted) = weight_at(at.into(), length.into(), child, dividers, total) else {
+        let wanted = shares.weight_at(at.into(), length.into(), child, dividers, self.strip);
+        let Some(wanted) = wanted else {
             return;
         };
-        let delta = wanted - i64::from(up_to);
+        let delta = wanted - i64::from(shares.up_to);
         if delta != 0 && self.layout.resize(split, child, delta).is_ok() {
             self.resized(cx);
         }
@@ -372,7 +450,7 @@ impl Workspace {
     /// A drag resized something. Unlike a key's edit it leaves the focus
     /// where it is: a drag beside a composer does not take the keys from
     /// it.
-    fn resized(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn resized(&mut self, cx: &mut Context<'_, Self>) {
         self.layout_changed(cx);
         self.status = None;
         cx.notify();
@@ -439,17 +517,38 @@ mod tests {
     use gpui::{Bounds, point, px, size};
     use kyubi_core::layout::Region;
 
-    use super::{dock_size_at, weight_at};
+    use super::{dock_size_at, shares};
+
+    /// The weight that puts the divider after child `child` at `at`, in a
+    /// split `length` long whose strips are 32 pixels thick.
+    fn at(strips: &[bool], weights: &[u32], child: usize, at: f32, length: f32) -> Option<i64> {
+        shares(strips, weights, child + 1).weight_at(at, length, child, weights.len() - 1, 32.)
+    }
 
     /// Two equal children of a split of 801 pixels are 400 each, and the
     /// divider between them is the pixel from 400 to 401.
     #[test]
     fn a_divider_under_the_pointer_keeps_its_weight() {
-        assert_eq!(weight_at(400.5, 801., 0, 1, 10_000), Some(5_000));
-        assert_eq!(weight_at(200.5, 801., 0, 1, 10_000), Some(2_500));
+        let (two, halves) = ([false; 2], [5_000; 2]);
+        assert_eq!(at(&two, &halves, 0, 400.5, 801.), Some(5_000));
+        assert_eq!(at(&two, &halves, 0, 200.5, 801.), Some(2_500));
         // The second of two dividers, at two thirds of 902 - 2 pixels.
-        assert_eq!(weight_at(601.5, 902., 1, 2, 9_000), Some(6_000));
-        assert_eq!(weight_at(10., 1., 0, 1, 10_000), None, "no room");
+        let three = ([false; 3], [3_000; 3]);
+        assert_eq!(at(&three.0, &three.1, 1, 601.5, 902.), Some(6_000));
+        assert_eq!(at(&two, &halves, 0, 10., 1.), None, "no room");
+    }
+
+    /// A strip takes its thickness and no share: past one, two children of
+    /// weight 2 000 and 4 000 share 634 - 2 - 32 pixels.
+    #[test]
+    fn a_strip_has_no_share_of_a_split() {
+        let (strips, weights) = ([true, false, false], [3_000, 2_000, 4_000]);
+        let second = shares(&strips, &weights, 2);
+        assert_eq!((second.up_to, second.total), (2_000, 6_000));
+        assert_eq!(second.fixed(32.), (32., 32.));
+        assert_eq!(at(&strips, &weights, 1, 233.5, 634.), Some(2_000));
+        assert_eq!(at(&strips, &weights, 1, 333.5, 634.), Some(3_000));
+        assert_eq!(at(&[false, true], &weights[..2], 0, 10., 33.), None);
     }
 
     #[test]

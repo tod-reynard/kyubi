@@ -5,9 +5,10 @@
 //! one list of what can be done from here, each entry in plain words with
 //! its keys. Which of kyubi's own actions it offers, where and under which
 //! title is `catalogue`'s (D165); a feature module's action brings its own
-//! entry. The order for a query is the one `kyubi_core::keys::rank` gives
-//! (KT-9 to KT-11); the shell only case-folds the strings (EX-3) and
-//! dispatches the chosen action.
+//! entry. What a query lists, and in which order, is
+//! `kyubi_core::command_search`'s to say (D550, PA-1 to PA-7); the shell only
+//! cuts the texts into words, folds their case (EX-3) and dispatches the
+//! chosen action.
 //!
 //! The same list, field and keys are the quick switcher's (D370), over the
 //! places `workspace/switcher.rs` gathers and in the order
@@ -24,9 +25,10 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::command_search::{Command, command_order};
 
 use crate::a11y::Pressable as _;
-use crate::accounts::{self, Text};
+use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
@@ -69,9 +71,8 @@ struct Entry {
     title: Text,
     /// What it belongs to, shown beside the title.
     group: &'static str,
-    /// The case-folded title, the words that find it, the group and the
-    /// action's name as code points (EX-3), the input to `rank`.
-    folded: Vec<u32>,
+    /// More words that find it, which are not shown.
+    words: &'static str,
 }
 
 impl Entry {
@@ -79,24 +80,44 @@ impl Entry {
         action: Box<dyn Action>,
         nth: Option<usize>,
         title: Text,
-        words: &str,
+        words: &'static str,
         group: &'static str,
     ) -> Self {
-        let mut found_by = title.drawn.clone();
-        if title.label != title.drawn {
-            found_by.push(' ');
-            found_by.push_str(&title.label);
-        }
-        for more in [words, group, action.name()] {
-            found_by.push(' ');
-            found_by.push_str(more);
-        }
         Self {
-            folded: fold(&found_by),
             action,
             nth,
             title,
             group,
+            words,
+        }
+    }
+
+    /// What finds the entry (D550): the words of its title, those that are
+    /// not in it (its label where that says something else, its own, its
+    /// group's and its action's name without the module), and all of it as
+    /// one text, with the action's whole name.
+    fn searched(&self) -> Command {
+        let name = self.action.name();
+        let label = if self.title.label == self.title.drawn {
+            ""
+        } else {
+            self.title.label.as_str()
+        };
+        let own_name = name.rsplit("::").next().unwrap_or(name);
+        let mut text = self.title.drawn.clone();
+        for more in [label, self.words, self.group, name] {
+            if !more.is_empty() {
+                text.push(' ');
+                text.push_str(more);
+            }
+        }
+        Command {
+            title: words_of(&self.title.drawn),
+            hidden: [label, self.words, self.group, own_name]
+                .into_iter()
+                .flat_map(words_of)
+                .collect(),
+            text: fold(&text),
         }
     }
 
@@ -115,9 +136,6 @@ impl Entry {
 pub enum Listing {
     /// The actions.
     Actions,
-    /// The common reactions, each the `timeline::React` that sends it
-    /// (`timeline::PickReaction`).
-    Reactions,
     /// The places to go to (`switcher::Open`).
     Places,
     /// The rooms to forward a message to (`timeline::Forward`, D252).
@@ -134,7 +152,6 @@ impl Listing {
     fn placeholder(self) -> &'static str {
         match self {
             Self::Actions => "What do you want to do?",
-            Self::Reactions => "Pick a reaction",
             Self::Places => "Go to a room, a space or a view",
             Self::Forward => "Forward to which room?",
         }
@@ -144,7 +161,6 @@ impl Listing {
     fn label(self) -> &'static str {
         match self {
             Self::Actions => "Filter actions",
-            Self::Reactions => "Filter reactions",
             Self::Places => "Filter places",
             Self::Forward => "Filter rooms",
         }
@@ -153,7 +169,7 @@ impl Listing {
     /// The dialog's accessible label.
     fn title(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Command palette",
+            Self::Actions => "Command palette",
             Self::Places => "Quick switcher",
             Self::Forward => "Forward a message",
         }
@@ -162,7 +178,7 @@ impl Listing {
     /// Its list's accessible label.
     fn list(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Actions",
+            Self::Actions => "Actions",
             Self::Places => "Places",
             Self::Forward => "Rooms",
         }
@@ -171,75 +187,10 @@ impl Listing {
     /// The key context, by which the switcher has keys of its own.
     fn key_context(self) -> &'static str {
         match self {
-            Self::Actions | Self::Reactions => "Palette mode=commands",
+            Self::Actions => "Palette mode=commands",
             Self::Places | Self::Forward => "Palette mode=switcher",
         }
     }
-}
-
-/// The reactions the picker lists, the most used first, each with the words
-/// that find it. A reaction sends the characters as they stand here, so one
-/// with a variation selector has it.
-const REACTIONS: &[(&str, &str)] = &[
-    ("\u{1f44d}", "thumbs up, yes, agree"),
-    ("\u{2764}\u{fe0f}", "heart, love"),
-    ("\u{1f602}", "tears of joy, laugh"),
-    ("\u{1f389}", "party popper, congratulations"),
-    ("\u{1f44e}", "thumbs down, no, disagree"),
-    ("\u{1f440}", "eyes, looking"),
-    ("\u{2705}", "check mark, done"),
-    ("\u{1f64f}", "folded hands, thanks, please"),
-    ("\u{1f525}", "fire"),
-    ("\u{1f680}", "rocket, ship"),
-    ("\u{1f60a}", "smile, happy"),
-    ("\u{1f604}", "grin"),
-    ("\u{1f609}", "wink"),
-    ("\u{1f60d}", "heart eyes"),
-    ("\u{1f914}", "thinking, hmm"),
-    ("\u{1f615}", "confused"),
-    ("\u{1f62e}", "surprised, wow"),
-    ("\u{1f622}", "crying, sad"),
-    ("\u{1f62d}", "sobbing"),
-    ("\u{1f621}", "angry"),
-    ("\u{1f605}", "nervous laugh, sweat"),
-    ("\u{1f643}", "upside-down face"),
-    ("\u{1f644}", "rolling eyes"),
-    ("\u{1f937}", "shrug"),
-    ("\u{1f926}", "facepalm"),
-    ("\u{1f44f}", "clapping hands, applause"),
-    ("\u{1f64c}", "raised hands, hooray"),
-    ("\u{1f44b}", "waving hand, hello, goodbye"),
-    ("\u{1f44c}", "ok hand"),
-    ("\u{1f91d}", "handshake, deal"),
-    ("\u{1f4aa}", "flexed arm, strong"),
-    ("\u{1f4af}", "hundred"),
-    ("\u{2b50}", "star"),
-    ("\u{2728}", "sparkles"),
-    ("\u{1f4a1}", "light bulb, idea"),
-    ("\u{2753}", "question mark"),
-    ("\u{2757}", "exclamation mark"),
-    ("\u{274c}", "cross mark, wrong"),
-    ("\u{26a0}\u{fe0f}", "warning"),
-    ("\u{23f3}", "hourglass, waiting"),
-    ("\u{2795}", "plus one"),
-    ("\u{2615}", "coffee"),
-    ("\u{1f37b}", "beer, cheers"),
-    ("\u{1f98a}", "fox"),
-];
-
-/// The picker's entries.
-fn reactions() -> Vec<Entry> {
-    REACTIONS
-        .iter()
-        .enumerate()
-        .map(|(j, (key, words))| {
-            let action = accounts::React {
-                key: (*key).to_owned(),
-            };
-            let title = Text::from(format!("{key}  {words}"));
-            Entry::new(Box::new(action), Some(j), title, "", "")
-        })
-        .collect()
 }
 
 /// What the workspace hands the palette when it opens it: how to draw, what
@@ -248,6 +199,8 @@ fn reactions() -> Vec<Entry> {
 pub struct Offer {
     /// The colours to draw in.
     pub tokens: Tokens,
+    /// A query to open with, already typed.
+    pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
     /// The profiles the window does not show, by name and by what they are
@@ -313,6 +266,48 @@ pub struct Offer {
     /// navigator, and a space whose tab the navigator shows, whose own
     /// settings can be opened.
     pub own_settings: [bool; 2],
+}
+
+impl Offer {
+    /// What could be offered in some state, for the words of an action
+    /// whatever the state. It names no account, space, tab or room.
+    fn everything() -> Self {
+        use RegionArg::{Bottom, Centre, Left, Right};
+        let regions = vec![Left, Right, Bottom, Centre];
+        Self {
+            profiles: Vec::new(),
+            tokens: Tokens::for_look(kyubi_core::appearance::ThemeMode::Light),
+            listing: Listing::Actions,
+            query: None,
+            layouts: Vec::new(),
+            replaced: true,
+            places: Places::default(),
+            accounts: Vec::new(),
+            browsed: 0,
+            account_known: true,
+            spaces: Vec::new(),
+            outside: true,
+            direct: true,
+            listed: None,
+            docks: vec![Side::Left, Side::Right, Side::Bottom],
+            groups: 0,
+            tabs: Vec::new(),
+            moves: [true; 4],
+            group_moves: [true; 4],
+            regions: regions.clone(),
+            group_regions: regions,
+            idle: Vec::new(),
+            room: true,
+            message: true,
+            mutable: true,
+            muted: true,
+            muted_accounts: Vec::new(),
+            reactions: Vec::new(),
+            failed_invite: true,
+            status_bar: kyubi_settings::groups::StatusBar::default(),
+            own_settings: [true; 2],
+        }
+    }
 }
 
 /// Whether `row`'s action does something with focus where `stack` says.
@@ -385,6 +380,8 @@ pub struct Palette {
     listing: Listing,
     input: Entity<InputState>,
     entries: Vec<Entry>,
+    /// What finds each of `entries`.
+    searched: Vec<Command>,
     places: Places,
     /// Indices into `entries`, or into `places` where it lists places, in the
     /// core's order.
@@ -405,6 +402,37 @@ pub(crate) fn fold(text: &str) -> Vec<u32> {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(u32::from)
+        .collect()
+}
+
+/// The words of a text, case-folded: what stands between white space and
+/// punctuation. Letters of any script with their marks, digits and symbols
+/// such as an emoji make a word; an apostrophe is left out of its word, so
+/// that "room's" is found by `rooms` and has no word `s`.
+pub(crate) fn words_of(text: &str) -> Vec<Vec<u32>> {
+    let apart = |c: char| match c {
+        '\'' | '\u{2019}' => false,
+        c if c.is_ascii() => !c.is_ascii_alphanumeric(),
+        // The punctuation of the Latin-1, General Punctuation, CJK and
+        // full-width blocks. The joiners before U+2010 stay in their word.
+        '\u{a1}'
+        | '\u{ab}'
+        | '\u{b7}'
+        | '\u{bb}'
+        | '\u{bf}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{2030}'..='\u{205e}'
+        | '\u{3001}'..='\u{3003}'
+        | '\u{3008}'..='\u{3011}'
+        | '\u{3014}'..='\u{301f}'
+        | '\u{30fb}'
+        | '\u{ff01}'..='\u{ff0f}'
+        | '\u{ff1a}'..='\u{ff20}' => true,
+        _ => c.is_whitespace(),
+    };
+    text.split(apart)
+        .map(|word| fold(&word.replace(['\'', '\u{2019}'], "")))
+        .filter(|word| !word.is_empty())
         .collect()
 }
 
@@ -434,11 +462,13 @@ impl Palette {
                     .with_placeholder(Some(listing.placeholder().into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
+            if let Some(query) = offer.query.clone() {
+                state.set_value(query, window, cx);
+            }
             state
         });
         let entries = match listing {
             Listing::Actions => commands(&offer, window, cx),
-            Listing::Reactions => reactions(),
             Listing::Places | Listing::Forward => Vec::new(),
         };
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
@@ -452,6 +482,7 @@ impl Palette {
             workspace,
             listing,
             input,
+            searched: entries.iter().map(Entry::searched).collect(),
             entries,
             places,
             order: Vec::new(),
@@ -505,7 +536,7 @@ impl Palette {
             .iter()
             .filter_map(|i| match self.listing {
                 Listing::Places | Listing::Forward => self.places.get(*i).map(place_id),
-                _ => self.entries.get(*i).map(Entry::accessibility_id),
+                Listing::Actions => self.entries.get(*i).map(Entry::accessibility_id),
             })
             .collect()
     }
@@ -517,7 +548,7 @@ impl Palette {
             .iter()
             .filter_map(|i| match self.listing {
                 Listing::Places | Listing::Forward => self.places.title(*i),
-                _ => self.entries.get(*i).map(|e| &e.title),
+                Listing::Actions => self.entries.get(*i).map(|e| &e.title),
             })
             .map(|title| title.label.clone())
             .collect()
@@ -542,6 +573,12 @@ impl Palette {
         (self.selected, offset.y < px(0.))
     }
 
+    /// What the query field holds.
+    #[cfg(test)]
+    pub(crate) fn query(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+
     /// Puts focus in the query field.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);
@@ -564,8 +601,14 @@ impl Palette {
         self.order = if self.listing.lists_places() {
             self.places.order(&query)
         } else {
-            let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
-            kyubi_core::keys::rank(&fold(&query), &folded)
+            let typed = query.trim();
+            // An action's whole name is looked for as it stands.
+            let terms = if typed.contains("::") {
+                Vec::new()
+            } else {
+                words_of(typed)
+            };
+            command_order(&terms, &fold(typed), &self.searched)
         };
         self.select(0, cx);
     }
@@ -617,7 +660,7 @@ impl Palette {
             return self.close(window, cx);
         };
         if let Some(workspace) = self.workspace.upgrade() {
-            workspace.update(cx, |w, cx| w.close_palette_to_run(window, cx));
+            workspace.update(cx, |w, cx| w.close_palette(window, cx));
         }
         window.dispatch_action(action, cx);
     }

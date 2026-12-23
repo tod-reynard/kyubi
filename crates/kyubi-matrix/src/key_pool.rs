@@ -66,6 +66,14 @@
 //!   which results stay (KS-32). When an account stops, the rows
 //!   `rows_kept_at_stop` names are all that stay of the rows the pool took
 //!   (KS-40).
+//!
+//! The asker also carries out `encryption.backup_download =
+//! once-and-per-message` (KS-42, D391): at the first sight of an
+//! undecryptable row of the account's own, `SessionFetch::row_seen` says
+//! whether the key of its session is fetched from the account's own backup
+//! now. This is the account's own affair, pool or no pool: no pooled
+//! attempt comes here, and what a fetch brings reaches the row through the
+//! account's own store, like any other key.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -79,7 +87,10 @@ use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::{
     TimelineEventKind, UnableToDecryptReason, VerificationLevel, VerificationState,
 };
+use matrix_sdk::encryption::vodozemac::Ed25519PublicKey;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
+use matrix_sdk::ruma::events::room::message::Relation;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
@@ -90,22 +101,24 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::Instrument as _;
 
-use crate::account::ReceiveFrom;
+use crate::account::notify::html_body;
 use crate::account::polls::is_poll_start_type;
-use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, Shield};
+use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, SentAs, Shield};
+use crate::account::{BackupDownload, ReceiveFrom};
 use crate::log_events;
 use crate::storage::AcctId;
 
-/// The least gap before an account's turn when one change starts the own
-/// reads of several accounts, in milliseconds. The core's `GapBounds` are
-/// in the unit the shell waits in, so its `FAN_OUT_MIN_GAP` of one unit
-/// would be one millisecond here; the shell sets the floor. One second,
-/// the timeline list's value, until the owner answers Q378.
-const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
+/// The least gap between two accounts' requests that one action causes, in
+/// milliseconds: the own reads one change of the pool starts, and in
+/// `kyubi-ui` the requests for older rows and the receipts of "Mark all
+/// read". The core's `GapBounds` are in the unit the shell waits in, so its
+/// `FAN_OUT_MIN_GAP` of one unit would be one millisecond here; the shell
+/// sets the floor. One second, until the owner answers Q378.
+pub const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
 
-/// The longest gap before an account's turn, in milliseconds: five
-/// seconds, the timeline list's value, until the owner answers Q378.
-const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
+/// The greatest gap between two such requests, in milliseconds: five
+/// seconds, until the owner answers Q378.
+pub const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
 
 /// A room ID no account holds, which [`Inner::reads_own`] asks the core's
 /// `own_read` about: its answer does not depend on the room (KS-45), so it
@@ -202,8 +215,16 @@ pub(crate) fn provenance_of(
 /// What a pooled decryption shows.
 #[derive(Clone, PartialEq, Eq)]
 pub enum PooledContent {
-    /// An `m.room.message`'s body.
-    Message(String),
+    /// An `m.room.message`.
+    Message {
+        /// Its body.
+        body: String,
+        /// Which kind of message it is.
+        sent_as: SentAs,
+        /// Its HTML formatted body, or a media message's formatted
+        /// caption: how the text looks, and what of it is a spoiler.
+        html: Option<Arc<str>>,
+    },
     /// Another event that has a row of its own, a sticker or a poll's
     /// start: the generic fallback draws it (`kyubi_feature_api::dispatch`).
     Dispatched {
@@ -223,7 +244,19 @@ impl PooledContent {
             SyncMessageLikeEvent::Original(message),
         ))) = event.deserialize()
         {
-            return Self::Message(message.content.body().to_owned());
+            // An edit has a row of its own here. Some clients format its
+            // new content alone, which then says what a spoiler hides.
+            let html = html_body(&message.content.msgtype).or_else(|| {
+                let Some(Relation::Replacement(edit)) = &message.content.relates_to else {
+                    return None;
+                };
+                html_body(&edit.new_content.msgtype)
+            });
+            return Self::Message {
+                body: message.content.body().to_owned(),
+                sent_as: SentAs::of(&message.content.msgtype),
+                html: html.map(Arc::from),
+            };
         }
         match event.get_field::<String>("type") {
             Ok(Some(event_type))
@@ -242,7 +275,7 @@ impl PooledContent {
 impl std::fmt::Debug for PooledContent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Message(_) => f.write_str("Message(..)"),
+            Self::Message { .. } => f.write_str("Message(..)"),
             Self::Dispatched { .. } => f.write_str("Dispatched(..)"),
             Self::Other => f.write_str("Other"),
         }
@@ -1072,6 +1105,21 @@ impl KeyPool {
     /// those `rows_kept_at_stop` names; every result is checked with
     /// `keeps_result`; and it is asked for the waiting rows `retry_all`
     /// names for it.
+    /// Tells the pool that `acct`'s actor has stopped, as [`Seat::leave`]
+    /// does. For an actor that was ended before it could.
+    pub(crate) fn stopped(&self, acct: AcctId) {
+        let step = self.change_facts(|inner| {
+            inner.member_mut(acct).map(|m| {
+                m.running = None;
+                m.keys_live = false;
+                m.step(policy::ActorEvent::Stopped)
+            })
+        });
+        if let Some(step) = step {
+            self.carry_out(acct, step);
+        }
+    }
+
     fn carry_out(&self, acct: AcctId, step: policy::ActorStep) {
         if step.forget_own_rows {
             self.lock().forget_rows_of(acct);
@@ -1293,16 +1341,7 @@ impl Seat {
     /// The actor calls it once nothing of its own can report to the pool
     /// any more.
     pub(crate) fn leave(&self) {
-        let step = self.pool.change_facts(|inner| {
-            inner.member_mut(self.acct).map(|m| {
-                m.running = None;
-                m.keys_live = false;
-                m.step(policy::ActorEvent::Stopped)
-            })
-        });
-        if let Some(step) = step {
-            self.pool.carry_out(self.acct, step);
-        }
+        self.pool.stopped(self.acct);
     }
 }
 
@@ -1362,9 +1401,24 @@ pub(crate) async fn take_seat(
 /// undecryptable row its open timelines report at its first sight with a
 /// known answer (KS-30), reads its own client again about the rows it took
 /// (KS-44), and asks the candidates as the core's `RowAsk` says (KS-37).
-pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedReceiver<Ask>) {
+/// Beside that it says which keys `fetches` gets from the account's own
+/// backup (KS-42).
+pub(crate) async fn asker(
+    seat: Seat,
+    client: Client,
+    mut fetches: Fetches,
+    mut asks: mpsc::UnboundedReceiver<Ask>,
+) {
     let mut seen = policy::SeenRows::empty();
-    while let Some(ask) = asks.recv().await {
+    loop {
+        // A fetch is taken in while the next ask is waited for, so a slow
+        // server holds no other row up. `recv` and `ended` lose nothing when
+        // they are dropped.
+        let ask = tokio::select! {
+            ask = asks.recv() => ask,
+            () = fetches.ended() => continue,
+        };
+        let Some(ask) = ask else { return };
         match ask {
             Ask::Seen {
                 room,
@@ -1380,7 +1434,7 @@ pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedR
                     sender,
                     raw,
                 };
-                sight(&seat, &client, &mut seen, sighting).await;
+                sight(&seat, &client, &mut seen, &mut fetches, sighting).await;
             }
             Ask::Decrypted { event } => seat.pool.shown(seat.acct, &event),
             Ask::Retry { event, only } => ask_row(&seat, &event, only).await,
@@ -1407,6 +1461,152 @@ pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedR
     }
 }
 
+/// A room and the ID of one of its Megolm sessions.
+type SessionOf = (OwnedRoomId, String);
+
+/// How many keys one account fetches from its backup at a time, so that a
+/// page of rows of many sessions, or a member who makes sessions up, does
+/// not send as many requests at once.
+const FETCHES_AT_A_TIME: usize = 4;
+
+/// How long one fetch may take, the SDK's own retries included, before it
+/// counts as failed and leaves its place to the next.
+const FETCH_WAIT: Duration = Duration::from_secs(60);
+
+/// The fetches of single keys from the account's own backup in this run
+/// (KS-42), as the asker sees them: the core's record of each session one
+/// was decided for, in memory only, and the way to the [`fetcher`].
+pub(crate) struct Fetches {
+    plan: policy::DownloadPlan,
+    records: HashMap<SessionOf, policy::SessionFetch>,
+    wanted: mpsc::UnboundedSender<SessionOf>,
+    ended: mpsc::UnboundedReceiver<(SessionOf, policy::FetchOutcome)>,
+}
+
+/// The [`fetcher`]'s ends of the ways to and from [`Fetches`].
+pub(crate) struct FetcherEnds {
+    wanted: mpsc::UnboundedReceiver<SessionOf>,
+    ended: mpsc::UnboundedSender<(SessionOf, policy::FetchOutcome)>,
+}
+
+impl Fetches {
+    pub(crate) fn new(plan: policy::DownloadPlan) -> (Self, FetcherEnds) {
+        let (wanted, wanted_rx) = mpsc::unbounded_channel();
+        let (ended_tx, ended) = mpsc::unbounded_channel();
+        let fetches = Self {
+            plan,
+            records: HashMap::new(),
+            wanted,
+            ended,
+        };
+        let ends = FetcherEnds {
+            wanted: wanted_rx,
+            ended: ended_tx,
+        };
+        (fetches, ends)
+    }
+
+    /// One sight of an undecryptable row of the account's own; `first` is
+    /// whether `SeenRows::sight` took the row up at it.
+    fn row_seen(&mut self, room: &RoomId, session: &str, reason: policy::UtdReason, first: bool) {
+        // The sender wrote the ID. A Megolm session's ID is its public key
+        // in base64, so anything else names no session, and must not get
+        // into a request's path (`..` would ask for another resource).
+        if Ed25519PublicKey::from_base64(session).is_err() {
+            return;
+        }
+        let of = (room.to_owned(), session.to_owned());
+        let record = self.records.get(&of).copied();
+        let step = record
+            .unwrap_or_else(policy::SessionFetch::unasked)
+            .row_seen(self.plan, policy::FetchCause::OwnRow, reason, first);
+        if step.fetch && self.wanted.send(of.clone()).is_ok() {
+            self.records.insert(of, step.record);
+        }
+    }
+
+    /// Waits for a fetch to end and records how; never answers while none
+    /// is out.
+    async fn ended(&mut self) {
+        let Some((of, outcome)) = self.ended.recv().await else {
+            // The fetcher ends only with the account's other tasks.
+            return std::future::pending().await;
+        };
+        tracing::info!(name: log_events::BACKUP_KEY_FETCHED, outcome = outcome_name(outcome));
+        if let Some(record) = self.records.get_mut(&of) {
+            *record = record.answered(outcome);
+        }
+    }
+}
+
+/// Makes the fetches [`Fetches`] asks for, [`FETCHES_AT_A_TIME`] at once,
+/// and tells how each ended. A task of its own, with the requests inside
+/// it: the asker never waits for one, and once this task has ended, which
+/// the actor waits for, none holds the client any more.
+async fn fetcher(client: Client, ends: FetcherEnds) {
+    fetcher_by(ends, FETCH_WAIT, |of| {
+        let client = client.clone();
+        async move { fetch_key(&client, &of).await }
+    })
+    .await;
+}
+
+/// [`fetcher`], with one fetch given as `fetch` and the wait for it as
+/// `wait`, which a test replaces.
+async fn fetcher_by<F>(ends: FetcherEnds, wait: Duration, fetch: impl Fn(SessionOf) -> F)
+where
+    F: Future<Output = policy::FetchOutcome>,
+{
+    let FetcherEnds { wanted, ended } = ends;
+    let fetch = &fetch;
+    let fetched = futures_util::stream::unfold(wanted, async |mut wanted| {
+        let of = wanted.recv().await?;
+        Some((of, wanted))
+    })
+    .map(async |of| {
+        let outcome = tokio::time::timeout(wait, fetch(of.clone()))
+            .await
+            .unwrap_or(policy::FetchOutcome::Failed);
+        (of, outcome)
+    })
+    .buffer_unordered(FETCHES_AT_A_TIME);
+    let mut fetched = std::pin::pin!(fetched);
+    while let Some(end) = fetched.next().await {
+        if ended.send(end).is_err() {
+            return;
+        }
+    }
+}
+
+/// Fetches one session's key from the account's own backup, and names how
+/// that ended. `download_room_key` gives `false`, without a request, when
+/// the store holds no backup key or version. They stay in the store when the
+/// backup is deleted (matrix-sdk 0.20.1), so the server is then asked for a
+/// version that is gone. It answers `M_NOT_FOUND` to that, as it does when
+/// the backup holds no such key (Client-Server API,
+/// `GET /_matrix/client/v3/room_keys/keys/{roomId}/{sessionId}`).
+async fn fetch_key(client: &Client, (room, session): &SessionOf) -> policy::FetchOutcome {
+    let backups = client.encryption().backups();
+    match backups.download_room_key(room, session).await {
+        Ok(true) => policy::FetchOutcome::KeyReturned,
+        Ok(false) => policy::FetchOutcome::NoBackup,
+        Err(e) if matches!(e.client_api_error_kind(), Some(ErrorKind::NotFound)) => {
+            policy::FetchOutcome::NotInBackup
+        }
+        Err(_) => policy::FetchOutcome::Failed,
+    }
+}
+
+/// A fetch's outcome in logs.
+const fn outcome_name(outcome: policy::FetchOutcome) -> &'static str {
+    match outcome {
+        policy::FetchOutcome::KeyReturned => "key_returned",
+        policy::FetchOutcome::NotInBackup => "not_in_backup",
+        policy::FetchOutcome::NoBackup => "no_backup",
+        policy::FetchOutcome::Failed => "failed",
+    }
+}
+
 /// One report of an undecryptable row.
 struct Sighting {
     room: OwnedRoomId,
@@ -1420,8 +1620,16 @@ struct Sighting {
 /// `SeenRows::holds` is never taken up again, so nothing is read for it.
 /// Otherwise `SeenRows::sight` is given the own client's answer now; a row
 /// it takes up joins the pool's rows with `OwnRecord::taken()` and is read
-/// again after the take, which alone can start its ask.
-async fn sight(seat: &Seat, client: &Client, seen: &mut policy::SeenRows, row: Sighting) {
+/// again after the take, which alone can start its ask. The same answer
+/// says whether the row's key is fetched from the account's own backup
+/// (KS-42).
+async fn sight(
+    seat: &Seat,
+    client: &Client,
+    seen: &mut policy::SeenRows,
+    fetches: &mut Fetches,
+    row: Sighting,
+) {
     if seen.holds(row.event.as_str()) {
         return;
     }
@@ -1433,6 +1641,9 @@ async fn sight(seat: &Seat, client: &Client, seen: &mut policy::SeenRows, row: S
     };
     let taken = seen.sight(row.event.as_str(), own);
     tracing::info!(name: log_events::KEY_POOL_ROW_SEEN, eligible = taken);
+    if let (policy::OwnDecryption::Failed(reason), Some(session)) = (own, &row.session) {
+        fetches.row_seen(&row.room, session, reason, taken);
+    }
     if !taken {
         return;
     }
@@ -1870,11 +2081,14 @@ pub(crate) fn spawn(
     tasks: SeatTasks,
     acct: AcctId,
     client: &Client,
+    backup_download: BackupDownload,
     keys: &Keys,
 ) -> Vec<tokio::task::JoinHandle<()>> {
+    let (fetches, ends) = Fetches::new(backup_download.plan());
     vec![
         tokio::spawn(watch_keys(seat.clone(), tasks.keys).in_current_span()),
-        tokio::spawn(asker(seat.clone(), client.clone(), tasks.asks).in_current_span()),
+        tokio::spawn(asker(seat.clone(), client.clone(), fetches, tasks.asks).in_current_span()),
+        tokio::spawn(fetcher(client.clone(), ends).in_current_span()),
         tokio::spawn(server(acct, client.clone(), keys.clone(), tasks.requests).in_current_span()),
     ]
 }
@@ -1889,6 +2103,8 @@ impl Seat {
     }
 }
 
+#[cfg(test)]
+mod fetch_tests;
 #[cfg(test)]
 pub(crate) mod live_tests;
 
@@ -1910,7 +2126,7 @@ mod tests {
         AcctId, Answer, Ask, Held, KeyBatch, KeyPool, Lagged, PooledContent, ReceiveFrom, Row,
         Seat, SeatTasks, ask_row, policy, read_rows_by, watch_keys,
     };
-    use crate::account::rows::RoomKey;
+    use crate::account::rows::{RoomKey, SentAs};
 
     /// How long one awaited step may take before the test fails.
     const STEP: Duration = Duration::from_secs(30);
@@ -2496,7 +2712,11 @@ mod tests {
             .expect("B's seat is open");
         pool.shown(a, &event);
         let _answered = request.reply.send(Answer::Decrypted {
-            content: PooledContent::Message("pooled".to_owned()),
+            content: PooledContent::Message {
+                body: "pooled".to_owned(),
+                sent_as: SentAs::Text,
+                html: None,
+            },
             reported: policy::Reported::Verified,
             shield: crate::account::rows::Shield::None,
             room: RoomKey(0),
@@ -2564,6 +2784,57 @@ mod tests {
         assert_eq!(PooledContent::of(&answer), PooledContent::Other);
     }
 
+    /// A message another account decrypted keeps its formatted body, or a
+    /// file its formatted caption: without it a spoiler shows in the clear.
+    #[test]
+    fn a_pooled_message_keeps_what_hides_its_spoiler() {
+        let html = "the end: <span data-mx-spoiler>secret</span>";
+        let shown = |content: serde_json::Value| {
+            PooledContent::of(
+                &Raw::<super::AnySyncTimelineEvent>::from_json_string(
+                    serde_json::json!({
+                        "type": "m.room.message",
+                        "event_id": "$e:example.org",
+                        "sender": "@mallory:example.org",
+                        "origin_server_ts": 1,
+                        "content": content,
+                    })
+                    .to_string(),
+                )
+                .unwrap(),
+            )
+        };
+        let hides = PooledContent::Message {
+            body: "the end: secret".to_owned(),
+            sent_as: SentAs::Text,
+            html: Some(std::sync::Arc::from(html)),
+        };
+        let mut content = serde_json::json!({
+            "msgtype": "m.text", "body": "the end: secret",
+            "format": "org.matrix.custom.html", "formatted_body": html,
+        });
+        assert_eq!(shown(content.clone()), hides);
+        content["msgtype"] = "m.file".into();
+        content["filename"] = "fox.txt".into();
+        content["url"] = "mxc://example.org/fox".into();
+        assert_eq!(shown(content), hides);
+        // An edit whose sender formatted its new content alone.
+        let edit = serde_json::json!({
+            "msgtype": "m.text", "body": "the end: secret",
+            "m.new_content": {
+                "msgtype": "m.text", "body": "the end: secret",
+                "format": "org.matrix.custom.html", "formatted_body": html,
+            },
+            "m.relates_to": { "rel_type": "m.replace", "event_id": "$o:example.org" },
+        });
+        assert_eq!(shown(edit), hides);
+        let plain = serde_json::json!({ "msgtype": "m.text", "body": "hello" });
+        let PooledContent::Message { html, .. } = shown(plain) else {
+            panic!("a message has a row");
+        };
+        assert_eq!(html, None);
+    }
+
     /// KS-32 (audit K-1): a candidate's decryption that arrives after the
     /// user turned the pool off is not recorded, so nothing of it shows.
     #[tokio::test]
@@ -2579,7 +2850,11 @@ mod tests {
             .expect("B's seat is open");
         pool.set_enabled("p", policy::EnabledRead::Value(false));
         let _answered = request.reply.send(Answer::Decrypted {
-            content: PooledContent::Message("pooled".to_owned()),
+            content: PooledContent::Message {
+                body: "pooled".to_owned(),
+                sent_as: SentAs::Text,
+                html: None,
+            },
             reported: policy::Reported::Verified,
             shield: crate::account::rows::Shield::None,
             room: RoomKey(0),

@@ -17,6 +17,7 @@
 //! layout's.
 
 use gpui::Action;
+use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
@@ -86,6 +87,7 @@ const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
+const IN_PERSON: &str = "Person";
 const IN_SETTINGS: &str = "SettingsEditor";
 const IN_VERIFICATION: &str = "Verification";
 
@@ -238,17 +240,16 @@ pub(crate) const ROWS: &[Row] = &[
         ANYWHERE,
         "app::ZoomIn",
         "Zoom in",
-        "larger bigger text size scale",
+        "larger bigger text font size scale",
     ),
     found_by(
         APP,
         ANYWHERE,
         "app::ZoomOut",
         "Zoom out",
-        "smaller text size scale",
+        "smaller text font size scale",
     ),
     one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
-    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     found_by(
         APP,
         ANYWHERE,
@@ -268,6 +269,13 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::OpenInbox",
         "Open the inbox",
         "notifications notification center unread mentions missed catch up",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::ToggleInbox",
+        "Show or hide the inbox",
+        "notifications notification center toggle",
     ),
     found_by(
         GO,
@@ -331,6 +339,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "workspace::ToggleLog",
+        "Show or hide the log",
+    ),
+    each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
     one(APP, ANYWHERE, "features::Open", "See which features are on"),
     one(
         APP,
@@ -345,7 +360,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the menu of what is selected",
         "context right click",
     ),
-    one(APP, ANYWHERE, "app::Quit", "Quit Kyubi"),
+    found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
     one(
         ROOM,
@@ -359,6 +374,27 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::Attach",
         "Attach a file",
         "upload send image",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PickEmoji",
+        "Insert an emoji",
+        "smiley symbol",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PickSticker",
+        "Send a sticker",
+        "stickers custom image pack",
+    ),
+    found_by(
+        ROOM,
+        "Timeline || ThreadPanel || Composer",
+        "composer::StartCommand",
+        "Run a slash command",
+        "slash commands me shrug join leave invite kick ban",
     ),
     found_by(
         ROOM,
@@ -383,6 +419,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
     on_message("timeline::PickReaction", "React to the selected message"),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::MentionSender",
+        "Mention the selected message's sender",
+        "ping @",
+    ),
     each(
         MESSAGE,
         IN_TIMELINE,
@@ -801,6 +844,106 @@ pub(crate) const ROWS: &[Row] = &[
         "manage::Refresh",
         "Read the room's settings again",
     ),
+    // The person view.
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "person::Open",
+        "Show profile",
+        "person user who info",
+    ),
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "person::OpenRight",
+        "Show profile in a split at the right",
+        "person user who info",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::Refresh",
+        "Load this profile again",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ViewPicture",
+        "Open this person's picture",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::LoadBanner",
+        "Load this person's banner",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::CopyId",
+        "Copy this person's user ID",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::Message",
+        "Open the direct chat with this person",
+    ),
+    one(MEMBERS, IN_PERSON, "person::Verify", "Verify this person"),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::CheckDevices",
+        "Ask for this person's devices",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleDevices",
+        "Show all or fewer of this person's devices",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleRooms",
+        "Show all or fewer of the rooms you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::ToggleFields",
+        "Show or hide this profile's other fields",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectNextRoom",
+        "Select the next room you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectPreviousRoom",
+        "Select the previous room you share",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::OpenRoom",
+        "Open the selected room you share",
+    ),
+    one(
+        MEMBERS,
+        "Person && chat_asking",
+        "person::StartChat",
+        "Start the direct chat",
+    ),
+    one(
+        MEMBERS,
+        "Person && chat_asking",
+        "person::CancelChat",
+        "Do not start the direct chat",
+    ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
     one(
@@ -988,6 +1131,12 @@ pub(crate) const ROWS: &[Row] = &[
         "workspace::DiscardUnreadRoomSettings",
         "Discard unread room settings",
     ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadAccountSettings",
+        "Discard unread account settings",
+    ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),
     each(LOG, IN_LOG, "log::SetLevel", log_levels),
@@ -1021,6 +1170,18 @@ pub(crate) const ROWS: &[Row] = &[
         IN_LOG,
         "log::SelectRange",
         "Start or end a range of records",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::Mark",
+        "Mark the record, or take its mark off",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::ClearMarks",
+        "Take every mark off the records",
     ),
     each(LOG, IN_LOG, "log::SortBy", log_columns),
     one(LOG, IN_LOG, "log::ReverseSort", "Reverse the log's order"),
@@ -1207,6 +1368,54 @@ pub(crate) const ROWS: &[Row] = &[
         "Reset the layout",
     ),
 ];
+
+/// Words for the actions that a sequence of keys runs and that no row
+/// above names with its arguments: the which-key overlay's. The palette
+/// offers none of them as they are.
+const BY_KEYS: &[(&str, &str)] = &[
+    ("event::SelectOldestRow", "Go to the oldest loaded message"),
+    ("log::SelectFirst", "Go to the first entry"),
+    ("navigator::NextSort", "Put the rooms in the next order"),
+    ("notifications::SelectFirst", "Go to the first notification"),
+    ("navigator::ToggleRows", "Show or hide the latest messages"),
+    ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("source::ScrollToTop", "Go to the top"),
+    ("tab_group::FocusDown", "Go to the group below"),
+    ("tab_group::FocusLeft", "Go to the group on the left"),
+    ("tab_group::FocusNext", "Go to the next group"),
+    ("tab_group::FocusPrev", "Go to the previous group"),
+    ("tab_group::FocusPreviousGroup", "Go back to the last group"),
+    ("tab_group::FocusRight", "Go to the group on the right"),
+    ("tab_group::FocusUp", "Go to the group above"),
+    ("tab_group::NextTab", "Go to the next tab"),
+    ("tab_group::PrevTab", "Go to the previous tab"),
+    (
+        "tab_group::ToggleDockFocus",
+        "Go to the dock used last, or back",
+    ),
+    // The other docks have entries of their own.
+    ("workspace::FocusDock", "Go to the navigator"),
+    ("workspace::OpenLayout", "Choose a layout"),
+];
+
+/// What `action`, with its arguments, does in plain words: the palette's
+/// where it offers just this, else what [`BY_KEYS`] says.
+pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
+    let rows = ROWS.iter().filter(|row| row.name == action.name());
+    rows.map(|row| match row.entry {
+        Entry::One(title, _) | Entry::OnMessage((title, _)) => Some(title.to_owned()),
+        Entry::Each(fill) => fill(&Offer::everything())
+            .into_iter()
+            .find(|(offered, _)| offered.partial_eq(action))
+            .map(|(_, title)| title.label),
+    })
+    .find_map(|title| title)
+    .or_else(|| {
+        let mut said = BY_KEYS.iter();
+        said.find(|(name, _)| *name == action.name())
+            .map(|(_, title)| (*title).to_owned())
+    })
+}
 
 fn filled(action: impl Action, title: impl Into<String>) -> Filled {
     (Box::new(action), Text::from(title.into()))
@@ -1501,9 +1710,8 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
     (1..)
         .zip(&offer.reactions)
         .map(|(nth, key)| {
-            // A custom reaction's key is an `mxc:` address, which says
-            // nothing to a reader and names a homeserver.
-            let title = if key.starts_with("mxc:") {
+            // A picture no pack names has no name to tell it by.
+            let title = if key == NO_NAME {
                 format!("Add or take back reaction {nth}")
             } else {
                 format!("Add or take back the reaction {key}")

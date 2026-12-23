@@ -7,6 +7,7 @@
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_feature_api::FeatureModule as _;
+use kyubi_feature_api::command_line;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_feature_broadcast::{BROADCAST_FLAG, Broadcast, ID, Open};
 use kyubi_matrix::account::facts::ServerFactsData;
@@ -16,13 +17,15 @@ fn modules() -> Modules {
 }
 
 /// The action `/broadcast <rest>` dispatches, or why it is refused.
-fn typed(rest: &str) -> Result<Open, &'static str> {
+fn typed(rest: &str) -> Result<Open, String> {
     let command = Broadcast
         .composer_commands()
         .first()
         .expect("the module's command");
     assert!(command.keeps_draft, "cancelling keeps what was written");
-    let action = (command.parse)(rest).map_err(|refused| refused.0)?;
+    // As the composer reads a draft whose name ends behind `/broadcast`.
+    let given = command_line::read(&command.spec, &rest.into(), 0).map_err(|wrong| wrong.text)?;
+    let action = (command.parse)(&given).map_err(|refused| refused.0.to_owned())?;
     Ok(action
         .as_any()
         .downcast_ref::<Open>()
@@ -82,13 +85,18 @@ fn the_command_reads_its_flags_and_keeps_the_message_as_written() {
     let dashes = typed("-- --group is a flag").expect("a message");
     assert_eq!(dashes.text.as_deref(), Some("--group is a flag"));
     assert!(dashes.request().to.is_none());
+
+    // A letter does for each flag, and part of a name for the name.
+    let short = typed("-go --sh Hello").expect("a message");
+    let to = short.request().to.expect("the open panels");
+    assert!(to.group && to.open && to.shown);
 }
 
 #[test]
 fn a_command_with_no_message_or_an_unknown_flag_is_refused() {
     for rest in ["", "   ", "--group", "--group  ", "--"] {
         let why = typed(rest).expect_err("nothing to send");
-        assert!(why.contains("write the message"), "{rest:?}: {why}");
+        assert_eq!(why, "write <message> behind it", "{rest:?}");
     }
     let why = typed("--all Hello").expect_err("an unknown flag");
     assert!(why.contains("--shown"), "{why}");

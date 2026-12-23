@@ -180,6 +180,10 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             editing: None,
             deletion: None,
             unsent: None,
+            completion: None,
+            command: None,
+            rooms: None,
+            emoji_picker: None,
             confirm: None,
             send_as: dialog.then(|| SendAsSnapshot {
                 send: "message".to_owned(),
@@ -198,6 +202,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             invitation: None,
             leaving: None,
             members: None,
+            threads: None,
         }),
     };
     Snapshot {
@@ -925,7 +930,6 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
             removal: fake.stage.map(|stage| RemovalSnapshot {
                 account: "acct:1".to_owned(),
                 kind: "remove".to_owned(),
-                keep_settings: false,
                 stage: stage.to_owned(),
                 step: None,
             }),

@@ -1,7 +1,10 @@
 # Plan: on-device data security
 
-Status: **proposed** (researched 2026-12-10). No code depends on this
-plan yet. Tracked in
+Status: **accepted** as a whole by the owner on 2026-12-23 (researched
+2026-12-10), and built piece by piece. Section 5, the encryption of the
+databases, is built as [D630](../architecture.md#decision-records) says,
+which decides where the two differ: no setting turns it off, and the
+databases are copied with `VACUUM INTO`. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Summary
@@ -338,6 +341,17 @@ Windows 11 build 26200 testing (May 2026, checked 2026-12-10):
 ---
 
 ## 2. Passphrase mode: first-class option and automatic fallback
+
+*Built since, 2026-12-23 ([D392](../architecture.md#decision-records)):*
+the automatic fallback, with `keys.enc` as in 2.2 but for its payload,
+which is not JSON: the state key's 32 bytes, then for each account the
+16 bytes of its `acct-id` and the 32 of its store key. So no copy of a
+key passes through a text encoder. The core's rules are ST-19 to ST-22
+of
+[verification.md §20](../verification.md#20-storage-decisions),
+whose numbers this plan uses for other things. Not built: choosing the
+passphrase where a keyring works, 2.4's cooldown, change, migration and
+reset, key files, and everything after section 2.
 
 [D14](../architecture.md#decision-records) already decided that Kyubi
 supports a passphrase-backed key store (`privacy.at_rest.key_storage`:

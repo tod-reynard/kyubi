@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow, UserKey};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -295,6 +295,34 @@ fn a_drag_over_two_messages_keeps_a_spoiler_masked(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx), "alpha (spoiler) gamma\ndelta");
 }
 
+/// The cells of a table's column begin at one place, rows lie below each
+/// other, and a drag over cells copies each row as one line.
+#[gpui::test]
+fn a_table_is_a_grid_and_is_copied_by_rows(cx: &mut TestAppContext) {
+    let html = "<table><tr><th>Bed</th><th>Who</th></tr>\
+                <tr><td>Runner beans</td><td>Hana</td></tr></table>";
+    let (_ws, cx, p) = room(cx, vec![html_row(6, "Bed Who", html)]);
+    let cell = |cx: &mut VisualTestContext, at| bounds(cx, &format!("text-{p}-6-{at}"));
+    let [bed, who, beans, hana] = [0, 1, 2, 3].map(|at| cell(cx, at));
+    assert_eq!(bed.left(), beans.left());
+    assert_eq!(who.left(), hana.left());
+    assert!(who.left() > beans.left() && bed.top() == who.top());
+    assert!(beans.top() > bed.bottom());
+    let from = point(bed.left() + px(0.5), bed.center().y);
+    let to = |r: Bounds<Pixels>| point(r.right() - px(1.), r.center().y);
+    drag(cx, from, to(hana));
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    assert_eq!(
+        clipboard(cx),
+        "Bed \u{2502} Who\nRunner beans \u{2502} Hana"
+    );
+    drag(cx, from, to(beans));
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    assert_eq!(clipboard(cx), "Bed \u{2502} Who\nRunner beans");
+}
+
 /// A revealed spoiler is copied as text, a part of a masked one as
 /// "(spoiler)", and a drag that ends on it does not reveal it.
 #[gpui::test]
@@ -404,6 +432,7 @@ fn reacted_row(key: u64) -> TimelineRow {
         count,
         own,
         others: vec![person],
+        image: None,
     };
     row.reactions = vec![
         one(
@@ -511,26 +540,37 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
 }
 
-/// B216: a message's buttons stand beside its marks, whether it is pointed
-/// at or selected, in a wide panel and a narrow one, and the shield's
-/// tooltip opens under the pointer.
+/// B216: a message's buttons stand beside every message's notes, time and
+/// readers, whether it is pointed at or selected, in a wide panel and a
+/// narrow one, with a head or without (D264), and the shield's tooltip opens
+/// under the pointer.
 #[gpui::test]
 fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     let marked = |key, notes: bool| {
         let mut row = message_row(key, false);
         row.time = Some(1_765_000_000_000);
+        row.sender = Some(UserKey(1));
         if notes {
             row.source = Some(shielded(Shield::Red("unsigned device")));
             (row.edited, row.pinned) = (true, true);
         }
         row
     };
-    let rows = vec![marked(6, true), marked(7, false), marked(8, true)];
+    // The first and the last have a head, and the three between them none.
+    let mut last = marked(10, true);
+    last.time = Some(1_765_000_900_000);
+    let rows = vec![
+        marked(6, true),
+        marked(7, true),
+        marked(8, false),
+        marked(9, true),
+        last,
+    ];
     let (ws, cx, p) = room(cx, rows);
     for width in [1400., 700., 420.] {
         cx.simulate_resize(size(px(width), px(700.)));
         settle(cx);
-        for row in [6, 7, 8] {
+        for row in 6..=10 {
             for selected in [false, true] {
                 ws.update(cx, |ws, cx| {
                     ws.timeline_ui.entry(p).or_default().selected = selected.then_some(RowKey(row));
@@ -540,23 +580,35 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
                 let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
                 point_at(cx, frame.center());
                 let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
-                for other in [6, 7, 8] {
-                    let marks = bounds(cx, &format!("row-{p}-{other}-marks"));
-                    assert!(
-                        !buttons.intersects(&marks),
-                        "{width}, row {row}, marks of {other}: {buttons:?} {marks:?}"
-                    );
+                for other in 6..=10 {
+                    let headed = [6, 10].contains(&other);
+                    let avatar = found(cx, &format!("row-{p}-{other}-avatar"));
+                    assert_eq!(avatar.is_some(), headed, "{other}");
+                    for part in ["marks", "time", "readers-column"] {
+                        let Some(marks) = found(cx, &format!("row-{p}-{other}-{part}")) else {
+                            assert_eq!((other, part), (8, "marks"), "it has no notes");
+                            continue;
+                        };
+                        assert!(
+                            !buttons.intersects(&marks),
+                            "{width}, row {row}, {part} of {other}: {buttons:?} {marks:?}"
+                        );
+                    }
                 }
                 assert!(buttons.left() >= frame.left(), "inside the panel");
             }
         }
     }
-    let shield = bounds(cx, &format!("row-{p}-8-shield")).center();
+    ws.update(cx, |ws, cx| {
+        ws.timeline_ui.entry(p).or_default().selected = None;
+        cx.notify();
+    });
+    let shield = bounds(cx, &format!("row-{p}-9-shield")).center();
     point_at(cx, shield);
     assert!(found(cx, "tip").is_none(), "no tooltip yet");
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     settle(cx);
-    assert_eq!(with_buttons(cx, p), [8], "its buttons are there too");
+    assert_eq!(with_buttons(cx, p), [9], "its buttons are there too");
     assert!(found(cx, "tip").is_some(), "the shield's tooltip");
 }

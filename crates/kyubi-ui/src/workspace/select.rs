@@ -21,9 +21,14 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Context, Focusable as _, SharedString, Window};
+use gpui::{App, Context, Entity, Focusable as _, SharedString, Window};
+use gpui_base::input::InputState;
+use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::NodeView;
+use kyubi_core::room_sidebar::SidebarList;
 
+use super::keys_mark::last_input;
+use super::members::actions as member_actions;
 use super::status_bar::Lead;
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
@@ -37,6 +42,8 @@ use crate::views::ViewKind;
 /// `select_handler` take arguments no default binding names.
 #[derive(Default, PartialEq)]
 pub(super) struct FrameKeys {
+    /// What was used last in the window.
+    pub(super) last_input: Option<LastInput>,
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
@@ -50,6 +57,8 @@ pub(super) struct FrameKeys {
     start_steps: HashMap<(u64, &'static str), SharedString>,
     /// A navigator panel's filter field: `navigator::FocusFilter`'s.
     nav_filter: HashMap<u64, SharedString>,
+    /// The shortcut of each members view's filter field, by panel ID.
+    member_filter: HashMap<u64, SharedString>,
     /// A settings editor's search field: `settings_editor::FocusSearch`'s.
     settings_search: HashMap<u64, SharedString>,
     /// The settings editor whose search field has the keyboard focus.
@@ -62,6 +71,8 @@ pub(super) struct FrameKeys {
     /// The buttons of a timeline's selected message, by name: the keys of
     /// each one's action (`timeline_view::RowButton`).
     row_buttons: HashMap<(u64, &'static str), SharedString>,
+    /// The answers of what the focused panel asks, by their actions' names.
+    answers: super::questions::AnswerKeys,
     /// The keys the status bar names, each with what it leads to.
     hints: Vec<(SharedString, Lead)>,
 }
@@ -87,6 +98,11 @@ impl FrameKeys {
         self.nav_filter.get(&panel).cloned()
     }
 
+    /// The shortcut of members view `panel`'s filter field.
+    pub(super) fn member_filter(&self, panel: u64) -> Option<SharedString> {
+        self.member_filter.get(&panel).cloned()
+    }
+
     /// The shortcut of settings editor `panel`'s search field.
     pub(super) fn settings_search(&self, panel: u64) -> Option<SharedString> {
         self.settings_search.get(&panel).cloned()
@@ -101,6 +117,12 @@ impl FrameKeys {
     /// message.
     pub(super) fn row_button(&self, panel: u64, name: &'static str) -> Option<SharedString> {
         self.row_buttons.get(&(panel, name)).cloned()
+    }
+
+    /// The key that gives the answer `action` to what the focused panel
+    /// asks.
+    pub(super) fn answer(&self, action: &str) -> Option<SharedString> {
+        self.answers.get(action).cloned()
     }
 
     /// The shortcut of the window bar's palette field.
@@ -128,9 +150,12 @@ impl Workspace {
             at.is_some_and(|at| at.is_rendered(window))
         });
         let mut keys = FrameKeys {
+            last_input: Some(last_input(window)),
             palette_target,
             ..FrameKeys::default()
         };
+        let typing =
+            |field: &Entity<InputState>| field.read(cx).focus_handle(cx).is_focused(window);
         for panel in self.layout.panels() {
             let p = panel.raw();
             let Some(handle) = self.focus_handles.get(&p) else {
@@ -144,11 +169,37 @@ impl Workspace {
                             keys.rail.insert((p, n), text);
                         }
                     }
-                    if let Some(text) = shortcut(&nav_actions::FocusFilter, handle, window, cx) {
+                    // A filter being typed in needs no key to reach it.
+                    let field = self.navigator.filter.as_ref().map(|f| &f.input);
+                    if !field.is_some_and(typing)
+                        && let Some(text) = shortcut(&nav_actions::FocusFilter, handle, window, cx)
+                    {
                         keys.nav_filter.insert(p, text);
                     }
                 }
+                PanelKind::Members(..) => {
+                    let field = self.members.filters.get(&p).map(|f| &f.input);
+                    if !field.is_some_and(typing)
+                        && let Some(text) =
+                            shortcut(&member_actions::FocusFilter, handle, window, cx)
+                    {
+                        keys.member_filter.insert(p, text);
+                    }
+                }
                 PanelKind::Timeline(..) => {
+                    // Its members have the keys only while they are active.
+                    if self.active_list(p) == Some(SidebarList::Members)
+                        && let Some(sidebar) = self.active_sidebar(p)
+                        && !self
+                            .members
+                            .filters
+                            .get(&p)
+                            .is_some_and(|f| typing(&f.input))
+                        && let Some(text) =
+                            shortcut(&member_actions::FocusFilter, sidebar, window, cx)
+                    {
+                        keys.member_filter.insert(p, text);
+                    }
                     for (name, button) in RowButton::ALL {
                         let keys_of = button
                             .action(cx)
@@ -185,6 +236,7 @@ impl Workspace {
                 _ => {}
             }
         }
+        keys.answers = self.answer_keys(window, cx);
         if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
             keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
             keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
@@ -217,6 +269,7 @@ impl Workspace {
     /// right ones (B66). Drawn again, the keys agree, so this asks once.
     pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         self.palette_follows(window, cx);
+        self.outline_fields(window, cx);
         self.frame_keys = self.frame_keys_now(window, cx);
         cx.defer_in(window, |this, window, cx| {
             if this.frame_keys_now(window, cx) != this.frame_keys {
@@ -253,8 +306,10 @@ impl Workspace {
             self.edit(window, cx, |l| l.focus_group(group));
         } else {
             self.edit(window, cx, |l| {
-                l.focus_group(group)?;
-                l.activate(group, at)
+                // First the tab: a focus move records the panel in front in
+                // the jump list, which is the one chosen only then (B278).
+                l.activate(group, at)?;
+                l.focus_group(group)
             });
         }
     }

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 50;
+pub const PROTOCOL_VERSION: u32 = 63;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -333,6 +333,10 @@ pub struct ActingSnapshot {
     pub people: Vec<ActedOnSnapshot>,
     /// How many agreeing would act on.
     pub going: usize,
+    /// Whether it only shows what would happen, as `--dry-run` asks for
+    /// (protocol 60).
+    #[serde(default)]
+    pub dry_run: bool,
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
@@ -478,8 +482,9 @@ pub struct SwitcherSnapshot {
 pub struct ViewerSnapshot {
     /// The panel whose image it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`.
-    pub row: String,
+    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// person view (protocol 51).
+    pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: String,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -698,6 +703,20 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// The composer's completion menu, while it is open (protocol 51).
+        #[serde(default)]
+        completion: Option<Box<CompletionSnapshot>>,
+        /// The slash command the composer holds, while it holds one
+        /// (protocol 60).
+        #[serde(default)]
+        command: Option<Box<CommandSnapshot>>,
+        /// The question before rooms are joined or left by a command
+        /// (protocol 60).
+        #[serde(default)]
+        rooms: Option<Box<RoomsSnapshot>>,
+        /// The emoji picker, while it is open over this panel (protocol 51).
+        #[serde(default)]
+        emoji_picker: Option<Box<EmojiPickerSnapshot>>,
         /// The pinned-events list above the rows, while it is shown.
         #[serde(default)]
         pinned: Option<PinnedSnapshot>,
@@ -743,11 +762,15 @@ pub enum PanelModel {
         /// protocol 39).
         #[serde(default)]
         leaving: Option<Box<LeavingSnapshot>>,
-        /// The member sidebar, while it is shown: a `Members` model of the
+        /// The member sidebar, while it is drawn: a `Members` model of the
         /// panel's room, whose report dialog is the panel's `report`
         /// (protocol 24).
         #[serde(default)]
         members: Option<Box<PanelModel>>,
+        /// The room's threads at the timeline's side, while they are drawn: a
+        /// `ThreadList` model of the panel's room (protocol 62).
+        #[serde(default)]
+        threads: Option<Box<PanelModel>>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -861,6 +884,20 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// The composer's completion menu, while it is open (protocol 51).
+        #[serde(default)]
+        completion: Option<Box<CompletionSnapshot>>,
+        /// The slash command the composer holds, while it holds one
+        /// (protocol 60).
+        #[serde(default)]
+        command: Option<Box<CommandSnapshot>>,
+        /// The question before rooms are joined or left by a command
+        /// (protocol 60).
+        #[serde(default)]
+        rooms: Option<Box<RoomsSnapshot>>,
+        /// The emoji picker, while it is open over this panel (protocol 51).
+        #[serde(default)]
+        emoji_picker: Option<Box<EmojiPickerSnapshot>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         #[serde(default)]
@@ -899,11 +936,6 @@ pub enum PanelModel {
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
-        /// The selected member's identity, as the panel's account trusts
-        /// it: `reading`, `verified`, `unverified`, `unknown` (no identity
-        /// in the account's store) or `failed` (protocol 20).
-        #[serde(default)]
-        identity: Option<String>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,
@@ -1003,6 +1035,73 @@ pub enum PanelModel {
         role: Option<String>,
         /// The room version.
         version: Option<String>,
+    },
+    /// A person view (D440, protocol 51): who somebody is, as one account
+    /// knows them. The user ID, the device IDs and what is in the profile
+    /// fields kyubi does not know are not here.
+    Person {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`: the room they were met in.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `user:<k>`.
+        user: String,
+        /// `loading`, `shown` or `unknown`.
+        state: String,
+        /// Whether it is the account's own user.
+        own: bool,
+        /// Their display name, or a length marker.
+        name: Option<String>,
+        /// Their large picture: `loading`, `shown`, `held`, `too_large` or
+        /// `failed`; none where they have none.
+        picture: Option<String>,
+        /// The same of their banner.
+        banner: Option<String>,
+        /// Whether the account verified them: `unknown`, `no`, `yes` or
+        /// `changed`.
+        verified: Option<String>,
+        /// Their membership of the room, as a member's.
+        membership: Option<String>,
+        /// Their role in it, as a member's.
+        role: Option<String>,
+        /// How far asking for the profile got: `no`, `running`,
+        /// `answered`, `missing` or `failed`.
+        profile: Option<String>,
+        /// The profile's own display name, or a length marker, as the next
+        /// four.
+        profile_name: Option<String>,
+        /// Their status.
+        status: Option<String>,
+        /// Their pronouns.
+        pronouns: Option<String>,
+        /// What they wrote about themselves.
+        bio: Option<String>,
+        /// The time it is for them.
+        time: Option<String>,
+        /// How many profile fields kyubi does not know.
+        other_fields: usize,
+        /// Whether those are shown.
+        fields_open: bool,
+        /// Their devices, as the account knows them.
+        devices: Vec<PersonDeviceSnapshot>,
+        /// Whether the account keeps the list of devices up to date.
+        devices_followed: bool,
+        /// How far asking for the devices got, as `profile`.
+        devices_asked: Option<String>,
+        /// The rooms both are in.
+        rooms: Vec<PersonRoomSnapshot>,
+        /// How far asking for those got, as `profile`.
+        rooms_asked: Option<String>,
+        /// `room:<k>`: the selected one of them.
+        selected: Option<String>,
+        /// The question before a new direct chat, while it waits.
+        chat: Option<ChatAskSnapshot>,
+        /// The report dialog, while it is open (`reporting::ReportUser`).
+        report: Option<ReportSnapshot>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account. Read-only.
@@ -1184,13 +1283,18 @@ pub enum PanelModel {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnapshot>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The first record of the selected range in the table's order, while
+        /// The first record of the open range in the table's order, while
         /// there is one.
         range_start: Option<u64>,
-        /// The last record of the selected range, while there is one.
+        /// The last record of the open range, while there is one.
         range_end: Option<u64>,
+        /// How many records are selected (protocol 61).
+        chosen: u64,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are (protocol 61).
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -1225,6 +1329,8 @@ pub struct LogRowSnapshot {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take (protocol 61).
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view (protocol 19).
@@ -1355,8 +1461,6 @@ pub struct RemovalSnapshot {
     pub account: String,
     /// `remove` (sign the device out, then delete) or `forget_locally`.
     pub kind: String,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading` (the key-loss facts), `key_loss` (the warning
     /// waits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.
     pub stage: String,
@@ -1484,7 +1588,8 @@ pub struct RenameSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ThreadEntrySnapshot {
     /// `thread:<k>`; its accessibility ID is
-    /// `kyubi.panel.thread_list.<p>.entry.<k>`.
+    /// `kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side
+    /// `kyubi.panel.timeline.<p>.thread_list.entry.<k>`.
     #[serde(rename = "ref")]
     pub reference: String,
     /// The root's sender, or a length marker.
@@ -1507,6 +1612,9 @@ pub struct ThreadEntrySnapshot {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether a thread panel shows the thread (protocol 62).
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// One child of a space browser.
@@ -2043,6 +2151,60 @@ pub struct DeletionSnapshot {
     pub reason_chars: Option<usize>,
 }
 
+/// The open emoji picker (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EmojiPickerSnapshot {
+    /// What it picks for: `composer` or `reaction`.
+    pub of: String,
+    /// What it lists: `emoji` or `stickers` (protocol 61).
+    pub shows: String,
+    /// How many characters the filter holds.
+    pub query_chars: usize,
+    /// How many emoji or stickers it lists.
+    pub listed: usize,
+    /// The selected emoji's category while the filter is empty, or the pack
+    /// of the selected picture.
+    pub category: Option<String>,
+    /// The selected emoji, or `:name:` of the selected picture.
+    pub selected: Option<String>,
+}
+
+/// The slash command a composer holds (protocol 60).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommandSnapshot {
+    /// How the command is written.
+    pub usage: String,
+    /// The piece of the usage line the caret stands in, if any.
+    pub here: Option<String>,
+    /// What is wrong with it so far, if anything, or a length marker: it
+    /// can repeat a word that was typed (protocol 61).
+    pub problem: Option<String>,
+}
+
+/// The question before rooms are joined or left (protocol 60).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RoomsSnapshot {
+    /// `join`, `leave`, `name` or `topic`.
+    pub act: String,
+    /// `checking`, `asked`, `acting` or `finished`.
+    pub stage: String,
+    /// Whether it only shows what would happen.
+    pub dry_run: bool,
+    /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
+    pub rooms: Vec<String>,
+}
+
+/// The composer's open completion menu (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CompletionSnapshot {
+    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
+    pub kind: String,
+    /// The entries' labels, or length markers. None holds a user ID.
+    pub entries: Vec<String>,
+    /// The selected entry's place, from 1.
+    pub selected: usize,
+}
+
 /// What holds back the sends of a panel's room, a request the homeserver
 /// did not take (protocol 48). It may be of a message the panel does not
 /// show.
@@ -2065,6 +2227,30 @@ pub struct SendAsSnapshot {
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
     pub text: String,
+}
+
+/// A device in a person view (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PersonDeviceSnapshot {
+    /// The name its owner gave it, or a length marker.
+    pub name: Option<String>,
+    /// Whether it can read what the account sends: `reads`, `on_request`,
+    /// or why not, as `not_signed`, `not_verified`, `blocked`,
+    /// `identity_changed`, `no_own_identity`, `own_unverified` or
+    /// `owner_changed`.
+    pub reads: String,
+    /// Whether it is the device kyubi runs as.
+    pub this: bool,
+}
+
+/// A room in a person view, which both are in (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PersonRoomSnapshot {
+    /// `room:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The room's name, or a length marker.
+    pub name: String,
 }
 
 /// A members view's question before a new direct chat (protocol 23): the
@@ -2153,8 +2339,8 @@ pub struct PanelSnapshot {
     pub id: u64,
     /// The view kind, such as `start`, `room_list` or `log`.
     pub view: String,
-    /// The panel's accessible label, or a length marker for a timeline's
-    /// room name.
+    /// The panel's accessible label: the view's title, or a length marker
+    /// when it names an account, a room or a person (protocol 61).
     pub label: String,
     /// Whether the panel is a preview, which the next preview replaces
     /// unless it is kept.

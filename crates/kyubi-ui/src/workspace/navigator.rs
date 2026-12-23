@@ -15,7 +15,7 @@
 //! `ordered_rows` (RT-1 to RT-7, RO-1 to RO-6), over the tab's entries, the account's rooms, the spaces' direct children and
 //! the folds kept here for each account. The text in the filter field
 //! lists, in place of the tree, the rooms it matches in the order of
-//! `kyubi_core::keys::rank` (KT-9 to KT-11). What shows the focused panel's
+//! `matching::best` (D551). What shows the focused panel's
 //! room is `reveal_tab`'s and `opened_for`'s answer (RT-8 to RT-10), and
 //! whether an account has a panel on screen is `presence`'s (RT-11).
 
@@ -260,7 +260,7 @@ impl Workspace {
             .filter(|r| !r.space && listed.insert(r.room))
             .collect();
         let names: Vec<Vec<u32>> = rooms.iter().map(|r| fold(&r.name)).collect();
-        kyubi_core::keys::rank(query, &names)
+        crate::matching::best(query, &names)
             .into_iter()
             .filter_map(|at| rooms.get(at).cloned())
             .map(|row| NavRow {
@@ -740,6 +740,7 @@ impl Workspace {
             | PanelKind::Search(account, Some(room))
             | PanelKind::RoomInfo(account, room)
             | PanelKind::Source(account, room, _) => Some((account, room)),
+            PanelKind::Person(account, person) => Some((account, person.room)),
             PanelKind::View(_)
             | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)

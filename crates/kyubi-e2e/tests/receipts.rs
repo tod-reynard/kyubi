@@ -102,7 +102,7 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
         .until("the peer's message in kyubi's rows", |k| {
             k.rows
                 .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+                .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         })
         .await;
 

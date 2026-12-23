@@ -70,6 +70,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("navigator::ShowLastSpace", &["navigator::ShowNthSpace"]),
     ("navigator::NextSort", &["navigator::SetSort"]),
     ("navigator::ToggleRows", &["navigator::SetRows"]),
+    // The window before the first one, which has no palette (D392).
+    ("unlock::Submit", &[]),
+    ("unlock::Quit", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
@@ -77,6 +80,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("create_join::Cancel", &[]),
     ("leave_room::Confirm", &[]),
     ("leave_room::Cancel", &[]),
+    ("rooms::Confirm", &[]),
+    ("rooms::Cancel", &[]),
     ("notifications::SelectNext", &[]),
     ("notifications::SelectPrev", &[]),
     ("notifications::SelectFirst", &[]),
@@ -137,6 +142,21 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
+    ("composer::NextCompletion", &[]),
+    ("composer::PrevCompletion", &[]),
+    ("composer::Complete", &[]),
+    ("composer::RunCommand", &["composer::StartCommand"]),
+    ("composer::Accept", &[]),
+    ("emoji_picker::SelectLeft", &[]),
+    ("emoji_picker::SelectRight", &[]),
+    ("emoji_picker::SelectUp", &[]),
+    ("emoji_picker::SelectDown", &[]),
+    ("emoji_picker::NextCategory", &[]),
+    ("emoji_picker::PrevCategory", &[]),
+    ("emoji_picker::NextTone", &[]),
+    ("emoji_picker::ToggleStickers", &[]),
+    ("emoji_picker::Take", &[]),
+    ("emoji_picker::Close", &[]),
     ("event::SelectNextRow", &[]),
     ("event::SelectPrevRow", &[]),
     ("event::SelectOldestRow", &[]),
@@ -254,7 +274,6 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_removal::Confirm", &[]),
     ("account_removal::ConfirmKeyLoss", &[]),
     ("account_removal::SetUpRecoveryFirst", &[]),
-    ("account_removal::KeepSettings", &[]),
     ("account_removal::Cancel", &[]),
     ("device_rename::Continue", &[]),
     ("device_rename::Generate", &[]),
@@ -364,6 +383,10 @@ fn an_action_not_offered_is_reached_otherwise() {
 /// refused.
 const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
 
+/// The media viewer closes as the palette opens, so the palette is never
+/// asked what works in it.
+const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input";
+
 /// Whether `when` holds in every context `context` does. GPUI's
 /// `is_superset` never takes an alternative inside `context` apart, so a
 /// binding of three panels would look wider than a row of the same three.
@@ -400,7 +423,8 @@ fn an_action_is_offered_wherever_a_key_runs_it() {
                 let context = binding.context;
                 let covered = KeyBindingContextPredicate::parse(context)
                     .is_ok_and(|context| covers(&when, &context));
-                let wider = context == "Workspace" && BOUND_WIDER.contains(&row.name);
+                let wider = context == CLOSED_BY_PALETTE
+                    || context == "Workspace" && BOUND_WIDER.contains(&row.name);
                 if !covered && !wider {
                     problems.push(format!("{}: bound in {context}", row.name));
                 }
@@ -521,6 +545,7 @@ fn window_at(
                     count: 1,
                     own: false,
                     others: Vec::new(),
+                    image: None,
                 });
             }
         }
@@ -719,11 +744,71 @@ fn the_first_entries_are_the_ones_everyone_needs(cx: &mut TestAppContext) {
         ("log out", "Open accounts"),
         ("reply", "Reply to the selected message"),
         ("quit", "Quit Kyubi"),
-        ("open_settings", ""),
+        ("open_settings", "Open settings"),
         ("OpenSettings", "Open settings"),
+        ("workspace::OpenSettings", "Open settings"),
+        ("open l", "Open the log"),
+        ("close", "Close this tab"),
+        // A slip of the finger.
+        ("setings", "Open settings"),
     ] {
         let best = titles(&workspace, query, cx).into_iter().next();
         assert_eq!(best.unwrap_or_default(), found, "for {query:?}");
+    }
+}
+
+/// The owner's report of 2026-12-23 (B550): `logs` listed two commands before
+/// "Open the log", and eight after it that only had the letters. What is
+/// listed has the word in its title, and then among the words that find it.
+#[gpui::test]
+fn a_word_lists_only_the_commands_that_have_it(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    assert_eq!(
+        titles(&workspace, "logs", cx),
+        [
+            "Open the log",
+            "Show or hide the log",
+            "Hide the log button in the status bar",
+            "Open accounts",
+            "Add an account"
+        ]
+    );
+    // Not each command whose action is `workspace::`.
+    let found = titles(&workspace, "space", cx);
+    assert!(found.contains(&"Create or join a room or space".to_owned()));
+    assert!(!found.contains(&"Open the log".to_owned()), "{found:?}");
+}
+
+/// What a word is: white space and punctuation part words, an apostrophe does
+/// not, and letters of any script, their marks and symbols stay.
+#[test]
+fn a_text_is_cut_into_words() {
+    let words = |text: &str| -> Vec<String> {
+        crate::palette::words_of(text)
+            .into_iter()
+            .map(|word| word.into_iter().filter_map(char::from_u32).collect())
+            .collect()
+    };
+    for (text, cut) in [
+        ("Open the log", vec!["open", "the", "log"]),
+        ("  the room's\u{2019} own  ", vec!["the", "rooms", "own"]),
+        (
+            "tab_group::Close, 100 %",
+            vec!["tab", "group", "close", "100"],
+        ),
+        ("\u{201c}Caf\u{e9}\u{201d}\u{2026}", vec!["caf\u{e9}"]),
+        ("e\u{301}t\u{e9}", vec!["e\u{301}t\u{e9}"]),
+        (
+            "\u{96d1}\u{8ac7}\u{3001}\u{90e8}\u{5c4b}",
+            vec!["\u{96d1}\u{8ac7}", "\u{90e8}\u{5c4b}"],
+        ),
+        (
+            "React with \u{1f44d}\u{1f3fd}",
+            vec!["react", "with", "\u{1f44d}\u{1f3fd}"],
+        ),
+        (" - ", vec![]),
+    ] {
+        assert_eq!(words(text), cut, "for {text:?}");
     }
 }
 

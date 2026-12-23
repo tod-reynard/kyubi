@@ -430,7 +430,7 @@ mod tests {
     use kyubi_matrix::account::actor::AccountEvent;
     use kyubi_matrix::account::avatars::Face;
     use kyubi_matrix::account::rows::{
-        Divider, RoomKey, RowContent, RowKey, SendFailure, SendState, TimelineRow, UserKey,
+        Divider, RoomKey, RowContent, RowKey, SendFailure, SendState, SentAs, TimelineRow, UserKey,
     };
 
     use super::added_rows;
@@ -448,6 +448,7 @@ mod tests {
             content,
             pool: None,
             source: None,
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -470,6 +471,7 @@ mod tests {
             SendState::Remote,
             RowContent::Message {
                 body: format!("message {key}"),
+                sent_as: SentAs::Text,
             },
         )
     }
@@ -482,6 +484,7 @@ mod tests {
             SendState::Failed(SendFailure::Other),
             RowContent::Message {
                 body: format!("unsent {key}"),
+                sent_as: SentAs::Text,
             },
         )
     }

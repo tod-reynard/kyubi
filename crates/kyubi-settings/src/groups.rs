@@ -18,17 +18,17 @@ use serde::{Deserialize, Serialize};
 use crate::{SafeOrder, Setting};
 
 /// # Logging
-/// What kyubi writes to its log. Logs never hold message content or Matrix
+/// What Kyubi writes to its log. Logs never hold message content or Matrix
 /// identifiers, whatever the filter says.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "log", order = 900)]
 pub struct Log {
     /// # Log filter
     /// Which log records are kept, in `EnvFilter` directive syntax: `info`
-    /// for kyubi itself and `warn` for everything else by default.
+    /// for Kyubi itself and `warn` for everything else by default.
     ///
     /// `kyubi --log-filter` overrides this for one run, and the log view
-    /// can set it until kyubi exits. No filter turns off the redaction of
+    /// can set it until Kyubi exits. No filter turns off the redaction of
     /// the records it keeps.
     #[setting(max_scope = "application", session, keywords = ["log", "debug", "trace"])]
     pub filter: String,
@@ -68,7 +68,8 @@ pub enum Contrast {
     High,
 }
 
-/// The colour of the focused panel's border, while the centre is split.
+/// How the focused panel is marked while the centre is split: by a border
+/// of this colour, by none, or by dimming the others.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum FocusBorder {
@@ -80,25 +81,31 @@ pub enum FocusBorder {
     Accent,
     /// A neutral grey.
     Neutral,
+    /// No border.
+    Off,
+    /// No border, and the other panels are dimmed. In a high-contrast theme
+    /// a border in the accent, and nothing is dimmed.
+    Dim,
 }
 
-/// The face emoji are drawn in (D133, D212).
+/// The face emoji are drawn in (D133, D212): the system's, which is the
+/// default, and then the bundled sets by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmojiStyle {
     /// The system's emoji face, with Twemoji's flags where it has none.
     #[default]
     System,
-    /// Twemoji, bundled with kyubi.
-    Twemoji,
-    /// OpenMoji, bundled with kyubi.
+    /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
+    /// with Kyubi.
+    Blobmoji,
+    /// Noto, Google's emoji, bundled with Kyubi without their shading.
+    Noto,
+    /// OpenMoji, bundled with Kyubi.
     #[serde(rename = "openmoji")]
     OpenMoji,
-    /// Noto, Google's emoji, bundled with kyubi without their shading.
-    Noto,
-    /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
-    /// with kyubi.
-    Blobmoji,
+    /// Twemoji, bundled with Kyubi.
+    Twemoji,
 }
 
 /// The size everything in a window is drawn at, in percent: from 50 to 300,
@@ -156,12 +163,73 @@ impl JsonSchema for Zoom {
     }
 }
 
+/// How thick the lines of the icons are, in percent of the thickness their
+/// set draws them with: from 50 to 200 (D600).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct IconStroke(u32);
+
+impl IconStroke {
+    /// Half the set's own thickness: one unit of Lucide's grid of 24.
+    const MIN: u32 = 50;
+    /// Twice the set's own thickness, where small icons begin to fill in.
+    const MAX: u32 = 200;
+
+    /// The thickness in percent.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for IconStroke {
+    /// D601: as the icon set draws them.
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl TryFrom<u32> for IconStroke {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<IconStroke> for u32 {
+    fn from(value: IconStroke) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for IconStroke {
+    fn schema_name() -> Cow<'static, str> {
+        "IconStroke".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
 pub struct Appearance {
     /// # Colour mode
-    /// Whether kyubi is light, dark, or follows the system.
+    /// Whether Kyubi is light, dark, or follows the system.
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
@@ -193,9 +261,15 @@ pub struct Appearance {
 
     /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
-    /// Twemoji, OpenMoji, Noto or Blobmoji.
+    /// Blobmoji, Noto, OpenMoji or Twemoji.
     #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
+
+    /// # Icon line thickness
+    /// How thick the lines of the icons are, in percent of how the icon set
+    /// draws them: 100 is Lucide's own thickness.
+    #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
+    pub icon_stroke: IconStroke,
 }
 
 impl Default for Appearance {
@@ -208,6 +282,7 @@ impl Default for Appearance {
             focus_border: FocusBorder::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
+            icon_stroke: IconStroke::default(),
         }
     }
 }
@@ -226,6 +301,10 @@ pub struct StatusBar {
     /// A few keys that lead on from where the keyboard is.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
     pub keys: bool,
+    /// # Show the log button
+    /// A button that shows the log and hides it again.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
+    pub log: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -243,6 +322,7 @@ impl Default for StatusBar {
         Self {
             shown: true,
             keys: true,
+            log: true,
             accounts: true,
             keep_messages: false,
         }
@@ -250,7 +330,7 @@ impl Default for StatusBar {
 }
 
 /// # Identity colours
-/// Which elements take the colour kyubi gives the account, room or space
+/// Which elements take the colour Kyubi gives the account, room or space
 /// they name, the same in every theme. Off, an element keeps the theme's
 /// colour, and a fallback avatar its initials on a plain tile; an account's
 /// element is never coloured by the account's place in the list (D140).
@@ -260,9 +340,10 @@ pub struct IdentityColours {
     /// An account's fallback avatar in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "avatar", "colour"])]
     pub account_rail_avatar: bool,
-    /// The dot on an account with a panel open, in the account rail.
-    #[setting(max_scope = "profile", keywords = ["account", "presence", "dot", "colour"])]
-    pub account_rail_presence: bool,
+    /// The dot on an account that has a room or another view open, in the
+    /// account rail.
+    #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
+    pub account_rail_open_panel: bool,
     /// The mark under the chosen account in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
@@ -313,6 +394,10 @@ pub struct IdentityColours {
     /// The mark over the active tab.
     #[setting(max_scope = "profile", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
+    /// The second half of that mark, where the tabs of a group are of more
+    /// than one account: the account's.
+    #[setting(max_scope = "profile", keywords = ["tab", "account", "indicator", "colour"])]
+    pub tab_account_indicator: bool,
     /// The room's name in its title bar.
     #[setting(max_scope = "profile", keywords = ["title", "name", "colour"])]
     pub title_bar_name: bool,
@@ -368,7 +453,7 @@ impl Default for IdentityColours {
     fn default() -> Self {
         Self {
             account_rail_avatar: true,
-            account_rail_presence: true,
+            account_rail_open_panel: true,
             account_rail_indicator: true,
             space_rail_avatar: true,
             space_rail_indicator: true,
@@ -385,6 +470,7 @@ impl Default for IdentityColours {
             tab_avatar: true,
             tab_account_avatar: true,
             tab_indicator: true,
+            tab_account_indicator: true,
             title_bar_name: true,
             title_bar_avatar: true,
             title_bar_accent: true,
@@ -404,7 +490,8 @@ impl Default for IdentityColours {
     }
 }
 
-/// The default keymap's preset.
+/// The default keymap's preset: Kyubi's own, which is the default, and then
+/// the others by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
@@ -412,11 +499,11 @@ pub enum KeymapPreset {
     /// messages outside text.
     #[default]
     Kyubi,
+    /// Arrow keys and the usual shortcuts of desktop applications.
+    Standard,
     /// Modal keys in the style of vim: `j` and `k` move, `i` writes, and
     /// `ctrl-w` leads the panel keys.
     VimLike,
-    /// Arrow keys and the usual shortcuts of desktop applications.
-    Standard,
 }
 
 /// # Keymap
@@ -481,11 +568,11 @@ pub struct AccountMarkers {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
-    #[setting(max_scope = "account")]
+    #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
 }
 
-/// Which profile kyubi connects when it starts: `last`, `ask`, or a
+/// Which profile Kyubi connects when it starts: `last`, `ask`, or a
 /// profile's name, which has the same form (D241).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -511,12 +598,12 @@ impl JsonSchema for StartProfile {
     }
 }
 
-/// # Starting kyubi
+/// # Starting Kyubi
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "application", order = 300)]
 pub struct Application {
     /// # Profile to start with
-    /// The profile whose accounts connect when kyubi starts. `last` is the
+    /// The profile whose accounts connect when Kyubi starts. `last` is the
     /// profile you used last. `ask` connects nothing and shows your
     /// profiles. Anything else is the name of a profile.
     /// `kyubi --profile` overrides this for one run.
@@ -610,7 +697,7 @@ pub enum SendKey {
     CtrlEnter,
 }
 
-/// When kyubi asks before a message goes out, in a dialog that names the
+/// When Kyubi asks before a message goes out, in a dialog that names the
 /// account it is sent as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -656,7 +743,7 @@ pub struct Composer {
     pub markdown: bool,
     /// # Ask before pasting from another account
     /// Ask first when text copied as one of your accounts is pasted into a
-    /// message of another. Only copies made in kyubi are known.
+    /// message of another. Only copies made in Kyubi are known.
     #[setting(safe = "variants", tags = ["privacy"], keywords = ["paste", "copy", "clipboard", "wrong account"])]
     pub paste_check: PasteCheck,
     /// # Read-only
@@ -690,7 +777,7 @@ pub struct Spellcheck {
     /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
     /// `en-GB`. Languages set at every scope are combined.
-    #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
+    #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
 }
 
@@ -784,8 +871,8 @@ pub struct Timeline {
     #[setting(merge = "deep-merge")]
     pub event_visibility: BTreeMap<String, EventVisibility>,
 
-    /// # Events kyubi cannot show
-    /// How an event kyubi cannot show is drawn: its text with an
+    /// # Events Kyubi cannot show
+    /// How an event Kyubi cannot show is drawn: its text with an
     /// "unsupported" tag, a one-line note, or nothing. An unknown change
     /// of room state always gets its note, and an edit of an unknown event
     /// is never shown.
@@ -804,17 +891,17 @@ impl Default for Timeline {
 }
 
 /// # Privacy
-/// What kyubi tells servers and other users about you and this computer.
+/// What Kyubi tells servers and other users about you and this computer.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy", order = 605)]
 pub struct Privacy {
     /// # Device name
     /// The display name of this account's device on this computer. Every
     /// user who can see the account's keys can read it, and so can its
-    /// homeserver. Empty, the default, is no name: kyubi sends none of its
-    /// own. Not applied yet: kyubi does not send this value, and a name
+    /// homeserver. Empty, the default, is no name: Kyubi sends none of its
+    /// own. Not applied yet: Kyubi does not send this value, and a name
     /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
 }
 
@@ -868,7 +955,7 @@ impl Default for Media {
 pub struct Receipts {
     /// # Send public read receipts
     /// Send public read receipts, which tell everyone in the room how far
-    /// you have read. Off, kyubi sends private receipts only.
+    /// you have read. Off, Kyubi sends private receipts only.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
     pub public: bool,
 }
@@ -878,14 +965,14 @@ pub struct Receipts {
 #[setting(group = "privacy.typing", order = 615)]
 pub struct Typing {
     /// # Send typing notices
-    /// Tell the room while you type a message. Off, kyubi sends no typing
+    /// Tell the room while you type a message. Off, Kyubi sends no typing
     /// notices. On, they still go only from the account of the panel you
     /// type in.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["typing", "writing"])]
     pub send: bool,
 }
 
-/// What happens to an attachment whose metadata kyubi cannot remove. Variants
+/// What happens to an attachment whose metadata Kyubi cannot remove. Variants
 /// are listed from the safest to the least safe.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
@@ -910,7 +997,7 @@ pub enum AttachmentReview {
     /// For every attachment.
     #[default]
     Always,
-    /// Only for an attachment in which kyubi found something it could not
+    /// Only for an attachment in which Kyubi found something it could not
     /// remove.
     WhenUnclean,
 }
@@ -1071,7 +1158,7 @@ pub struct Attachments {
     pub original_quality: bool,
 
     /// # Keep file names
-    /// Send a file under the name it has on your computer. Off, kyubi names
+    /// Send a file under the name it has on your computer. Off, Kyubi names
     /// it by its type, such as `image.jpg`, because names often hold the
     /// time, the language or the app that made the file. The review panel's
     /// toggle changes it for one file.
@@ -1079,7 +1166,7 @@ pub struct Attachments {
     pub keep_filenames: bool,
 
     /// # When metadata cannot be removed
-    /// What happens to a file whose metadata kyubi cannot remove. A narrower
+    /// What happens to a file whose metadata Kyubi cannot remove. A narrower
     /// scope can make this stricter, never looser.
     #[setting(merge = "tighten-only", safe = "variants", tags = ["privacy"], keywords = ["metadata", "exif"])]
     pub unstrippable: Unstrippable,
@@ -1091,26 +1178,26 @@ pub struct Attachments {
     pub review: AttachmentReview,
 
     /// # Largest image size
-    /// The longest edge, in pixels, of an image kyubi encodes again to
+    /// The longest edge, in pixels, of an image Kyubi encodes again to
     /// remove its metadata; a larger image is scaled down to it. Original
-    /// quality keeps the image's size. Not applied yet: kyubi does not encode
+    /// quality keeps the image's size. Not applied yet: Kyubi does not encode
     /// images again, whatever this says.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
     pub max_dimension: MaxDimension,
 
     /// # JPEG quality
-    /// The quality, from 1 to 100, at which kyubi writes an image it encodes
-    /// again as JPEG. Not applied yet: kyubi does not encode images again,
+    /// The quality, from 1 to 100, at which Kyubi writes an image it encodes
+    /// again as JPEG. Not applied yet: Kyubi does not encode images again,
     /// whatever this says.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
 
     /// # ffmpeg
-    /// The ffmpeg program kyubi runs to convert HEIC and AVIF images and to
+    /// The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to
     /// remove the metadata of videos, as a full path, or `none` for never.
-    /// Empty, kyubi offers an `ffmpeg` it finds on your `PATH` and asks you
+    /// Empty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you
     /// once to approve its path. Never used for accounts that use Tor. Not
-    /// applied yet: kyubi runs no ffmpeg, whatever this says.
+    /// applied yet: Kyubi runs no ffmpeg, whatever this says.
     #[setting(max_scope = "application", restricted, tags = ["privacy"], keywords = ["ffmpeg", "heic", "avif", "video"])]
     pub ffmpeg_path: String,
 }
@@ -1140,7 +1227,7 @@ impl Default for Attachments {
 #[setting(group = "privacy.screen_capture", order = 630)]
 pub struct ScreenCapture {
     /// # Hide windows from screen capture
-    /// Hide kyubi's windows from screenshots, screen recording, screen
+    /// Hide Kyubi's windows from screenshots, screen recording, screen
     /// sharing and Windows Recall. While it is on, the window is blank in
     /// screen shares and screenshots you take on purpose too. Best effort:
     /// Windows 10 version 2004 and later honour it; it has no effect on
@@ -1159,14 +1246,14 @@ impl Default for ScreenCapture {
 }
 
 /// # Clipboard
-/// How kyubi treats what it puts on the clipboard. Secrets, such as a
+/// How Kyubi treats what it puts on the clipboard. Secrets, such as a
 /// recovery key, are always marked as sensitive, which keeps them out of
 /// clipboard history and cloud clipboards where the system supports it.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.clipboard", order = 635)]
 pub struct Clipboard {
     /// # Clear secrets after
-    /// How many seconds a secret you copy stays on the clipboard. kyubi then
+    /// How many seconds a secret you copy stays on the clipboard. Kyubi then
     /// clears it, but only if it is still what the clipboard holds: anything
     /// you copied since is never wiped.
     #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
@@ -1174,7 +1261,7 @@ pub struct Clipboard {
 
     /// # Mark copied messages as sensitive
     /// Mark message text you copy as sensitive, as secrets always are. Not
-    /// applied yet: kyubi does not mark copied message text, whatever this
+    /// applied yet: Kyubi does not mark copied message text, whatever this
     /// says.
     #[setting(safe = true, tags = ["privacy"], keywords = ["copy", "clipboard history", "cloud clipboard"])]
     pub mark_messages: bool,
@@ -1345,7 +1432,7 @@ pub enum DefaultPolicy {
     /// Directly: the servers see this computer's IP address.
     #[default]
     Direct,
-    /// Through the Tor client that comes with kyubi.
+    /// Through the Tor client that comes with Kyubi.
     Tor,
     /// Through a Tor client you run yourself.
     TorExternal,
@@ -1393,13 +1480,13 @@ pub struct Tor {
     /// On Tails and Whonix, accounts connect through the Tor that the system
     /// already runs. Kyubi never starts a second one there, and an account
     /// set up to connect any other way does not start. When this is off,
-    /// kyubi treats them like any other system.
+    /// Kyubi treats them like any other system.
     #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
     pub detect_environment: bool,
 
     /// # Tor bridges
     /// Bridge lines, one an entry, for a network that blocks Tor. This file
-    /// keeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so
+    /// keeps them as plain text, and Kyubi reads them when it starts. Only bridges that need no transport program work so
     /// far.
     #[setting(max_scope = "application", restricted, tags = ["network"], keywords = ["bridge", "censorship", "blocked"])]
     pub bridges: Vec<String>,
@@ -1490,7 +1577,7 @@ impl JsonSchema for QuietTime {
 pub struct Notifications {
     /// # Desktop notifications
     /// Show desktop notifications. "Do not disturb" turns this off until
-    /// kyubi exits or the time you chose.
+    /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
     /// # Notification content
@@ -1526,13 +1613,13 @@ pub struct Notifications {
     pub quiet_hours: bool,
     /// # Quiet from
     /// When the quiet hours begin, as a time of day such as `22:00`.
-    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
     pub quiet_from: QuietTime,
     /// # Quiet until
     /// When the quiet hours end, as a time of day such as `08:00`. A time
     /// before the start is on the next day. The same time as the start means
     /// that there are none.
-    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
     pub quiet_to: QuietTime,
     /// # Days quiet hours begin on
     /// The days on which the quiet hours begin. The night before Monday

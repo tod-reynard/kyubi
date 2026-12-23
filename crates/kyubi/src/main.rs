@@ -29,6 +29,9 @@ mod contrast;
 mod features;
 mod logs;
 mod room_settings;
+#[cfg(all(test, feature = "automation"))]
+mod start_rules_tests;
+mod vault;
 mod wakes;
 
 use std::collections::BTreeMap;
@@ -40,6 +43,7 @@ use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
+use kyubi_core::storage::PassphraseStart;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
@@ -667,33 +671,60 @@ struct Accounts {
     book: Arc<AccountBook>,
 }
 
-fn open_accounts(
+/// The secret store of this run, or what the passphrase window has to ask
+/// before there is one (D392).
+enum Secrets {
+    /// The store, and the harness allowlist, empty but for the fixture
+    /// store's.
+    Open(Arc<dyn SecretStore>, Vec<UrlParts>),
+    /// No store is open before the user gave a passphrase; or none can be,
+    /// and the window says why.
+    Passphrase(PassphraseStart),
+}
+
+fn choose_secrets(
     build: BuildKind,
     source: RootSource,
     dirs: &Dirs,
     harness: Option<&[String]>,
-) -> Result<Accounts, String> {
+) -> Result<Secrets, String> {
     let keyring = kyubi_matrix::storage::OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
+    let look = |e: std::io::Error| format!("could not look into the data directory: {e}");
+    let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
     let choice = kyubi_core::storage::choose_secret_store(
         build,
         source,
         harness.is_some(),
         kyubi_core::storage::KeyStorage::Keyring,
         keyring.is_ok(),
+        keys_file,
     );
-    let (store, allowlist): (Arc<dyn SecretStore>, Vec<UrlParts>) = match choice.store {
-        kyubi_core::storage::SecretStore::FixtureFile => fixture_store(dirs, harness)?,
-        kyubi_core::storage::SecretStore::OsKeyring => (
+    match choice.store {
+        kyubi_core::storage::SecretStore::FixtureFile => {
+            fixture_store(dirs, harness).map(|(store, allowlist)| Secrets::Open(store, allowlist))
+        }
+        kyubi_core::storage::SecretStore::OsKeyring => Ok(Secrets::Open(
             Arc::new(keyring.map_err(|e| format!("the keyring did not open: {e}"))?),
             Vec::new(),
-        ),
+        )),
         kyubi_core::storage::SecretStore::Passphrase => {
-            return Err(
-                "no keyring opened, and the passphrase fallback is not built yet (TODO.md)"
-                    .to_owned(),
-            );
+            let registry = dirs
+                .data
+                .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
+                .try_exists()
+                .map_err(look)?;
+            Ok(Secrets::Passphrase(kyubi_core::storage::passphrase_start(
+                keys_file, registry,
+            )))
         }
-    };
+    }
+}
+
+fn open_accounts(
+    dirs: &Dirs,
+    store: Arc<dyn SecretStore>,
+    allowlist: Vec<UrlParts>,
+) -> Result<Accounts, String> {
     // Before anything is created in the root: the core may refuse a harness
     // root whose registry the harness did not write, which stays as it is
     // (ST-18).
@@ -835,45 +866,8 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
-    let accounts = match open_accounts(build, source, &dirs, harness.as_deref()) {
-        Ok(accounts) => accounts,
-        Err(reason) => return refuse(&reason),
-    };
-    // The homeservers of the accounts stored in the root, for the gate
-    // (AG-1: no stored account outside the harness allowlist). Each account
-    // resolves its settings with its own profile and network policy (D37),
-    // and the profiles there are include every account's (D241).
-    let stored: Vec<String> = match accounts.book.registry() {
-        Ok(registry) => registry
-            .accounts
-            .into_iter()
-            .map(|e| {
-                settings.set_account(
-                    &e.acct.to_string(),
-                    AccountInfo {
-                        profile: e.profile,
-                        network: e.network.kind(),
-                    },
-                );
-                e.homeserver
-            })
-            .collect(),
-        Err(e) => return refuse(&e.to_string()),
-    };
-    if let Some(name) = &args.profile
-        && kyubi_ui::stage::refuses_launch(name, &settings)
-    {
-        return refuse("--profile names no profile there is");
-    }
-    let automation = match start_gate(
-        build,
-        args.automation,
-        source,
-        dirs.root.as_ref(),
-        harness.as_deref(),
-        &stored,
-    ) {
-        Ok(automation) => automation,
+    let secrets = match choose_secrets(build, source, &dirs, harness.as_deref()) {
+        Ok(secrets) => secrets,
         Err(reason) => return refuse(&reason),
     };
     // A window that is minimized or never focused is for automation sessions,
@@ -941,39 +935,6 @@ fn main() -> ExitCode {
         Err(e) => return refuse(&format!("could not start the async runtime: {e}")),
     };
     let handle = runtime.handle().clone();
-    let detect_environment = match resolved_detect_environment(&settings) {
-        Ok(value) => value,
-        Err(reason) => return refuse(&reason),
-    };
-    let by_profile = match profile_settings(&settings) {
-        Ok(by_profile) => by_profile,
-        Err(reason) => return refuse(&reason),
-    };
-    let tor = match tor_service(&settings, &dirs, handle.clone()) {
-        Ok(tor) => tor,
-        Err(reason) => return refuse(&reason),
-    };
-    // Room-scope settings lookups: the actors send them, the window
-    // answers them against its settings store (D54).
-    let (lookups, lookups_rx) =
-        kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
-    let mut lookups_rx = Some(lookups_rx);
-    let manager = by_profile.into_iter().fold(
-        account_manager(accounts, &dirs, handle.clone(), &redactor),
-        |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
-    );
-    let manager = match tor {
-        Some(tor) => manager.with_tor(tor),
-        None => manager,
-    };
-    let manager = Arc::new(
-        manager
-            .with_detect_environment(detect_environment)
-            .with_room_settings(lookups)
-            // The window tells the pool `key_pool.enabled` for each profile
-            // (kyubi-ui, when an account starts and after a settings write).
-            .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
-    );
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
     // The default keymap's preset, which takes effect at startup; the
@@ -983,23 +944,45 @@ fn main() -> ExitCode {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };
-    let mut modules = Some(modules);
-    let failed = std::rc::Rc::new(std::cell::Cell::new(false));
-    let failed_in_app = std::rc::Rc::clone(&failed);
-    let mut settings = Some(settings);
+    let start = Start {
+        build,
+        automation: args.automation,
+        source,
+        dirs,
+        harness,
+        runtime: handle.clone(),
+        redactor,
+        modules,
+        presence,
+        profile: args.profile,
+    };
+    // What can be opened now is opened before the window, so that a start
+    // that fails says so and ends without one. With a passphrase it is
+    // opened once the window for it has the keys.
+    let ready = match secrets {
+        Secrets::Open(store, allowlist) => match start.open(settings, store, allowlist) {
+            Ok(opened) => Ready::Opened(Box::new(opened)),
+            Err(reason) => return refuse(&reason),
+        },
+        Secrets::Passphrase(ask) => Ready::Locked(ask, Box::new(start), Box::new(settings)),
+    };
+    let mut ready = Some(ready);
+    let left = std::rc::Rc::new(Left::default());
+    let left_in_app = std::rc::Rc::clone(&left);
     // An automation session leaves the machine's notification state alone:
     // no identity, no toast, no history cleared (kyubi_ui::notify). Only a
     // development build with the `automation` feature gets here with an
     // endpoint, and only when the core admitted it (AG-1 to AG-4). Which
     // delivery a session gets is the core's answer (NT-19, D64).
-    let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
-    let profile = args.profile;
-    let app = gpui_platform::application().with_assets(kyubi_ui::assets::Assets);
+    let delivery = kyubi_ui::notify::Delivery::for_session(args.automation);
+    let app = gpui::Application::with_platform(kyubi_ui::platform::with_emoji_faces(
+        gpui_platform::current_platform(false),
+    ))
+    .with_assets(kyubi_ui::assets::Assets);
     app.run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
-        cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
@@ -1008,36 +991,265 @@ fn main() -> ExitCode {
         cx.set_global(kyubi_ui::logs::FilterReloadGlobal(
             std::rc::Rc::clone(&reloader) as _,
         ));
-        if let Some(settings) = settings.take() {
-            cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
+        match ready.take() {
+            Some(Ready::Opened(opened)) => opened.show(&left_in_app, None, cx),
+            Some(Ready::Locked(ask, start, settings)) => {
+                unlock(ask, *start, *settings, &left_in_app, cx);
+            }
+            None => {}
         }
-        cx.set_global(ProfileSettingsGlobal(std::rc::Rc::new(settings_of_profile)));
-        if let Some(lookups) = lookups_rx.take() {
-            room_settings::serve(lookups, cx);
-        }
-        // The linked feature modules, frozen, with their default bindings
-        // bound after the core's (features-and-mscs.md, Build tier).
-        if let Some(modules) = modules.take() {
-            kyubi_ui::features::install(modules, cx);
-        }
-        // GPUI opens the window on the executor's next turn; the rest of
-        // the start follows once it is open.
-        let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
-        let handle = handle.clone();
-        cx.spawn(async move |cx| {
-            let opened = opening.await;
-            cx.update(|cx| {
-                window_opened(opened, automation, &handle, presence, &failed_in_app, cx);
-            });
-        })
-        .detach();
     });
+    if let Some(manager) = left.manager.get() {
+        manager.end();
+    }
     drop(runtime);
-    if failed.get() {
+    if left.failed.get() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// What the application leaves for the end of the process.
+#[derive(Default)]
+struct Left {
+    /// Whether the start failed after the application began to run.
+    failed: std::cell::Cell<bool>,
+    /// The accounts, once they are shown; ended as kyubi quits.
+    manager: std::cell::OnceCell<Arc<Manager>>,
+}
+
+/// The start, ready but for the secret store.
+struct Start {
+    build: BuildKind,
+    automation: bool,
+    source: RootSource,
+    dirs: Dirs,
+    harness: Option<Vec<String>>,
+    runtime: tokio::runtime::Handle,
+    redactor: logs::Redactor,
+    modules: kyubi_feature_api::registry::Modules,
+    presence: kyubi_ui::WindowPresence,
+    /// The profile `--profile` names (D134).
+    profile: Option<String>,
+}
+
+/// The start with its accounts opened: what the main window needs.
+struct Opened {
+    manager: Arc<Manager>,
+    settings: Settings,
+    lookups:
+        tokio::sync::mpsc::UnboundedReceiver<kyubi_matrix::account::room_settings::RoomRequest>,
+    automation: Option<StartEndpoint>,
+    runtime: tokio::runtime::Handle,
+    modules: kyubi_feature_api::registry::Modules,
+    presence: kyubi_ui::WindowPresence,
+    /// The profile `--profile` names (D134).
+    profile: Option<String>,
+}
+
+/// How far the start got before the application runs.
+enum Ready {
+    /// The main window can open.
+    Opened(Box<Opened>),
+    /// The passphrase window comes first.
+    Locked(PassphraseStart, Box<Start>, Box<Settings>),
+}
+
+impl Start {
+    /// Opens the accounts with `store` and builds what the main window
+    /// needs.
+    fn open(
+        self,
+        mut settings: Settings,
+        store: Arc<dyn SecretStore>,
+        allowlist: Vec<UrlParts>,
+    ) -> Result<Opened, String> {
+        let Self {
+            build,
+            automation,
+            source,
+            dirs,
+            harness,
+            runtime,
+            redactor,
+            modules,
+            presence,
+            profile,
+        } = self;
+        let accounts = open_accounts(&dirs, store, allowlist)?;
+        // The homeservers of the accounts stored in the root, for the gate
+        // (AG-1: no stored account outside the harness allowlist). Each
+        // account resolves its settings with its own profile and network
+        // policy (D37), and the profiles there are include every account's
+        // (D241).
+        let registry = accounts.book.registry().map_err(|e| e.to_string())?;
+        let stored: Vec<String> = registry
+            .accounts
+            .into_iter()
+            .map(|e| {
+                settings.set_account(
+                    &e.acct.to_string(),
+                    AccountInfo {
+                        profile: e.profile,
+                        network: e.network.kind(),
+                    },
+                );
+                e.homeserver
+            })
+            .collect();
+        if let Some(name) = &profile
+            && kyubi_ui::stage::refuses_launch(name, &settings)
+        {
+            return Err("--profile names no profile there is".to_owned());
+        }
+        let automation = start_gate(
+            build,
+            automation,
+            source,
+            dirs.root.as_ref(),
+            harness.as_deref(),
+            &stored,
+        )?;
+        // After the gate, since this moves the accounts' old plain settings
+        // files into their sealed place (D620). Until now each account had
+        // its safest settings, which nothing above reads.
+        settings
+            .open_accounts(Arc::new(vault::BookVault(Arc::clone(&accounts.book))))
+            .map_err(|e| format!("the accounts' settings could not be read: {e}"))?;
+        let detect_environment = resolved_detect_environment(&settings)?;
+        let by_profile = profile_settings(&settings)?;
+        let tor = tor_service(&settings, &dirs, runtime.clone())?;
+        // Room-scope settings lookups: the actors send them, the window
+        // answers them against its settings store (D54).
+        let (sender, lookups) =
+            kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
+        let manager = by_profile.into_iter().fold(
+            account_manager(accounts, &dirs, runtime.clone(), &redactor),
+            |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
+        );
+        let manager = match tor {
+            Some(tor) => manager.with_tor(tor),
+            None => manager,
+        };
+        let manager = Arc::new(
+            manager
+                .with_detect_environment(detect_environment)
+                .with_room_settings(sender)
+                // The window tells the pool `key_pool.enabled` for each
+                // profile (kyubi-ui, when an account starts and after a
+                // settings write).
+                .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
+        );
+        Ok(Opened {
+            manager,
+            settings,
+            lookups,
+            automation,
+            runtime,
+            modules,
+            presence,
+            profile,
+        })
+    }
+}
+
+impl Opened {
+    /// Opens the main window, and closes `before`, the passphrase window,
+    /// once it is open: the last window's end is the application's.
+    fn show(
+        self,
+        left: &std::rc::Rc<Left>,
+        before: Option<gpui::AnyWindowHandle>,
+        cx: &mut gpui::App,
+    ) {
+        let Self {
+            manager,
+            settings,
+            lookups,
+            automation,
+            runtime,
+            modules,
+            presence,
+            profile,
+        } = self;
+        let _first = left.manager.set(Arc::clone(&manager));
+        cx.set_global(kyubi_ui::accounts::AccountsGlobal(manager));
+        cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
+        cx.set_global(ProfileSettingsGlobal(std::rc::Rc::new(settings_of_profile)));
+        room_settings::serve(lookups, cx);
+        // The linked feature modules, frozen, with their default bindings
+        // bound after the core's (features-and-mscs.md, Build tier).
+        kyubi_ui::features::install(modules, cx);
+        // GPUI opens the window on the executor's next turn; the rest of
+        // the start follows once it is open.
+        let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
+        let left = std::rc::Rc::clone(left);
+        cx.spawn(async move |cx| {
+            let opened = opening.await;
+            cx.update(|cx| {
+                window_opened(opened, automation, &runtime, presence, &left.failed, cx);
+                if let Some(before) = before {
+                    let _gone = before.update(cx, |_, window, _| window.remove_window());
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// Opens the passphrase window (D392), and goes on with `start` once it has
+/// the keys. Where the core refuses, the window says why, and the start has
+/// failed when it closes.
+fn unlock(
+    ask: PassphraseStart,
+    start: Start,
+    settings: Settings,
+    left: &std::rc::Rc<Left>,
+    cx: &mut gpui::App,
+) {
+    if ask == PassphraseStart::Refuse {
+        let _reported = refuse(
+            "the keyring did not open, and the keys of the accounts here are in it; \
+             nothing was changed",
+        );
+        left.failed.set(true);
+    }
+    // The window looks as the settings say; the start takes them back.
+    cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
+    let own: std::rc::Rc<std::cell::Cell<Option<gpui::AnyWindowHandle>>> = std::rc::Rc::default();
+    let before = std::rc::Rc::clone(&own);
+    let left_later = std::rc::Rc::clone(left);
+    let data = start.dirs.data.clone();
+    let opening = kyubi_ui::unlock::open_window(
+        ask,
+        data,
+        move |store, cx| {
+            let settings = cx.remove_global::<kyubi_ui::settings::SettingsGlobal>().0;
+            match start.open(settings, Arc::new(store), Vec::new()) {
+                Ok(opened) => opened.show(&left_later, before.take(), cx),
+                Err(reason) => {
+                    let _reported = refuse(&reason);
+                    left_later.failed.set(true);
+                    cx.quit();
+                }
+            }
+        },
+        cx,
+    );
+    let left = std::rc::Rc::clone(left);
+    cx.spawn(async move |cx| match opening.await {
+        Ok(window) => {
+            own.set(Some(window.into()));
+            cx.update(|cx| cx.activate(true));
+        }
+        Err(e) => {
+            let _reported = refuse(&format!("could not open the window: {e}"));
+            left.failed.set(true);
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
 }
 
 /// The rest of the start, once the window is open (or failed to open).
@@ -1251,6 +1463,16 @@ mod tests {
         (root, dirs)
     }
 
+    /// The accounts of a development build's root, with the store the start
+    /// chooses for it.
+    #[cfg(debug_assertions)]
+    fn open_with_harness(dirs: &Dirs, harness: Option<&[String]>) -> Result<Accounts, String> {
+        match choose_secrets(BuildKind::Development, RootSource::Flag, dirs, harness)? {
+            Secrets::Open(store, allowlist) => open_accounts(dirs, store, allowlist),
+            Secrets::Passphrase(_) => Err("a harness root asks for no passphrase".to_owned()),
+        }
+    }
+
     /// Bug B65: a harness file placed in a root that held accounts before
     /// refuses the start, and the root stays as it was, byte for byte. A
     /// root of the harness's own opens, and opens again with its accounts.
@@ -1264,12 +1486,7 @@ mod tests {
         std::fs::write(root.join("harness.json"), harness).expect("a harness file");
         let list = read_harness(&root).expect("it reads");
         let before = tree(&root);
-        let refused = open_accounts(
-            BuildKind::Development,
-            RootSource::Flag,
-            &dirs,
-            list.as_deref(),
-        );
+        let refused = open_with_harness(&dirs, list.as_deref());
         assert!(refused.is_err_and(|e| e.contains("nothing in it was changed")));
         assert_eq!(tree(&root), before);
         let _removed = std::fs::remove_dir_all(&root);
@@ -1277,13 +1494,8 @@ mod tests {
         let (root, dirs) = scratch_root("own-harness");
         std::fs::write(root.join("harness.json"), harness).expect("a harness file");
         for held in [0, 1] {
-            let accounts = open_accounts(
-                BuildKind::Development,
-                RootSource::Flag,
-                &dirs,
-                list.as_deref(),
-            )
-            .expect("the harness's own root opens");
+            let accounts =
+                open_with_harness(&dirs, list.as_deref()).expect("the harness's own root opens");
             let registry = accounts.book.registry().expect("the registry");
             assert_eq!(registry.accounts.len(), held);
             let _added = accounts
@@ -1445,7 +1657,9 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("kyubi-own-network-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let plain = kyubi_matrix::storage::AcctId::new_random().to_string();
         let default = kyubi_core::settings::DEFAULT_PROFILE;
@@ -1590,7 +1804,8 @@ mod tests {
             },
             new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
         })
-        .expect("the config loads");
+        .expect("the config loads")
+        .with_memory_accounts();
         assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
         let _removed = std::fs::remove_dir_all(&dir);
     }
@@ -1646,7 +1861,9 @@ mod tests {
         use kyubi_settings::write::{Edit, Target};
 
         let dir = std::env::temp_dir().join(format!("kyubi-receive-from-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let other = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&strict, &other] {
@@ -1748,7 +1965,9 @@ mod tests {
             op: EditOp::Set(serde_json::Value::Bool(value)),
         };
         let dir = std::env::temp_dir().join(format!("kyubi-threading-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let subscribed = kyubi_matrix::storage::AcctId::new_random().to_string();
         let unthreaded = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&subscribed, &unthreaded] {

@@ -37,7 +37,7 @@ use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 use kyubi_matrix::account::rows::{
-    FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::SettingGroup;
@@ -354,7 +354,8 @@ fn load(dir: &std::path::Path) -> Settings {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .unwrap();
+    .unwrap()
+    .with_memory_accounts();
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -711,7 +712,7 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
         assert_eq!(active.services, vec![("idle", "waiting")]);
         assert_eq!(
             diagnostics::reason_text("kyubi_test", active.resolution),
-            "active: in a spec version the server supports"
+            ("On", "Part of the Matrix version the server has".to_owned())
         );
     });
     assert_eq!(
@@ -736,7 +737,10 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
         assert_eq!(off.services, Vec::new(), "a stopped service says nothing");
         assert_eq!(
             diagnostics::reason_text("kyubi_test", off.resolution),
-            "inactive: features.kyubi_test is off"
+            (
+                "Off",
+                "Turned off in the settings (features.kyubi_test)".to_owned()
+            )
         );
     });
     assert_eq!(
@@ -1044,6 +1048,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             event_type: SEND_TYPE.to_owned(),
         },
         pool: None,
+        pooled_html: None,
         fallback: Some(Arc::new(FallbackText::from_json(&json))),
         poll: None,
         thread: None,
@@ -1055,11 +1060,13 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            addressed: None,
             image: None,
             file: None,
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
@@ -1149,6 +1156,7 @@ fn the_renderer_is_chosen_through_the_core() {
     let mut message = row.clone();
     message.content = RowContent::Message {
         body: "hi".to_owned(),
+        sent_as: SentAs::Text,
     };
     assert!(modules.choose(&message, &[], show).is_none());
     // An unknown type with no renderer is the fallback's whatever the gate.
@@ -1198,6 +1206,7 @@ fn the_selection_reaches_module_and_fallback_rows() {
     let mut message = row.clone();
     message.content = RowContent::Message {
         body: "hi".to_owned(),
+        sent_as: SentAs::Text,
     };
     assert!(is_listed(&message, Dispatched::NotDrawn));
     let mut undecryptable = row.clone();

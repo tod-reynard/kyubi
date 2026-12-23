@@ -61,7 +61,7 @@ fn diagnostics_print_as_text_and_json_with_relative_paths() {
     let dir = config("problems");
     write(
         &dir,
-        "accounts/acct-a/settings.jsonc",
+        "profiles/home/settings.jsonc",
         "{\n  \"log.filter\": \"debug\"\n}\n",
     );
     write(&dir, "profiles/work/settings.toml", "[composer\n");
@@ -69,7 +69,7 @@ fn diagnostics_print_as_text_and_json_with_relative_paths() {
     assert!(r.has_errors());
     let text = r.text();
     assert!(
-        text.contains("accounts/acct-a/settings.jsonc:2:3: warning[max-scope]: "),
+        text.contains("profiles/home/settings.jsonc:2:3: warning[max-scope]: "),
         "{text}"
     );
     assert!(text.contains("profiles/work/settings.toml:1:"), "{text}");
@@ -80,8 +80,8 @@ fn diagnostics_print_as_text_and_json_with_relative_paths() {
         .as_array()
         .expect("files")
         .iter()
-        .find(|f| f["file"] == json!("accounts/acct-a/settings.jsonc"))
-        .expect("the account file is reported");
+        .find(|f| f["file"] == json!("profiles/home/settings.jsonc"))
+        .expect("the profile file is reported");
     assert_eq!(account["diagnostics"][0]["code"], json!("max-scope"));
     assert_eq!(account["diagnostics"][0]["key"], json!("log.filter"));
     assert_eq!(account["diagnostics"][0]["line"], json!(2));

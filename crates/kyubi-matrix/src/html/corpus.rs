@@ -205,6 +205,13 @@ pub(crate) fn cases() -> Vec<Case> {
             Some("ab"),
         ),
         case(
+            "script and style inside SVG and MathML",
+            "<svg><style>.a{fill:red}</style><script>alert(1)</script></svg>\
+             <math><mtext>x</mtext><style>.b{}</style></math>hi",
+            &[],
+            Some("xhi"),
+        ),
+        case(
             "a javascript: link in SVG",
             "<svg><a xlink:href=\"javascript:alert(1)\"><text>t</text></a></svg>",
             &[],

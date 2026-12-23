@@ -6,7 +6,7 @@
 //! every profile with what it is doing, filtered as typed, to show, connect,
 //! rename or disconnect one, or to make a new one. It shares the palette's
 //! keys, and the core's `kyubi_core::keys::rank` orders what fits the query
-//! (KT-9 to KT-11). While no profile is connected it fills the window and
+//! (KT-23 to KT-27). While no profile is connected it fills the window and
 //! does not close.
 //!
 //! A row says how many accounts choosing it connects, because nothing else
@@ -24,10 +24,10 @@ use super::{ProfileRow, ProfileState, Stage};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, profile};
 use crate::assets::{Icon, icon};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region;
 use crate::palette::fold;
-use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
-use crate::workspace::initials;
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
 /// The height of a row.
 const ROW_HEIGHT: f32 = 44.;
@@ -103,26 +103,31 @@ pub(crate) struct Switcher {
     _subscription: Subscription,
 }
 
-/// The profile's square: its initials on the colour of its name, which a new
-/// label does not change.
-pub(crate) fn mark(t: &Tokens, name: &str, title: &str, size: f32) -> gpui::Div {
+/// The profile's label in the colour of its name, which a new label does not
+/// change: tinted and framed as the mark of an encrypted room is (D494).
+pub(crate) fn tag(t: &Tokens, name: &str, title: &str) -> gpui::Div {
     let colour = t.hashed(kyubi_matrix::account::avatars::seed(name));
     div()
-        .flex_none()
-        .size(scaled(size))
-        .rounded(if size > 24. {
-            RADIUS_ACCOUNT
-        } else {
-            RADIUS_CONTROL
-        })
+        .h(scaled(21.))
+        .min_w_0()
+        .max_w_full()
+        .px(scaled(8.))
         .flex()
+        .flex_row()
         .items_center()
-        .justify_center()
-        .bg(colour.opacity(0.2))
+        .rounded(RADIUS_CONTROL)
+        .border_1()
+        .border_color(t.faint(colour, 0.45))
+        .bg(colour.opacity(0.1))
         .text_color(colour)
-        .text_size(scaled(size * 0.45))
-        .font_weight(FontWeight::BOLD)
-        .child(initials(title))
+        .text_size(scaled(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(crate::emoji::text(title.to_owned())),
+        )
 }
 
 /// `n` accounts, in words.
@@ -270,7 +275,7 @@ impl Switcher {
             Vec::new()
         };
         let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.order = crate::matching::best(&query, &folded);
         // An account does not move to where it is.
         if matches!(self.asking, Asking::MoveTo(_)) {
             let rows = &self.rows;
@@ -519,24 +524,19 @@ impl Switcher {
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .child(
-                mark(t, &row.name, &row.title, 28.)
-                    // One that is not connected is drawn paler; the words
-                    // beside it say so.
-                    .when(!connected, |d| d.opacity(t.fade(0.6))),
-            )
-            .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    .gap(scaled(2.))
                     .child(
-                        div()
-                            .truncate()
-                            .when(row.state == ProfileState::Shown, |d| {
-                                d.font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(crate::emoji::text(row.title.clone())),
+                        div().flex().min_w_0().child(
+                            tag(t, &row.name, &row.title)
+                                // One that is not connected is drawn paler;
+                                // the words under it say so.
+                                .when(!connected, |d| d.opacity(t.fade(0.6))),
+                        ),
                     )
                     .child(
                         div()
@@ -621,13 +621,7 @@ impl Switcher {
             .text_color(t.text_muted)
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(
-                div()
-                    .w(scaled(28.))
-                    .flex()
-                    .justify_center()
-                    .child(icon(Icon::Plus, 14.).text_color(t.text_muted)),
-            )
+            .child(icon(Icon::Plus, 14.).text_color(t.text_muted))
             .child("New profile")
             .into_any_element()
     }
@@ -655,7 +649,7 @@ impl Switcher {
                 t.text_muted,
             ),
             (None, Asking::LabelOf(_)) => (
-                "The name can be read in kyubi's settings folder.".into(),
+                "The name can be read in Kyubi's settings folder.".into(),
                 t.text_muted,
             ),
         };
@@ -733,6 +727,7 @@ impl Render for Switcher {
             .bg(t.overlay)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .border_1()
             .border_color(if resting { t.divider } else { t.border })

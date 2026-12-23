@@ -19,6 +19,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
+use super::completion;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
@@ -42,7 +43,7 @@ const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Tow
 impl Workspace {
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
-    pub(super) fn palette_offer(&self, listing: Listing, cx: &App) -> Offer {
+    pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
         let accounts = self
             .accounts
             .iter()
@@ -94,6 +95,7 @@ impl Workspace {
         let browsing = self.browses_an_account();
         let (mutable, muted) = self.quiet_offer();
         Offer {
+            query: query.map(str::to_owned),
             tokens: self.tokens.clone(),
             listing,
             profiles,
@@ -102,7 +104,7 @@ impl Workspace {
             places: match listing {
                 Listing::Places => self.places(),
                 Listing::Forward => self.rooms_to_forward_to(),
-                Listing::Actions | Listing::Reactions => Places::default(),
+                Listing::Actions => Places::default(),
             },
             accounts,
             browsed: self.nav.account + 1,
@@ -129,7 +131,9 @@ impl Workspace {
                 .map(|account| account + 1)
                 .collect(),
             reactions: row.map_or_else(Vec::new, |row| {
-                row.reactions.iter().map(|r| r.key.clone()).collect()
+                let shown = row.reactions.iter();
+                let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
+                names.map(String::from).collect()
             }),
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
@@ -246,6 +250,10 @@ impl Workspace {
             !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
+        needs(
+            !self.lost_own(cx).is_empty(),
+            &["workspace::DiscardUnreadAccountSettings"],
+        );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
@@ -331,6 +339,23 @@ impl Workspace {
         needs(self.search_has_room(panel), &["search::ToggleScope"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
+        needs(
+            self.person_in_focus(),
+            &["person::Open", "person::OpenRight"],
+        );
+        let person = self.person_offers();
+        needs(person.other, &["person::Message", "person::Verify"]);
+        needs(person.picture, &["person::ViewPicture"]);
+        needs(person.banner, &["person::LoadBanner"]);
+        needs(person.devices_askable, &["person::CheckDevices"]);
+        needs(person.fields, &["person::ToggleFields"]);
+        needs(person.many_devices, &["person::ToggleDevices"]);
+        needs(person.many_rooms, &["person::ToggleRooms"]);
+        needs(
+            person.rooms,
+            &["person::SelectNextRoom", "person::SelectPreviousRoom"],
+        );
+        needs(self.mutual_selected(), &["person::OpenRoom"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(offered.decline, &["room::DeclineInvitation"]);
@@ -363,6 +388,11 @@ impl Workspace {
         );
         let (edit, delete) = self.message_changes_offered();
         needs(self.focused_message().is_some(), &["timeline::CopyText"]);
+        needs(
+            self.focused_message()
+                .is_some_and(|(_, row)| completion::may_mention(row)),
+            &["timeline::MentionSender"],
+        );
         needs(edit, &["timeline::EditMessage"]);
         needs(delete, &["timeline::DeleteMessage"]);
         needs(self.has_editable(), &["composer::EditLast"]);

@@ -13,14 +13,18 @@
 //! `scripts/build-noto-font.sh`, and OpenMoji's (CC-BY-SA-4.0) and
 //! Blobmoji2's (OFL-1.1) own COLRv0 fonts, all fitted by
 //! `scripts/fit-emoji-font.py` (D211).
+//! A last face of kyubi's own draws nothing and keeps a custom emoji's place
+//! in a line (D510).
 //! The icons are Lucide's (D210; ISC, some MIT; docs/dependencies.md,
 //! Bundled icons), beside kyubi's own mark. They are drawn as masks in the
 //! colour the view gives them.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use gpui::{App, AssetSource, SharedString, Styled, Svg, rems, svg};
 use kyubi_matrix::log_events;
+use kyubi_settings::groups::IconStroke;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
@@ -38,6 +42,10 @@ pub const OPENMOJI: &str = "OpenMoji";
 pub const NOTO: &str = "Kyubi Noto Emoji";
 /// The family name of the bundled Blobmoji2 face (D212).
 pub const BLOBMOJI: &str = "Blobmoji2";
+
+/// The family name of the face that keeps a custom emoji's place in a line
+/// (D510), built by `scripts/build-blank-font.py`: it draws nothing.
+pub const BLANK: &str = "Kyubi Blank";
 
 /// The emoji faces' files: Twemoji and OpenMoji (D133), then Noto and
 /// Blobmoji2 (D212).
@@ -58,12 +66,12 @@ const MONO_FACES: [&[u8]; 2] = [
 /// Each must resolve under this name on every system; DirectWrite reads a
 /// style that is not a weight, width or slope into the family (B93), which
 /// the `kyubi` crate's `faces` test checks on Windows.
-pub const FAMILIES: [&str; 6] = [SANS, MONO, TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
+pub const FAMILIES: [&str; 7] = [SANS, MONO, TWEMOJI, OPENMOJI, NOTO, BLOBMOJI, BLANK];
 /// The family names of the bundled emoji faces, in the order of their files.
 pub const EMOJI_FAMILIES: [&str; 4] = [TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
 
 /// The bundled faces.
-pub const FONTS: [&[u8]; 11] = [
+pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
@@ -75,6 +83,7 @@ pub const FONTS: [&[u8]; 11] = [
     EMOJI_FACES[1],
     EMOJI_FACES[2],
     EMOJI_FACES[3],
+    include_bytes!("../assets/fonts/KyubiBlank.ttf"),
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from, in
@@ -145,10 +154,17 @@ icons! {
     Reply => "lucide/reply",
     /// A smiling face with a plus sign: react.
     React => "lucide/face-slightly-smiling-plus",
+    /// A square with a peeling corner and a face: stickers.
+    Sticker => "lucide/sticker",
     /// Two angle brackets and a slash: the source.
     Source => "lucide/code-xml",
-    /// A pin.
+    /// A pin: pinned messages.
     Pin => "lucide/pin",
+    /// A pin struck through: take a message's pin off.
+    Unpin => "lucide/pin-off",
+    Newest => "lucide/arrow-down",
+    /// An anchor: keep a preview's tab open.
+    Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
     /// An eye: a room the account only reads (D350).
@@ -163,8 +179,14 @@ icons! {
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
     Reset => "lucide/undo-2",
+    /// Two arrows in a circle: ask for it again.
+    Refresh => "lucide/refresh-cw",
+    /// A flag: report.
+    Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A scroll with lines on it: the log.
+    Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.
@@ -182,6 +204,10 @@ icons! {
     ChevronRight => "lucide/chevron-right",
     /// The one before.
     ChevronLeft => "lucide/chevron-left",
+    /// An arrow to the left: back to where one was.
+    Back => "lucide/arrow-left",
+    /// An arrow to the right: forward again.
+    Forward => "lucide/arrow-right",
     /// A minus sign.
     Minus => "lucide/minus",
     /// An arrow down into a tray: save a file.
@@ -212,6 +238,8 @@ icons! {
     Globe => "lucide/globe",
     /// A warning triangle.
     Warning => "lucide/triangle-alert",
+    /// Three dots in a row: what there is no room for.
+    More => "lucide/ellipsis",
     /// A cross.
     Close => "lucide/x",
     /// Minimize the window.
@@ -234,17 +262,39 @@ const COMPONENT_ICONS: [(&str, Icon); 4] = [
 /// The stroke Lucide's files are drawn with, on their grid of 24 units.
 const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
 
-/// The stroke kyubi draws them with (D210): 1.6 pixels on an icon of 16.
-/// Lucide's own is 1.3 there, which is faint at the 11 to 15 pixels most of
-/// kyubi's icons have.
-const STROKE: &str = "stroke-width=\"2.4\"";
+/// The stroke kyubi draws them with unless `appearance.icon_stroke` says
+/// otherwise, in percent of Lucide's (D600, D601): Lucide's own. The
+/// setting's default, which a test compares.
+const DEFAULT_STROKE: u32 = 100;
+
+thread_local! {
+    /// `appearance.icon_stroke`, in percent, as last recorded. Icons are
+    /// drawn in many places that have no window at hand, so one value serves
+    /// them all, on the one thread that draws.
+    static ICON_STROKE: Cell<u32> = const { Cell::new(DEFAULT_STROKE) };
+}
+
+/// Records `appearance.icon_stroke`, which the next frame draws with.
+pub(crate) fn set_icon_stroke(stroke: IconStroke) {
+    ICON_STROKE.set(stroke.get());
+}
+
+/// The asset path of `icon` in the thickness last recorded. GPUI keeps a
+/// drawn icon by its path and size and asks for its file once, so the
+/// thickness is part of the path: `kyubi/lucide/pin.svg#100`.
+pub(crate) fn icon_path(icon: Icon) -> SharedString {
+    let stroke = ICON_STROKE.get();
+    format!("{}#{stroke}", icon.path()).into()
+}
 
 /// The file of the icon at `path` as GPUI is given it: a Lucide file with
-/// kyubi's stroke, any other as it is.
-fn drawn(path: &str, file: &'static [u8]) -> Cow<'static, [u8]> {
+/// its lines `stroke` percent as thick, any other as it is.
+fn drawn(path: &str, file: &'static [u8], stroke: u32) -> Cow<'static, [u8]> {
     match str::from_utf8(file) {
         Ok(svg) if path.starts_with("kyubi/lucide/") => {
-            Cow::Owned(svg.replacen(LUCIDE_STROKE, STROKE, 1).into_bytes())
+            // Lucide's stroke is 2, so a percent of it is two hundredths.
+            let width = format!("stroke-width=\"{}.{:02}\"", stroke / 50, stroke % 50 * 2);
+            Cow::Owned(svg.replacen(LUCIDE_STROKE, &width, 1).into_bytes())
         }
         _ => Cow::Borrowed(file),
     }
@@ -254,12 +304,14 @@ fn drawn(path: &str, file: &'static [u8]) -> Cow<'static, [u8]> {
 /// text colour given to it with `text_color`.
 pub fn icon(icon: Icon, size: f32) -> Svg {
     svg()
-        .path(icon.path())
+        .path(icon_path(icon))
         .size(rems(size / 16.))
         .flex_shrink_0()
 }
 
-/// The bundled icons, as GPUI loads them. An unknown path has no asset.
+/// The bundled icons, as GPUI loads them, by the paths `icon_path` makes.
+/// A path without a thickness gives the usual one, and an unknown path has
+/// no asset.
 #[derive(Clone, Copy, Debug)]
 pub struct Assets;
 
@@ -269,10 +321,15 @@ impl AssetSource for Assets {
             .iter()
             .find(|(theirs, _)| *theirs == path)
             .map_or(path, |(_, ours)| ours.path());
+        // `icon_path` puts the thickness behind the file's name.
+        let (path, stroke) = path
+            .rsplit_once('#')
+            .and_then(|(path, stroke)| Some((path, stroke.parse().ok()?)))
+            .unwrap_or((path, DEFAULT_STROKE));
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)
-            .map(|(name, file)| drawn(name, file)))
+            .map(|(name, file)| drawn(name, file, stroke)))
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
@@ -301,8 +358,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        Assets, COMPONENT_ICONS, EMOJI_FACES, EMOJI_FAMILIES, ICONS, Icon, LUCIDE_STROKE,
-        MONO_FACES, STROKE, drawn,
+        Assets, COMPONENT_ICONS, DEFAULT_STROKE, EMOJI_FACES, EMOJI_FAMILIES, ICONS, Icon,
+        IconStroke, LUCIDE_STROKE, MONO_FACES, drawn, icon_path, set_icon_stroke,
     };
     use gpui::AssetSource as _;
     use skrifa::Tag;
@@ -429,7 +486,8 @@ mod tests {
     }
 
     /// D210: every icon but the mark is a Lucide file, whose one stroke
-    /// width is the one kyubi replaces, and is given to GPUI with kyubi's.
+    /// width is the one kyubi replaces, and is given to GPUI with the one
+    /// asked for (D600).
     #[test]
     fn the_lucide_icons_have_one_stroke() {
         for (path, file) in ICONS {
@@ -445,8 +503,40 @@ mod tests {
                 )
             };
             assert_eq!(count(file, LUCIDE_STROKE), (1, 1), "{path}");
-            assert_eq!(count(&drawn(path, file), STROKE), (1, 1), "{path}");
+            for (stroke, width) in [
+                (50, "stroke-width=\"1.00\""),
+                (DEFAULT_STROKE, "stroke-width=\"2.00\""),
+                (120, "stroke-width=\"2.40\""),
+                (133, "stroke-width=\"2.66\""),
+                (200, "stroke-width=\"4.00\""),
+            ] {
+                assert_eq!(count(&drawn(path, file, stroke), width), (1, 1), "{path}");
+            }
         }
+    }
+
+    /// D600: an icon's path changes with its thickness, or GPUI would go on
+    /// drawing the one it kept, and names the file in that thickness. The
+    /// mark has no lines to make thicker and stays as it is.
+    #[test]
+    fn an_icons_path_has_its_thickness() {
+        assert_eq!(IconStroke::default().get(), DEFAULT_STROKE);
+        let load = |icon: Icon| {
+            let path = icon_path(icon);
+            let file = Assets.load(&path).expect("no error").expect("an icon");
+            (path, file)
+        };
+        let stroke = |percent: u32| IconStroke::try_from(percent).expect("within its bounds");
+        set_icon_stroke(stroke(100));
+        let (thin, mark) = (load(Icon::Pin), load(Icon::Kamon));
+        set_icon_stroke(stroke(150));
+        let (thick, same) = (load(Icon::Pin), load(Icon::Kamon));
+        set_icon_stroke(IconStroke::default());
+        assert_ne!(thin.0, thick.0);
+        let has = |file: &[u8], width: &str| str::from_utf8(file).expect("UTF-8").contains(width);
+        assert!(has(&thin.1, "stroke-width=\"2.00\""));
+        assert!(has(&thick.1, "stroke-width=\"3.00\""));
+        assert_eq!(mark.1, same.1);
     }
 
     /// B168: a reaction's key is drawn in a box that cuts what is outside
@@ -490,6 +580,32 @@ mod tests {
             }
             assert!(seen > 3000, "{family} has {seen} emoji");
         }
+    }
+
+    /// D510: the face that keeps a custom emoji's place has the name kyubi
+    /// asks for, is as wide there as Twemoji's emoji, draws nothing, and has
+    /// the letter m, without which GPUI on Linux leaves a face out.
+    #[test]
+    fn the_blank_face_keeps_an_emoji_s_place() {
+        let place = crate::emoji::PLACE.chars().next().expect("a character");
+        let wide = |bytes: &[u8], c: char| {
+            let face = FontRef::new(bytes).expect("the face parses");
+            let glyph = face.charmap().map(c).expect("a glyph");
+            let metrics = face.glyph_metrics(Size::new(1.), LocationRef::default());
+            let inked = metrics
+                .bounds(glyph)
+                .is_some_and(|ink| ink.x_max > ink.x_min);
+            (metrics.advance_width(glyph).expect("an advance"), inked)
+        };
+        let blank = super::FONTS.last().expect("the face");
+        let (advance, inked) = wide(blank, place);
+        let (emoji, _) = wide(EMOJI_FACES[0], '\u{1f600}');
+        assert!((advance - emoji).abs() < 0.01, "{advance} for {emoji}");
+        assert!(!inked && !wide(blank, 'm').1);
+        let face = FontRef::new(blank).expect("the face parses");
+        let named = face.localized_strings(StringId::FAMILY_NAME);
+        let named = named.english_or_first().map(|name| name.to_string());
+        assert_eq!(named.as_deref(), Some(super::BLANK));
     }
 
     /// B166: the bundled faces draw the flags of England, Scotland and

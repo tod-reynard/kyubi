@@ -29,7 +29,9 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelat
 use matrix_sdk::ruma::events::{AnySyncTimelineEvent, AnyTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, owned_event_id, room_id, user_id};
-use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
+use matrix_sdk::test_utils::mocks::{
+    MatrixMockServer, RoomMessagesResponseTemplate, RoomRelationsResponseTemplate,
+};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
@@ -403,7 +405,7 @@ async fn an_unknown_thread_is_refused() {
         target: Target { acct, room },
         room,
         thread: ThreadKey(999),
-        body: "hello".to_owned(),
+        body: "hello".into(),
         confirmed: false,
         done,
     };
@@ -474,7 +476,7 @@ async fn main_rows(
 
 fn body_of(row: &TimelineRow) -> Option<&str> {
     match &row.content {
-        RowContent::Message { body } => Some(body),
+        RowContent::Message { body, .. } => Some(body),
         _ => None,
     }
 }
@@ -637,6 +639,202 @@ async fn an_unknown_rooms_list_fails() {
     seen.until(&mut a.events, "the failure", |s| s.failed == [gone])
         .await;
     assert_eq!(seen.paging, None, "no page started");
+}
+
+/// A root shows how many replies the account holds, also where the SDK's
+/// own count is 0: opening a thread registers it in the event cache with
+/// no replies counted, and replies that come by reading back in the room
+/// leave that count as it is (B212).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_counts_the_replies_read_back_after_its_thread_was_opened() {
+    let server = MatrixMockServer::new().await;
+    let client = client(
+        &server,
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+    )
+    .await;
+    let room_id = room_id!("!room:hs.test");
+    let raw = |event: serde_json::Value| serde_json::from_value(event).expect("raw");
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .set_timeline_limited()
+                .set_timeline_prev_batch("before")
+                .add_timeline_event(
+                    EventFactory::new()
+                        .sender(user_id!("@other:hs.test"))
+                        .text_msg("the newest"),
+                ),
+        )
+        .await;
+    let replies = ["$reply:hs.test", "$second:hs.test", "$first:hs.test"]
+        .map(|id| reply(id, "$root:hs.test", "@other:hs.test", "a reply"));
+    let question = root("$root:hs.test", "@other:hs.test", "their question", 3);
+    server
+        .mock_room_messages()
+        .ok(RoomMessagesResponseTemplate::default().events(
+            replies
+                .into_iter()
+                .chain([question])
+                .map(raw)
+                .collect::<Vec<Raw<AnyTimelineEvent>>>(),
+        ))
+        .mount()
+        .await;
+    let opened = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Thread {
+            thread_id: owned_event_id!("$root:hs.test"),
+        })
+        .build()
+        .await
+        .expect("the thread's timeline");
+    drop(opened);
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, _events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-reply-count-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let mut threads = Threads::new(client, keys.clone(), tx, key);
+    threads
+        .command(ThreadCommand::HideThreaded { hide: true }, |_| None, None)
+        .await;
+    let roots = threads.roots();
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    timeline.paginate_backwards(20).await.expect("read back");
+    let mut shown_root = false;
+    for _ in 0..200 {
+        let items = timeline.items().await;
+        roots.refresh(&sdk_room, &items, true).await;
+        shown_root = items.iter().any(|i| {
+            i.as_event()
+                .is_some_and(|e| e.content().thread_summary().is_some())
+        });
+        if shown_root {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(shown_root, "the root is read back");
+    let shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+    let replies = shown.iter().find_map(|r| match &r.thread {
+        Some(RowThread::Root(summary)) => Some(summary.replies),
+        _ => None,
+    });
+    assert_eq!(replies, Some(3));
+    threads.stop();
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// A root that comes from the account's store, which keeps nothing of what
+/// the homeserver said of its thread, still shows the thread, from the
+/// replies the account holds (B611); a message without one shows none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_without_its_summary_shows_the_replies_held() {
+    let server = MatrixMockServer::new().await;
+    let client = client(
+        &server,
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+    )
+    .await;
+    let room_id = room_id!("!room:hs.test");
+    let other = user_id!("@other:hs.test");
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .set_timeline_limited()
+                .set_timeline_prev_batch("before")
+                .add_timeline_event(EventFactory::new().sender(other).text_msg("the newest")),
+        )
+        .await;
+    let mut question = root("$root:hs.test", "@other:hs.test", "their question", 2);
+    question
+        .as_object_mut()
+        .expect("an event")
+        .remove("unsigned");
+    let mut newest = reply("$second:hs.test", "$root:hs.test", OWN, "the last word");
+    newest["origin_server_ts"] = serde_json::json!(1_900_000_000_000_u64);
+    let first = reply(
+        "$first:hs.test",
+        "$root:hs.test",
+        "@other:hs.test",
+        "a word",
+    );
+    server
+        .mock_room_messages()
+        .ok(RoomMessagesResponseTemplate::default().events(
+            [newest, first, question]
+                .map(|event| serde_json::from_value(event).expect("raw"))
+                .into_iter()
+                .collect::<Vec<Raw<AnyTimelineEvent>>>(),
+        ))
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, _events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-held-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let mut threads = Threads::new(client, keys.clone(), tx, key);
+    threads
+        .command(ThreadCommand::HideThreaded { hide: true }, |_| None, None)
+        .await;
+    let roots = threads.roots();
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    timeline.paginate_backwards(20).await.expect("read back");
+    let mut told = None;
+    for _ in 0..200 {
+        let items = timeline.items().await;
+        roots.refresh(&sdk_room, &items, false).await;
+        let root = items.iter().find_map(|i| {
+            i.as_event()
+                .filter(|e| e.event_id().is_some_and(|id| id == "$root:hs.test"))
+        });
+        if let Some(root) = root {
+            told = Some(root.content().thread_summary().is_some());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(told, Some(false), "the SDK knows of no thread");
+    let shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+    let of = |text: &str| {
+        shown
+            .iter()
+            .find(|r| body_of(r) == Some(text))
+            .and_then(|r| r.thread.clone())
+    };
+    let Some(RowThread::Root(summary)) = of("their question") else {
+        panic!("the root shows its thread");
+    };
+    assert_eq!(summary.replies, 2);
+    assert_eq!(summary.latest_sender.as_deref(), Some(OWN));
+    assert_eq!(summary.latest_body.as_deref(), Some("the last word"));
+    assert!(summary.info.expect("its facts").participated);
+    assert_eq!(of("the newest"), None);
+    threads.stop();
+    let _removed = std::fs::remove_dir_all(dir);
 }
 
 /// A poll that roots a thread is a row a module's renderer draws
@@ -900,7 +1098,7 @@ async fn info_root(
         }) = event
             && t == thread
         {
-            return Some(root);
+            return Some((root.0.name, root.1));
         }
     }
 }
@@ -968,7 +1166,15 @@ fn later_reply() -> Raw<AnySyncTimelineEvent> {
 
 /// Opens the one listed thread, closes it, syncs `between` if given, opens
 /// it again, and asks that both opens name the root.
+///
+/// Unconstrained, or a mock dropped by `sync_room` can wait for ever: its
+/// lock is not served in a poll that has used tokio's budget up.
 async fn reopened_root(between: Option<JoinedRoomBuilder>) {
+    tokio::task::unconstrained(reopen(between)).await;
+}
+
+/// The body of [`reopened_root`].
+async fn reopen(between: Option<JoinedRoomBuilder>) {
     let mut account = account(
         ThreadingSupport::Enabled {
             with_subscriptions: false,

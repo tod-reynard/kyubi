@@ -68,7 +68,7 @@ fn thread_rows(kyubi: &Kyubi, thread: ThreadKey) -> Vec<String> {
     }
     rows.iter()
         .filter_map(|r| match &r.content {
-            RowContent::Message { body } => Some(body.clone()),
+            RowContent::Message { body, .. } => Some(body.clone()),
             _ => None,
         })
         .collect()
@@ -198,9 +198,9 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     assert_eq!(opened, room);
     kyubi
         .until("the root in the room timeline", |k| {
-            k.rows
-                .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+            k.rows.iter().any(
+                |r| matches!(&r.content, RowContent::Message { body, .. } if *body == root_body),
+            )
         })
         .await;
     // The peer replies in the thread, mentioning kyubi-a, once kyubi-a
@@ -215,7 +215,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         .until("the message after the reply", |k| {
             k.rows
                 .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body } if *body == ping))
+                .any(|r| matches!(&r.content, RowContent::Message { body, .. } if *body == ping))
         })
         .await;
     // The reply left the main timeline (hide_threaded_events).
@@ -223,7 +223,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         .rows
         .iter()
         .filter_map(|r| match &r.content {
-            RowContent::Message { body } => Some(body.clone()),
+            RowContent::Message { body, .. } => Some(body.clone()),
             _ => None,
         })
         .collect();
@@ -237,7 +237,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     kyubi
         .until("the root's reply count and facts", |k| {
             k.rows.iter().any(|r| {
-                matches!(&r.content, RowContent::Message { body } if *body == root_body)
+                matches!(&r.content, RowContent::Message { body, .. } if *body == root_body)
                     && matches!(
                         &r.thread,
                         Some(RowThread::Root(s)) if s.replies >= 1 && s.info.is_some()
@@ -280,7 +280,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     let root_row: RowKey = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+        .find(|r| matches!(&r.content, RowContent::Message { body, .. } if *body == root_body))
         .map(|r| r.key)
         .expect("the root's row");
     let (done, resolved) = oneshot::channel();
@@ -341,7 +341,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
             },
             room,
             thread,
-            body: own_body.clone(),
+            body: own_body.clone().into(),
             confirmed: false,
             done,
         }))

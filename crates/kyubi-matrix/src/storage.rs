@@ -7,7 +7,9 @@
 //! - [`secrets`]: the keyring entries (`kyubi` / `acct-<uuid>/store-key`,
 //!   `acct-<uuid>/session` and `app/state-key`) behind the [`SecretStore`]
 //!   trait, with the OS keyring and, in development builds, the file-backed
-//!   fixture store as its two implementations;
+//!   fixture store as two of its implementations;
+//! - [`key_file`]: the third, for a system without a keyring: the keys in
+//!   `<data>/keys.enc`, which one passphrase opens (D392);
 //! - [`keys`]: the random 32-byte store key per account and the
 //!   installation's state key;
 //! - [`sealed`]: the XChaCha20-Poly1305 seal of kyubi's own state files;
@@ -26,7 +28,9 @@
 //! the choices are `kyubi-core` decisions (D15). Keyring calls block; an
 //! account actor makes them through `spawn_blocking`.
 
+pub mod account_settings;
 pub mod book;
+pub mod key_file;
 pub mod keys;
 pub mod registry;
 pub mod rooms;
@@ -36,6 +40,7 @@ pub mod session;
 pub mod windows;
 
 pub use book::{AccountBook, Added, BookError};
+pub use key_file::{KEYS_FILE, KeyFileError, PassphraseStore, Stretch, key_file_exists};
 pub use keys::{StateKey, StoreKey};
 pub use registry::{DEFAULT_PROFILE, NetworkPolicy, Registry, RegistryEntry, RegistryError};
 pub use sealed::{Purpose, SealError};

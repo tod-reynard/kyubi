@@ -53,7 +53,7 @@ use crate::theme::scaled;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
 mod switcher;
-pub(crate) use switcher::mark;
+pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
 const LABEL: &str = "profile.label";
@@ -1283,7 +1283,7 @@ impl Stage {
             let shown = self.workspace().clone();
             shown.update(cx, |ws, cx| {
                 ws.see_window(window, cx);
-                drop(ws.save_now(cx));
+                ws.save_at_close(cx);
             });
         }
         true
@@ -1305,6 +1305,7 @@ impl Stage {
         let mut saves = Vec::new();
         for ws in self.seats.values() {
             saves.extend(ws.update(cx, |ws, cx| ws.save_now(cx)));
+            saves.extend(ws.update(cx, Workspace::save_drafts_now));
         }
         if self.seats.len() <= 1 {
             // The app's own quit waits for the save (`Workspace`,

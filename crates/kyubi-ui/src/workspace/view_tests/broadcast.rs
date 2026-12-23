@@ -23,7 +23,8 @@ use kyubi_matrix::account::attachments::NotSent;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastRoom, BroadcastSend,
 };
-use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
 use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
 
@@ -413,6 +414,58 @@ fn a_message_goes_to_the_ticked_rooms_of_two_accounts(cx: &mut TestAppContext) {
     home.two.end(home.cx, true);
     assert_eq!(home.snap(), None);
     assert_eq!(home.status().as_deref(), Some("Sent to 3 rooms"));
+}
+
+/// A message with a mention and a custom emoji, broadcast from the composer:
+/// it goes out as the names alone (D512), since whom it names is one of the first account's room,
+/// and the draft leaves every panel of the room for good.
+#[gpui::test]
+fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    let draft = DraftText {
+        text: "ask @Carol :wave:".to_owned(),
+        mentions: vec![
+            DraftMention {
+                range: 4..10,
+                to: MentionTo::User(UserKey(1)),
+            },
+            DraftMention {
+                range: 11..17,
+                to: MentionTo::Emoji("mxc://example.org/wave".to_owned()),
+            },
+        ],
+        ..DraftText::default()
+    };
+    let panel = home.panel;
+    home.workspace.update_in(home.cx, |ws, window, cx| {
+        let composer = ws.composers[&panel.raw()].clone();
+        ws.put_draft(&composer, 0, &draft, window, cx);
+        cx.notify();
+    });
+    home.cx.run_until_parked();
+    home.workspace.update_in(home.cx, |ws, window, cx| {
+        let composer = &ws.composers[&panel.raw()];
+        assert_eq!(ws.draft_in(composer, 0, cx), draft, "a mention, not text");
+        let asked = Broadcast {
+            text: None,
+            to: None,
+        };
+        ws.open_broadcast(panel.raw(), asked, window, cx)
+            .expect("a panel with a composer");
+    });
+    home.cx.run_until_parked();
+    home.keys("secondary-enter");
+    assert_eq!(home.stage(), None);
+    let sent = home.one.end(home.cx, true);
+    assert_eq!(sent.0, "ask @Carol :wave:");
+    assert_eq!(home.draft(), "");
+    home.open(0, "garden");
+    home.open(0, "kitchen");
+    let shown = home.workspace.read_with(home.cx, |ws, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.draft_in(&ws.composers[&panel], 0, cx)
+    });
+    assert_eq!(shown, DraftText::default(), "it does not come back");
 }
 
 /// The picker by mouse alone, and nothing in the snapshot that names a

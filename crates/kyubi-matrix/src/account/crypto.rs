@@ -17,6 +17,7 @@
 //! one.
 
 use std::fmt;
+use std::sync::Arc;
 
 use futures_util::StreamExt as _;
 use kyubi_core::key_verification::{self, FlowStep, RequestPhase, SasPhase};
@@ -30,9 +31,10 @@ use matrix_sdk::encryption::verification::{
 };
 use matrix_sdk::ruma::OwnedUserId;
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use super::actor::AccountEvent;
+use super::actor::sync::AccountSync;
 use crate::log_events;
 
 /// The end of the work the SDK does for an account's encryption when its
@@ -386,14 +388,6 @@ pub fn flow_reply() -> (oneshot::Sender<FlowOutcome>, oneshot::Receiver<FlowOutc
 /// What [`super::actor::Command::IdentityStatus`] is answered with.
 pub type IdentityOutcome = Result<IdentityStatus, CryptoError>;
 
-/// The channel [`super::actor::Command::IdentityStatus`] is answered on.
-pub fn identity_reply() -> (
-    oneshot::Sender<IdentityOutcome>,
-    oneshot::Receiver<IdentityOutcome>,
-) {
-    oneshot::channel()
-}
-
 /// What [`super::actor::Command::EnableRecovery`] is answered with.
 pub type RecoveryOutcome = Result<RecoveryKey, CryptoError>;
 
@@ -420,6 +414,11 @@ pub(super) enum Incoming {
     Ended(FlowKey),
     /// A call of the account's identity reset ended.
     Reset(super::identity_reset::Answer),
+    /// Something changed that says whether the account asks for its own keys
+    /// again (D393).
+    OwnKeysMoved,
+    /// The request for the account's own keys with this number ended.
+    OwnKeysAnswered(u64),
 }
 
 /// One flow the actor holds.
@@ -536,11 +535,49 @@ fn send_step(events: &mpsc::UnboundedSender<AccountEvent>, flow: FlowKey, step: 
 /// moves to SAS, the SAS's, handing the SAS to the actor so the user's
 /// commands can reach it. Tells the actor when it stops, so an in-room
 /// flow's room subscription ends with it.
+///
+/// Each step the other side brings a flow in a room to can leave a reply in
+/// the SDK, which `sync` sends then (B450). A flow between own devices needs
+/// none of it: the encryption's sync brings its messages, and sends the
+/// replies after them.
 pub(super) async fn watch_flow(
     flow: FlowKey,
     request: VerificationRequest,
     events: mpsc::UnboundedSender<AccountEvent>,
     incoming: mpsc::UnboundedSender<Incoming>,
+    (client, sync): (Client, Arc<AccountSync>),
+) {
+    let moved = Notify::new();
+    if request.room_id().is_none() {
+        watch_request(flow, &request, &events, &incoming, &moved).await;
+        let _sent = incoming.send(Incoming::Ended(flow));
+        return;
+    }
+    let replies = async {
+        loop {
+            moved.notified().await;
+            sync.send_replies(&client).await;
+        }
+    };
+    tokio::select! {
+        biased;
+        () = watch_request(flow, &request, &events, &incoming, &moved) => {}
+        () = replies => {}
+    }
+    let _sent = incoming.send(Incoming::Ended(flow));
+    // The last step can leave one too: the signature of the other user's
+    // identity.
+    sync.send_replies(&client).await;
+}
+
+/// Forwards the states of `request`, then of its SAS, until the flow ends,
+/// and tells `moved` of each that follows the first.
+async fn watch_request(
+    flow: FlowKey,
+    request: &VerificationRequest,
+    events: &mpsc::UnboundedSender<AccountEvent>,
+    incoming: &mpsc::UnboundedSender<Incoming>,
+    moved: &Notify,
 ) {
     let own_user = request.is_self_verification();
     let mut changes = std::pin::pin!(request.changes());
@@ -549,7 +586,7 @@ pub(super) async fn watch_flow(
         if let VerificationRequestState::Transitioned { verification } = &state {
             if let Verification::SasV1(sas) = verification {
                 let _sent = incoming.send(Incoming::Sas(flow, sas.clone()));
-                watch_sas(flow, sas, &events).await;
+                watch_sas(flow, sas, events, moved).await;
             }
             break;
         }
@@ -558,7 +595,7 @@ pub(super) async fn watch_flow(
             VerificationRequestState::Done | VerificationRequestState::Cancelled(_)
         );
         if let Some(step) = request_step(&state, own_user) {
-            send_step(&events, flow, step);
+            send_step(events, flow, step);
         }
         if ended {
             break;
@@ -567,14 +604,15 @@ pub(super) async fn watch_flow(
             Some(next) => state = next,
             None => break,
         }
+        moved.notify_one();
     }
-    let _sent = incoming.send(Incoming::Ended(flow));
 }
 
 async fn watch_sas(
     flow: FlowKey,
     sas: &SasVerification,
     events: &mpsc::UnboundedSender<AccountEvent>,
+    moved: &Notify,
 ) {
     let mut changes = std::pin::pin!(sas.changes());
     let mut state = sas.state();
@@ -588,6 +626,7 @@ async fn watch_sas(
             Some(next) => state = next,
             None => break,
         }
+        moved.notify_one();
     }
 }
 

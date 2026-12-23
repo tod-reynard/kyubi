@@ -18,7 +18,15 @@ pub mod assets;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
+#[cfg(test)]
+mod capture_notices_tests;
 pub mod clipboard;
+#[cfg(test)]
+mod command_rules_tests;
+#[cfg(test)]
+mod command_search_tests;
+#[cfg(test)]
+mod completion_property_tests;
 #[cfg(test)]
 mod composer_tests;
 #[cfg(test)]
@@ -32,6 +40,7 @@ mod copied_tests;
 mod device_px;
 mod edit_source;
 mod emoji;
+mod emoji_table;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;
@@ -43,17 +52,21 @@ mod log_filter_tests;
 #[cfg(test)]
 mod log_order_tests;
 pub mod logs;
+mod matching;
 #[cfg(test)]
 mod member_order_tests;
 #[cfg(test)]
 mod message_edit_tests;
 mod module_rows;
+#[cfg(test)]
+mod name_rank_tests;
 pub mod notify;
 pub mod os_contrast;
 pub mod paint;
 pub mod palette;
 pub mod paste_check;
 mod picture;
+pub mod platform;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
@@ -68,6 +81,7 @@ pub mod stage;
 mod switcher_order_tests;
 pub mod syntax;
 pub mod theme;
+pub mod unlock;
 pub mod views;
 pub mod which_key;
 pub mod widgets;

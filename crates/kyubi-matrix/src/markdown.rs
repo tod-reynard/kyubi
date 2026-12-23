@@ -17,16 +17,23 @@
 //! output alone, so a sent message holds nothing kyubi would not draw. HTML
 //! typed in a draft is text.
 //!
+//! A mention is one piece of the draft (D410), so while the parser reads the
+//! draft one character stands for each: a name with an asterisk or an
+//! underscore in it formats nothing. The names are put back in its answer, as
+//! links where a link may stand.
+//!
 //! The fuzz target `composer_markdown` includes this file, so it names no
 //! crate of the SDK's.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 
 use comrak::nodes::{LineColumn, ListType, NodeValue, Sourcepos};
 use comrak::{Arena, Node, Options, parse_document};
+use kyubi_core::ids::MxcUri;
+use kyubi_core::image_packs::{PictureName, picture_name};
 use kyubi_core::rich_text::{
     HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichText, RichToken, Theme, sanitize,
 };
@@ -71,6 +78,134 @@ impl Outgoing {
         }
     }
 }
+
+/// A mention or a custom emoji in a draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Where its text stands in the draft, in UTF-8 bytes.
+    pub range: Range<usize>,
+    /// The link to whom it names; `None` for the whole room, which has none.
+    /// A Matrix content address (`mxc://`) is a custom emoji's picture, which
+    /// goes out as one with the text as its name (D512).
+    pub href: Option<String>,
+}
+
+/// The attribute that makes an `img` a custom emoji
+/// ([Matrix 1.20, image packs](https://spec.matrix.org/v1.20/client-server-api/#image-packs)).
+pub const EMOTICON: &str = "data-mx-emoticon";
+
+/// The longest name of a custom emoji that is shown, in characters.
+const EMOJI_NAME: usize = 100;
+
+/// What stands for a custom emoji where its picture does not: `:name:`, by
+/// the `title` or else the `alt` of the `img` whose attributes `attrs` are
+/// (IP-6), or words for one without a name. `None` for any other image.
+pub fn emoji_text(attrs: &[HtmlAttr]) -> Option<String> {
+    let value = |name: &str| {
+        let found = attrs.iter().find(|attr| attr.name == name);
+        found.map(|attr| attr.value.as_str())
+    };
+    value(EMOTICON)?;
+    let (title, alt) = (value("title").unwrap_or(""), value("alt").unwrap_or(""));
+    let name = match picture_name(title.as_bytes(), alt.as_bytes()) {
+        PictureName::Title { from, to } => title.get(from..to),
+        PictureName::Alt { from, to } => alt.get(from..to),
+        PictureName::Unnamed => None,
+    };
+    let words = |name: &str| {
+        let words = name.split(|c: char| c.is_whitespace() || c.is_control());
+        let line = words
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        line.chars().take(EMOJI_NAME).collect::<String>()
+    };
+    Some(match name.map(words) {
+        Some(name) if !name.is_empty() => format!(":{name}:"),
+        _ => NO_NAME.to_owned(),
+    })
+}
+
+/// What a custom emoji without a name is called.
+pub const NO_NAME: &str = "custom emoji";
+
+/// A mention while the parser reads its draft.
+struct Stand<'a> {
+    /// The character that stands for it.
+    mark: char,
+    /// Where that character is in the parser's draft.
+    at: usize,
+    /// Where the mention is in the draft.
+    range: Range<usize>,
+    /// Its text.
+    name: &'a str,
+    /// The link to whom it names.
+    href: Option<&'a str>,
+}
+
+/// A draft with one character for each mention.
+struct Stood<'a> {
+    text: Cow<'a, str>,
+    mentions: Vec<Stand<'a>>,
+}
+
+impl<'a> Stood<'a> {
+    /// `draft` with a private-use character it does not hold for each of
+    /// `mentions`, which are in order and apart; one that is not, or that is
+    /// no stretch of the draft, stays text.
+    fn of(draft: &'a str, mentions: &'a [Named]) -> Self {
+        if mentions.is_empty() {
+            return Self {
+                text: Cow::Borrowed(draft),
+                mentions: Vec::new(),
+            };
+        }
+        let held: BTreeSet<char> = draft.chars().filter(|c| STANDS.contains(c)).collect();
+        let marks = STANDS.filter(|mark| !held.contains(mark));
+        let mut text = String::with_capacity(draft.len());
+        let mut stands = Vec::with_capacity(mentions.len());
+        let mut done = 0;
+        for (mention, mark) in mentions.iter().zip(marks) {
+            let range = mention.range.clone();
+            let (Some(before), Some(name)) =
+                (draft.get(done..range.start), draft.get(range.clone()))
+            else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            text.push_str(before);
+            stands.push(Stand {
+                mark,
+                at: text.len(),
+                range: range.clone(),
+                name,
+                href: mention.href.as_deref(),
+            });
+            text.push(mark);
+            done = range.end;
+        }
+        text.push_str(draft.get(done..).unwrap_or_default());
+        Self {
+            text: Cow::Owned(text),
+            mentions: stands,
+        }
+    }
+
+    /// The place in the draft of a place in `text`.
+    fn place(&self, at: usize) -> usize {
+        let before = self.mentions.partition_point(|m| m.at < at);
+        match before.checked_sub(1).and_then(|n| self.mentions.get(n)) {
+            None => at,
+            Some(m) => m.range.end + at.saturating_sub(m.at + m.mark.len_utf8()),
+        }
+    }
+}
+
+/// The characters that may stand for a mention: a plane of private use,
+/// which the parser reads as letters.
+const STANDS: std::ops::RangeInclusive<char> = '\u{F0000}'..='\u{FFFFD}';
 
 /// A draft with a spoiler is too long to go out formatted, and sent as it
 /// was typed it would show what the spoiler hides.
@@ -137,14 +272,90 @@ fn options() -> Options<'static> {
 /// [`SpoilerTooLong`] when the draft hides text and is too long to go out
 /// formatted. Any other draft too long for it is sent as it was typed.
 pub fn render(draft: &str) -> Result<Outgoing, SpoilerTooLong> {
-    let source = Source::of(draft);
+    render_with(draft, &[])
+}
+
+/// What `draft` is sent as, with `mentions` in it: as [`render`], and each
+/// mention with a link goes out as one, its text the draft's, which gives the
+/// message a `formatted_body`. In code, in another link and in an address a
+/// mention is its text alone.
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn render_with(draft: &str, mentions: &[Named]) -> Result<Outgoing, SpoilerTooLong> {
+    let stood = Stood::of(draft, mentions);
+    let source = Source::of(&stood.text);
     let arena = Arena::new();
     let root = parse_document(&arena, &source.text, &options());
-    match compose(root, &source, draft) {
+    match compose(root, &source, &stood, draft) {
         Composed::Formatted(message) => Ok(message),
         Composed::Plain | Composed::TooLong { spoiler: false } => Ok(Outgoing::plain(draft)),
         Composed::TooLong { spoiler: true } => Err(SpoilerTooLong),
     }
+}
+
+/// What `draft` is sent as where no Markdown is read: as it was typed, and
+/// each mention with a link as one. A draft too long to go out formatted has
+/// no links.
+#[must_use]
+pub fn typed_with(draft: &str, mentions: &[Named]) -> Outgoing {
+    let stood = Stood::of(draft, mentions);
+    let mut flat = Flat::default();
+    for (n, line) in stood.text.split('\n').enumerate() {
+        if n > 0 {
+            flat.line_break();
+        }
+        flat.text(line);
+    }
+    flat.put_names(&stood.mentions);
+    match flat.message(draft) {
+        Composed::Formatted(message) => message,
+        Composed::Plain | Composed::TooLong { .. } => Outgoing::plain(draft),
+    }
+}
+
+/// What `draft` is sent as where all of it is hidden (`/spoiler`): as it was
+/// typed, in one spoiler with `reason`, if there is one. The `body`, which
+/// notifications and plain clients show, names the reason alone.
+///
+/// # Errors
+///
+/// [`SpoilerTooLong`] when the message is too long to go out formatted, or
+/// when nothing of it would be hidden.
+pub fn hidden_with(
+    draft: &str,
+    mentions: &[Named],
+    reason: &str,
+) -> Result<Outgoing, SpoilerTooLong> {
+    let stood = Stood::of(draft, mentions);
+    let mut flat = Flat {
+        spoiler: true,
+        formatted: true,
+        ..Flat::default()
+    };
+    let _end = flat.open_with("span", vec![attr("data-mx-spoiler", reason)]);
+    for (n, line) in stood.text.split('\n').enumerate() {
+        if n > 0 {
+            flat.line_break();
+        }
+        flat.text(line);
+    }
+    flat.tokens.push(HtmlToken::Close);
+    flat.put_names(&stood.mentions);
+    let mut message = match flat.message(draft) {
+        Composed::Formatted(message) => message,
+        // Sent plain, it would show what it is to hide.
+        Composed::Plain | Composed::TooLong { .. } => return Err(SpoilerTooLong),
+    };
+    if !reason.is_empty() {
+        message.body = format!("[Spoiler for {reason}]");
+        let html = message.html.as_deref().unwrap_or_default();
+        if json_len(&message.body).saturating_add(json_len(html)) > MAX_FORMATTED {
+            return Err(SpoilerTooLong);
+        }
+    }
+    Ok(message)
 }
 
 /// What a draft's tree comes to.
@@ -160,30 +371,15 @@ enum Composed {
     },
 }
 
-fn compose(root: Node<'_>, source: &Source, draft: &str) -> Composed {
-    let flat = Flat::of(root, source);
-    if !flat.formatted && same_but_for_space(&flat.shown, draft) {
-        return Composed::Plain;
+/// What the tree at `root` is sent as: `source` is what was parsed, made from
+/// `stood`, which is `draft` with one character for each mention.
+fn compose(root: Node<'_>, source: &Source, stood: &Stood<'_>, draft: &str) -> Composed {
+    let mut flat = Flat::of(root, source);
+    if !same_but_for_space(&flat.shown, &stood.text) {
+        flat.formatted = true;
     }
-    let rich = kept(&flat.tokens);
-    if rich.is_empty() {
-        return Composed::Plain;
-    }
-    let html = html(&flat.tokens, &rich);
-    let body = if flat.spoiler {
-        plain_text(&flat.tokens, &rich)
-    } else {
-        draft.to_owned()
-    };
-    if rich.shortened() || json_len(&body).saturating_add(json_len(&html)) > MAX_FORMATTED {
-        return Composed::TooLong {
-            spoiler: flat.spoiler,
-        };
-    }
-    Composed::Formatted(Outgoing {
-        body,
-        html: Some(html),
-    })
+    flat.put_names(&stood.mentions);
+    flat.message(draft)
 }
 
 /// How many bytes `text` takes in a JSON string.
@@ -198,7 +394,7 @@ fn json_len(text: &str) -> usize {
 }
 
 /// The verified sanitizer's answer. The theme decides only over colours,
-/// which no draft holds.
+/// which no draft holds and no plain text shows.
 fn kept(tokens: &[HtmlToken]) -> RichText {
     let theme = Theme {
         background: Rgb {
@@ -479,9 +675,124 @@ struct Flat {
     formatted: bool,
     /// Whether it holds a spoiler.
     spoiler: bool,
+    /// The positions in `tokens` of the links that are mentions and of the
+    /// custom emoji.
+    mentions: BTreeSet<usize>,
 }
 
 impl Flat {
+    /// The message, whose draft is `draft`.
+    fn message(&self, draft: &str) -> Composed {
+        if !self.formatted && self.mentions.is_empty() {
+            return Composed::Plain;
+        }
+        let rich = kept(&self.tokens);
+        if rich.is_empty() {
+            return Composed::Plain;
+        }
+        let html = html(&self.tokens, &rich);
+        let body = if self.spoiler {
+            plain_text(&self.tokens, &rich, &self.mentions)
+        } else {
+            draft.to_owned()
+        };
+        if rich.shortened() || json_len(&body).saturating_add(json_len(&html)) > MAX_FORMATTED {
+            return Composed::TooLong {
+                spoiler: self.spoiler,
+            };
+        }
+        Composed::Formatted(Outgoing {
+            body,
+            html: Some(html),
+        })
+    }
+
+    /// Puts the names back where a character stands for each of `mentions`,
+    /// as a link or a custom emoji where one may stand.
+    fn put_names(&mut self, mentions: &[Stand<'_>]) {
+        if mentions.is_empty() {
+            return;
+        }
+        let by_mark: BTreeMap<char, &Stand<'_>> = mentions.iter().map(|m| (m.mark, m)).collect();
+        // Whether each open element, or one around it, takes no link.
+        let mut open: Vec<bool> = Vec::new();
+        for token in std::mem::take(&mut self.tokens) {
+            match token {
+                HtmlToken::Open { tag, attrs } => {
+                    let closed =
+                        open.last() == Some(&true) || matches!(tag.as_str(), "a" | "code" | "pre");
+                    open.push(closed);
+                    let attrs = attrs
+                        .into_iter()
+                        .map(|attr| HtmlAttr {
+                            name: attr.name,
+                            value: with_names(attr.value, &by_mark),
+                        })
+                        .collect();
+                    self.tokens.push(HtmlToken::Open { tag, attrs });
+                }
+                HtmlToken::Close => {
+                    open.pop();
+                    self.tokens.push(HtmlToken::Close);
+                }
+                HtmlToken::Text(text) if open.last() == Some(&true) => {
+                    self.tokens
+                        .push(HtmlToken::Text(with_names(text, &by_mark)));
+                }
+                HtmlToken::Text(text) => self.put_linked(&text, &by_mark),
+            }
+        }
+    }
+
+    /// Writes `text` with a link for each mention that has one.
+    fn put_linked(&mut self, text: &str, by_mark: &BTreeMap<char, &Stand<'_>>) {
+        let mut run = String::new();
+        for c in text.chars() {
+            match by_mark.get(&c) {
+                None => run.push(c),
+                Some(Stand {
+                    name, href: None, ..
+                }) => run.push_str(name),
+                Some(Stand {
+                    name,
+                    href: Some(href),
+                    ..
+                }) => {
+                    if !run.is_empty() {
+                        self.tokens.push(HtmlToken::Text(std::mem::take(&mut run)));
+                    }
+                    self.mentions.insert(self.tokens.len());
+                    if MxcUri::parse(href).is_ok() {
+                        self.tokens.extend([
+                            HtmlToken::Open {
+                                tag: "img".to_owned(),
+                                attrs: vec![
+                                    attr(EMOTICON, ""),
+                                    attr("src", href),
+                                    attr("alt", name),
+                                    attr("title", name),
+                                ],
+                            },
+                            HtmlToken::Close,
+                        ]);
+                        continue;
+                    }
+                    self.tokens.extend([
+                        HtmlToken::Open {
+                            tag: "a".to_owned(),
+                            attrs: vec![attr("href", href)],
+                        },
+                        HtmlToken::Text((*name).to_owned()),
+                        HtmlToken::Close,
+                    ]);
+                }
+            }
+        }
+        if !run.is_empty() {
+            self.tokens.push(HtmlToken::Text(run));
+        }
+    }
+
     /// Walks the tree without recursion, so that a deeply nested draft costs
     /// no stack.
     fn of(root: Node<'_>, source: &Source) -> Self {
@@ -772,6 +1083,21 @@ fn sent_as_link(node: Node<'_>, source: &Source) -> bool {
     !path && target_kept(&link.url)
 }
 
+/// `text` with each mention's text for the character that stands for it.
+fn with_names(text: String, by_mark: &BTreeMap<char, &Stand<'_>>) -> String {
+    if !text.contains(|c| STANDS.contains(&c)) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match by_mark.get(&c) {
+            Some(mention) => out.push_str(mention.name),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
 /// What the end of a node writes: a text, then a number of `Close`s.
 #[derive(Default)]
 struct End {
@@ -918,7 +1244,14 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
                         escape(&mut out, href);
                         out.push('"');
                     }
-                    Kind::Spoiler { .. } => out.push_str(" data-mx-spoiler"),
+                    Kind::Spoiler { reason: None } => out.push_str(" data-mx-spoiler"),
+                    Kind::Spoiler {
+                        reason: Some(reason),
+                    } => {
+                        out.push_str(" data-mx-spoiler=\"");
+                        escape(&mut out, reason);
+                        out.push('"');
+                    }
                     _ => {}
                 }
                 out.push('>');
@@ -934,8 +1267,19 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
             RichToken::Text { source, len } => escape(&mut out, run(input, *source, *len)),
             RichToken::Break { .. } => out.push_str("<br>"),
             RichToken::Rule { .. } => out.push_str("<hr>"),
-            // A draft makes none.
-            RichToken::Image { .. } => {}
+            // A draft makes none but custom emoji, whose name is the text
+            // that stood for it. The height is the specification's.
+            RichToken::Image { src, alt, .. } => {
+                let name = alt.as_deref().unwrap_or_default();
+                out.push_str("<img data-mx-emoticon src=\"");
+                escape(&mut out, src);
+                for (name_of, value) in [("alt", name), ("title", name)] {
+                    // Writing to a `String` cannot fail.
+                    let _written = write!(out, "\" {name_of}=\"");
+                    escape(&mut out, value);
+                }
+                out.push_str("\" height=\"32\">");
+            }
         }
     }
     out
@@ -957,11 +1301,13 @@ fn escape(out: &mut String, text: &str) {
 
 /// The sanitizer's output as plain text, with [`HIDDEN`] for each spoiler.
 /// It is written from the kept tokens rather than cut out of the draft, so
-/// that no slip in where a spoiler stands can show a part of it.
-fn plain_text(input: &[HtmlToken], rich: &RichText) -> String {
+/// that no slip in where a spoiler stands can show a part of it. `mentions`
+/// are the positions in `input` of the links that are mentions, whose text
+/// says enough.
+fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) -> String {
     let mut out = Plain::default();
-    // Each open node, with where its text starts.
-    let mut open: Vec<(&Kind, usize)> = Vec::new();
+    // Each open node, with where its text starts and whether it is a mention.
+    let mut open: Vec<(&Kind, usize, bool)> = Vec::new();
     // The next number of each open list; none for a bullet list.
     let mut lists: Vec<Option<u64>> = Vec::new();
     // How many nodes are open from the outermost open spoiler on.
@@ -976,7 +1322,7 @@ fn plain_text(input: &[HtmlToken], rich: &RichText) -> String {
             continue;
         }
         match token {
-            RichToken::Open { kind, .. } => {
+            RichToken::Open { kind, source } => {
                 match kind {
                     Kind::Spoiler { .. } => {
                         out.text(HIDDEN);
@@ -1011,24 +1357,24 @@ fn plain_text(input: &[HtmlToken], rich: &RichText) -> String {
                     Kind::Cell { .. } if !out.fresh() => out.text(" | "),
                     _ => {}
                 }
-                open.push((kind, out.text.len()));
+                open.push((kind, out.text.len(), mentions.contains(source)));
             }
             RichToken::Close => match open.pop() {
-                Some((Kind::Quote, _)) => {
+                Some((Kind::Quote, ..)) => {
                     out.block();
                     out.quotes -= 1;
                 }
-                Some((Kind::BulletList | Kind::OrderedList { .. }, _)) => {
+                Some((Kind::BulletList | Kind::OrderedList { .. }, ..)) => {
                     lists.pop();
                     out.block();
                 }
-                Some((Kind::Link { href } | Kind::MatrixLink { href }, start)) => {
+                Some((Kind::Link { href } | Kind::MatrixLink { href }, start, false)) => {
                     let named = out.text.get(start..).unwrap_or_default().trim();
                     if !href.ends_with(named) || named.is_empty() {
                         out.text(&format!(" ({href})"));
                     }
                 }
-                Some((kind, _)) if is_block(kind) => out.block(),
+                Some((kind, ..)) if is_block(kind) => out.block(),
                 _ => {}
             },
             RichToken::Text { source, len } => out.text(run(input, *source, *len)),
@@ -1038,11 +1384,34 @@ fn plain_text(input: &[HtmlToken], rich: &RichText) -> String {
                 out.text("---");
                 out.block();
             }
-            RichToken::Image { .. } => {}
+            RichToken::Image { source, .. } => {
+                if let Some(HtmlToken::Open { attrs, .. }) = input.get(*source)
+                    && let Some(text) = emoji_text(attrs)
+                {
+                    out.text(&text);
+                }
+            }
         }
     }
     out.text.truncate(out.text.trim_end().len());
     out.text
+}
+
+/// What a received formatted body says, as plain text with [`HIDDEN`] for
+/// each spoiler, or nothing when the sanitizer kept no text. A link to a
+/// person or a room in Matrix is its text alone, as the message shows it.
+pub(crate) fn without_spoilers(html: &str) -> Option<String> {
+    let tokens = crate::html::tokens(html);
+    let rich = kept(&tokens);
+    let mentions = rich.tokens().iter().filter_map(|token| match token {
+        RichToken::Open {
+            kind: Kind::MatrixLink { .. },
+            source,
+        } => Some(*source),
+        _ => None,
+    });
+    let text = plain_text(&tokens, &rich, &mentions.collect());
+    (!text.is_empty()).then_some(text)
 }
 
 /// Whether what follows a node of this kind starts a line of its own.
@@ -1115,10 +1484,18 @@ impl Plain {
 /// formatted, which [`render`] sends as typed, has none.
 #[must_use]
 pub fn marks(draft: &str) -> Vec<(Range<usize>, Mark)> {
-    let source = Source::of(draft);
+    marks_with(draft, &[])
+}
+
+/// As [`marks`], for a draft with `mentions`, each of them in one stretch
+/// with what is around it.
+#[must_use]
+pub fn marks_with(draft: &str, mentions: &[Named]) -> Vec<(Range<usize>, Mark)> {
+    let stood = Stood::of(draft, mentions);
+    let source = Source::of(&stood.text);
     let arena = Arena::new();
     let root = parse_document(&arena, &source.text, &options());
-    if let Composed::TooLong { spoiler: false } = compose(root, &source, draft) {
+    if let Composed::TooLong { spoiler: false } = compose(root, &source, &stood, draft) {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -1173,6 +1550,9 @@ pub fn marks(draft: &str) -> Vec<(Range<usize>, Mark)> {
         };
         out.extend(mark.map(|mark| (whole.clone(), mark)));
         out.extend(markup.map(|range| (range, Mark::Markup)));
+    }
+    for (range, _) in &mut out {
+        *range = stood.place(range.start)..stood.place(range.end);
     }
     out.retain(|(range, _)| {
         range.start < range.end

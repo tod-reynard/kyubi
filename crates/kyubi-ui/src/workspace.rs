@@ -12,14 +12,13 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement, Pixels,
-    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, WindowAppearance, div,
-    prelude::*, relative, rems,
+    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
+    relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
-use kyubi_core::appearance::{
-    self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
-};
+use kyubi_core::appearance::{LastInput, ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
+use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
 };
@@ -29,20 +28,23 @@ use kyubi_core::layout::{
     NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, SidebarAnswer,
     SidebarEdit, Visibility,
 };
+use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
-use crate::capture::{self, Capture};
+use crate::capture::{self, Capture, FirstHiddenShown};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
@@ -57,6 +59,8 @@ use crate::snapshot::{
 use crate::theme::{Look, Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
+use chrome::TAB_BAR;
+use dividers::shares;
 
 mod account_manager;
 mod acting;
@@ -70,12 +74,16 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
-pub(crate) use avatars::initials;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
 mod chrome;
+mod command_line;
+mod command_table;
+pub use command_line::CommandSnap;
+pub(crate) use command_table::names as own_command_names;
 mod commands;
+mod completion;
 mod composer_marks;
 mod context_menu;
 #[cfg(test)]
@@ -83,13 +91,19 @@ mod context_menu_tests;
 pub(crate) mod create_join;
 #[cfg(test)]
 mod create_join_tests;
+mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod dividers;
+mod draft_text;
+mod drafts;
 mod drag;
 #[cfg(test)]
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+mod emoji_picker;
+#[cfg(test)]
+mod extents_tests;
 mod focused;
 mod focused_row;
 mod forward;
@@ -98,6 +112,7 @@ mod golden_tests;
 #[cfg(test)]
 mod guard_tests;
 mod head_line;
+mod header_fit;
 mod held_keys;
 #[cfg(test)]
 mod hint_tests;
@@ -122,6 +137,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+mod keys_mark;
 pub(crate) mod labels;
 mod layout_list;
 #[cfg(test)]
@@ -155,36 +171,46 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod page_turns;
 #[cfg(test)]
 mod palette_tests;
 mod paste_check;
 mod pasted;
 mod people;
+mod person;
 mod pins;
+mod pointed;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
 mod previews;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
+mod questions;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+mod people_commands;
 mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
 mod require_tor;
 mod rich_rows;
+mod room_commands;
+pub use room_commands::RoomsSnap;
+pub use room_commands::actions as room_commands_actions;
 mod room_info;
 mod room_picker;
 mod room_settings;
 #[cfg(test)]
 mod room_settings_tests;
+mod room_sidebar;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod runs;
 mod saved_layouts;
 mod search;
 mod select;
@@ -208,6 +234,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod space_rows;
 #[cfg(test)]
 mod stage_tests;
 mod staged;
@@ -215,14 +242,17 @@ pub(crate) use staged::Seat;
 mod start;
 mod status;
 pub(crate) mod status_bar;
+mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
 mod thread_rows;
 mod threads;
+mod threads_view;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
+mod typed_in;
 mod typing;
 mod unread;
 mod verification;
@@ -253,6 +283,7 @@ pub use broadcast::actions as broadcast_actions;
 pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
+pub use emoji_picker::actions as emoji_picker_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
@@ -266,6 +297,7 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 use navigator::OpenRoom;
+pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
@@ -281,7 +313,7 @@ pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
 pub use status::ActionAnswer;
-use status::StatusLine;
+use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
@@ -296,15 +328,23 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// The notice of a window that opens on settings that could not all be read
 /// (D147).
-const CAPTURE_UNREAD: &str =
-    "The screen-capture setting could not be read; the window stays hidden from capture";
 const UNREAD_SETTINGS: &str =
     "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
 
-/// Whether this process has shown the screen-capture notice (D42). Nothing
-/// keeps it between runs yet: the window state file of D32 does not exist.
-static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// The setting that hides the window from screen capture (D42).
+const CAPTURE_SETTING: &str = "privacy.screen_capture.exclude";
+
+/// What a screen-capture call put in the notice of the status line.
+struct CaptureSaid {
+    /// The line it stands in.
+    line: Serial,
+    /// What failed, in the line's words.
+    failed: String,
+    /// Whether the line ends with the first-hidden notice.
+    first: bool,
+    /// The notice it was put beside.
+    beside: Option<StatusLine>,
+}
 
 /// What the status line says of an edit the navigator's sidebar does not
 /// take (D94).
@@ -350,6 +390,8 @@ enum PanelKind {
     Search(usize, Option<RoomKey>),
     /// What the room of (account, room) is (`room_info.rs`, D362).
     RoomInfo(usize, RoomKey),
+    /// Who somebody in a room is, through an account (`person.rs`, D440).
+    Person(usize, kyubi_matrix::account::person::PersonIn),
     /// The verification panel of an account, by its index in
     /// `Workspace::accounts` (`verification.rs`).
     Verification(usize),
@@ -426,6 +468,8 @@ pub struct Workspace {
     /// or the next successful edit. The automation endpoint never reports it
     /// as a refusal.
     notice: Option<StatusLine>,
+    /// What the last screen-capture call put in [`Self::notice`].
+    capture_said: Option<CaptureSaid>,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -461,6 +505,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The image packs of the rooms (`custom_emoji.rs`).
+    packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
     /// A message being forwarded (`forward.rs`).
@@ -469,11 +515,23 @@ pub struct Workspace {
     viewer: Option<Entity<media_viewer::MediaViewer>>,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
+    /// How thick a collapsed group's strip is in this frame, in pixels.
+    strip: f32,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
     /// (`composer_marks.rs`).
     composer_marks: composer_marks::ComposerMarks,
+    /// Each room's and thread's draft (`drafts.rs`).
+    drafts: drafts::DraftsUi,
+    /// The composers' completion menu (D410).
+    completion: completion::CompletionUi,
+    /// The question before rooms are joined or left, and what `/msg`
+    /// carries to a chat (`room_commands.rs`).
+    room_commands: room_commands::RoomCommandsUi,
+    /// The commands about people whose list is still made
+    /// (`people_commands.rs`).
+    people_commands: people_commands::PeopleCommandsUi,
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
@@ -483,8 +541,12 @@ pub struct Workspace {
     /// Each timeline panel's list and each shown timeline's paging watch
     /// (`timeline_list.rs`).
     lists: timeline_list::TimelineLists,
+    /// When the accounts' requests for older rows go (D332).
+    page_turns: page_turns::PageTurns,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
+    /// The members or threads at the side of the timeline panels.
+    sidebars: room_sidebar::Sidebars,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -500,6 +562,8 @@ pub struct Workspace {
     data_revision: u64,
     /// The shortcuts of this frame's bound elements (`select.rs`).
     frame_keys: select::FrameKeys,
+    /// What has the keyboard focus, and whether a key put it there.
+    focus_came: (Option<gpui::WeakFocusHandle>, LastInput),
     /// The feature modules' gate state for each account.
     features: FeatureState,
     /// The new-tab panels' context keys and filters (`new_tab.rs`).
@@ -516,9 +580,13 @@ pub struct Workspace {
     /// The messages' text the window's selection takes in
     /// (`text_select.rs`).
     picked: text_select::Picked,
-    /// The panel and the message the open reaction picker is for
-    /// (`row_actions.rs`).
-    picking: Option<(u64, RowKey)>,
+    /// The emoji picker, while it is open (D411).
+    emoji_picker: Option<emoji_picker::OpenPicker>,
+    /// The emoji picked since the window opened, the last first.
+    recent_emoji: Vec<&'static emojis::Emoji>,
+    /// The skin tone of the emoji picked and completed, by its place in
+    /// `emoji_table::TONES`. Like the recent ones it is in memory only.
+    emoji_tone: usize,
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
@@ -543,6 +611,8 @@ pub struct Workspace {
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
     room_info: room_info::RoomInfoUi,
+    /// The person views (`person.rs`).
+    person: person::PersonUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
     /// The log panels (`log_view.rs`, D108).
@@ -601,6 +671,10 @@ pub struct Workspace {
     /// The accounts whose room settings the window said could not be read
     /// (`room_settings.rs`, D146).
     lost_rooms: std::collections::BTreeSet<String>,
+    /// The same of accounts' own settings (D620).
+    lost_accounts: std::collections::BTreeMap<String, kyubi_settings::accounts::Lost>,
+    /// The plain settings the window has said were left on the disk.
+    left_plain: kyubi_settings::accounts::LeftPlain,
     /// The stage that holds this workspace among the other profiles'
     /// (D240); none in a test of one alone.
     stage: Option<WeakEntity<crate::stage::Stage>>,
@@ -627,7 +701,7 @@ impl Workspace {
         window.on_window_should_close(cx, move |window, cx| {
             let _saved = closing.update(cx, |this, cx| {
                 this.see_window(window, cx);
-                this.save_now(cx)
+                this.save_at_close(cx);
             });
             true
         });
@@ -682,7 +756,7 @@ impl Workspace {
             this.window_bounds_changed(cx);
         });
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
-            this.say_lost_rooms(cx);
+            this.say_lost(cx);
             this.report_rooms(cx);
         });
         let mut this = Self {
@@ -698,6 +772,7 @@ impl Workspace {
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
+            capture_said: None,
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -719,22 +794,31 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
             viewer: None,
             window_units: window_units(window),
+            strip: 0.,
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
+            drafts: drafts::DraftsUi::default(),
+            completion: completion::CompletionUi::default(),
+            room_commands: room_commands::RoomCommandsUi::default(),
+            people_commands: people_commands::PeopleCommandsUi::default(),
             timeline_ui: HashMap::new(),
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
+            page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
             threads: threads::ThreadsUi::default(),
+            sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
             recoveries: HashMap::new(),
             data_revision: 0,
             frame_keys: select::FrameKeys::default(),
+            focus_came: (None, LastInput::Pointer),
             features: FeatureState::default(),
             new_tabs: new_tab::NewTabs::default(),
             browsers: HashMap::new(),
@@ -742,7 +826,9 @@ impl Workspace {
             drag: drag::DragUi::default(),
             held_keys,
             picked: text_select::Picked::default(),
-            picking: None,
+            emoji_picker: None,
+            recent_emoji: Vec::new(),
+            emoji_tone: 0,
             room_picker: None,
             layout_list: None,
             layout_list_back: None,
@@ -754,6 +840,7 @@ impl Workspace {
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
+            person: person::PersonUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
@@ -779,6 +866,8 @@ impl Workspace {
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
+            lost_accounts: std::collections::BTreeMap::new(),
+            left_plain: kyubi_settings::accounts::LeftPlain::default(),
             stage: seat.stage,
             profile_number: seat.number,
             resting: seat.resting,
@@ -789,7 +878,7 @@ impl Workspace {
             ],
         };
         this.say_unread_settings(cx);
-        this.say_lost_rooms(cx);
+        this.say_lost(cx);
         this
     }
 
@@ -821,7 +910,8 @@ impl Workspace {
     }
 
     /// What reading `privacy.screen_capture.exclude` for the window's profile
-    /// gives.
+    /// gives. A value that only stands in for one that could not be read is a
+    /// failed read (D147).
     fn capture_read(&self, cx: &gpui::App) -> CaptureRead {
         let read = cx.try_global::<SettingsGlobal>().map(|settings| {
             settings
@@ -829,73 +919,140 @@ impl Workspace {
                 .stack(&kyubi_settings::store::Context::Window {
                     profile: self.window_profile(),
                 })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
+                .and_then(|stack| {
+                    let group = stack.group::<kyubi_settings::groups::ScreenCapture>()?;
+                    let lost = stack.inspect(CAPTURE_SETTING)?.stands_in();
+                    Ok((group.exclude, lost))
+                })
         });
         match read {
-            Some(Ok(group)) => CaptureRead::Value(group.exclude),
-            Some(Err(_)) => CaptureRead::Failed,
+            Some(Ok((exclude, false))) => CaptureRead::Value(exclude),
+            Some(Ok((_, true)) | Err(_)) => CaptureRead::Failed,
             None => CaptureRead::Absent {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
         }
     }
 
-    /// Puts `text`, which says that something failed, in front of the notice
-    /// that stands, if one does.
-    fn also_notice(&mut self, text: &str) {
-        self.notice = Some(StatusLine::failed(match self.notice.take() {
-            None => text.to_owned(),
-            Some(said) if said.contains(text) => said.to_string(),
-            Some(said) => format!("{text}. {}", &*said),
-        }));
-    }
-
     /// Applies `privacy.screen_capture.exclude` for the window's profile
     /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
     /// failed read keeps the window hidden), `capture::apply` carries it
-    /// out. A failed read says so; the first window hidden in this process
-    /// shows the notice. The window's capture is that of the workspace it
-    /// shows, so one behind another changes nothing (D240).
+    /// out, and the status line says what the core answers (SC-5 to SC-7).
+    /// The window's capture is that of the workspace it shows, so one behind
+    /// another changes nothing (D240).
     pub(crate) fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !self.shown {
             return;
         }
         let read = self.capture_read(cx);
-        if matches!(read, CaptureRead::Failed) {
-            self.also_notice(CAPTURE_UNREAD);
+        let hide = kyubi_core::capture::capture_exclusion(read);
+        let call = match capture::apply(window, hide) {
+            Ok(Capture::Excluded) => capture::CaptureCall::Excluded,
+            Ok(Capture::Shown) => capture::CaptureCall::Shown,
+            Ok(Capture::Unsupported) => capture::CaptureCall::Unsupported,
+            // GPUI's test window has no Win32 handle, so on Windows every
+            // window of a view test would open with a failure.
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => capture::CaptureCall::Unsupported,
+            Err(_) => capture::CaptureCall::Failed { hide },
+        };
+        self.say_capture(read, call, cx);
+    }
+
+    /// The workspace leaves the window. Its status line goes with it, so a
+    /// first-hidden notice that still stands there is owed to the next one
+    /// (B471): the notice speaks of the window.
+    fn hand_back_first_hidden(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(said) = self.capture_said.take_if(|said| said.first) else {
+            return;
+        };
+        let line = self.notice.as_ref();
+        if line.is_some_and(|line| line.serial().is(said.line)) {
+            self.notice = said.beside;
+            cx.set_global(FirstHiddenShown(false));
         }
-        let exclude = kyubi_core::capture::capture_exclusion(read);
-        match capture::apply(window, exclude) {
-            Ok(Capture::Excluded) => {
-                if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    // The line is cut at the window's width, so what failed
-                    // comes first and this long notice last.
-                    self.notice = Some(match self.notice.take() {
-                        None => capture::NOTICE.into(),
-                        Some(said) => format!("{said} {}", capture::NOTICE).into(),
-                    });
+    }
+
+    /// Says in the status line what the core answers for `read` and `call`,
+    /// in place of what it answered before: what failed in front of the
+    /// notice that stands, and the first-hidden notice, which is long, behind
+    /// it, since the line is cut at the window's width.
+    fn say_capture(
+        &mut self,
+        read: CaptureRead,
+        call: capture::CaptureCall,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let shown = cx.default_global::<FirstHiddenShown>();
+        let said = kyubi_core::capture::capture_notices(read, call, shown.0);
+        shown.0 = said.first_hidden_shown;
+        let first = said.window == Some(capture::WindowNotice::FirstHidden);
+        let failed = capture::failures(said).join(". ");
+        let before = self.capture_said.take();
+        // The notice of the last call, if it is still in the line.
+        let stands = before.filter(|before| {
+            let line = self.notice.as_ref();
+            line.is_some_and(|line| line.serial().is(before.line))
+        });
+        if failed.is_empty() && !first {
+            if let Some(before) = stands {
+                // Nothing takes back the first-hidden notice but what takes
+                // any notice, while the window is hidden.
+                if before.first && call == capture::CaptureCall::Excluded {
+                    self.capture_said = Some(before);
+                } else {
+                    self.notice = before.beside;
                 }
             }
-            Ok(Capture::Shown | Capture::Unsupported) => {}
-            // GPUI's test window has no Win32 handle, so on Windows every
-            // window of a view test would open with this message.
-            Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
-            Err(_) => {
-                self.also_notice("The window could not be hidden from screen capture");
-            }
+            cx.notify();
+            return;
         }
+        if let Some(before) = stands {
+            if !first && before.failed == failed {
+                self.capture_said = Some(before);
+                return;
+            }
+            self.notice = before.beside;
+        }
+        let beside = self.notice.take();
+        let mut line = failed.clone();
+        if let Some(beside) = &beside {
+            if !line.is_empty() {
+                line.push_str(". ");
+            }
+            line.push_str(beside);
+        }
+        if first {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(capture::NOTICE);
+        }
+        let line = if failed.is_empty() {
+            beside.as_ref().map_or_else(
+                || StatusLine::from(line.clone()),
+                |beside| beside.with_text(line.clone()),
+            )
+        } else {
+            StatusLine::failed(line)
+        };
+        self.capture_said = Some(CaptureSaid {
+            line: line.serial(),
+            failed,
+            first,
+            beside,
+        });
+        self.notice = Some(line);
         cx.notify();
     }
 
-    /// Asks the core which theme mode to use and applies it (AP-1). The
-    /// conversions of `WindowAppearance` and `appearance.mode` are the only
-    /// shell part. Without a settings store, or where the setting cannot be
+    /// Asks the core which theme to use (`Look::wanted`) and applies it.
+    /// Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
     /// the identity colours' switches, the focused panel's border and the
     /// status bar's parts too (D116, D117, D420), each its default where it
     /// cannot be read. All of them are the window's profile's (D145). The
-    /// components' theme and the emoji face are one per process, so of two
-    /// windows the last one to apply its own wins
+    /// components' theme, the emoji face and the icons' thickness are one per
+    /// process, so of two windows the last one to apply its own wins
     /// ([Q424](../../../docs/open-questions.md)).
     ///
     /// A workspace behind another takes them when it comes forward (D240).
@@ -903,10 +1060,6 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let os = match window.appearance() {
-            WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
-        };
         let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
@@ -939,23 +1092,11 @@ impl Workspace {
         self.status_bar = status_bar;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
+        crate::assets::set_icon_stroke(setting.icon_stroke);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let contrast = match setting.contrast {
-            kyubi_settings::groups::Contrast::System => ContrastSetting::System,
-            kyubi_settings::groups::Contrast::Normal => ContrastSetting::Normal,
-            kyubi_settings::groups::Contrast::High => ContrastSetting::High,
-        };
-        let setting = match setting.mode {
-            kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
-            kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
-            kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
-        };
-        self.mode = appearance::resolve(setting, os);
-        let look = Look {
-            mode: self.mode,
-            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
-        };
+        let look = Look::wanted(&setting, window, cx);
+        self.mode = look.mode;
         self.tokens = Tokens::with_expansion(look, expand);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
@@ -965,6 +1106,10 @@ impl Workspace {
             self.lists.remeasure();
             self.threads.remeasure();
             self.focused.remeasure();
+            if let Some(picker) = &self.emoji_picker {
+                picker.remeasure(cx);
+            }
+            self.search.remeasure();
             for editor in self.editors.values() {
                 editor.remeasure();
             }
@@ -1028,6 +1173,8 @@ impl Workspace {
             + self.members.pending()
             + self.invites.pending()
             + self.membership.pending()
+            + self.room_commands.pending()
+            + self.people_commands.pending()
             + self.acting.pending()
             + self.manage.pending()
             + self.manager.pending
@@ -1268,7 +1415,7 @@ impl Workspace {
             tab_rooms_for: None,
         });
         self.refresh_markers(cx);
-        self.say_lost_rooms(cx);
+        self.say_lost(cx);
         self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
@@ -1589,6 +1736,11 @@ impl Workspace {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
+        if let Some(composer) = self.thread_composer(panel) {
+            let handle = composer.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+            return;
+        }
         if !self.composers.contains_key(&panel.raw()) {
             self.reconcile_composers(window, cx);
         }
@@ -1612,9 +1764,8 @@ impl Workspace {
 
     /// Carries out a press of `enter` in `panel`'s composer, or of
     /// `secondary-enter` when `secondary`, as the core answers it (SL-12,
-    /// SL-13). The composer has no completion menu yet, so none is passed,
-    /// and without one both keys send; with one, `enter` on a menu with no
-    /// selected entry is Q271's.
+    /// SL-13): `enter` takes the completion menu's selected entry while it
+    /// is open, which always has one, and else sends.
     fn enter_from(
         &mut self,
         panel: PanelId,
@@ -1627,26 +1778,25 @@ impl Workspace {
         } else {
             EnterKey::Enter
         };
-        match enter_step(key, None) {
+        match enter_step(key, self.completion.open_in(panel.raw())) {
             EnterStep::Send => self.send_from(panel, window, cx),
-            // TODO (TODO.md, "The composer's `enter`"): accepting an entry
-            // waits for a completion menu; with no menu passed the core
-            // never answers it, and there is nothing to accept.
-            EnterStep::Accept { .. } => {}
+            EnterStep::Accept { entry } => self.accept_completion(Some(entry), window, cx),
         }
     }
 
     /// Carries out a press of `escape` in `panel`'s composer, as the core
-    /// answers it from what is open there (SL-10): clear the reply target,
-    /// or an edit, or leave the composer. The composer has no completion
-    /// menu yet, so none is open.
+    /// answers it from what is open there (SL-10): close the completion
+    /// menu, cancel the edit, clear the reply target, or leave the composer.
     fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
         let replying = self
             .timeline_ui
             .get(&panel.raw())
-            .is_some_and(|u| u.reply_to.is_some());
+            .is_some_and(|u| u.reply_to.is_some())
+            || self
+                .messages_at(panel)
+                .is_some_and(|at| self.drafts.reply_waits(at));
         let state = ComposerState {
-            completing: false,
+            completing: self.completion.open_in(panel.raw()).is_some(),
             editing: self.is_editing(panel.raw()),
             replying,
         };
@@ -1654,6 +1804,9 @@ impl Workspace {
             EscapeStep::CancelReply => {
                 if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
                     ui.reply_to = None;
+                }
+                if let Some(at) = self.messages_at(panel) {
+                    self.drop_waiting_reply(at, cx);
                 }
                 self.data_revision += 1;
                 cx.notify();
@@ -1666,10 +1819,7 @@ impl Workspace {
                     self.focus_composer_at(at, window, cx);
                 }
             }
-            // TODO (TODO.md, "The draft's mentions and the order of
-            // `escape`"; Q176): closing a menu waits for the completion
-            // menu; with none open the core never answers it.
-            EscapeStep::CloseMenu => {}
+            EscapeStep::CloseMenu => self.close_completion(cx),
         }
     }
 
@@ -1683,20 +1833,28 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
-        // The draft stays until its message is queued; a second send of it
-        // waits for that answer.
-        if self
-            .timeline_ui
-            .get(&panel.raw())
-            .is_some_and(|u| u.sending)
-        {
+        // The draft stays until its message is queued; a second send of it,
+        // from any panel of the room, waits for that answer.
+        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
             return;
-        }
+        };
         let Some(composer) = self.composers.get(&panel.raw()).cloned() else {
             return;
         };
-        let body = composer.read(cx).value().to_string();
-        if body.trim().is_empty() {
+        let body = self.draft_in(&composer, account, cx);
+        if body.text.trim().is_empty() {
+            return;
+        }
+        if let Some(why) = self.asks_elsewhere(at) {
+            self.refuse(why, cx);
+            return;
+        }
+        // Sent now, it would not answer the message it was written to.
+        if self.drafts.reply_waits(at) {
+            self.refuse(
+                "Refused: the message this draft answers is not loaded yet; escape drops it",
+                cx,
+            );
             return;
         }
         // A slash command is run here and never sent; a dispatched one
@@ -1712,12 +1870,9 @@ impl Workspace {
         };
         // A reply target set by `timeline::Reply` makes this message its
         // reply, carrying the confirmation the user gave for a pooled row
-        // and the row's context. The draft stays until the message is
-        // queued (`send_as.rs`).
-        let reply = self
-            .timeline_ui
-            .get_mut(&panel.raw())
-            .and_then(|u| u.reply_to.take());
+        // and the row's context. The draft and its target stay until the
+        // message is queued (`send_as.rs`).
+        let reply = self.timeline_ui.get(&panel.raw()).and_then(|u| u.reply_to);
         let pending = send_as::PendingSend::Text { body, reply };
         self.dispatch_send(panel.raw(), account, room, pending, false, window, cx);
     }
@@ -1763,6 +1918,9 @@ impl Workspace {
         if let Some(kind) = self.room_info.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.person.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.source.kind(raw) {
             return kind;
         }
@@ -1792,6 +1950,7 @@ impl Workspace {
             PanelKind::Manage(..) => manage::MANAGE_VIEW,
             PanelKind::Search(..) => search::SEARCH_VIEW,
             PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
+            PanelKind::Person(..) => person::PERSON_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
             PanelKind::Source(..) => source::SOURCE_VIEW,
             PanelKind::Kept(_) => session::KEPT_VIEW,
@@ -1821,6 +1980,7 @@ impl Workspace {
             PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
             PanelKind::Search(account, room) => self.search_title(reader, account, room),
             PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
+            PanelKind::Person(account, person) => self.person_title(reader, account, person),
             PanelKind::Verification(account) => self.verification_title(reader, account),
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
@@ -1841,6 +2001,7 @@ impl Workspace {
     /// Makes a composer for every timeline panel and an editor state for
     /// every settings panel that has none, and drops those of closed panels.
     fn reconcile_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.absorb_drafts(cx);
         let panels = self.layout.panels();
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
@@ -1873,6 +2034,7 @@ impl Workspace {
         self.keep_reports(&live);
         self.keep_invites(&live);
         self.keep_membership(&live, cx);
+        self.room_commands.keep(&live);
         self.acting.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
@@ -1951,6 +2113,7 @@ impl Workspace {
             || self.palette.is_some()
             || self.layout_list.is_some()
             || self.menu.is_some()
+            || self.emoji_picker.is_some()
             || self.quiet.dialog.is_some()
             || self.focus_broadcast(window, cx)
             || self.viewer_stays(cx)
@@ -2036,13 +2199,18 @@ impl Workspace {
         all.extend(self.lists.panel_keys());
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
+        all.extend(self.sidebars.panel_keys());
         all.extend(self.search.panel_keys());
+        all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.edits.panel_keys());
+        all.extend(self.drafts.panel_keys());
+        all.extend(self.completion.panel_keys());
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
+        all.extend(self.room_commands.panel_keys());
         all.extend(self.acting.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
@@ -2104,6 +2272,7 @@ impl Workspace {
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
+            || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
     }
 
@@ -2134,7 +2303,7 @@ impl Workspace {
                 Some(made)
             }
             Err(err) => {
-                self.status = Some(format!("Refused: {err:?}").into());
+                self.status = Some(format!("Refused: {err}").into());
                 None
             }
         };
@@ -2211,7 +2380,8 @@ impl Workspace {
                     || "its button in the window bar hides it".to_owned(),
                     |keys| format!("{keys} hides it"),
                 );
-                let refused = format!("Refused: the {dock} is not closed or split; {hides}");
+                let refused =
+                    format!("Refused: the {dock} cannot be closed, split or collapsed; {hides}");
                 self.status = Some(refused.into());
                 cx.notify();
             }
@@ -2300,12 +2470,14 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(Listing::Actions, window, cx);
+        self.open_palette_with(None, Listing::Actions, window, cx);
     }
 
-    /// Opens the palette on `listing`.
+    /// Opens the palette on `listing`, with `query` already typed, if one
+    /// is given.
     fn open_palette_with(
         &mut self,
+        query: Option<&str>,
         listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2327,7 +2499,7 @@ impl Workspace {
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
-        let offer = self.palette_offer(listing, cx);
+        let offer = self.palette_offer(query, listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
@@ -2336,14 +2508,7 @@ impl Workspace {
 
     /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.picking = None;
         self.forwards.unpick();
-        self.close_palette_to_run(window, cx);
-    }
-
-    /// Closes the palette before the action chosen in it runs, which still
-    /// finds the message a reaction was picked for.
-    pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
         let back = self.palette_back.take();
         self.sync_focus(window, cx);
@@ -2562,8 +2727,9 @@ impl Workspace {
                                 _ => None,
                             },
                             text: match &r.content {
-                                RowContent::Message { body } => {
-                                    Some(self.shown_body(panel.raw(), r, body))
+                                RowContent::Message { body, .. } => {
+                                    let text = self.shown_body(panel.raw(), r, body);
+                                    Some(rich_rows::as_said(r, text))
                                 }
                                 // The renderer's label, or what the
                                 // fallback shows; none for a hidden row.
@@ -2608,6 +2774,10 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    completion: self.completion_snap(panel.raw()).map(Box::new),
+                    command: self.command_snap(panel, cx).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
+                    emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
                         ConfirmSnap {
@@ -2632,7 +2802,16 @@ impl Workspace {
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
                     leaving: self.leaving_snap(panel.raw()).map(Box::new),
-                    members: self.sidebar_model(panel, cx).map(Box::new),
+                    members: self
+                        .sidebar_on(panel.raw(), SidebarList::Members)
+                        .then(|| self.sidebar_model(panel, cx))
+                        .flatten()
+                        .map(Box::new),
+                    threads: self
+                        .sidebar_on(panel.raw(), SidebarList::Threads)
+                        .then(|| self.thread_list_model(panel, account, room))
+                        .flatten()
+                        .map(Box::new),
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
@@ -2643,6 +2822,7 @@ impl Workspace {
             PanelKind::Manage(account, room) => self.manage_model(panel.raw(), account, room, cx),
             PanelKind::Search(..) => self.search_model(panel, cx),
             PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
+            PanelKind::Person(..) => self.person_model(panel, cx),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
             }
@@ -2704,6 +2884,10 @@ impl Workspace {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
+                        plain_label: matches!(
+                            self.panel_kind(p),
+                            PanelKind::View(_) | PanelKind::Kept(_)
+                        ),
                         preview: self.layout.is_preview(p),
                         model: self.panel_model(p, cx),
                     })
@@ -2714,9 +2898,12 @@ impl Workspace {
         })
     }
 
+    /// Node `id` and what is in it, `within` a split of that axis or as the
+    /// root of what is drawn.
     fn render_node(
         &mut self,
         id: NodeId,
+        within: Option<Axis>,
         win: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -2726,7 +2913,7 @@ impl Workspace {
                 children,
                 weights,
             }) => {
-                let total: u32 = weights.iter().sum::<u32>().max(1);
+                let strips = self.strips(&children, win);
                 let split = div()
                     .flex()
                     .relative()
@@ -2743,21 +2930,24 @@ impl Workspace {
                 // What the mouse drags lies over the children, so it comes
                 // after them.
                 let mut handles = Vec::with_capacity(dividers);
-                let mut up_to = 0;
+                let total = shares(&strips, &weights, children.len()).total;
                 for (c, (child, w)) in children
                     .into_iter()
                     .zip(weights.iter().copied())
                     .enumerate()
                 {
+                    let strip = strips.get(c) == Some(&true);
                     // A divider between each child and the one before it.
                     if let Some(before) = c.checked_sub(1)
                         && let Some(&weight) = weights.get(before)
                     {
                         kids.push(self.render_divider(id, axis, before, weight));
-                        let share = (up_to, total);
-                        handles.push(self.divider_handle(id, axis, before, share, dividers));
+                        // A strip has no size of its own to drag.
+                        if !strip && strips.get(before) == Some(&false) {
+                            let shares = shares(&strips, &weights, c);
+                            handles.push(self.divider_handle(id, axis, before, shares, dividers));
+                        }
                     }
-                    up_to += w;
                     // EX-1: the weight becomes a flex fraction; the integer
                     // geometry, not pixels, decides adjacency.
                     #[expect(
@@ -2766,12 +2956,16 @@ impl Workspace {
                     )]
                     let share = relative(w as f32 / total as f32);
                     let cell = div().flex().overflow_hidden().border_color(border);
-                    let cell = match axis {
-                        Axis::Horizontal => cell.h_full().w(share),
-                        Axis::Vertical => cell.w_full().h(share),
+                    // A collapsed group is a strip as thick as a tab bar, and
+                    // the others share what it leaves by their weights.
+                    let cell = match (axis, strip) {
+                        (Axis::Horizontal, false) => cell.h_full().w(share),
+                        (Axis::Vertical, false) => cell.w_full().h(share),
+                        (Axis::Horizontal, true) => cell.h_full().flex_none().w(scaled(TAB_BAR)),
+                        (Axis::Vertical, true) => cell.w_full().flex_none().h(scaled(TAB_BAR)),
                     };
                     kids.push(
-                        cell.child(self.render_node(child, win, cx))
+                        cell.child(self.render_node(child, Some(axis), win, cx))
                             .into_any_element(),
                     );
                 }
@@ -2781,7 +2975,7 @@ impl Workspace {
                 panels,
                 active,
                 collapsed: _,
-            }) => self.render_group(id, &panels, active, win, cx),
+            }) => self.render_group(id, (&panels, active), within, win, cx),
             None => div().into_any_element(),
         }
     }
@@ -2801,8 +2995,8 @@ impl Workspace {
     fn render_group(
         &mut self,
         id: NodeId,
-        panels: &[PanelId],
-        active: usize,
+        (panels, active): (&[PanelId], usize),
+        within: Option<Axis>,
         win: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -2812,7 +3006,6 @@ impl Workspace {
         if drawn == Drawn::Hidden {
             return div().into_any_element();
         }
-        let count = panels.len();
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
@@ -2834,21 +3027,11 @@ impl Workspace {
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
             });
+        let veil = self.veil(id);
         if drawn == Drawn::Strip {
-            // A collapsed group is its tab list, drawn as a strip and
-            // reported collapsed.
-            let text = format!("{count} tabs");
             return group
-                .child(
-                    div()
-                        .id(SharedString::from(format!("tabs-{group_name}")))
-                        .role(Role::TabList)
-                        .aria_label(format!("{text}, collapsed"))
-                        .aria_expanded(false)
-                        .px_1()
-                        .text_color(t.text_muted)
-                        .child(text),
-                )
+                .children(self.render_strip(id, panels, active, within))
+                .children(veil)
                 .into_any_element();
         }
         group = group.child(self.render_tabs(id, panels, active, cx));
@@ -2858,6 +3041,7 @@ impl Workspace {
             let key_context = match kind {
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
                 _ if self.acting.question(panel.raw()).is_some() => "Acting",
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
@@ -2941,6 +3125,10 @@ impl Workspace {
                 PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
+                PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
+                    "Navigation Person chat_asking"
+                }
+                PanelKind::Person(..) => "Navigation Person",
                 PanelKind::Verification(account) => self.verification_key_context(account),
                 PanelKind::Source(..) => source::SOURCE_CONTEXT,
                 PanelKind::Kept(_) => "KeptPanel",
@@ -2962,18 +3150,23 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, the members, a search,
-                // a room's info and the settings run to the panel's edges.
+                // The navigator, the inbox, a timeline, a thread, the members,
+                // a search, a room's info, a person, the settings and a space's
+                // rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
                         PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
+                            | PanelKind::Thread(..)
+                            | PanelKind::ThreadList(..)
                             | PanelKind::Members(..)
                             | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
+                            | PanelKind::Person(..)
                             | PanelKind::Settings(_)
+                            | PanelKind::SpaceBrowser(_)
                     ),
                     |d| d.gap_1().p_3(),
                 )
@@ -3012,6 +3205,33 @@ impl Workspace {
                         cx.stop_propagation();
                     }
                 }))
+                .on_action(cx.listener(|this, _: &composer::NextCompletion, _, cx| {
+                    this.step_completion(MenuStep::Next, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PrevCompletion, _, cx| {
+                    this.step_completion(MenuStep::Previous, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PickEmoji, w, cx| {
+                    this.pick_emoji(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PickSticker, w, cx| {
+                    this.pick_sticker(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
+                    this.complete(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::StartCommand, w, cx| {
+                    this.start_command(w, cx);
+                }))
+                .on_action(cx.listener(|this, a: &composer::RunCommand, w, cx| {
+                    this.run_line(&a.line, w, cx);
+                }))
+                .on_action(cx.listener(|this, a: &composer::Accept, w, cx| {
+                    // A menu's places count from 1, the core's from 0; 0 is
+                    // no place.
+                    let entry = a.entry.map(|n| n.checked_sub(1).unwrap_or(usize::MAX));
+                    this.accept_completion(entry, w, cx);
+                }))
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
                 }));
@@ -3030,7 +3250,7 @@ impl Workspace {
                     let body = self.install_space_actions(body, kind, panel.raw(), cx);
                     self.install_navigator_reports(body, panel.raw(), cx)
                 }
-                PanelKind::Members(account, _) => {
+                PanelKind::Members(account, _) | PanelKind::Person(account, _) => {
                     self.install_member_reports(body, account, panel.raw(), cx)
                 }
                 _ => self.install_space_actions(body, kind, panel.raw(), cx),
@@ -3054,13 +3274,13 @@ impl Workspace {
                 }
                 PanelKind::Settings(of) => body.child(self.render_settings(panel, of, cx)),
                 PanelKind::SpaceBrowser(context) => {
-                    body.child(self.render_space_browser(panel, context))
+                    body.child(self.render_space_browser(panel, context, cx))
                 }
                 PanelKind::Thread(account, room, thread) => {
                     body.child(self.render_thread(panel, account, room, thread, cx))
                 }
                 PanelKind::ThreadList(account, room) => {
-                    body.child(self.render_thread_list(panel, account, room))
+                    body.child(self.render_thread_list(panel, account, room, cx))
                 }
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus, cx)),
                 PanelKind::Members(account, room) => {
@@ -3074,6 +3294,9 @@ impl Workspace {
                 }
                 PanelKind::RoomInfo(account, room) => {
                     body.child(self.render_room_info(panel, account, room))
+                }
+                PanelKind::Person(account, person) => {
+                    body.child(self.render_person(panel, account, person, cx))
                 }
                 PanelKind::Verification(account) => {
                     body.child(self.render_verification(panel, account, cx))
@@ -3138,7 +3361,7 @@ impl Workspace {
             };
             group = group.child(body.children(acting).children(self.render_landing(id)));
         }
-        group.into_any_element()
+        group.children(veil).into_any_element()
     }
 
     /// Account `account`'s marker (accounts-and-crypto.md, Account
@@ -3280,6 +3503,7 @@ impl Workspace {
             }));
         let none = live.is_empty();
         let adding = self.adding_account(p);
+        let asking = self.renaming(p) || self.removing(p);
         let heading = div()
             .id(SharedString::from(format!("no-accounts-{p}")))
             .role(Role::Heading)
@@ -3287,13 +3511,13 @@ impl Workspace {
             .text_size(scaled(16.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("No accounts");
-        let add = div().flex().flex_row().child(self.text_button(
+        let add = account_manager::add_button(none);
+        let add = self.answers(
             p,
-            format!("kyubi.panel.account_manager.{p}.add_account"),
-            "Add an account",
-            none,
-            Box::new(add_account::actions::Add),
-        ));
+            &format!("kyubi.panel.account_manager.{p}"),
+            vec![add],
+            &[],
+        );
         let body = div()
             .id(SharedString::from(format!("manager-{p}")))
             .flex()
@@ -3301,10 +3525,15 @@ impl Workspace {
             .gap(scaled(12.))
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
-            .when(!adding, |d| d.child(add))
-            .children(self.render_add_form(p, cx))
+            .children(
+                (!adding && !asking)
+                    .then(|| self.account_buttons(p))
+                    .flatten(),
+            )
             .children(self.render_rename_dialog(p))
-            .children(self.render_removal_dialog(p));
+            .children(self.render_removal_dialog(p))
+            .when(!adding && !asking, |d| d.child(add))
+            .children(self.render_add_form(p, cx));
         scrolled(
             format!("manager-{p}-scroll"),
             div().size_full().min_h_0(),
@@ -3313,31 +3542,21 @@ impl Workspace {
         .into_any_element()
     }
 
-    fn render_dock(
-        &mut self,
-        r: Region,
-        win: (u32, u32),
-        cx: &mut Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        let root = self.layout.root(r)?;
-        // A zoomed group is drawn in the centre's place, a dock's too.
-        if self.layout.zoomed().is_some() {
-            return None;
-        }
-        // LT-27: the core draws or hides each group. A dock whose groups
-        // are all hidden (hidden, auto-hidden without focus, or yielded to
-        // the centre's least width, LT-23) draws no frame either, so the
-        // centre takes its width.
-        let drawn = self
-            .layout
-            .reading_order(r)
-            .into_iter()
-            .any(|g| self.layout.draw_state(g, win.0, win.1) != Drawn::Hidden);
-        if !drawn {
-            return None;
-        }
-        let size = self.layout.dock_size(r);
-        let tree = self.render_node(root, win, cx);
+    /// Dock `r` as the core draws it in a window of `win` text units
+    /// (LT-23): beside the centre, over its edge, or not at all.
+    fn render_dock(&mut self, r: Region, win: (u32, u32), cx: &mut Context<'_, Self>) -> DrawnDock {
+        let extents = self.layout.dock_extents(win.0, win.1);
+        let extent = match r {
+            Region::Left => extents.left,
+            Region::Right => extents.right,
+            Region::Bottom => extents.bottom,
+            Region::Centre => return DrawnDock::default(),
+        };
+        let size = extent.size;
+        let Some(root) = self.layout.root(r).filter(|_| size > 0) else {
+            return DrawnDock::default();
+        };
+        let tree = self.render_node(root, None, win, cx);
         let dock = div()
             .id(SharedString::from(format!("region-{}", region_name(r))))
             .debug_selector(|| format!("region-{}", region_name(r)))
@@ -3360,13 +3579,52 @@ impl Workspace {
             Region::Bottom => dock.w_full().h(rems(size as f32 * dividers::LINE_REMS)),
             _ => dock.h_full().w(rems(size as f32)),
         };
-        let dock = Self::dock_drags(r, dock.relative(), cx);
+        // An auto-hide dock, or one the window has no room for, lies over
+        // the centre while it has the focus, and what is under it takes no
+        // press.
+        let dock = if extent.overlay {
+            let over = dock
+                .absolute()
+                .occlude()
+                .shadow_lg()
+                .max_w_full()
+                .max_h_full()
+                .border_color(self.tokens.divider)
+                .child(crate::paint::overlay_mark());
+            match r {
+                Region::Left => over.top_0().left_0().border_r_1(),
+                Region::Right => over.top_0().right_0().border_l_1(),
+                _ => over.bottom_0().left_0().border_t_1(),
+            }
+        } else {
+            dock.relative()
+        };
+        let dock = Self::dock_drags(r, dock, cx);
         let edge = self.dock_handle(r);
-        Some(dock.child(tree).child(edge).into_any_element())
+        let drawn = Some(dock.child(tree).child(edge).into_any_element());
+        if extent.overlay {
+            DrawnDock {
+                over: drawn,
+                ..DrawnDock::default()
+            }
+        } else {
+            DrawnDock {
+                beside: drawn,
+                ..DrawnDock::default()
+            }
+        }
     }
 }
 
-/// `index.generation`, the form snapshots use for a node.
+/// How a dock is drawn in one frame: at most one of the two.
+#[derive(Default)]
+struct DrawnDock {
+    /// Beside the centre, taking room from it.
+    beside: Option<AnyElement>,
+    /// Over the edge of the centre.
+    over: Option<AnyElement>,
+}
+
 /// What a timeline panel's list draws its rows by, counted once a frame.
 struct DrawnRows<'a> {
     /// The frozen modules, whose renderers draw the rows the core timeline
@@ -3376,8 +3634,11 @@ struct DrawnRows<'a> {
     setting: UnsupportedEvents,
     /// Each row's place among the rows drawn, and how many are drawn.
     positions: &'a (Vec<Option<usize>>, usize),
+    /// How each row stands among its sender's messages (D264).
+    runs: &'a [runs::Run],
 }
 
+/// `index.generation`, the form snapshots use for a node.
 pub fn node_name(id: NodeId) -> String {
     format!("{}.{}", id.index(), id.generation())
 }
@@ -3416,15 +3677,23 @@ impl Render for Workspace {
             return self.render_resting(window, cx);
         }
         self.frames = self.frames.wrapping_add(1);
+        rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
+        self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
+        let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
+        self.sidebars.keep(&live);
         self.reconcile_threads(window, cx);
+        self.mirror_drafts(window, cx);
+        self.place_carried(window, cx);
+        self.update_completion(window, cx);
+        self.keep_emoji_picker(window, cx);
         self.leave_read_only(window, cx);
         self.colour_composers(cx);
         self.reconcile_focused();
@@ -3432,6 +3701,7 @@ impl Render for Workspace {
         self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
+        self.reconcile_people(cx);
         self.reconcile_verification(window, cx);
         self.reconcile_browsers();
         self.reconcile_source();
@@ -3448,11 +3718,11 @@ impl Render for Workspace {
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);
-        // A zoomed group is drawn alone, in all the room there is, and not in
-        // its share of the split it stands in (B432).
+        // A zoomed group is drawn alone, wherever its region is, and not in its
+        // share of the split it stands in (L2-6, B432).
         let zoomed = self.layout.zoomed();
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
-        let centre = centre_root.map(|root| self.render_node(root, win, cx));
+        let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
@@ -3485,6 +3755,7 @@ impl Render for Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
                 this.focus_move(Direction::Left, w, cx);
@@ -3612,8 +3883,7 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.focus_dock(d));
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDock, w, cx| {
-                let d = Self::dock(a.side);
-                this.edit(w, cx, |l| l.toggle_dock(d));
+                this.press_dock(Self::dock(a.side), w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDockAutoHide, w, cx| {
                 let d = Self::dock(a.side);
@@ -3921,8 +4191,16 @@ impl Render for Workspace {
                     this.discard_lost_rooms(cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &actions::DiscardUnreadAccountSettings, _, cx| {
+                    this.discard_lost_own(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleLog, w, cx| {
+                this.toggle_view(ViewKind::Log, w, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
                 this.focus_log_filter(w, cx);
@@ -3951,10 +4229,19 @@ impl Render for Workspace {
                 this.sort_log(log_view::Press::Reverse, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::SelectAll, _, cx| {
-                this.select_all_log(cx);
+                this.select_log_by_key(log_select::Act::All, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
-                this.select_log_to(a.seq, cx);
+                this.select_log_to(a.seq, a.beside, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::MarkRecord, _, cx| {
+                this.mark_log(a.seq, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::Mark, _, cx| {
+                this.select_log_by_key(log_select::Act::Mark, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ClearMarks, _, cx| {
+                this.select_log_by_key(log_select::Act::Clear, cx);
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
                 this.select_log_field(a.field, cx);
@@ -3971,7 +4258,7 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
-                this.log_range(cx);
+                this.select_log_by_key(log_select::Act::Range, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleDetail, _, cx| {
                 this.toggle_log_detail(cx);
@@ -4038,7 +4325,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
-                this.open_palette_with(Listing::Places, w, cx);
+                let query = this.nav_sought_in_vain(cx);
+                this.open_palette_with(query.as_deref(), Listing::Places, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
                 // The stage stops each profile at its own moment (D240).
@@ -4283,6 +4571,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
                 this.show_row_notes(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::MentionSender, w, cx| {
+                this.mention_sender(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))
@@ -4398,12 +4689,12 @@ impl Render for Workspace {
                     this.link_confirm(w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &link_opener::actions::Copy, _, cx| {
-                this.link_copy(cx);
+            .on_action(cx.listener(|this, _: &link_opener::actions::Copy, w, cx| {
+                this.link_copy(w, cx);
             }))
             .on_action(
-                cx.listener(|this, _: &link_opener::actions::Cancel, _, cx| {
-                    this.link_cancel(cx);
+                cx.listener(|this, _: &link_opener::actions::Cancel, w, cx| {
+                    this.link_cancel(w, cx);
                 }),
             )
             .on_action(
@@ -4432,7 +4723,7 @@ impl Render for Workspace {
                 this.go_to_pinned(w, cx);
             }))
             .on_action(cx.listener(|this, a: &pins::actions::SelectPinned, _, cx| {
-                this.select_pinned(a.entry, cx);
+                let _listed = this.select_pinned(a.entry, cx);
             }))
             .on_action(cx.listener(|this, _: &search::actions::InRoom, w, cx| {
                 this.open_search(false, w, cx);
@@ -4488,12 +4779,77 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &room_info::actions::CopyId, _, cx| {
                 this.copy_room_name(false, cx);
             }))
+            .on_action(cx.listener(|this, a: &person::actions::Open, w, cx| {
+                this.open_person((a.panel, a.user), false, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &person::actions::OpenRight, w, cx| {
+                this.open_person((a.panel, a.user), true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Refresh, _, cx| {
+                this.refresh_person(false, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::CheckDevices, _, cx| {
+                    this.refresh_person(true, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::CopyId, _, cx| {
+                this.copy_person_id(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::ViewPicture, w, cx| {
+                    this.view_person_picture(w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::LoadBanner, _, cx| {
+                this.load_person_banner(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleFields, _, cx| {
+                    this.toggle_person(person::Part::Fields, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleDevices, _, cx| {
+                    this.toggle_person(person::Part::Devices, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleRooms, _, cx| {
+                    this.toggle_person(person::Part::Rooms, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectNextRoom, _, cx| {
+                    this.step_mutual(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectPreviousRoom, _, cx| {
+                    this.step_mutual(Step::Prev, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &person::actions::OpenRoom, w, cx| {
+                this.open_mutual(a.room, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Message, w, cx| {
+                this.message_person(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::StartChat, w, cx| {
+                this.start_person_chat(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::CancelChat, _, cx| {
+                this.cancel_person_chat(cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Verify, w, cx| {
+                this.verify_person(w, cx);
+            }))
             .on_action(cx.listener(|this, a: &members::actions::Select, _, cx| {
                 this.select_member(a.member, cx);
             }))
             .on_action(
                 cx.listener(|this, a: &space_browser::actions::Select, _, cx| {
-                    this.browser_select_entry(a.entry, a.list, cx);
+                    let _listed = this.browser_select_entry(a.entry, a.list, cx);
                 }),
             )
             .on_action(
@@ -4553,12 +4909,12 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::ToggleMembers, w, cx| {
-                    this.toggle_members(w, cx);
+                    this.toggle_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::FocusMembers, w, cx| {
-                    this.focus_members(w, cx);
+                    this.focus_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
@@ -4567,6 +4923,7 @@ impl Render for Workspace {
                 }),
             )
             .map(|d| membership::on_actions(d, cx))
+            .map(|d| room_commands::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
@@ -4821,11 +5178,6 @@ impl Render for Workspace {
                 },
             ))
             .on_action(
-                cx.listener(|this, _: &removal::removal_actions::KeepSettings, w, cx| {
-                    this.removal_step(removal::RemovalAct::KeepSettings, w, cx);
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &removal::removal_actions::Cancel, w, cx| {
                     this.removal_step(removal::RemovalAct::Cancel, w, cx);
                 }),
@@ -4950,9 +5302,10 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
-                    .children(left)
+                    .children(left.beside)
                     .child(
                         div()
+                            .relative()
                             .flex()
                             .flex_col()
                             .flex_grow(1.)
@@ -4968,9 +5321,12 @@ impl Render for Workspace {
                                     .min_h_0()
                                     .children(centre),
                             )
-                            .children(bottom),
+                            .children(bottom.beside)
+                            .children(left.over)
+                            .children(right.over)
+                            .children(bottom.over),
                     )
-                    .children(right),
+                    .children(right.beside),
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
@@ -5008,6 +5364,11 @@ struct AccountStart {
 /// for one and for several.
 const TOR_REQUIRED: &str =
     "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
+
+/// What it says when an account was not started because one of its databases
+/// is gone beside a copy of it, or may not be on the disk yet (Q920).
+const DATABASE_SHUT: &str = "Not started: a database of the account is missing or was not safely \
+     written. Its files were left as they are";
 
 async fn drain_events(
     this: &WeakEntity<Workspace>,
@@ -5070,6 +5431,10 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
+                this.packs_loaded(index, room, packs, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                 this.pins.apply(index, event);
                 None
@@ -5088,6 +5453,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {
                 this.room_info_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Person(event) => {
+                this.person_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
@@ -5120,6 +5489,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
                 this.status = Some(TOR_REQUIRED.into());
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::DatabaseShut => {
+                this.status = Some(StatusLine::failed(DATABASE_SHUT));
                 None
             }
             // A failed invite waits for the user's choice in its
@@ -5198,12 +5571,14 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.packs.ask_again(index);
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
+                this.browse_found(index, &batch, cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);
@@ -5211,7 +5586,7 @@ impl Workspace {
             }
             if gates {
                 this.rows_shown_changed(index, cx);
-                this.threads_resolved(index, cx);
+                this.modules_resolved(index, cx);
                 this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {

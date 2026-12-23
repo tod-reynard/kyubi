@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 50,
+  "protocol_version": 63,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -708,7 +708,7 @@ expression: schema
             "type": "string"
           },
           "label": {
-            "description": "The panel's accessible label, or a length marker for a timeline's\nroom name.",
+            "description": "The panel's accessible label: the view's title, or a length marker\nwhen it names an account, a room or a person (protocol 61).",
             "type": "string"
           },
           "preview": {
@@ -941,6 +941,54 @@ expression: schema
                 ],
                 "default": null
               },
+              "completion": {
+                "description": "The composer's completion menu, while it is open (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "command": {
+                "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "rooms": {
+                "description": "The question before rooms are joined or left by a command\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RoomsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "emoji_picker": {
+                "description": "The emoji picker, while it is open over this panel (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EmojiPickerSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "pinned": {
                 "description": "The pinned-events list above the rows, while it is shown.",
                 "anyOf": [
@@ -1081,7 +1129,19 @@ expression: schema
                 "default": null
               },
               "members": {
-                "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "description": "The member sidebar, while it is drawn: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelModel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "threads": {
+                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 62).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/PanelModel"
@@ -1413,6 +1473,54 @@ expression: schema
                 ],
                 "default": null
               },
+              "completion": {
+                "description": "The composer's completion menu, while it is open (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "command": {
+                "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "rooms": {
+                "description": "The question before rooms are joined or left by a command\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RoomsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "emoji_picker": {
+                "description": "The emoji picker, while it is open over this panel (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EmojiPickerSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "send_as": {
                 "description": "The confirmation `composer.confirm_send` asks for, while a reply\nwaits for it.",
                 "anyOf": [
@@ -1516,14 +1624,6 @@ expression: schema
                   "string",
                   "null"
                 ]
-              },
-              "identity": {
-                "description": "The selected member's identity, as the panel's account trusts\nit: `reading`, `verified`, `unverified`, `unknown` (no identity\nin the account's store) or `failed` (protocol 20).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "default": null
               },
               "report": {
                 "description": "The report dialog, while it is open (`reporting::ReportUser`).",
@@ -1834,6 +1934,214 @@ expression: schema
               "has_address",
               "joined",
               "invited"
+            ]
+          },
+          {
+            "description": "A person view (D440, protocol 51): who somebody is, as one account\nknows them. The user ID, the device IDs and what is in the profile\nfields kyubi does not know are not here.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "person"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`: the room they were met in.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "user": {
+                "description": "`user:<k>`.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `unknown`.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether it is the account's own user.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "Their display name, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "picture": {
+                "description": "Their large picture: `loading`, `shown`, `held`, `too_large` or\n`failed`; none where they have none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "banner": {
+                "description": "The same of their banner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "description": "Whether the account verified them: `unknown`, `no`, `yes` or\n`changed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "membership": {
+                "description": "Their membership of the room, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "description": "Their role in it, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "profile": {
+                "description": "How far asking for the profile got: `no`, `running`,\n`answered`, `missing` or `failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "profile_name": {
+                "description": "The profile's own display name, or a length marker, as the next\nfour.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "Their status.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pronouns": {
+                "description": "Their pronouns.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bio": {
+                "description": "What they wrote about themselves.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "time": {
+                "description": "The time it is for them.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "other_fields": {
+                "description": "How many profile fields kyubi does not know.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "fields_open": {
+                "description": "Whether those are shown.",
+                "type": "boolean"
+              },
+              "devices": {
+                "description": "Their devices, as the account knows them.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonDeviceSnapshot"
+                }
+              },
+              "devices_followed": {
+                "description": "Whether the account keeps the list of devices up to date.",
+                "type": "boolean"
+              },
+              "devices_asked": {
+                "description": "How far asking for the devices got, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rooms": {
+                "description": "The rooms both are in.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonRoomSnapshot"
+                }
+              },
+              "rooms_asked": {
+                "description": "How far asking for those got, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selected": {
+                "description": "`room:<k>`: the selected one of them.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "chat": {
+                "description": "The question before a new direct chat, while it waits.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ChatAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "report": {
+                "description": "The report dialog, while it is open (`reporting::ReportUser`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "user",
+              "state",
+              "own",
+              "other_fields",
+              "fields_open",
+              "devices",
+              "devices_followed",
+              "rooms"
             ]
           },
           {
@@ -2363,7 +2671,7 @@ expression: schema
                 }
               },
               "selected": {
-                "description": "The selected record's number.",
+                "description": "The number of the record the keys are on.",
                 "type": [
                   "integer",
                   "null"
@@ -2372,7 +2680,7 @@ expression: schema
                 "minimum": 0
               },
               "range_start": {
-                "description": "The first record of the selected range in the table's order, while\nthere is one.",
+                "description": "The first record of the open range in the table's order, while\nthere is one.",
                 "type": [
                   "integer",
                   "null"
@@ -2381,13 +2689,23 @@ expression: schema
                 "minimum": 0
               },
               "range_end": {
-                "description": "The last record of the selected range, while there is one.",
+                "description": "The last record of the open range, while there is one.",
                 "type": [
                   "integer",
                   "null"
                 ],
                 "format": "uint64",
                 "minimum": 0
+              },
+              "chosen": {
+                "description": "How many records are selected (protocol 61).",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "marking": {
+                "description": "Whether records were marked, so that the keys leave the selected\nones as they are (protocol 61).",
+                "type": "boolean"
               },
               "follow": {
                 "description": "Whether the panel follows the newest record.",
@@ -2428,6 +2746,8 @@ expression: schema
               "kept",
               "dropped",
               "rows",
+              "chosen",
+              "marking",
               "follow",
               "detail",
               "sort_column",
@@ -2970,6 +3290,138 @@ expression: schema
           "what",
           "failure",
           "retried"
+        ]
+      },
+      "CompletionSnapshot": {
+        "description": "The composer's open completion menu (protocol 51).",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`people`, `rooms`, `emoji`, `commands`, `flags` or `values`.",
+            "type": "string"
+          },
+          "entries": {
+            "description": "The entries' labels, or length markers. None holds a user ID.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "The selected entry's place, from 1.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "entries",
+          "selected"
+        ]
+      },
+      "CommandSnapshot": {
+        "description": "The slash command a composer holds (protocol 60).",
+        "type": "object",
+        "properties": {
+          "usage": {
+            "description": "How the command is written.",
+            "type": "string"
+          },
+          "here": {
+            "description": "The piece of the usage line the caret stands in, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "description": "What is wrong with it so far, if anything, or a length marker: it\ncan repeat a word that was typed (protocol 61).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "usage"
+        ]
+      },
+      "RoomsSnapshot": {
+        "description": "The question before rooms are joined or left (protocol 60).",
+        "type": "object",
+        "properties": {
+          "act": {
+            "description": "`join`, `leave`, `name` or `topic`.",
+            "type": "string"
+          },
+          "stage": {
+            "description": "`checking`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "act",
+          "stage",
+          "dry_run",
+          "rooms"
+        ]
+      },
+      "EmojiPickerSnapshot": {
+        "description": "The open emoji picker (protocol 51).",
+        "type": "object",
+        "properties": {
+          "of": {
+            "description": "What it picks for: `composer` or `reaction`.",
+            "type": "string"
+          },
+          "shows": {
+            "description": "What it lists: `emoji` or `stickers` (protocol 61).",
+            "type": "string"
+          },
+          "query_chars": {
+            "description": "How many characters the filter holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed": {
+            "description": "How many emoji or stickers it lists.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "category": {
+            "description": "The selected emoji's category while the filter is empty, or the pack\nof the selected picture.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selected": {
+            "description": "The selected emoji, or `:name:` of the selected picture.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "of",
+          "shows",
+          "query_chars",
+          "listed"
         ]
       },
       "PinnedSnapshot": {
@@ -3844,12 +4296,55 @@ expression: schema
           "text"
         ]
       },
+      "PersonDeviceSnapshot": {
+        "description": "A device in a person view (protocol 51).",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The name its owner gave it, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reads": {
+            "description": "Whether it can read what the account sends: `reads`, `on_request`,\nor why not, as `not_signed`, `not_verified`, `blocked`,\n`identity_changed`, `no_own_identity`, `own_unverified` or\n`owner_changed`.",
+            "type": "string"
+          },
+          "this": {
+            "description": "Whether it is the device kyubi runs as.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reads",
+          "this"
+        ]
+      },
+      "PersonRoomSnapshot": {
+        "description": "A room in a person view, which both are in (protocol 51).",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The room's name, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ]
+      },
       "ThreadEntrySnapshot": {
         "description": "One thread of a thread list.",
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`.",
+            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side\n`kyubi.panel.timeline.<p>.thread_list.entry.<k>`.",
             "type": "string"
           },
           "root_sender": {
@@ -3897,6 +4392,11 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "open": {
+            "description": "Whether a thread panel shows the thread (protocol 62).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -3957,10 +4457,6 @@ expression: schema
             "description": "`remove` (sign the device out, then delete) or `forget_locally`.",
             "type": "string"
           },
-          "keep_settings": {
-            "description": "Whether the account's settings are kept.",
-            "type": "boolean"
-          },
           "stage": {
             "description": "`confirm`, `reading` (the key-loss facts), `key_loss` (the warning\nwaits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.",
             "type": "string"
@@ -3976,7 +4472,6 @@ expression: schema
         "required": [
           "account",
           "kind",
-          "keep_settings",
           "stage"
         ]
       },
@@ -4383,6 +4878,10 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "chosen": {
+            "description": "Whether it is selected, for a copy to take (protocol 61).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4390,7 +4889,8 @@ expression: schema
           "level",
           "target",
           "name",
-          "fields"
+          "fields",
+          "chosen"
         ]
       },
       "AccountSnapshot": {
@@ -4652,8 +5152,11 @@ expression: schema
             "minimum": 0
           },
           "row": {
-            "description": "The row the image is in, as `msg:<k>`.",
-            "type": "string"
+            "description": "The row the image is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "image": {
             "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
@@ -4686,7 +5189,6 @@ expression: schema
         },
         "required": [
           "panel",
-          "row",
           "image",
           "count"
         ]
@@ -4729,6 +5231,11 @@ expression: schema
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen, as `--dry-run` asks for\n(protocol 60).",
+            "type": "boolean",
+            "default": false
           },
           "space_rooms": {
             "description": "Whether the rooms of the space are taken in; none where the question\nis not about a space.",

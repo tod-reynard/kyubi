@@ -30,7 +30,7 @@
 //! The file holds one entry per profile (D118): a window reads its own
 //! profile's entry, writes over it alone, and writes the others back as it
 //! read them. Beside the layout an entry keeps what is open in the window:
-//! each timeline panel's member list, which comes back when its panel is
+//! the list at each timeline panel's side, which comes back when its panel is
 //! shown again, and each account's navigator, its folds and the space it
 //! browsed, named by room ID through the same `Name` and `Find` questions
 //! and restored when the account answers. What the file names that the
@@ -47,9 +47,12 @@ use kyubi_core::layout::{
     AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, NodeView, PanelAccounts, PanelFacts,
     PanelId, PanelRef, PanelRole, ProfileRef, Region, SessionCase,
 };
+use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::person::PersonIn;
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::log_events;
@@ -68,8 +71,8 @@ use super::session_plan::{
     Saving, SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, room_info, search, source,
-    threads, verification, window_geometry,
+    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, person, room_info, search,
+    source, threads, verification, window_geometry,
 };
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
@@ -94,6 +97,8 @@ pub(super) struct Kept {
     pub(super) room: Option<RoomView>,
     /// What the account answered for a panel that waits for threads.
     found: Option<(RoomKey, Option<ThreadKey>)>,
+    /// For a person view, whom the account answered its file names.
+    found_user: Option<UserKey>,
 }
 
 /// The window's saving and the names its saves use.
@@ -109,6 +114,9 @@ pub(super) struct SessionUi {
     /// The threads' room IDs and roots, by (account, thread), from the
     /// same places.
     threads: HashMap<(usize, ThreadKey), (SavedId, SavedId)>,
+    /// The user IDs of the people person views show, by (account, person),
+    /// from the same places.
+    people: HashMap<(usize, UserKey), SavedId>,
     /// The window's profile, whose entry of the file it reads and writes;
     /// none for the default (D118).
     pub(super) profile: Option<String>,
@@ -171,6 +179,9 @@ pub(super) struct SavedBrowse {
     /// is restored only while it still browses that, so an answer never
     /// undoes what the user chose meanwhile.
     pub(super) from: (usize, Tab),
+    /// The space, once the account has answered that it still has it, while
+    /// the account's spaces have not come (D490).
+    pub(super) found: Option<RoomKey>,
 }
 
 impl SessionUi {
@@ -190,13 +201,14 @@ impl SessionUi {
         ProfileRef::new(u32::try_from(at + 1).unwrap_or(u32::MAX))
     }
 
-    /// Takes an actor's names for account `account`'s `rooms` and
-    /// `threads`, in the order asked.
+    /// Takes an actor's names for account `account`'s `rooms`, `threads`
+    /// and `people`, in the order asked.
     pub(super) fn named(
         &mut self,
         account: usize,
         rooms: &[RoomKey],
         threads: &[ThreadKey],
+        people: &[UserKey],
         names: Names,
     ) {
         for (room, name) in rooms.iter().zip(names.rooms) {
@@ -209,16 +221,34 @@ impl SessionUi {
                 self.threads.insert((account, *thread), name);
             }
         }
+        for (user, name) in people.iter().zip(names.people) {
+            if let Some(name) = name {
+                self.people.insert((account, *user), name);
+            }
+        }
     }
 }
 
-/// What one account's actor is asked for a restore: the rooms and threads
-/// its waiting panels name.
+/// What one account's actor is asked for a restore: the rooms, the threads
+/// and the people its waiting panels name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FindAsk {
     pub(super) account: usize,
     pub(super) rooms: Vec<SavedId>,
     pub(super) threads: Vec<(SavedId, SavedId)>,
+    pub(super) people: Vec<SavedId>,
+}
+
+impl FindAsk {
+    /// Account `account` asked for nothing yet.
+    const fn of(account: usize) -> Self {
+        Self {
+            account,
+            rooms: Vec::new(),
+            threads: Vec::new(),
+            people: Vec::new(),
+        }
+    }
 }
 
 /// One account's names asked for a save.
@@ -226,6 +256,7 @@ pub(super) struct NameAsk {
     account: usize,
     rooms: Vec<RoomKey>,
     threads: Vec<ThreadKey>,
+    people: Vec<UserKey>,
 }
 
 /// The answers to the questions sent, each as it comes; an actor gone
@@ -246,6 +277,7 @@ fn name_ask(asks: &mut HashMap<usize, NameAsk>, account: usize) -> &mut NameAsk 
         account,
         rooms: Vec::new(),
         threads: Vec::new(),
+        people: Vec::new(),
     })
 }
 
@@ -383,6 +415,19 @@ impl Naming<'_> {
             PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
             PanelKind::RoomInfo(a, room) => self.with_room(room_info::ROOM_INFO_VIEW, a, room),
             PanelKind::Search(a, Some(room)) => self.with_room(search::SEARCH_VIEW, a, room),
+            PanelKind::Person(a, shown) => {
+                let user = self
+                    .ws
+                    .session
+                    .people
+                    .get(&(a, shown.user))
+                    .map(|id| Id(id.as_str().to_owned()));
+                let file = self.with_room(person::PERSON_VIEW, a, shown.room);
+                if user.is_none() && file.room.is_some() {
+                    self.unnamed += 1;
+                }
+                PanelFile { user, ..file }
+            }
             PanelKind::Search(a, None) => PanelFile {
                 account: self.account(a),
                 ..view(search::SEARCH_VIEW)
@@ -407,18 +452,17 @@ impl Naming<'_> {
                     ..view(threads::THREAD_VIEW)
                 }
             }
-            // A space browser, an event panel and a source panel name what
-            // only this run knows (a browser number, a row): they are saved
-            // by their view and account, and a restore keeps them as
-            // placeholders (TODO.md, "Saved window layouts").
-            PanelKind::SpaceBrowser(context) => PanelFile {
-                account: self
-                    .ws
-                    .browsers
-                    .get(&context)
-                    .and_then(|b| self.account(b.account)),
-                ..view(SPACE_BROWSER_VIEW)
+            PanelKind::SpaceBrowser(context) => match self.ws.browsed_space(context) {
+                Some((a, Some(space))) => self.with_room(SPACE_BROWSER_VIEW, a, space),
+                // Of a space the account is not in: it has no name to save.
+                browsed => PanelFile {
+                    account: browsed.and_then(|(a, _)| self.account(a)),
+                    ..view(SPACE_BROWSER_VIEW)
+                },
             },
+            // An event panel and a source panel name what only this run
+            // knows (a row): they are saved by their view and account, and a
+            // restore leaves them out (D268).
             PanelKind::Event(a, ..) => PanelFile {
                 account: self.account(a),
                 ..view(focused::EVENT_VIEW)
@@ -474,6 +518,7 @@ impl Contexts for Loading<'_> {
             account,
             room: panel.room.is_some(),
             thread: panel.thread.is_some(),
+            user: panel.user.is_some(),
             written: panel.role.map(RoleFile::role),
             used_as,
         });
@@ -494,6 +539,10 @@ impl Contexts for Loading<'_> {
     }
 }
 
+/// The list each timeline panel has at its side, by the panel's path in the
+/// file form.
+pub(super) type SidebarLists = HashMap<PanelPath, Option<SidebarList>>;
+
 impl Workspace {
     /// Every change to the layout comes through here: the revision moves,
     /// and, once the saved layout was restored, a save is due
@@ -505,7 +554,7 @@ impl Workspace {
 
     /// What is open in the window changed, not its layout (D118): the user
     /// folded or unfolded a space, browsed another account or space, or
-    /// showed or hid a timeline's member list. A save is due as after an
+    /// showed or hid the list at a timeline's side. A save is due as after an
     /// edit, so the spaces it names are named before it; the layout's
     /// revision stays.
     pub(super) fn open_state_changed(&mut self, cx: &mut Context<'_, Self>) {
@@ -651,7 +700,8 @@ impl Workspace {
                 && k.file.view == file.view
                 && k.file.room == file.room
                 && k.file.thread == file.thread
-                && k.file.members == file.members
+                && k.file.user == file.user
+                && k.file.sidebar() == file.sidebar()
         };
         let shared = if why == Held::Waiting && room.is_some() {
             self.session
@@ -678,6 +728,7 @@ impl Workspace {
                     why,
                     room,
                     found: None,
+                    found_user: None,
                 },
             );
             key
@@ -736,11 +787,25 @@ impl Workspace {
             .position(|m| !m.removed && m.acct.to_string() == acct)
     }
 
-    /// The rooms and threads shown whose names no actor has given yet, by
+    /// The rooms, threads and people shown whose names no actor has given yet, by
     /// account.
     fn unnamed(&self) -> Vec<NameAsk> {
         let mut asks: HashMap<usize, NameAsk> = HashMap::new();
         for panel in self.layout.panels() {
+            if let PanelKind::Person(a, shown) = self.panel_kind(panel) {
+                if !self.session.people.contains_key(&(a, shown.user)) {
+                    let people = &mut name_ask(&mut asks, a).people;
+                    if !people.contains(&shown.user) {
+                        people.push(shown.user);
+                    }
+                }
+                if !self.session.rooms.contains_key(&(a, shown.room)) {
+                    let rooms = &mut name_ask(&mut asks, a).rooms;
+                    if !rooms.contains(&shown.room) {
+                        rooms.push(shown.room);
+                    }
+                }
+            }
             match self.panel_kind(panel) {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
@@ -762,6 +827,16 @@ impl Workspace {
                     let threads = &mut name_ask(&mut asks, a).threads;
                     if !threads.contains(&thread) {
                         threads.push(thread);
+                    }
+                }
+                PanelKind::SpaceBrowser(context) => {
+                    if let Some((a, Some(space))) = self.browsed_space(context)
+                        && !self.session.rooms.contains_key(&(a, space))
+                    {
+                        let rooms = &mut name_ask(&mut asks, a).rooms;
+                        if !rooms.contains(&space) {
+                            rooms.push(space);
+                        }
                     }
                 }
                 _ => {}
@@ -918,19 +993,19 @@ impl Workspace {
         paths
     }
 
-    /// Whether each timeline panel shows its member list (D118), by its path
-    /// in the file form.
-    pub(super) fn member_lists(&self) -> HashMap<PanelPath, bool> {
+    /// The list each timeline panel has at its side (D118, D610), by its
+    /// path in the file form.
+    pub(super) fn sidebar_lists(&self) -> SidebarLists {
         let paths = self.panel_paths().into_iter();
         paths
             .filter(|(_, id)| matches!(self.panel_kind(*id), PanelKind::Timeline(..)))
-            .map(|(path, id)| (path, self.members_shown(id.raw())))
+            .map(|(path, id)| (path, self.sidebar_to_save(id.raw())))
             .collect()
     }
 
-    /// Marks the timeline panels of `w` that show their member list, as
+    /// Notes in the timeline panels of `w` the list each has at its side, as
     /// `shown` has them. A placeholder keeps what its file entry said.
-    pub(super) fn mark_members(w: &mut WindowFile, shown: &HashMap<PanelPath, bool>) {
+    pub(super) fn mark_sidebars(w: &mut WindowFile, shown: &SidebarLists) {
         for (name, region) in [
             (RegionName::Centre, &mut w.regions.centre),
             (RegionName::Left, &mut w.regions.left),
@@ -953,7 +1028,7 @@ impl Workspace {
                     NodeFile::Tabs(tabs) => {
                         for (tab, panel) in tabs.panels.iter_mut().enumerate() {
                             if let Some(shown) = shown.get(&PanelPath(name, path.clone(), tab)) {
-                                panel.members = *shown;
+                                panel.set_sidebar(*shown);
                             }
                         }
                     }
@@ -967,7 +1042,7 @@ impl Workspace {
     /// logged, when the core refuses to describe the workspace.
     pub(super) fn session_file(&self) -> Option<(WindowsFile, usize, usize)> {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
-        Self::mark_members(&mut window, &self.member_lists());
+        Self::mark_sidebars(&mut window, &self.sidebar_lists());
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
@@ -1051,6 +1126,7 @@ impl Workspace {
             let command = Command::Saved(SavedCommand::Name {
                 rooms: ask.rooms.clone(),
                 threads: ask.threads.clone(),
+                people: ask.people.clone(),
                 done,
             });
             if model.handle.command(command).is_ok() {
@@ -1064,7 +1140,7 @@ impl Workspace {
     pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
         for (ask, names) in answers {
             self.session
-                .named(ask.account, &ask.rooms, &ask.threads, names);
+                .named(ask.account, &ask.rooms, &ask.threads, &ask.people, names);
         }
     }
 
@@ -1088,6 +1164,15 @@ impl Workspace {
         Some(manager.save_window_layouts(bytes))
     }
 
+    /// The save when the window closes: the layout, and the drafts, which
+    /// the accounts write. The workspace is gone before kyubi quits, so the
+    /// app waits for the drafts itself.
+    pub(crate) fn save_at_close(&mut self, cx: &mut Context<'_, Self>) {
+        drop(self.save_now(cx));
+        let mut drafts = Some(self.save_drafts_now(cx));
+        App::on_app_quit(cx, move |_| super::drafts::all_written(drafts.take())).detach();
+    }
+
     /// The save at quit: the layout as it is, with the names at hand and
     /// the window's geometry read once more, written before the app ends
     /// if GPUI waits long enough.
@@ -1098,10 +1183,12 @@ impl Workspace {
         self.see_window_from_app(cx);
         self.media.abandon();
         let written = self.save_now(cx);
+        let drafts = self.save_drafts_now(cx);
         async move {
             if let Some(written) = written {
                 let _done = written.await;
             }
+            super::drafts::all_written(Some(drafts)).await;
         }
     }
 
@@ -1353,11 +1440,7 @@ impl Workspace {
                 .iter()
                 .position(|a| a.account == account)
                 .unwrap_or_else(|| {
-                    asks.push(FindAsk {
-                        account,
-                        rooms: Vec::new(),
-                        threads: Vec::new(),
-                    });
+                    asks.push(FindAsk::of(account));
                     asks.len() - 1
                 });
             let Some(ask) = asks.get_mut(at) else {
@@ -1372,6 +1455,17 @@ impl Workspace {
                     }
                 }
                 (RoomView::Thread, None) => {}
+                (RoomView::Person, _) => {
+                    if let Some(user) = &k.file.user {
+                        let user = SavedId::new(user.0.clone());
+                        if !ask.people.contains(&user) {
+                            ask.people.push(user);
+                        }
+                    }
+                    if !ask.rooms.contains(&room) {
+                        ask.rooms.push(room);
+                    }
+                }
                 _ => {
                     if !ask.rooms.contains(&room) {
                         ask.rooms.push(room);
@@ -1386,7 +1480,8 @@ impl Workspace {
             .iter()
             .map(|(a, ids)| (*a, ids.iter().collect()))
             .collect();
-        if let Some(browse) = &self.session.browse {
+        // A space the account has answered for waits for its spaces alone.
+        if let Some(browse) = self.session.browse.as_ref().filter(|b| b.found.is_none()) {
             match navs.iter_mut().find(|(a, _)| *a == browse.account) {
                 Some((_, ids)) => ids.extend(browse.space.iter()),
                 None => navs.push((browse.account, browse.space.iter().collect())),
@@ -1398,11 +1493,7 @@ impl Workspace {
                 .iter()
                 .position(|a| a.account == account)
                 .unwrap_or_else(|| {
-                    asks.push(FindAsk {
-                        account,
-                        rooms: Vec::new(),
-                        threads: Vec::new(),
-                    });
+                    asks.push(FindAsk::of(account));
                     asks.len() - 1
                 });
             let Some(ask) = asks.get_mut(at) else {
@@ -1447,6 +1538,7 @@ impl Workspace {
                     direct: nav.direct,
                     space: nav.space.clone(),
                     from: (self.nav.account, self.nav.tab),
+                    found: None,
                 });
             }
         }
@@ -1521,13 +1613,48 @@ impl Workspace {
             }
             return;
         };
-        // A space that is no longer one of the account's tabs, such as one
-        // that became a subspace, is browsed outside any space: the core
-        // says which tab stays (RL-14).
-        let tab = self.accounts.get(a).map_or(Tab::Outside, |model| {
-            let spaces: Vec<RoomKey> = model.spaces.iter().map(|s| s.space).collect();
-            nav_tab::kept_space(space, &spaces)
+        // The answer can come before the account's spaces, which are then
+        // empty, as a clear leaves them: the space waits for them.
+        self.session.browse = Some(SavedBrowse {
+            from: (a, self.nav.tab),
+            found: Some(space),
+            ..browse
         });
+        let come = self.accounts.get(a).is_some_and(|m| !m.spaces.is_empty());
+        let last = if come {
+            DiffKind::Append
+        } else {
+            DiffKind::Clear
+        };
+        self.browse_found(a, &[last], cx);
+    }
+
+    /// Browses the space a restore waits to browse as account `a`, once the
+    /// account's spaces are there: after `batch`, the last changes to them,
+    /// the core says whether to wait on, and whether the space is still one
+    /// of the account's tabs (RL-14, RL-16). One that is not, such as a
+    /// space that became a subspace, leaves the navigator where it is.
+    pub(super) fn browse_found(
+        &mut self,
+        a: usize,
+        batch: &[DiffKind],
+        cx: &mut Context<'_, Self>,
+    ) {
+        let held = self.session.browse.as_ref().filter(|b| b.account == a);
+        let Some((space, from)) = held.and_then(|b| Some((b.found?, b.from))) else {
+            return;
+        };
+        if from != (self.nav.account, self.nav.tab) {
+            self.session.browse = None;
+            return;
+        }
+        let spaces: Vec<RoomKey> = self.accounts.get(a).map_or_else(Vec::new, |model| {
+            model.spaces.iter().map(|s| s.space).collect()
+        });
+        let Some(tab) = nav_tab::restored_tab(space, batch, &spaces) else {
+            return;
+        };
+        self.session.browse = None;
         if tab != self.nav.tab {
             self.browse_tab(tab, cx);
         }
@@ -1553,6 +1680,7 @@ impl Workspace {
             let command = Command::Saved(SavedCommand::Find {
                 rooms: ask.rooms.clone(),
                 threads: ask.threads.clone(),
+                people: ask.people.clone(),
                 done,
             });
             if model.handle.command(command).is_err() {
@@ -1611,9 +1739,12 @@ impl Workspace {
             .map(|(room, root)| (room.as_str(), root.as_str()))
             .zip(found.threads.iter().copied())
             .collect();
-        let threads_on = self
-            .features
-            .account_active(a, super::timeline_view::THREADS);
+        let people: HashMap<&str, Option<UserKey>> = ask
+            .people
+            .iter()
+            .map(SavedId::as_str)
+            .zip(found.people.iter().copied())
+            .collect();
         let mut counts = FoundCounts::default();
         let mut show: Vec<u64> = Vec::new();
         let mut close = Vec::new();
@@ -1650,13 +1781,25 @@ impl Workspace {
                     .get(&(room.0.as_str(), root.0.as_str()))
                     .map(|k| k.map(|(r, t)| (r, Some(t)))),
                 (RoomView::Thread, None) => None,
+                (RoomView::Person, _) => {
+                    let user = kept.file.user.as_ref();
+                    let user = user.and_then(|user| people.get(user.0.as_str()).copied());
+                    kept.found_user = user.flatten();
+                    // Somebody whose ID does not parse is nobody's.
+                    let room = rooms.get(room.0.as_str());
+                    user.zip(room)
+                        .map(|(user, room)| user.and(*room).map(|r| (r, None)))
+                }
                 _ => rooms.get(room.0.as_str()).map(|k| k.map(|r| (r, None))),
             };
             let Some(keys) = keys else {
                 continue;
             };
             kept.found = keys;
-            match session_plan::revive_plan(view, keys.is_some(), threads_on) {
+            let on = view
+                .needs()
+                .and_then(|m| self.features.account_active(a, m));
+            match session_plan::revive_plan(view, keys.is_some(), on) {
                 Revive::Show => {
                     if !show.contains(&context) {
                         show.push(context);
@@ -1667,8 +1810,8 @@ impl Workspace {
                     closing.insert(context);
                     close.push(panel);
                 }
-                Revive::WaitForThreads => {
-                    kept.why = Held::ThreadsOff;
+                Revive::WaitForModule(why) => {
+                    kept.why = why;
                     holding.insert(context);
                     counts.waiting += 1;
                 }
@@ -1705,14 +1848,13 @@ impl Workspace {
     fn show_contexts(&mut self, contexts: Vec<u64>, cx: &mut Context<'_, Self>) -> usize {
         let mut shown = 0;
         for context in contexts {
-            // A timeline saved with its member list shown shows it again
-            // (D118).
-            let members = self
+            // A timeline saved with a list at its side has it again (D118).
+            let sidebar = self
                 .session
                 .kept
                 .get(&context)
-                .filter(|k| k.file.members && k.room == Some(RoomView::Timeline))
-                .and_then(|k| k.account.zip(k.found.map(|(room, _)| room)));
+                .filter(|k| k.room == Some(RoomView::Timeline))
+                .and_then(|k| Some((k.file.sidebar()?, k.account?, k.found?.0)));
             if !self.show_kept(context) {
                 continue;
             }
@@ -1728,8 +1870,8 @@ impl Workspace {
                 .collect();
             for panel in panels {
                 self.revive(panel, cx);
-                if let Some((account, room)) = members {
-                    self.show_member_sidebar(panel.raw(), account, room, cx);
+                if let Some((list, account, room)) = sidebar {
+                    self.show_sidebar(panel.raw(), list, account, room, cx);
                 }
                 shown += 1;
             }
@@ -1789,8 +1931,23 @@ impl Workspace {
                 self.adopt_room_info_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
+            (RoomView::Person, ..) => {
+                let named = kept.found_user.zip(kept.file.user.as_ref());
+                let Some((user, id)) = named else {
+                    self.session.kept.insert(context, kept);
+                    return false;
+                };
+                let id = SavedId::new(id.0.clone());
+                self.adopt_person_context(context, a, PersonIn { room, user });
+                self.session.rooms.insert((a, room), room_id);
+                self.session.people.insert((a, user), id);
+            }
             (RoomView::ThreadList, ..) => {
                 self.adopt_thread_list_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::SpaceBrowser, ..) => {
+                self.adopt_browser_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
         }
@@ -1806,26 +1963,23 @@ impl Workspace {
         self.ask_finds(Some(a), cx);
     }
 
-    /// Account `a`'s features were resolved again: its thread panels that
-    /// waited for threads are shown once threads are on for it.
-    pub(super) fn threads_resolved(&mut self, a: usize, cx: &mut Context<'_, Self>) {
-        if self
-            .features
-            .account_active(a, super::timeline_view::THREADS)
-            != Some(true)
-        {
-            return;
-        }
+    /// Account `a`'s features were resolved again: its panels that waited
+    /// for the module that shows them, threads or spaces, are shown once it
+    /// is on for the account.
+    pub(super) fn modules_resolved(&mut self, a: usize, cx: &mut Context<'_, Self>) {
         let mut waiting: Vec<u64> = self
             .layout
             .panels()
             .into_iter()
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
-                self.session
-                    .kept
-                    .get(context)
-                    .is_some_and(|k| k.why == Held::ThreadsOff && k.account == Some(a))
+                self.session.kept.get(context).is_some_and(|k| {
+                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                        && k.account == Some(a)
+                        && k.room.and_then(RoomView::needs).is_some_and(|module| {
+                            self.features.account_active(a, module) == Some(true)
+                        })
+                })
             })
             .collect();
         waiting.sort_unstable();

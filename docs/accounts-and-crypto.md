@@ -90,7 +90,7 @@ source for this document. Claims marked *[inferred]* were not.
 A **local account** is one Matrix session on this machine: one user ID,
 one device, one `matrix_sdk::Client`, identified locally by its
 `acct-id`. Every account is live at the same time. Each is owned by its
-own **account actor** on kyubi's tokio runtime
+own **account actor** on a tokio runtime of its own
 ([architecture.md](architecture.md#runtimes-and-threads)). There is no
 "current account". The UI always names the account that a panel,
 composer, notification or action belongs to.
@@ -108,13 +108,14 @@ has shipped this model for live multi-account since v26.10.0
 `acct-id` (`acct-` followed by a random UUID) to the fields below:
 identity (the label), homeserver, network policy, order and `enabled`,
 and nothing else. Everything else about an account that the user can
-change, such as its marker tag, is an account-scope setting in
-`<config>/accounts/<acct-id>/settings.*`
-([configuration.md](configuration.md#account)). Those settings stay on
-the machine: settings sync, which would carry them in account data under
-a kyubi namespace ([Q18](open-questions.md#for-the-user)), is off by
-default, and turning it on says in the UI that the homeserver will learn
-the client's name ([D23][dr],
+change, such as its marker tag, is an account-scope setting in its
+sealed `<data>/accounts/<acct-id>/settings.enc`
+([configuration.md](configuration.md#sealed-account-settings)). Those
+settings stay on the machine: settings sync, which would carry them in
+account data under a kyubi namespace
+([Q18](open-questions.md#for-the-user)), is off by default, and turning
+it on says in the UI that the homeserver will learn the client's name
+([D23][dr],
 [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob)).
 Nothing on disk is named with an MXID, room ID or homeserver name
 ([D23][dr]). The registry holds no client or device name either, because
@@ -156,14 +157,16 @@ started; a registry that does not open under its own key stops startup
 instead of being replaced. In a run whose secrets go to the harness's
 fixture store, a registry with no key in that store stops startup as
 well, before anything in the root is created or moved: its key may be in
-the OS keyring (ST-18, 2026-12-22). Every password login records its
-account once the session is stored, labelled "Account N" with N from
-`next_account_label` (ST-6), ordered by `next_order` (ST-7), and in the
-profile of the window it was added from (D37). One lock serializes the
-writes. `profile` was added without a version bump: a registry written
-before it reads every account into `default`. `kyubi` passes the
-registry's homeservers to the automation gate as the root's stored
-accounts (AG-1). Accounts are not restored at startup yet
+the OS keyring (ST-18, 2026-12-22). The same goes for a `keys.enc` that
+opens and holds no state key ([D392](architecture.md#decision-records)).
+Every password login records its account once the session is stored,
+labelled "Account N" with N from `next_account_label` (ST-6), ordered by
+`next_order` (ST-7), and in the profile of the window it was added from
+(D37). One lock serializes the writes. `profile` was added without a
+version bump: a registry written before it reads every account into
+`default`. `kyubi` passes the registry's homeservers to the automation
+gate as the root's stored accounts (AG-1). Accounts are not restored at
+startup yet
 ([Restoring at startup](#restoring-at-startup)).
 
 ### What each account owns
@@ -180,7 +183,7 @@ accounts (AG-1). Accounts are not restored at startup yet
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
 | `SyncService`, `RoomListService`, open `Timeline`s, `SpaceService`, `ThreadListService` | account actor | One of each per account ([D4][dr]). |
 | kyubi's own encrypted caches | `<data>/accounts/<acct-id>/media/` | Keyed by (account, mxc). No GPUI image-cache entry is shared between accounts ([research/tor-privacy.md §5](research/tor-privacy.md)). How the media fetcher keys its caches and never falls back to unauthenticated media is [Q73](open-questions.md#settled-by-a-test-or-prototype). |
-| Account-scope settings | `<config>/accounts/<acct-id>/settings.*` | Includes the account's space and room tables ([configuration.md](configuration.md#scopes)). |
+| Account-scope settings | `<data>/accounts/<acct-id>/settings.enc`, and `rooms.enc` beside it for its rooms and spaces | Sealed ([configuration.md](configuration.md#sealed-account-settings), [D620, D146][dr]). |
 | Log span | every tracing span of the actor carries `acct-id`, never the MXID | |
 
 ### Building an account's Client
@@ -697,10 +700,10 @@ everything kyubi holds for the account.
 5. Delete `<data>/accounts/<acct-id>/` (stores, caches and
    `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
    keyring entries or its keys in `<data>/keys.enc`.
-6. Ask whether to keep or delete `<config>/accounts/<acct-id>/`.
-   Deleting is the default. Keeping lets the user re-add the account
-   later with the same settings, by moving the folder to the new
-   `acct-id`.
+6. Delete `<config>/accounts/<acct-id>/`, if an old plain settings file
+   is still there. The account's settings went with its data in step 5.
+   Until 2026-12-23 the dialog offered to keep them; a sealed file bound
+   to the old `acct-id` is of no use to a new one ([D620][dr]).
 7. Rows that the removed account decrypted for other accounts through
    the key pool revert to undecryptable, because their plaintext lived
    only in memory
@@ -1139,7 +1142,7 @@ settings when the actor builds the `Client`. Their SDK types are in
 |---|---|---|
 | `EncryptionSettings::auto_enable_cross_signing` | `true` | Every account gets an identity. Without one, MSC4268 sharing and identity-based key distribution cannot work. |
 | `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
-| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is proposed as `OneShot` plus kyubi's own per-message download | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
+| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is `OneShot` plus kyubi's own per-message download ([D391][dr]) | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
 | Recipient strategy (`CollectStrategy`) | from `encryption.send_to`: `cross-signed-devices` (default) is `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
 | `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `any-device` (default since [D135][dr]) is `Untrusted` | MSC4153 and D135: the row shows the SDK's shield instead of hiding the message. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
@@ -1151,13 +1154,14 @@ reaches the builder as `ClientSpec::send_to` the way
 registered (2026-12-12) and reaches the builder as
 `ClientSpec::receive_from`, resolved in each restored account's own
 context and in the window's profile for a new login; it is read when the
-account starts, so a change applies at its next start (restarting the
-actor on a change is not built, TODO.md). `encryption.backup_download`
-reaches the builder as `ClientSpec::backup_download`, resolved for the
-window's profile when the account manager adds an account. Both of its
-values build with `OneShot` for now. The per-row fetch that
-`once-and-per-message` adds is not built: whether a row may fetch is the
-key-pool policy's answer (KS-25), which the shell will ask (TODO.md).
+account starts, so a change applies at its next start, which the
+settings editor says beside each of these settings (restarting the actor
+on a change is not built, TODO.md). `encryption.backup_download` reaches
+the builder as `ClientSpec::backup_download`, resolved for the window's
+profile when the account manager adds an account. Both of its values
+build with `OneShot`; the per-row fetch that `once-and-per-message` adds
+is the account's asker's, as `Options::backup_download` says
+([Backups and their download](#backups-and-their-download)).
 
 ### Cross-signing bootstrap
 
@@ -1254,6 +1258,18 @@ The actor watches `recovery().state_stream()` and shows "recovery not
 set up" or "recovery incomplete" in the account marker. Before any
 action that would lose keys (remove, sign out everywhere, reset
 identity), kyubi checks `recovery().is_last_device()`.
+
+*Built, 2026-12-23: the account asks for its own user's keys again*
+(`account/actor/own_keys.rs`). It does so for two reasons, decided by
+one rule of the core ([IR-20 to IR-26](verification.md)): once, 5
+seconds after it came online, since a device the user added while it did
+is otherwise unknown to it ([D396][dr], bug
+[B457](bug-ledger.md#entries)); and up to twice where the own device
+reads as unverified although the account holds its self-signing key,
+which also signs the device if the server has it unsigned ([D393][dr],
+bug [B336](bug-ledger.md#entries)). Online is a run's first sync answer,
+sync's return after it had failed, and its first answer after a reset or
+after the Tor helper came back.
 
 Backups belong to their account. The key pool copies no key, so another
 account's keys never reach this account's backup ([D46][dr],
@@ -1574,31 +1590,25 @@ fetches the user's identity from the account's homeserver
 `UserIdentity::request_verification`, which sends the request in a DM
 room. The answer is the new `FlowKey`, and the commands above drive the
 flow. `IdentityStatus` reads the account's stored view of the user's
-identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) both
-have a twin that takes the user as the actor's interned key, as a
-members view names them: `RequestMemberVerification` and
-`MemberIdentityStatus`. The actor finds the user ID in its own interner,
-so the ID never reaches the UI, and a key it did not make is answered
-with `CryptoError::UnknownUser` and sends nothing. The route is the DM
-because spec v1.19 says that verifying between two different users
-"should be performed using in-room messages" (Key verification
-framework). The SDK would also complete a to-device SAS between two
-users' devices: nothing in matrix-sdk-crypto 0.20.0 restricts a
-to-device request to the own user (`receive_any_event`,
-`verification/machine.rs`), and nothing in the identity marking below
-depends on the transport *[source-read, not tested]*.
+identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) the
+first has a twin that takes the user as the actor's interned key, as a
+members view names them: `RequestMemberVerification`. The actor finds
+the user ID in its own interner, so the ID never reaches the UI, and a
+key it did not make is answered with `CryptoError::UnknownUser` and
+sends nothing. The route is the DM because spec v1.19 says that
+verifying between two different users "should be performed using in-room
+messages" (Key verification framework). The SDK would also complete a
+to-device SAS between two users' devices: nothing in matrix-sdk-crypto
+0.20.0 restricts a to-device request to the own user
+(`receive_any_event`, `verification/machine.rs`), and nothing in the
+identity marking below depends on the transport
+*[source-read, not tested]*.
 
-*Built (2026-12-13, M6): the member's identity in the members view.*
-When the selection of a members view moves to a member, the view asks
-the panel's account `MemberIdentityStatus` for that member and says
-"Identity verified by this account", "Identity not verified by this
-account" or "This account knows no identity of the member", one to one
-from `IdentityStatus`, or that it could not be read. It keeps the answer
-while a members view has the member selected, and asks again on
-`members::Refresh` and whenever one of the account's verifications moves
-on. Since the stored identity turns verified only once a later key query
-brings the signature back (below), an answer read as a verification ends
-may still say "not verified" until a refresh.
+Whether the account has verified a person is told in the person panel
+(D440, D497), which reads it again at each change of an identity. Since
+the stored identity turns verified only once a later key query brings
+the signature back (below), it may say "not verified" for a moment after
+a verification ends. Until 2026-12-23 a members view said it too.
 
 How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
 each side adds its own master key to the SAS MAC when its own identity
@@ -1627,8 +1637,14 @@ two T1a runs stalled after kyubi confirmed, and the peer's SAS never
 finished (observed 2026-12-02). The likely cause is that kyubi missed
 the peer's MAC, which the peer sends immediately before its done
 *[inferred]*. With the subscription, every run passed. A room
-subscription carries up to 20 events. A request that a room subscription
-delivers again maps to the flow already held.
+subscription carries up to 20 events. Two gaps that were behind such
+stalls are closed since 2026-12-23 ([D394][dr]): after each step of the
+flow the actor makes one short sync request, which sends the replies the
+SDK holds back (`AccountSync::send_replies`), and when a key opens a
+verification message that is already there, a request included, one that
+reads the room again from that message on ([D395][dr],
+`account/late.rs`). A request that a room subscription delivers again
+maps to the flow already held.
 
 A request from another user is lost when kyubi cannot decrypt it as its
 sync brings it, for the reason above
@@ -1661,10 +1677,10 @@ has come back with a sync. Not built yet: when the wait ends and what a
 cancel undoes wait on a core specification (TODO.md), and until then the
 actor refuses a request when the SDK finds no direct room with the user
 (`Client::get_dm_room`), so no room is made and nothing is sent
-(2026-12-13). Kyubi often sees the other side's event about 30 seconds
-late, one sliding-sync long poll; a traced run placed the delay on the
-server's side
-([Q125](open-questions.md#settled-by-a-test-or-prototype)).
+(2026-12-13). The 30 seconds that a step often took were kyubi's own
+replies waiting in the SDK
+([Q125](open-questions.md#settled-by-a-test-or-prototype)); D394 sends
+them at once.
 
 The actor cannot tell whether the other user is another local account.
 So nothing yet enforces the rule against interactive verification
@@ -2105,9 +2121,7 @@ Where the build differs from or adds to the text below:
   row or of its sender ([D56](architecture.md#decision-records), built
   2026-12-04), and the actor refuses each unconfirmed one too.
 - **What is not built.** The shield of a pooled row as the decrypting
-  account's view (the timeline draws the row's own shield since D135),
-  and the per-message backup fetch of `once-and-per-message`
-  ([Backups and their download](#backups-and-their-download)).
+  account's view (the timeline draws the row's own shield since D135).
 
 #### Which accounts are asked
 
@@ -2331,7 +2345,13 @@ decrypting account's context, where the action needs no confirmation
 to ask the same; since 2026-12-22 it is refused instead, under `allow`
 too, and the refusal names the way round, which is to forward it from an
 account that read it ([D252](architecture.md#decision-records)): the
-pool does not say whether the text is a file's name or hides a spoiler.
+pool does not say whether the text is a file's name. It gives a
+message's formatted body or caption with its text, so the row is drawn
+with its formatting and keeps its spoilers hidden (B440). Its links are
+refused under `allow` too, and the refusal names the same way round: a
+join would tell the sender that this account read what only another
+could, and a web page would open by this account's network policy and
+not by the other's, which may be Tor.
 
 Deleting a pooled message asks once, not twice: the question every
 deletion asks carries the pool's warning as well
@@ -2372,7 +2392,8 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   [Q122](open-questions.md#settled-by-a-test-or-prototype).
 - **`once-and-per-message` adds a fallback** for keys another client
   writes to the backup later. Turning it on accepts the timing link D46
-  names. Proposed mapping: `OneShot`, plus kyubi's own call to
+  names. The mapping ([D391](architecture.md#decision-records)):
+  `OneShot`, plus kyubi's own call to
   `Backups::download_room_key(room, session)` (backups `mod.rs` L503
   *[source]*) for the account's own undecryptable rows only, never for a
   pooled attempt. Under this mapping a pooled attempt still never
@@ -2384,9 +2405,17 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   `mod.rs` L1981–1986), which is the link D46 describes, and the whole
   download is lost, because `download_all_room_keys` is private and runs
   only under `OneShot`; kyubi would replace it with
-  `download_room_keys_for_room` (L471) per room. Which mapping to build
-  is open for the owner's review; the proposed one keeps the link
-  smaller than D46 assumed.
+  `download_room_keys_for_room` (L471) per room. The mapping built keeps
+  the link smaller than D46 assumed. *Built, 2026-12-22:*
+  `kyubi-matrix`'s `key_pool.rs` (`Fetches`) asks the core at each sight
+  of a row (KS-42) and makes the request; the key then reaches the row
+  through the account's own store, as one from a sync does. A row
+  fetches once in a run. When a row may be fetched for again is
+  [Q308](open-questions.md#for-the-user). The T1a test
+  `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`
+  recovers a device while the server fails the whole download: its rows
+  decrypt under `once-and-per-message` and stay undecryptable under
+  `once`.
 
 #### Linkability and blast radius
 
@@ -2562,6 +2591,7 @@ mitigations in this document:
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
+| Older rows that several accounts' panels ask for in one gesture (a drag, a zoom, a workspace loaded) | One queue of turns for the workspace, for the pages that follow as well: the first account at once, each other one a random gap of one to five seconds after the latest turn or request of another. A key press goes at once, and the others keep their distance from it ([D332][dr], proposed, built 2026-12-23, but for the first screen of a timeline that opens, which its actor loads at once, B472; [Q378](open-questions.md#for-the-user)). |
 | Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |

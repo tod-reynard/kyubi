@@ -26,19 +26,24 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Region};
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::switcher::{Destination, room_title};
+use super::switcher::{Destination, Places, room_title};
 use super::{PanelKind, Workspace};
-use crate::a11y::Pressable as _;
-use crate::accounts::Reader;
+use crate::a11y::{self, Pressable as _};
 use crate::actions;
+use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
-use crate::theme::scaled;
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// What the filter field says while it is empty.
 const PLACEHOLDER: &str = "Open a room or a view";
+
+/// The widest its field and list are drawn, in design pixels: across a wide
+/// window a room's name and its account would be too far apart to read as
+/// one row.
+const WIDTH: f32 = 720.;
 
 /// One thing a new-tab panel offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +73,32 @@ struct NewTabUi {
     /// is first drawn, which selects its first entry, and after the
     /// filter changes. A `Cell`, since drawing sets it.
     selected: Cell<Option<Offer>>,
+    /// Whether [`Self::selected`] is the first entry only because nobody
+    /// chose one. Rooms that come after the views were drawn then take the
+    /// selection: a window's first list has none.
+    untouched: Cell<bool>,
     _subscription: Subscription,
+}
+
+impl NewTabUi {
+    /// Selects `offer`, as the user chose it.
+    fn choose(&self, offer: Option<Offer>) {
+        self.selected.set(offer);
+        self.untouched.set(false);
+    }
+
+    /// Selects the first of `offers`, the list about to be drawn, where the
+    /// user has chosen none: what is drawn as selected is what enter opens.
+    fn settle(&self, offers: &[(usize, Offer)]) {
+        let first = offers.first().map(|(_, offer)| *offer);
+        let rooms_came = self.untouched.get()
+            && matches!(self.selected.get(), Some(Offer::View(_)))
+            && matches!(first, Some(Offer::Room(..)));
+        if self.selected.get().is_none() || rooms_came {
+            self.selected.set(first);
+            self.untouched.set(true);
+        }
+    }
 }
 
 impl NewTabs {
@@ -171,6 +201,7 @@ impl Workspace {
                 NewTabUi {
                     input,
                     selected: Cell::new(None),
+                    untouched: Cell::new(true),
                     _subscription: subscription,
                 },
             );
@@ -196,18 +227,23 @@ impl Workspace {
     /// do not open in a tab's place (D112, D370). A view opened again would
     /// be a second one of it, so only those no panel shows are offered.
     fn ranked(&self, panel: u64, cx: &gpui::App) -> Vec<Offer> {
+        let listed = self.listed(&self.places(), panel, cx);
+        listed.into_iter().map(|(_, offer)| offer).collect()
+    }
+
+    /// [`Self::ranked`] out of `places`, each offer with its index there.
+    fn listed(&self, places: &Places, panel: u64, cx: &gpui::App) -> Vec<(usize, Offer)> {
         let query = self
             .new_tabs
             .ui
             .get(&panel)
             .map_or_default(|ui| ui.input.read(cx).value().to_string());
-        let places = self.places();
         places
             .order(&query)
             .into_iter()
             .filter_map(|index| match places.get(index)? {
-                Destination::Room(account, room) => Some(Offer::Room(account, room)),
-                Destination::View(kind) => Some(Offer::View(kind)),
+                Destination::Room(account, room) => Some((index, Offer::Room(account, room))),
+                Destination::View(kind) => Some((index, Offer::View(kind))),
                 Destination::Space(..) | Destination::Panel(_) => None,
             })
             .collect()
@@ -238,7 +274,7 @@ impl Workspace {
             (at + count - 1) % count
         };
         if let Some(ui) = self.new_tabs.ui.get(&panel) {
-            ui.selected.set(offers.get(next).copied());
+            ui.choose(offers.get(next).copied());
         }
         cx.notify();
     }
@@ -318,7 +354,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if let Some(ui) = self.new_tabs.ui.get(&panel.raw()) {
-            ui.selected.set(Some(offer));
+            ui.choose(Some(offer));
         }
         self.new_tab_choose(panel, window, cx);
     }
@@ -360,47 +396,29 @@ impl Workspace {
         let Some(ui) = self.new_tabs.ui.get(&p) else {
             return div().into_any_element();
         };
-        let offers = self.ranked(p, cx);
+        let places = self.places();
+        let listed = self.listed(&places, p, cx);
+        ui.settle(&listed);
+        let offers: Vec<Offer> = listed.iter().map(|(_, offer)| *offer).collect();
         let count = offers.len();
-        // What is drawn as selected is what enter opens.
-        if ui.selected.get().is_none() {
-            ui.selected.set(offers.first().copied());
-        }
         let selected = self.selected(p, &offers);
         let workspace = cx.entity().downgrade();
         let mut spoken = None;
-        let rows: Vec<AnyElement> = offers
+        let rows: Vec<AnyElement> = listed
             .iter()
             .enumerate()
-            .map(|(row, &offer)| {
-                let name = self.offer_name(offer);
+            .filter_map(|(row, &(index, offer))| {
+                let (to, title) = (places.get(index)?, places.title(index)?);
                 let is_selected = selected == Some(row);
-                let (kind, label, item, marker) = match offer {
-                    Offer::Room(account, room) => {
-                        let model = self.accounts.get(account);
-                        let tree = model.map_or_default(|m| m.name(Reader::Tree));
-                        let marker = model.map(|m| {
-                            let text = Self::marker_text(Reader::Eye, m);
-                            self.marker(account, &text, false, m.drawn_id().as_slice())
-                        });
-                        (
-                            "room",
-                            format!("{name}, room, as {tree}"),
-                            format!("room.{}.{}", account + 1, room.0),
-                            marker,
-                        )
-                    }
-                    Offer::View(kind) => (
-                        "view",
-                        format!("{name}, view"),
-                        format!("view.{}", kind.name()),
-                        None,
-                    ),
+                let label = self.place_label(to, title);
+                let item = match offer {
+                    Offer::Room(account, room) => format!("room.{}.{}", account + 1, room.0),
+                    Offer::View(kind) => format!("view.{}", kind.name()),
                 };
                 if is_selected {
                     spoken = Some(label.clone());
                 }
-                div()
+                let drawn = div()
                     .id(SharedString::from(format!("new-tab-{p}-{item}")))
                     .role(Role::ListBoxOption)
                     .aria_label(label)
@@ -427,26 +445,16 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py(scaled(3.))
-                    .rounded_sm()
+                    .h(scaled(28.))
+                    .px(scaled(9.))
+                    .rounded(RADIUS_CONTROL)
                     .cursor_pointer()
                     .when(is_selected, |d| d.bg(t.selection))
                     .when(!is_selected, |d| d.hover(|d| d.bg(t.hover)))
-                    .child(div().w(scaled(40.)).text_color(t.text_muted).child(kind))
-                    // The name gives way in a narrow panel, so the marker
-                    // stays inside its row (B71).
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(t.text)
-                            .child(crate::emoji::text(name)),
-                    )
-                    .children(marker.map(gpui::Styled::flex_none))
-                    .into_any_element()
+                    // The quick switcher's row: its name gives way in a
+                    // narrow panel, so the marker stays inside it (B71).
+                    .child(self.render_place(&places, to, title));
+                Some(drawn.into_any_element())
             })
             .collect();
         // The keys stay in the field, so what they chose is spoken here.
@@ -462,9 +470,38 @@ impl Workspace {
                 .id(SharedString::from(format!("new-tab-{p}-empty")))
                 .role(Role::Paragraph)
                 .aria_label("Nothing matches")
+                .px(scaled(9.))
+                .py(scaled(6.))
                 .text_color(t.text_muted)
                 .child("Nothing matches")
         });
+        let field = div()
+            .relative()
+            .child(a11y::field_border(&ui.input, t.divider))
+            .flex_none()
+            .h(scaled(34.))
+            .px(scaled(9.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(9.))
+            .rounded(RADIUS_CONTROL)
+            .child(icon(Icon::Search, 14.).text_color(t.text_muted))
+            .child(div().flex_1().min_w_0().child(Input::new(&ui.input)));
+        let list = scrolled(
+            format!("new-tab-{p}-scroll"),
+            div().flex_1().min_h_0(),
+            div()
+                .id(SharedString::from(format!("new-tab-{p}-entries")))
+                .role(Role::ListBox)
+                .aria_label("What opens here")
+                .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
+                .flex()
+                .flex_col()
+                .children(rows)
+                .children(empty),
+        )
+        .follow(selected);
         div()
             .id(SharedString::from(format!("new-tab-{p}")))
             .key_context("Palette mode=new_tab")
@@ -490,25 +527,20 @@ impl Workspace {
             )
             .flex()
             .flex_col()
-            .gap_2()
+            .items_center()
             .size_full()
             .min_h_0()
-            .child(div().h(scaled(32.)).child(Input::new(&ui.input)))
             .child(
-                scrolled(
-                    format!("new-tab-{p}-scroll"),
-                    div().flex_1().min_h_0(),
-                    div()
-                        .id(SharedString::from(format!("new-tab-{p}-entries")))
-                        .role(Role::ListBox)
-                        .aria_label("What opens here")
-                        .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
-                        .flex()
-                        .flex_col()
-                        .children(rows)
-                        .children(empty),
-                )
-                .follow(selected),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(scaled(8.))
+                    .flex_1()
+                    .w_full()
+                    .max_w(scaled(WIDTH))
+                    .min_h_0()
+                    .child(field)
+                    .child(list),
             )
             .children(chosen)
             .into_any_element()

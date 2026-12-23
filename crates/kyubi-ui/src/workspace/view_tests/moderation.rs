@@ -372,6 +372,29 @@ fn a_question_closed_sends_nothing(cx: &mut TestAppContext) {
     assert_eq!(asked.act, "set_level");
 }
 
+/// A loaded layout numbers its panels afresh, so a question open before it
+/// is gone, and is not drawn over the room that has its panel's number then.
+#[gpui::test]
+fn a_loaded_layout_closes_the_question(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    act_on(&workspace, cx, Act::Ban, &[3], false);
+    let asked = question(&workspace, cx).expect("the ban is asked about");
+    let layout = crate::actions::OpenLayout {
+        name: Some("classic".to_owned()),
+        place: None,
+    };
+    workspace.update_in(cx, |ws, window, cx| ws.open_layout(&layout, window, cx));
+    cx.run_until_parked();
+    let reused = cx.update(|_, cx| {
+        let panels = workspace.read(cx).layout.panels();
+        panels.into_iter().any(|p| p.raw() == asked.panel)
+    });
+    assert!(reused, "else its number alone would close it");
+    assert!(question(&workspace, cx).is_none());
+    press(cx, "y");
+    assert!(hear(&heard, |h| h.acted.is_empty()));
+}
+
 /// Asks for `act` on `people` of room 1, as a command does.
 fn act_on(
     workspace: &Entity<Workspace>,
@@ -394,6 +417,8 @@ fn act_on(
         pattern: false,
         yes,
         choose: false,
+        dry: false,
+        typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
     cx.run_until_parked();
@@ -1042,6 +1067,41 @@ fn a_permission_takes_any_number(cx: &mut TestAppContext) {
             _ => panic!("a permission is what was changed"),
         }
     });
+}
+
+/// In a narrow panel a long value wraps within it, and what stands under a
+/// line, such as who could change it, keeps clear of the next section.
+#[gpui::test]
+fn a_narrow_manage_view_shows_its_lines_whole(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.get_mut(0).expect("the test's account");
+        model.rooms = [entry(1, "general", false), entry(2, "Work", true)]
+            .into_iter()
+            .collect();
+    });
+    open_manage(&workspace, cx, 50);
+    let mut now = room(50);
+    now.joins = vec![JoinRule::Invite, JoinRule::KnockRestricted];
+    now.let_in = vec![RoomKey(2), RoomKey(9)];
+    let encryption = "m.room.encryption".to_owned();
+    now.levels.events.insert(encryption, 100);
+    deliver(&workspace, cx, now);
+    cx.simulate_resize(gpui::size(gpui::px(340.), gpui::px(900.)));
+    cx.run_until_parked();
+    let view = managed(&workspace, cx);
+    let (line, join) = (view.at("encrypt"), view.at("join"));
+    let mut bounds = |selector: String| {
+        cx.debug_bounds(selector.clone().leak())
+            .unwrap_or_else(|| panic!("{selector} is not drawn"))
+    };
+    let who = bounds(format!("manage-who-{line}"));
+    let next = bounds("manage-section-Access".to_owned());
+    assert!(next.top() >= who.bottom(), "{next:?} {who:?}");
+    let short = bounds(format!("manage-value-{join}-0"));
+    let long = bounds(format!("manage-value-{join}-1"));
+    assert!(long.right() <= gpui::px(340.), "{long:?}");
+    assert!(long.size.height > short.size.height, "{long:?} {short:?}");
 }
 
 /// Who can join names the rooms whose members it lets in, and those are the

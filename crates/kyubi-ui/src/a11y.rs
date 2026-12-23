@@ -25,12 +25,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, Bounds, ClickEvent, FocusHandle, Global, IntoElement, KeybindingKeystroke,
-    OperatingSystem, ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled,
-    Window, WindowId, canvas,
+    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable as _, Global,
+    Hsla, IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
+use gpui_base::input::InputState;
 
 use crate::actions::ActivatePanel;
+use crate::theme::RADIUS_CONTROL;
 
 /// What pressing an element does: what its click handler does.
 pub type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -92,7 +94,7 @@ impl Pressables {
     /// scrolled list or a panel's edge hides all of it.
     pub fn record(window: &Window, cx: &mut App, mut pressed: Pressed) {
         let shown = pressed.bounds.intersect(&window.content_mask().bounds);
-        if shown.size.width <= gpui::px(0.) || shown.size.height <= gpui::px(0.) {
+        if shown.size.width <= px(0.) || shown.size.height <= px(0.) {
             return;
         }
         pressed.bounds = shown;
@@ -140,6 +142,29 @@ pub fn hint_target(
 pub fn field_target(id: impl Into<SharedString>, focus: FocusHandle) -> impl IntoElement {
     let press: Press = Rc::new(move |_, window, cx| window.focus(&focus, cx));
     hint_target(id, press, None)
+}
+
+/// The border of a text field: while the field has the keys the theme's
+/// `ring`, as every other field has it, which is quiet where the mouse put
+/// the focus there (D495), else `idle`. Its parent is the field's own box,
+/// which draws no border itself, since GPUI would draw that one over it.
+/// It is painted by where the focus is then, so the box needs no state.
+pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement {
+    let field = field.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, cx| {
+            let keyed = field.read(cx).focus_handle(cx).is_focused(window);
+            let ring = gpui_component::Theme::global(cx).colors.ring;
+            let color = if keyed { ring } else { idle };
+            let corners = RADIUS_CONTROL.to_pixels(window.rem_size());
+            window.paint_quad(outline(bounds, color, BorderStyle::Solid).corner_radii(corners));
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// What makes an element pressable (D25, D122): its `accessibility_id`, a
@@ -375,22 +400,24 @@ mod tests {
 
     /// Every click handler of `kyubi-ui` goes through `Pressable`, which
     /// makes its element a target of hint mode (D122): a raw `on_click`
-    /// outside the tests is in the list below, with why, once.
+    /// outside the tests is in the list below, with how many and why. A
+    /// click on a stretch of a message's text is no element's
+    /// (`workspace/rich_rows.rs`, `text_clicks`), and records its target
+    /// itself.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, &str); 5] = [
-            ("a11y.rs", "Pressable itself"),
-            (
-                "workspace/rich_rows.rs",
-                "the rich text's own click on a run, whose runs record their targets themselves",
-            ),
+        const LISTED: [(&str, usize, &str); 4] = [
+            ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/timeline_view.rs",
-                "the lone room's grip, whose double click keeps a preview and which has no role",
+                2,
+                "the lone room's grip, whose double click keeps a preview and which has no role; \
+                 and a sender's avatar and name, which open the profile as `u` does",
             ),
-            ("workspace/chrome.rs", "the lone view's grip, likewise"),
+            ("workspace/chrome.rs", 1, "the lone view's grip, likewise"),
             (
                 "workspace/manage_view.rs",
+                1,
                 "what stands around a line's controls, each of which is a target itself",
             ),
         ];
@@ -406,7 +433,8 @@ mod tests {
                 continue;
             }
             let found = text.matches(needle.as_str()).count();
-            let allowed = usize::from(LISTED.iter().any(|(listed, _)| *listed == path));
+            let listed = LISTED.iter().find(|(listed, ..)| *listed == path);
+            let allowed = listed.map_or(0, |(_, count, _)| *count);
             assert_eq!(
                 found, allowed,
                 "{path}: a click handler outside `Pressable`"

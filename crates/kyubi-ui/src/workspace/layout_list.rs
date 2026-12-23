@@ -7,7 +7,7 @@
 //! filtered as typed, to open, rename, save over or delete one, or to save the
 //! workspace as a new one. It has the profile switcher's form and shares the
 //! palette's keys, and the core's `kyubi_core::keys::rank` orders what fits
-//! the query (KT-9 to KT-11).
+//! the query (KT-23 to KT-27).
 //!
 //! A row's accessibility ID has the layout's number and never its name.
 
@@ -19,6 +19,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use super::Workspace;
+use super::key_tip::key_cap;
 use crate::a11y::Pressable as _;
 use crate::actions::{self, layouts};
 use crate::assets::{Icon, icon};
@@ -280,7 +281,7 @@ impl LayoutList {
             Vec::new()
         };
         let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.order = crate::matching::best(&query, &folded);
         self.selected = 0;
         cx.notify();
     }
@@ -646,7 +647,7 @@ impl LayoutList {
     }
 
     /// The box that says whether the layout keeps its rooms.
-    fn render_rooms(&self, cx: &Context<'_, Self>) -> AnyElement {
+    fn render_rooms(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
         const LABEL: &str = "Keep the rooms open in it";
         let t = &self.tokens;
         let on = self.rooms;
@@ -661,6 +662,7 @@ impl LayoutList {
             .border_color(if on { t.accent } else { t.border })
             .when(on, |d| d.child(icon(Icon::Check, 11.).text_color(t.accent)));
         let field = self.input.read(cx).focus_handle(cx);
+        let keys = crate::a11y::shortcut(&layouts::ToggleRooms, &field, window, cx);
         let list = cx.entity().downgrade();
         div()
             .id("layouts-rooms")
@@ -687,6 +689,7 @@ impl LayoutList {
             .py(scaled(3.))
             .child(mark)
             .child(LABEL)
+            .children(keys.map(|keys| key_cap(t, &keys)))
             .into_any_element()
     }
 
@@ -753,50 +756,52 @@ impl LayoutList {
             self.input.read(cx).focus_handle(cx)
         };
         let key = |action: &dyn gpui::Action| crate::a11y::shortcut(action, &from, window, cx);
-        let button = |id: &'static str, label: &'static str, strong: bool, keys| {
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label)
-                .debug_selector(|| id.to_owned())
-                .tooltip(super::plain_tip(t.clone(), label.into(), keys))
-                .cursor_pointer()
-                .flex_none()
-                .px(scaled(12.))
-                .py(scaled(5.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(if strong { t.accent } else { t.divider })
-                .bg(t.surface_raised)
-                .hover(|d| d.border_color(t.border))
-                .text_size(scaled(12.5))
-                .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
-                .child(label)
-        };
+        // As the answers of a panel's question are drawn (D261).
+        let button =
+            |id: &'static str, label: &'static str, strong: bool, action: &dyn gpui::Action| {
+                let keys = key(action);
+                div()
+                    .id(id)
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
+                    .debug_selector(|| id.to_owned())
+                    .cursor_pointer()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scaled(7.))
+                    .px(scaled(12.))
+                    .py(scaled(5.))
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(if strong { t.accent } else { t.divider })
+                    .bg(t.surface_raised)
+                    .hover(|d| d.border_color(t.border))
+                    .text_size(scaled(12.5))
+                    .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .child(label)
+                    .children(keys.map(|keys| key_cap(t, &keys)))
+            };
         Some(
             div()
                 .flex()
                 .flex_row()
-                .justify_end()
+                .flex_wrap()
                 .gap(scaled(8.))
                 .px(scaled(9.))
                 .pb(scaled(4.))
                 .child(
-                    button(
-                        "layouts-cancel",
-                        "Cancel",
-                        false,
-                        key(&actions::palette::Close),
-                    )
-                    .pressable(
-                        "kyubi.layouts.cancel",
-                        cx.listener(|this, _, window, cx| this.leave(window, cx)),
+                    button("layouts-yes", yes, true, &actions::palette::Confirm).pressable(
+                        "kyubi.layouts.yes",
+                        cx.listener(|this, _, window, cx| this.confirm(window, cx)),
                     ),
                 )
                 .child(
-                    button("layouts-yes", yes, true, key(&actions::palette::Confirm)).pressable(
-                        "kyubi.layouts.yes",
-                        cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                    button("layouts-cancel", "Cancel", false, &actions::palette::Close).pressable(
+                        "kyubi.layouts.cancel",
+                        cx.listener(|this, _, window, cx| this.leave(window, cx)),
                     ),
                 )
                 .into_any_element(),
@@ -854,12 +859,23 @@ impl Render for LayoutList {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .border_b_1()
                 .border_color(t.divider)
+                .map(|d| {
+                    if lists {
+                        d.border_b_1()
+                    } else {
+                        // A form's field has a frame, or its hint reads as
+                        // a line of text.
+                        d.mx(scaled(9.))
+                            .border_1()
+                            .rounded(RADIUS_CONTROL)
+                            .bg(t.background)
+                    }
+                })
                 .children(lists.then(|| icon(Icon::Search, 14.).text_color(t.text_muted)))
                 .child(div().flex_1().child(Input::new(&self.input)))
         });
-        let rooms = (self.asking == Asking::Save).then(|| self.render_rooms(cx));
+        let rooms = (self.asking == Asking::Save).then(|| self.render_rooms(window, cx));
         let title = self.asking.title();
         // The palette's place, so that what asks something is where it is
         // looked for; it leaves most of a small window to the list (D170).

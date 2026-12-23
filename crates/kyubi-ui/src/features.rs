@@ -119,12 +119,6 @@ pub struct ModuleKeyGroups {
 
 impl Global for ModuleKeyGroups {}
 
-/// The composer's own slash commands, without the slash: none yet. The
-/// composer looks a command up among the modules' alone
-/// (`workspace/slash.rs`); a command of its own goes here too, so that the
-/// startup check reports a module that registers its name again.
-const CORE_COMMANDS: [&str; 0] = [];
-
 /// The core's own slash commands and the default bindings of `preset`,
 /// each as the core writes it: what [`Modules::check`] passes to the
 /// core's duplicate check ahead of every module's registrations, so that a
@@ -133,7 +127,7 @@ const CORE_COMMANDS: [&str; 0] = [];
 /// fragments).
 pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
     CoreDefaults {
-        commands: CORE_COMMANDS.to_vec(),
+        commands: crate::workspace::own_command_names(),
         bindings: crate::keymap::texts(preset),
     }
 }
@@ -190,6 +184,31 @@ pub enum PaletteOffer {
     /// another panel or another state of this one: it is not listed.
     Unavailable,
 }
+
+/// The feature modules' actions that kyubi's own views press by name: a
+/// button of a module that is not linked is left out, so a wrong name here
+/// or there would only make a button vanish. The app's tests check that
+/// every one is registered.
+pub const PRESSED_BY_NAME: [&str; 18] = [
+    "polls::Create",
+    "spaces::CancelEdit",
+    "spaces::CancelJoin",
+    "spaces::CancelLeave",
+    "spaces::ClosePreview",
+    "spaces::ConfirmEdit",
+    "spaces::ConfirmJoin",
+    "spaces::ConfirmLeave",
+    "spaces::LoadMore",
+    "spaces::NextEditor",
+    "spaces::ToggleLeaveRoom",
+    "threads::FocusParent",
+    "threads::LoadMore",
+    "threads::MarkRead",
+    "threads::Open",
+    "threads::OpenList",
+    "threads::ToggleFilter",
+    "threads::ToggleSubscription",
+];
 
 /// Whether and how the palette lists `name`. Called while the palette
 /// opens, before focus moves into it, so availability is the focused

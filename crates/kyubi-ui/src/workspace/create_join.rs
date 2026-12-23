@@ -267,7 +267,7 @@ pub struct CreateJoinSnap {
 /// becomes the `matrix.to` link that names it, with the characters that end
 /// or escape a part of a link escaped; anything else is taken for a link.
 /// Whether it names anything is the core's parser's answer (ID-9, ID-12).
-fn address_link(typed: &str) -> String {
+pub(super) fn address_link(typed: &str) -> String {
     let typed = typed.trim();
     if !typed.starts_with(['#', '@', '!']) {
         return typed.to_owned();
@@ -782,20 +782,7 @@ impl Workspace {
 
     /// The box that says whether a new room is encrypted.
     fn render_encryption(&self, base: &str, encrypted: bool) -> AnyElement {
-        let t = &self.tokens;
         let label = "Encrypt its messages";
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if encrypted { t.accent } else { t.border })
-            .when(encrypted, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
         div()
             .id(SharedString::from(format!("{base}.encrypted")))
             .role(Role::CheckBox)
@@ -811,7 +798,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(8.))
             .text_size(scaled(12.5))
-            .child(mark)
+            .child(self.tick_mark(encrypted))
             .child(label)
             .into_any_element()
     }

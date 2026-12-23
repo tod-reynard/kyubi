@@ -1,0 +1,22 @@
+[package]
+name = "kyubi-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Page encryption of the SQLite files matrix-sdk keeps (D630, D631)"
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3.workspace = true
+kyubi-core.workspace = true
+libsqlite3-sys = { workspace = true, features = ["bundled"] }
+rusqlite.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
