@@ -121,6 +121,13 @@ fn rows(by: AcctId) -> Vec<TimelineRow> {
 fn drawn_rows(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
     let (workspace, cx, panel) = shown(cx, Vec::new());
     let by = workspace.update(cx, |ws, _| {
+        ws.features.set_account_resolutions(
+            0,
+            kyubi_matrix::account::facts::ServerFactsData::none(
+                kyubi_core::egress::NetworkPolicy::Direct,
+            ),
+            vec![(kyubi_feature_api::ModuleId::new("pins"), super::active())],
+        );
         let account = ws
             .accounts
             .first_mut()
@@ -235,7 +242,7 @@ fn each_note_draws_its_icon_with_its_tooltip_text(cx: &mut TestAppContext) {
                 .and_then(|a| a.timelines.get(&RoomKey(1)))
                 .and_then(|rows| rows.iter().find(|r| r.key == RowKey(key)))
                 .expect("the row is held");
-            ws.row_notes(Reader::Eye, row)
+            ws.row_notes(Reader::Eye, (0, RoomKey(1)), row)
                 .iter()
                 .map(|note| {
                     let tip = note.tip();
@@ -278,7 +285,7 @@ fn each_note_draws_its_icon_with_its_tooltip_text(cx: &mut TestAppContext) {
             .and_then(|a| a.timelines.get(&RoomKey(1)));
         rows.map_or_default(|rows| {
             rows.iter()
-                .flat_map(|r| ws.row_notes(Reader::Eye, r))
+                .flat_map(|r| ws.row_notes(Reader::Eye, (0, RoomKey(1)), r))
                 .map(|n| n.kind)
                 .collect::<Vec<_>>()
         })

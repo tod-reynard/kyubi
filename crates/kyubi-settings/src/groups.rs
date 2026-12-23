@@ -182,9 +182,9 @@ impl IconStroke {
 }
 
 impl Default for IconStroke {
-    /// D210: a fifth thicker than Lucide draws its icons.
+    /// D601: as the icon set draws them.
     fn default() -> Self {
-        Self(120)
+        Self(100)
     }
 }
 
@@ -300,6 +300,10 @@ pub struct StatusBar {
     /// A few keys that lead on from where the keyboard is.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
     pub keys: bool,
+    /// # Show the log button
+    /// A button that shows the log and hides it again.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
+    pub log: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -317,6 +321,7 @@ impl Default for StatusBar {
         Self {
             shown: true,
             keys: true,
+            log: true,
             accounts: true,
             keep_messages: false,
         }
@@ -1564,6 +1569,38 @@ impl JsonSchema for QuietTime {
     }
 }
 
+/// Which messages notify, from the most to the least (D500).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyLevel {
+    /// Every message.
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    #[default]
+    Mentions,
+    /// The same, and a room with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the room shows no mark.
+    Mute,
+}
+
+/// [`NotifyLevel`] for direct messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectLevel {
+    /// Every message.
+    #[default]
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    Mentions,
+    /// The same, and a chat with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the chat shows no mark.
+    Mute,
+    /// As in other rooms.
+    Same,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1573,6 +1610,19 @@ pub struct Notifications {
     /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// # Which messages notify
+    /// Which messages notify, and what marks a room shows. A room without a
+    /// level of its own takes that of its space, then the account's, the
+    /// profile's and the one for all profiles. A number on a room always
+    /// counts mentions and keywords; `quiet` is `mentions` without the dot
+    /// for other unread messages.
+    #[setting(max_scope = "room", keywords = ["level", "mentions", "keywords", "all messages", "mute", "dot", "badge", "unread"])]
+    pub level: NotifyLevel,
+    /// # Which direct messages notify
+    /// The same for direct messages, where the chat has no level of its
+    /// own. With `same` they follow the level of other rooms.
+    #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
+    pub direct_level: DirectLevel,
     /// # Notification content
     /// What a notification shows: `generic` ("New message" and the account's
     /// label), `sender` (the sender's name as well) or `full` (the message
@@ -1629,6 +1679,8 @@ impl Default for Notifications {
     fn default() -> Self {
         Self {
             enabled: true,
+            level: NotifyLevel::Mentions,
+            direct_level: DirectLevel::All,
             content: NotifyContent::Generic,
             images: false,
             show_account: true,

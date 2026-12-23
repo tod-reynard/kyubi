@@ -5946,7 +5946,7 @@ back.
 Reason: a newcomer who only clicks should see one conversation, and find
 their way back through it, without a tab they did not ask for.
 
-### D210. The interface's icons are Lucide's (accepted)
+### D210. The interface's icons are Lucide's (accepted; the heavier stroke superseded by D601 on 2026-12-23)
 
 The owner chose it on 2026-12-22, from the comparison of icon sets in
 [the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
@@ -9281,6 +9281,38 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+
+The owner asked for both on 2026-12-23: a click on the inbox in the
+status bar shows the inbox, also where the bottom dock shows something
+else, and a click while it is shown hides the dock; and the log viewer
+gets a button that does the same.
+
+- **One rule for both.** The view counts as shown while its panel is in
+  front in its tab group and its dock is on screen. Then a press puts
+  the dock away. Otherwise the press does what "open" does: it brings
+  the view to the front where it is, or opens it in the bottom dock, and
+  gives it the keyboard.
+- **The dock it is in**, not always the bottom one: a user may have
+  moved the view to the right dock, and then that one is hidden.
+- **Hidden docks keep their panels.** The next press brings the same
+  view back as it was.
+- **A dock that hides itself** is on screen while it has the keyboard. A
+  press then gives the keyboard back to the centre, so that the dock
+  slides away and stays one that hides itself (**proposed**).
+- **In the centre** there is no dock to hide, and closing a panel there
+  would lose its place, so a press only goes to it (**proposed**).
+- **Named actions** (D25): `notifications::ToggleInbox`, with
+  `space d n`, and `workspace::ToggleLog`, with `space d g`, both in the
+  palette. `space o n`, `secondary-shift-m` and `space o l` still only
+  open and focus: whoever presses them wants to be there.
+- **The log's button can be hidden** from the bar's menu
+  (`appearance.status_bar.log`, shown by default), since few people read
+  a log. It carries no count.
+- **The core decides** what a press does
+  (`kyubi_core::status_bar::view_press`,
+  [verification.md §109](verification.md#109-the-status-bar)).
+
 ### D440. The person panel (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for a view of one user: the avatar in full
@@ -9858,6 +9890,117 @@ would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
 
+### D500. One setting says how much a room notifies, and what is not set defers outward (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for granular control of notifications,
+with another client's menu of a room as the example, and settled the
+model the same day: one setting, which a room without a value takes from
+the next scope outside it, and "Mentions and keywords" outermost.
+
+- **The setting** is `notifications.level`, with the max scope `room`
+  (D145). Its values are `all` (all messages), `mentions` (mentions and
+  keywords), `quiet` (mentions and keywords, no unread dot) and `mute`.
+  The default is `mentions`.
+- **Unset defers outward** through the scopes every setting has: the
+  room, its space and the spaces above that, the account, the profile,
+  all profiles, the default. A room in several spaces takes the level of
+  the one [the space chain](configuration.md#the-space-chain) finds, as
+  it does for every setting. A room's and a space's level are sealed
+  (D146). A policy that sets it decides for every room.
+- **It is kyubi's own.** Nothing is sent when a level changes, and the
+  push rules on the homeserver stay as they are, as with D340 and D66.
+  So a level holds on this computer. The planned form, a room's level
+  kept as a push rule, had one place for a room and none for a space, a
+  profile or all profiles; it is dropped
+  ([Q791](open-questions.md#for-the-user) asks whether other clients
+  should follow a room's level all the same).
+- **A rule another client set for one room counts** where kyubi has no
+  level for that room (**proposed**): a room muted in another client
+  stays muted here, until it is given a level here. The homeserver's
+  defaults for all rooms do not count, since every account has them and
+  they say "all messages".
+- **Direct messages** have a default of their own (**proposed**,
+  [Q790](open-questions.md#for-the-user)): `notifications.direct_level`,
+  with the max scope `account`, is `all` by default and may be `same`,
+  which makes them follow `notifications.level`. It applies to a direct
+  room that has no level and no rule of its own.
+- **What a level lets through.** The account's push rules are still
+  asked about each message, without the rules that are for its room
+  alone and with the default rules for ordinary messages turned on. What
+  they leave out (notices, edits, a muted sender, everything while the
+  master rule is off) stays out. Of the rest, `all` lets every message
+  through; `mentions` and `quiet` those that a rule names for another
+  reason than being a message: mentions, `@room`, keywords and rules the
+  user made; `mute` none.
+- **A message whose key is not here yet** says nothing of whom it
+  mentions. At `mentions` and `quiet` it waits, and is asked about again
+  once matrix-sdk has decrypted it, unless the user has read it
+  elsewhere or it was deleted by then. At `all` it notifies at once as
+  an encrypted one, as D432 has it for every room. At most 256 messages
+  of an account wait, and none is asked for over the network.
+- **An event is asked about once.** A sync brings some again, as when a
+  room is opened; a level raised since then does not make them notify.
+- **Threads.** A reply in a thread is left to `threads.notify`, which
+  says which threads are followed, under every level but `mute`
+  (**proposed**). Otherwise the default level would silence the threads
+  the user follows.
+- **The other switches stay.** `notifications.enabled`,
+  `notifications.muted`, a timed mute (D340) and quiet hours (D341)
+  silence what a level lets through. A mute, timed or not, stays silent
+  for mentions too (the owner's answer to Q640): who wants mentions
+  chooses `mentions` or `quiet`.
+- **Where it is set** (D25, D200). `notifications::Levels` (`space q n`,
+  the palette, "Notifications" in the menu of a room or a space) opens a
+  dialog with the levels, the one in force marked and where it comes
+  from said. `notifications::SetLevel` sets one directly. The settings
+  editor has both settings, for each scope.
+
+Which level applies and what it lets through are `kyubi-core`'s
+(`kyubi_core::levels`, component 117 of
+[verification.md](verification.md)).
+
+Reason: one rule that the user knows from every other setting, instead
+of a second system of defaults; and the levels are read for each
+message, so a room that joins a space tomorrow has the space's level
+without anything being written for it.
+
+### D501. A dot says that something is unread, a number counts mentions and keywords (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the marks of another client, on the
+space rail and in the room list.
+
+- **A room** shows a number while messages in it mention the user or
+  hold a keyword, and the number counts those alone, at every level. It
+  shows a dot while anything else is unread, but not at `quiet`. A room
+  at `mute` shows neither, and has the crossed-out bell of a timed mute.
+  D451's column, colours and sizes stay.
+- **A space** on the rail and a folded subspace in the list show the sum
+  over the rooms in them, through all their subspaces, each room counted
+  once however many ways lead to it; and a dot where there is no number
+  and one of the rooms shows a dot. The pinned tabs do the same over the
+  rooms they list. Before, a space looked at the rooms directly in it
+  and showed no number.
+- **An invitation** keeps its dot: it waits for an answer whatever the
+  level.
+- **A timed mute** leaves the marks of the room as they are, as D340 has
+  it.
+- **The window title's** total counts the same mentions, those of rooms
+  at `mute` left out.
+- **Before the account has reported its levels** a room is marked as at
+  `mentions` (**proposed**).
+- **What the count rests on.** The mentions are matrix-sdk's
+  `num_unread_mentions`, by the push rules on the homeserver. In a room
+  that another client muted there, it counts none, so a level set here
+  brings back the notification and the dot but not the number.
+
+### D502. "Does this notify?" answers by the level (accepted)
+
+`notifications::Why` (D342) named the rule on the homeserver as the
+reason. It names the level instead where that decides, and says where it
+comes from: the room, a rule another client set, the default for direct
+messages, or the setting outside the room. The answer offers the dialog
+of D500.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions
@@ -10032,10 +10175,11 @@ kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
 asks for it. `appearance.icon_stroke` now says which. D210 stands, and
 its stroke of 2.4 is the default.
 
-- **A percentage of the set's own thickness**, 120 by default. 100 is
-  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
-  gets the settings editor's number field with its bounds, and keeps its
-  meaning if icons ever come from another set that is drawn in lines.
+- **A percentage of the set's own thickness**, 120 by default
+  (*superseded by D601 on 2026-12-23: 100*). 100 is the stroke of 2 on a
+  grid of 24 that Lucide draws with. A whole number gets the settings
+  editor's number field with its bounds, and keeps its meaning if icons
+  ever come from another set that is drawn in lines.
 - **From 50 to 200.** Thinner lines are fainter than one pixel on most
   icons, and thicker ones fill the gaps of small icons.
 - **At once.** GPUI keeps a drawn icon by its path and size, and asks
@@ -10055,3 +10199,51 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D601. Icons are as thick as Lucide draws them by default (accepted)
+
+The owner chose it on 2026-12-23, once the thickness could be set and
+six values were side by side. `appearance.icon_stroke` is 100 by
+default, Lucide's stroke of 2 on a grid of 24. It supersedes D210's
+heavier stroke of 2.4, which was a default of 120 in D600; the rest of
+both stands. Whoever set a value keeps it.
+
+Reason: the owner's preference. Lucide's icons are designed at that
+weight, and a user who finds them faint can make them thicker.
+
+### D650. A feature's switch turns all of it off, or the feature has none (accepted)
+
+The owner found on 2026-12-23 that `features.spaces` set to off changed
+nothing in the navigator, and asked for one of two things: that a core
+feature is no "feature" at all, or that its switch really disables it.
+Both hold now, each where it fits.
+
+- **A module has a switch only if Kyubi is whole without it.** Spaces
+  has none: the navigator's tabs, a space's settings (D145, D450) and a
+  room's home space rest on spaces, and a switch for the browser alone
+  promised more than it did. A value left under `features.spaces` in a
+  settings file is an unknown key: it draws a warning and changes
+  nothing, and the file counts as read (D147).
+- **Where a switch is off, nothing of the feature is offered, sent or
+  asked for**, at once, or its description says when.
+- **What others sent never vanishes for it.** It keeps one plain row
+  that says what it is and that the feature is off here, whatever
+  `timeline.unsupported_events` says: `hide` is for events Kyubi does
+  not know.
+- **A switch can be set no more narrowly than its off can be kept.** The
+  switches of threads and of reporting go no narrower than an account
+  now: whether replies are hidden is one answer for an account, and
+  reports are offered from places that are no room. A value set for one
+  room or space no longer counts. Q151's answer stands: reporting keeps
+  an ordinary switch.
+- **A switch's description says what off means.**
+
+The full rule for a new module, and what off means for each of today's,
+is in [features-and-mscs.md](features-and-mscs.md#flag-tier). Its
+decisions are the core's `kyubi_core::switch`
+([verification.md §133](verification.md#133-what-a-feature-switch-turns-off)).
+
+Reason: a switch that leaves half a feature in place is worse than none,
+since whoever sets it believes something is off that is not. A message
+that disappears without a word is worse still, because the reader cannot
+know to ask about it.

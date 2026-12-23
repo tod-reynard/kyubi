@@ -1,17 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The words of mutes and of "Does this notify?" (D340, D342). Which reason
+//! The words of mutes, of levels and of "Does this notify?" (D340, D342,
+//! D500, D502). Which reason
 //! applies is the core's; this file has a sentence for each, and the button
 //! that leads to what decided, where kyubi can change it.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::Silence;
 use kyubi_core::quiet::{Mute, Outlook, PushRule, Quiet, Reason, RoomPush, Why};
 
-use super::actions::For;
+use super::actions::{For, LevelArg};
 use super::dialog::Run;
+use super::levels::LevelFacts;
 use crate::workspace::labels;
 
 /// What the dialog says of a mute.
@@ -27,6 +30,134 @@ pub(super) const LENGTHS: [(&str, &str, For); 5] = [
     ("morning", "Until 08:00", For::Morning),
     ("always", "Until I take it off", For::Always),
 ];
+
+/// The levels as the dialog offers them: each with its button's ID, its
+/// words and what it means.
+pub(super) const LEVELS: [(Level, &str, &str, &str); 4] = [
+    (
+        Level::All,
+        "all",
+        "All messages",
+        "Every message notifies. A number still counts only mentions.",
+    ),
+    (
+        Level::Mentions,
+        "mentions",
+        "Mentions and keywords",
+        "Other messages leave a dot.",
+    ),
+    (
+        Level::Quiet,
+        "quiet",
+        "Mentions and keywords, no unread dot",
+        "Other messages leave no mark.",
+    ),
+    (
+        Level::Mute,
+        "mute",
+        "Mute",
+        "Nothing notifies or leaves a mark, not even a mention.",
+    ),
+];
+
+/// What the choice of no own level means where there is one now.
+pub(super) const UNSET: &str = "Follow the space, the account or the default.";
+
+/// A level as `notifications.level` names it.
+pub(in crate::workspace) const fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::All => "all",
+        Level::Mentions => "mentions",
+        Level::Quiet => "quiet",
+        Level::Mute => "mute",
+    }
+}
+
+/// A level in words.
+pub(super) const fn level_label(level: Level) -> &'static str {
+    match level {
+        Level::All => LEVELS[0].2,
+        Level::Mentions => LEVELS[1].2,
+        Level::Quiet => LEVELS[2].2,
+        Level::Mute => LEVELS[3].2,
+    }
+}
+
+impl From<Level> for LevelArg {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::All => Self::All,
+            Level::Mentions => Self::Mentions,
+            Level::Quiet => Self::Quiet,
+            Level::Mute => Self::Mute,
+        }
+    }
+}
+
+impl LevelArg {
+    /// The level; none for the default.
+    pub(super) const fn level(self) -> Option<Level> {
+        match self {
+            Self::Default => None,
+            Self::All => Some(Level::All),
+            Self::Mentions => Some(Level::Mentions),
+            Self::Quiet => Some(Level::Quiet),
+            Self::Mute => Some(Level::Mute),
+        }
+    }
+}
+
+/// What the dialog of the levels says: where the level comes from.
+pub(super) fn level(facts: &LevelFacts) -> Vec<String> {
+    let here = if facts.space { "space" } else { "room" };
+    let level = level_label(facts.level.level);
+    let first = if facts.locked {
+        format!("A policy decides here, whatever you choose: {level}.")
+    } else if facts.in_file {
+        format!("This account's settings file sets the level of this {here}.")
+    } else if facts.own.is_some() {
+        format!("This {here} has a level of its own.")
+    } else {
+        match facts.level.from {
+            LevelFrom::Homeserver => format!(
+                "Another app set this room to: {level}. Kyubi follows that until you choose \
+                 here."
+            ),
+            LevelFrom::Direct => {
+                "Nothing is set here, so your level for direct messages applies.".to_owned()
+            }
+            LevelFrom::Room | LevelFrom::Outer => match &facts.set_by {
+                Some(scope) => {
+                    format!("Nothing is set here, so the level of {scope} applies.")
+                }
+                None => "Nothing is set here, so the default applies.".to_owned(),
+            },
+        }
+    };
+    let mut text = vec![first];
+    if facts.space {
+        text.push(
+            "The level counts for the rooms in this space that have none of their own. Direct \
+             messages follow their own setting."
+                .to_owned(),
+        );
+    }
+    text
+}
+
+/// Which level a room has and where it comes from, for an answer that rests
+/// on it (D502).
+fn level_says(level: RoomLevel) -> String {
+    let label = level_label(level.level);
+    match level.from {
+        LevelFrom::Room => format!("This room is set to: {label}."),
+        LevelFrom::Homeserver => format!("Another app set this room to: {label}."),
+        LevelFrom::Direct => format!("Your direct messages are set to: {label}."),
+        LevelFrom::Outer => {
+            format!("This room has no level of its own, and what it follows is set to: {label}.")
+        }
+    }
+}
 
 /// What an answer that rests on the push rules adds.
 const RULES: &str = "These rules are kept on your homeserver, and all your clients follow \
@@ -58,8 +189,9 @@ pub(super) const fn fix(fix: &Run) -> (&'static str, &'static str) {
         Run::Unmute => ("unmute", "Take the mute off"),
         Run::UnmuteAccount => ("unmute_account", "Take the account's mute off"),
         Run::EndDoNotDisturb => ("end_dnd", "Turn do not disturb off"),
-        Run::OpenSetting(_) => ("settings", "Open the setting"),
-        Run::Mute(_) | Run::Close => ("close", "Close"),
+        Run::OpenSetting(_) | Run::OpenAccountSetting(_) => ("settings", "Open the setting"),
+        Run::Levels => ("levels", "Change the level…"),
+        Run::Mute(_) | Run::Level(_) | Run::Close => ("close", "Close"),
     }
 }
 
@@ -67,7 +199,11 @@ pub(super) const fn fix(fix: &Run) -> (&'static str, &'static str) {
 type Answer = (Vec<String>, Option<Run>);
 
 /// Whether a message notified, and why or why not.
-pub(super) fn message(why: Why, until: &dyn Fn(Mute) -> String) -> Answer {
+pub(super) fn message(
+    why: Why,
+    level: Option<RoomLevel>,
+    until: &dyn Fn(Mute) -> String,
+) -> Answer {
     let plain = |text: &str| (vec![text.to_owned()], None);
     match why {
         Why::Notified => plain("Yes. Kyubi showed a notification for it."),
@@ -81,6 +217,14 @@ pub(super) fn message(why: Why, until: &dyn Fn(Mute) -> String) -> Answer {
             "Kyubi cannot tell. It could not read the message or the account's notification \
              rules.",
         ),
+        Why::Rule(rule @ (PushRule::RoomMuted | PushRule::RoomMentionsOnly)) => {
+            let own = match rule {
+                PushRule::RoomMuted => "",
+                _ => " The message has no mention or keyword.",
+            };
+            let level = level.map_or_else(String::new, level_says);
+            (vec![format!("No. {level}{own}")], Some(Run::Levels))
+        }
         Why::Rule(rule) => (
             vec![format!("No. {}", rule_text(rule)), RULES.to_owned()],
             None,
@@ -96,16 +240,21 @@ pub(super) fn message(why: Why, until: &dyn Fn(Mute) -> String) -> Answer {
 }
 
 /// Whether a new message in a room would notify, and why not.
-pub(super) fn room(outlook: Outlook, until: &dyn Fn(Mute) -> String) -> Answer {
+pub(super) fn room(
+    outlook: Outlook,
+    level: Option<RoomLevel>,
+    until: &dyn Fn(Mute) -> String,
+) -> Answer {
+    let says = level.map_or_else(String::new, level_says);
     let rules = |text: &str| (vec![text.to_owned(), RULES.to_owned()], None);
     match outlook {
         Outlook::Every => (
-            vec!["Yes. Every new message here notifies.".to_owned()],
-            None,
+            vec![format!("Yes. Every new message here notifies. {says}")],
+            Some(Run::Levels),
         ),
-        Outlook::Mentions => rules(
-            "Only mentions and keywords notify here. The account's notification rules leave \
-             other messages out.",
+        Outlook::Mentions => (
+            vec![format!("Only mentions and keywords notify here. {says}")],
+            Some(Run::Levels),
         ),
         Outlook::Silent(reason) => {
             let (text, fix) = silence(reason, Tense::Now, until);
@@ -114,7 +263,7 @@ pub(super) fn room(outlook: Outlook, until: &dyn Fn(Mute) -> String) -> Answer {
         Outlook::Off(RoomPush::AllOff) => {
             rules("No. The account's notification rules turn every notification off.")
         }
-        Outlook::Off(_) => rules("No. The account's notification rules mute this room."),
+        Outlook::Off(_) => (vec![format!("No. {says}")], Some(Run::Levels)),
         Outlook::Unknown => (
             vec![
                 "Kyubi cannot tell. It could not read the account's notification rules or the \
@@ -198,11 +347,6 @@ const fn rule_text(rule: PushRule) -> &'static str {
     match rule {
         PushRule::NoRule => "None of the account's notification rules is for such a message.",
         PushRule::AllOff => "The account's notification rules turn every notification off.",
-        PushRule::RoomMuted => "The account's notification rules mute this room.",
-        PushRule::RoomMentionsOnly => {
-            "The account's notification rules let only mentions and keywords notify in this \
-             room, and the message has neither."
-        }
         PushRule::SenderMuted => "The account's notification rules mute its sender.",
         PushRule::Notice => {
             "It is a notice, the kind bots send, and the account's notification rules leave \
@@ -216,9 +360,11 @@ const fn rule_text(rule: PushRule) -> &'static str {
             "It is about somebody joining or leaving, and the account's notification rules \
              leave that out."
         }
-        PushRule::Other | PushRule::Notifies | PushRule::Unknown => {
-            "One of the account's notification rules leaves it out."
-        }
+        PushRule::Other
+        | PushRule::Notifies
+        | PushRule::Unknown
+        | PushRule::RoomMuted
+        | PushRule::RoomMentionsOnly => "One of the account's notification rules leaves it out.",
     }
 }
 

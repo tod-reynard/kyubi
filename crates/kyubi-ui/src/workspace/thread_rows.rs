@@ -28,7 +28,7 @@ use kyubi_matrix::account::threads::ThreadKey;
 
 use super::page_turns::AskedBy;
 use super::threads::{badge_text, mark_name};
-use super::timeline_view::RowButton;
+use super::timeline_view::{RowButton, THREADS};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::{SelectRow, SelectThreadRoot};
@@ -150,31 +150,46 @@ pub(super) fn root_of<'a>(
 
 impl Workspace {
     /// The thread part under a main-timeline row of panel `p`: a root's
-    /// summary as a `Status`, or an inline reply's link to its root.
-    pub(super) fn render_row_thread(&self, p: u64, row: &TimelineRow) -> Option<AnyElement> {
+    /// summary as a `Status`, or an inline reply's link to its root. A press
+    /// on the summary opens the thread where the threads module is on for
+    /// `account`; where it is off nothing would, so it is text alone (D650).
+    pub(super) fn render_row_thread(
+        &self,
+        p: u64,
+        account: usize,
+        row: &TimelineRow,
+    ) -> Option<AnyElement> {
         let t = &self.tokens;
         let id = format!("kyubi.panel.timeline.{p}.row.{}.thread", row.key.0);
         let element = match row.thread.as_ref()? {
             RowThread::Root(summary) => {
                 let key = row.key.0;
                 let text = root_text(summary);
+                let opens = self.features.account_active(account, THREADS) == Some(true);
+                let said = if opens { t.link } else { t.text_muted };
                 let unread = root_badge(summary)
                     .is_some_and(|b| matches!(b.mark, ThreadMark::Unread | ThreadMark::Mention));
                 div()
                     .id(SharedString::from(format!("thread-{p}-{}", row.key.0)))
                     .role(Role::Status)
                     .aria_label(text.clone())
-                    .pressable(id, move |_, window, cx| {
-                        // The row is selected and its thread opened, as
-                        // `threads::Open` on the selected row does.
-                        cx.stop_propagation();
-                        window.dispatch_action(Box::new(ActivatePanel { panel: p }), cx);
-                        window.dispatch_action(Box::new(SelectRow { row: key }), cx);
-                        if let Some(open) = RowButton::Thread.action(cx) {
-                            window.dispatch_action(open, cx);
+                    .map(|d| {
+                        if !opens {
+                            return d.accessibility_id(id);
                         }
+                        d.pressable(id, move |_, window, cx| {
+                            // The row is selected and its thread opened, as
+                            // `threads::Open` on the selected row does.
+                            cx.stop_propagation();
+                            window.dispatch_action(Box::new(ActivatePanel { panel: p }), cx);
+                            window.dispatch_action(Box::new(SelectRow { row: key }), cx);
+                            if let Some(open) = RowButton::Thread.action(cx) {
+                                window.dispatch_action(open, cx);
+                            }
+                        })
+                        .cursor_pointer()
+                        .hover(|d| d.border_color(t.border))
                     })
-                    .cursor_pointer()
                     .self_start()
                     .max_w_full()
                     .h(scaled(24.))
@@ -187,9 +202,8 @@ impl Workspace {
                     .border_1()
                     .border_color(t.divider)
                     .bg(t.surface_raised)
-                    .hover(|d| d.border_color(t.border))
                     .text_size(scaled(11.5))
-                    .child(icon(Icon::Thread, 12.).text_color(t.link))
+                    .child(icon(Icon::Thread, 12.).text_color(said))
                     .when(unread, |d| {
                         d.child(div().flex_none().size(scaled(6.)).rounded_full().bg(t.link))
                     })
@@ -197,7 +211,7 @@ impl Workspace {
                         div()
                             .flex_none()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(t.link)
+                            .text_color(said)
                             .child(replies_text(summary.replies)),
                     )
                     .children(

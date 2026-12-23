@@ -164,9 +164,26 @@ fn entry_text(row: &TimelineRow) -> String {
 }
 
 impl Workspace {
-    /// Whether the pins module is active for account `account` as a whole.
-    pub(super) fn pins_active(&self, account: usize) -> bool {
-        self.features.account_active(account, MODULE) == Some(true)
+    /// Whether pinned messages are shown in `room` through account
+    /// `account`: its list, its button and the marks on its rows. Needs no
+    /// power to pin; the module's switch set off for the room alone takes
+    /// them away (SW-2, D650).
+    pub(super) fn pins_shown(&self, account: usize, room: RoomKey) -> bool {
+        self.features.offered(account, room, MODULE)
+    }
+
+    /// Closes the lists of rooms where pinned messages are shown no more:
+    /// their switch was set off while the list was open.
+    pub(super) fn close_pins_off(&mut self) {
+        let before = self.pins.panels.len();
+        let features = &self.features;
+        self.pins
+            .panels
+            .retain(|_, shown| features.offered(shown.account, shown.room, MODULE));
+        if self.pins.panels.len() != before {
+            self.close_unshown_lists();
+            self.data_revision += 1;
+        }
     }
 
     /// Whether `timeline::ShowPinned` shows or hides the focused timeline's
@@ -175,7 +192,7 @@ impl Workspace {
         let panel = self.layout.focused_panel();
         self.pins.panels.contains_key(&panel.raw())
             || matches!(self.panel_kind(panel),
-                PanelKind::Timeline(account, _) if self.pins_active(account))
+                PanelKind::Timeline(account, room) if self.pins_shown(account, room))
     }
 
     /// Whether the focused panel's list is shown with entries to select.
@@ -199,8 +216,8 @@ impl Workspace {
             return;
         };
         if self.pins.panels.remove(&panel.raw()).is_none() {
-            if !self.pins_active(account) {
-                self.status = Some("Refused: pinned messages are off for this account".into());
+            if !self.pins_shown(account, room) {
+                self.status = Some("Refused: pinned messages are off here".into());
                 cx.notify();
                 return;
             }
@@ -520,9 +537,13 @@ impl Workspace {
     }
 
     /// The button of a timeline's header that shows and hides its pinned
-    /// events, where the pins module is active for the account.
-    pub(super) fn pins_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
-        self.pins_active(account).then(|| {
+    /// events, where pinned messages are shown.
+    pub(super) fn pins_button(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+    ) -> Option<Stateful<Div>> {
+        self.pins_shown(account, room).then(|| {
             let shown = self.pins.panels.contains_key(&p);
             self.icon_button(
                 format!("kyubi.panel.timeline.{p}.pins"),

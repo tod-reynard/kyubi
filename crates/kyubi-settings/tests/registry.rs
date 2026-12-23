@@ -98,9 +98,10 @@ fn defaults_are_the_documented_ones() {
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
-        ("appearance.icon_stroke", json!(120)),
+        ("appearance.icon_stroke", json!(100)),
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
+        ("appearance.status_bar.log", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
         (

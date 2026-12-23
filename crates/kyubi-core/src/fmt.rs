@@ -7085,6 +7085,28 @@ impl fmt::Debug for crate::status_bar::DrawnAccounts {
     }
 }
 
+// A press on a view's button (BA-10 and BA-11): a region and how it is drawn.
+impl fmt::Debug for crate::status_bar::ViewPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ViewPlace")
+            .field("region", &self.region)
+            .field("visibility", &self.visibility)
+            .field("on_screen", &self.on_screen)
+            .field("overlay", &self.overlay)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::status_bar::ViewPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Hide(region) => f.debug_tuple("Hide").field(region).finish(),
+            Self::Leave => f.write_str("Leave"),
+        }
+    }
+}
+
 // Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
@@ -7936,6 +7958,46 @@ impl fmt::Debug for crate::saved_layouts::Named {
             Self::Saved(at) => f.debug_tuple("Saved").field(at).finish(),
             Self::Nothing => f.write_str("Nothing"),
         }
+    }
+}
+
+debug_variants!(crate::levels::Level {
+    All,
+    Mentions,
+    Quiet,
+    Mute
+});
+debug_variants!(crate::levels::LevelFrom {
+    Room,
+    Homeserver,
+    Direct,
+    Outer
+});
+debug_variants!(crate::levels::Matched {
+    Nothing,
+    Ordinary,
+    Loud
+});
+
+impl fmt::Debug for crate::levels::LevelFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelFacts")
+            .field("own", &self.own)
+            .field("rule", &self.rule)
+            .field("direct", &self.direct)
+            .field("direct_level", &self.direct_level)
+            .field("outer", &self.outer)
+            .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::RoomLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomLevel")
+            .field("level", &self.level)
+            .field("from", &self.from)
+            .finish()
     }
 }
 

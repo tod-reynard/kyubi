@@ -13,7 +13,7 @@
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Hsla, Role, SharedString, div};
-use kyubi_matrix::account::rows::{RowPool, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowPool, SendState, TimelineRow};
 
 use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
@@ -176,11 +176,16 @@ pub(super) fn said(notes: &[Note], readers: Option<String>) -> String {
 }
 
 impl Workspace {
-    /// The notes of row `r`, in the order its head draws them. The key
+    /// The notes of row `r` of `room` through account `account`, in the order its head draws them. The key
     /// pool's names the decrypting account for `reader`: by its drawn name
     /// in a tooltip, by its label in the status line, which the
     /// accessibility tree reads too.
-    pub(super) fn row_notes(&self, reader: Reader, r: &TimelineRow) -> Vec<Note> {
+    pub(super) fn row_notes(
+        &self,
+        reader: Reader,
+        (account, room): (usize, RoomKey),
+        r: &TimelineRow,
+    ) -> Vec<Note> {
         let mut notes = Vec::new();
         if let Some((level, words)) = trust_mark::of(r) {
             notes.push(Note::plain(
@@ -191,7 +196,7 @@ impl Workspace {
         if r.edited {
             notes.push(Note::plain(Kind::Edited, "Edited"));
         }
-        if r.pinned {
+        if r.pinned && self.pins_shown(account, room) {
             notes.push(Note::plain(Kind::Pinned, "Pinned in this room"));
         }
         if let Some(RowPool::Shown { by, .. }) = r.pool {
@@ -232,8 +237,12 @@ impl Workspace {
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        let readers = self.readers_said(self.layout.focused_panel(), row.key, cx);
-        self.status = Some(said(&self.row_notes(Reader::Tree, &row), readers).into());
+        let panel = self.layout.focused_panel();
+        let readers = self.readers_said(panel, row.key, cx);
+        let Some(place) = self.message_panel(panel).map(|at| (at.account, at.room)) else {
+            return;
+        };
+        self.status = Some(said(&self.row_notes(Reader::Tree, place, &row), readers).into());
         cx.notify();
     }
 }

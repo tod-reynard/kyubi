@@ -53549,6 +53549,162 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
+### 2026-12-23, Notification levels, not verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels), a
+  new component, NL-1 to NL-7, in a new module, `kyubi-core::levels`
+  (`room_level`, `matched`, `lets_through`, `why_rule`, `room_push`,
+  `level_marks`, `total_marks`, `notifying`), for
+  [D500 to D502](architecture.md#decision-records). Specified and frozen
+  with stub bodies in `a2ebb88`, audited, amended and frozen again the
+  same day; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that builds the levels (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The audit: the verus-auditor, a subagent of that session, whose
+  definition names Claude Fable 5.2.
+
+- **Size**: as frozen again, twelve specification functions, five lemmas
+  and eight exec functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. Two runs of
+  the module by itself, about two minutes each with the dependencies'
+  build: the first found the text well formed, the second is of what was
+  frozen, 9 verified and 8 errors, all postconditions of the seven stubs
+  and of `lemma_nl5_a_space_in_values`. Each stub fails the clause on
+  its specification function and a literal one. The first draft had two
+  functions more, for the inbox's counts; they went when the inbox's own
+  component was to ask for the level itself. As frozen again: 10
+  verified and 9 errors, all postconditions of the eight stubs and of
+  the same lemma.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NL-1: the literal clauses of `room_level` and
+  `lemma_nl1_a_room_defers_outward`. NL-2: the clauses of `matched` and
+  `lemma_nl3_what_mentions_lets_through`. NL-3: the clauses of
+  `lets_through` by level, that lemma and
+  `lemma_nl3_lower_levels_let_less_through`. NL-4: the clauses of
+  `level_marks` and `lemma_nl4_the_marks_in_values`. NL-5: the clauses
+  of `total_marks` and `lemma_nl5_a_space_in_values`. NL-6: the clauses
+  of `notifying`. NL-7: the clauses of `why_rule` and of `room_push`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): NL-1, the homeserver's rule before
+  the room's own level; the default for direct messages before the
+  homeserver's rule. NL-2, a rule for the text taken as ordinary; an
+  underride the user made taken as ordinary. NL-3, `quiet` letting
+  ordinary messages through; a thread's reply passing at `mute`. NL-4,
+  the number taken from the badge's count; `mentions` without its dot.
+  NL-5, the dot only where a room has a number; a room counted in each
+  of its rows. NL-6, `quiet` counting as `mute`. NL-7, the mute named
+  before the rule that turns everything off. Slips in the body alone:
+  the level of the rule with `Mentions` and `Mute` exchanged; a sum that
+  wraps.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the notification levels").
+
+- **Human help**: the owner's words behind D500 and D501; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D500 to D502 by its author. The audit (D89)
+  found one thing wrong and five weak, and left three remarks. Wrong:
+  `matched` told an ordinary message from a loud one by the rule's kind
+  alone, so an underride the user made was ordinary and the default rule
+  for followed threads loud; it now takes whether the rule is a default
+  one. Weak: `why_rule` took the rule's meaning and what it makes of the
+  message as two inputs that could disagree (it takes the rule once); a
+  room's own "Does this notify?" had no function (`room_push`); each
+  room counted once was assumed (`total_marks` takes the rooms' keys);
+  that `notifying` can be 0 for a message that notified, and that an
+  invitation is not `level_marks`'s, are said in section 117 and stay.
+  Remarks: a policy did not pin the level (`pinned`); how matrix-sdk
+  reads a rule that is turned off (said in section 117); an unused
+  parameter of a lemma (gone).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 117's *Not proved*
+  lists.
+
+- **Notes**: for the prover: `total_marks` needs a loop with the sum so
+  far held at the largest `u64`, and one inside it that looks for an
+  earlier row of the room; and `lemma_nl5_a_space_in_values` the
+  recursive function unfolded over two and three rooms.
+
+### 2026-12-23, Notification levels, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-1 to NL-7, in `kyubi-core::levels`, against the amended spec frozen
+  in `f7967cc`. Proved: the whole contracts of the eight exec functions
+  and the five lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the levels, at a
+  reasoning-effort setting of 8. A subagent for the proof could not be
+  started, so specifier and prover are one here.
+
+- **Size**: nine exec functions (`stands_first` is new and private), two
+  loops with nine lines of invariants, and a proof of 14 lines for
+  `lemma_nl5_a_space_in_values`.
+
+- **Effort**: one session. The first run ended before the proof, on a
+  match arm with both an or-pattern and a guard, which Verus does not
+  support; the second verified everything, 22 of the module by itself in
+  2 min 17 s, the dependencies' build included. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,601 verified, 0 errors, in 8 min 20 s beside other builds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, each in the body
+  and its specification function together, and `quiet` taken as a mute
+  by `room_push` besides. Verus rejected every one, by a literal clause
+  of the function or a lemma in values; a room counted in each of its
+  rows by `lemma_nl5_a_space_in_values` alone. Both slips in the body
+  alone were rejected too. None survived. They ran several to a run, in
+  different functions, and each function's own errors were read.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: an or-pattern and a guard in one match
+  arm.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: `total_marks` looks for an earlier row only for a room with
+  mentions, so a space of many quiet rooms costs one pass.
+
 ### 2026-12-23, Image packs, not verified
 
 - **Component and properties**:
@@ -55042,6 +55198,157 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. The caller is
   `Workspace::apply_capture`.
 
+### 2026-12-23, The status bar (a press on a view's button), not verified
+
+- **Component and properties**: BA-10 and BA-11 of
+  [109. The status bar](verification.md#109-the-status-bar), and BA-9
+  for a sixth function, in `kyubi-core::status_bar` (`view_press`,
+  `ViewPlace`, `ViewPress`), from
+  [D436](architecture.md#decision-records). Attempted: specified and
+  frozen with a stub body. Not audited, not proved. BA-1 to BA-8 are not
+  touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D436 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `status_bar.rs` grows by 103 lines: one struct, one enum,
+  one closed specification function and one exec function, a stub. Two
+  `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session. One Verus run on the frozen text, in the
+  cloud container, the whole crate:
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,635 verified, 1 error, the contract of the stub `view_press` (its
+  first clause and that on `Leave`), and none of names, types or
+  triggers. Clippy, the API scan (676 files, 0 findings) and verusfmt
+  were clean.
+
+- **Exec bugs a failed proof exposed**: none. The body is not written.
+
+- **Second statements**: BA-10 and BA-11: the literal clauses of
+  `view_press`. BA-9: the signature. No lemma in values: the clauses on
+  `Hide` name whole values already.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the body and to `spec_view_press` together:
+  - (1) BA-10, the bottom dock is hidden wherever the view is: the
+    clauses on the left and the right dock;
+  - (2) BA-10, a dock that hides itself is hidden like any other: the
+    clause on `Leave`;
+  - (3) BA-11, a press in the centre gives something away too: the
+    clause on the centre;
+  - (4) BA-11, a shown dock is on screen, so `on_screen` is not asked:
+    the clause on a panel not on screen, and those on `Hide`;
+  - (5) BA-10, a shown dock is hidden though it is drawn as an overlay:
+    the clauses on `Hide` and on `Leave`;
+  - (6) BA-11, the keyboard leaves a hidden dock: the clause on a hidden
+    dock;
+  - (7) BA-10, a shown dock drawn as an overlay makes a press open: the
+    clause on `Leave`.
+
+  Slips, the body alone:
+  - (8) `overlay` negated: the first clause and those on `Hide`;
+  - (9) a dock that hides itself is left only where `overlay` says so,
+    which it does not while the view is zoomed: the first clause and
+    that on `Leave`.
+
+- **Second check**: the row "The status bar" of
+  *Property tests in the shell*: not built. The `TODO.md` item "The
+  status bar's independent test" now names `view_press` too.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D436,
+  ui-and-keyboard.md (*Regions*) and the contracts of `Layout::find`,
+  `draw_state`, `dock_extents`, `set_dock_visibility` and
+  `toggle_dock_focus`. The session that builds the shell had asked for
+  the fields `front` and `focused` where `on_screen` and `overlay`
+  stand. With those a press answered `Hide` for a dock that is shown and
+  not drawn (the window too small, a group elsewhere zoomed) and for a
+  strip, and it hid a shown dock drawn as an overlay, which *Regions*
+  has behave as one that hides itself. Whether the keyboard is in the
+  dock follows from its being drawn, so it is no input. The readings are
+  in section 109. On a copy of the function in a file of its own, not
+  kept, with the two enums of `layout` written out: a body meets the
+  contract; the stub does not; the literal clauses alone imply the first
+  one for every place; and each of the nine mutants was refused, each
+  misreading by a literal clause. The caller is the status bar of
+  `kyubi-ui`, not written yet, whose `Workspace::on_screen` supplies the
+  field of that name. Not on the high-stakes list: nothing here leaves
+  the machine or shows what is hidden. The audit (D89) is owed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; what the shell
+  supplies and does with the answer (section 109, *Not proved*).
+
+- **Notes**: until the proof lands the stub always opens the view, so a
+  build on the frozen spec never puts one away.
+
+### 2026-12-23, The status bar (a press on a view's button), verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), BA-10,
+  BA-11 and BA-9 for the sixth function, in `kyubi-core::status_bar`,
+  against the spec frozen in the entry above. Proved: the whole contract
+  of `view_press`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the body, `claude-opus-5-6`, by the session that
+  wrote D436 and the shell, at a reasoning-effort setting of 8. It wrote
+  no part of the spec. The verus-prover was not started for a body of
+  one `match` that needs no proof (D71 names it for the role).
+
+- **Size**: 12 lines of exec code for the stub's 2; no proof line.
+
+- **Effort**: one Verus run, the whole crate with the command of the
+  entry above: 7,636 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on `c8d4ea02` by the verus-auditor,
+  `claude-fable-5-2` at `high`, before the proof. No WRONG. Two WEAK:
+  the shell and not the core puts a `ViewPlace` together, so nothing
+  proved says that `on_screen` asks for the active tab (kept: the shell
+  passes `Workspace::on_screen`, which the view tests hold to the case,
+  and section 109 lists it under *Not proved*); and `Leave` was carried
+  out by `toggle_dock_focus`, which from an inconsistent place could
+  enter a dock (changed: `focus_dock(Centre)`, in section 109 and the
+  shell). One DOUBT, a shown dock the window is too small for, stays as
+  the readings of section 109 have it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does with the answer
+  (section 109, *Not proved*).
+
 ### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
 
 - **Component and properties**: two additions decided the same day.
@@ -56090,6 +56397,178 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over runs in values rest on two private ones, the end of a send that
   met one thing and of one that met two, stated through `spec_gives`,
   the end a single step gives.
+
+### 2026-12-23, What a feature switch turns off, not verified
+
+- **Component and properties**:
+  [133. What a feature switch turns off](verification.md#133-what-a-feature-switch-turns-off),
+  a new component, SW-1 to SW-6, in a new module, `kyubi-core::switch`
+  (`switch_value`, `offered_in_room`, `fallback_setting`), for
+  [D650](architecture.md#decision-records). `gate` gains one lemma,
+  `lemma_gt4_the_room_check_is_last`, which SW-3 needs, since the gate's
+  specification functions are closed. Specified with stub bodies and
+  frozen in the commit that adds this entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `switch.rs` 265 lines, 161 without blank and comment lines:
+  four specification functions, five lemmas and three exec functions,
+  all stubs. In `gate.rs` one lemma. No new type.
+
+- **Effort**: one session. Verus was not run: there is none in the
+  container, and the session that asked for the spec starts the run on
+  CI. So it is not known yet that the specification is well formed; the
+  plain build does not check erased code. `cargo check`, clippy and
+  rustdoc of `kyubi-core` passed, and the API scan. verusfmt was not at
+  hand, so the layout inside `verus!` is by hand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SW-1: the clauses of `switch_value`, and
+  `lemma_sw1_only_a_switch_turns_a_module_off`. SW-2: the clauses of
+  `offered_in_room`, and `lemma_sw2_pinned_messages_by_example`. SW-3:
+  it is a relation itself,
+  `lemma_sw3_every_check_but_the_room_predicate`. SW-4: the clauses of
+  `fallback_setting`. SW-5: a relation too,
+  `lemma_sw5_an_inactive_modules_event_leaves_a_trace` and
+  `lemma_sw5_hide_still_hides_the_unknown`. SW-6: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. SW-1, a value `false` left in a file turns off a module without a
+     switch: `switch_value`'s first clause, and SW-1's lemma;
+  2. SW-1, a switch that was not read is on, as a default would be:
+     `switch_value`'s last two clauses, and SW-1's lemma;
+  3. SW-2, the list is offered only where the module is active, so it
+     goes with the power to pin: the clause for a room resolution, and
+     the lemmas of SW-2 and SW-3;
+  4. SW-2, the account must be active as well as the room: the same
+     clause, and the lemmas of SW-2 and SW-3;
+  5. SW-2, a room that is not active falls back to the account's answer:
+     the same;
+  6. SW-2, nothing is offered until the room's resolution arrives: the
+     clause for no room resolution, and the lemmas of SW-2 and SW-3;
+  7. SW-3, a room is offered whatever fails but its switch (`reason` is
+     not `Flag`): the clause for a room resolution, and the lemmas of
+     SW-2 and SW-3;
+  8. SW-4, `hide` counts as `show` for an inactive module: the clauses
+     on `Show` and `Stub`, and SW-5's first lemma;
+  9. SW-4, `hide` counts as `stub` for every reason: the clauses on
+     `Hide` and `Stub`, and SW-5's second lemma;
+  10. SW-4, `show` counts as `stub` too for an inactive module: the
+      clauses on `Show` and `Stub`, and SW-5's first lemma.
+
+  Slips, the body alone: (11) SW-1, `has_switch` negated; (12) SW-1,
+  `NotBoolean` answered with `true`; (13) SW-2, the two resolutions
+  exchanged; (14) SW-3, `Capability` in the place of `Room`; (15) SW-4,
+  `ParseFailed` in the place of `Inactive`; (16) SW-5, the setting
+  returned unchanged, which is the stub.
+
+- **Second check**: the row "What a feature switch turns off" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the text of D650 as
+  the task gave it, before the record stood in architecture.md, and
+  against the contracts of `flag_value` (GT-8), `resolve` (GT-1 to GT-4)
+  and `fallback_row` (RN-4 to RN-8). The shell functions that will call
+  it were read first, for what they need of the contracts; section 133
+  lists what that showed under *Readings chosen* and *Not proved*. The
+  stubs do not meet the contracts: always off fails for a module without
+  a switch, never offered fails for an active module, and the setting
+  unchanged fails for `Inactive` under `hide`. Audited the same day by
+  the verus-auditor (`claude-fable-5-2`, D89): it may be proved as it
+  stands; a sentence of the component table said "never" where the
+  account's answer stands in until the room's arrives, and *Not proved*
+  did not name a list that is already open. Both are mended here. Not on
+  the high-stakes list: it decides nothing that leaves the machine or is
+  kept secret. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the lemmas; what section 133
+  lists under *Not proved*.
+
+- **Notes**: for the prover. The lemmas already call what they are
+  thought to need from `gate` and `renderer`; the others have empty
+  bodies. `GateReason` is imported for the specification alone, and the
+  body of `offered_in_room` will want it in the plain build.
+
+### 2026-12-23, What a feature switch turns off, verified
+
+- **Component and properties**:
+  [133. What a feature switch turns off](verification.md#133-what-a-feature-switch-turns-off),
+  SW-1 to SW-6, in `kyubi-core::switch`, against the spec frozen in the
+  commit that adds the entry above. Proved: the whole contracts of
+  `switch_value`, `offered_in_room` and `fallback_setting`, the five
+  lemmas, and `gate`'s `lemma_gt4_the_room_check_is_last`. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above. Audit:
+    `claude-fable-5-2`, no change to a contract.
+  - Proof: `claude-opus-5-6`, by the session that asked for the spec and
+    wrote its callers, not by a verus-prover: each body is one
+    expression and needed no proof. Effort setting 8, Claude Code in a
+    cloud container. No escalation to the specifier.
+
+- **Size**: 13 exec lines in three bodies; no proof line beside the
+  specifier's lemmas.
+
+- **Effort**: two runs of the whole crate on CI, one for each text.
+  Frozen spec (`check-verus` 51336412203): 7,826 verified, 3 errors, the
+  three stub bodies, and no lemma. Bodies written (`check-verus`
+  51338503019):
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,829 verified, 0 errors. `check` failed once, on verusfmt's layout of
+  three calls in a lemma, which was then mended.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run (D84). The plan stands as the specifier
+  wrote it.
+
+- **Second check**: missing; an open item of [TODO.md](../TODO.md), for
+  neither Verus role (D77). The view tests of the callers
+  (`workspace::view_tests::switches`) are by the session that wrote the
+  bodies.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's, as in the entry above. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 133 lists under *Not proved*.
+
+- **Notes**: none.
 
 ### 2026-12-23, Asking for the own user's keys after coming online, not verified
 

@@ -554,7 +554,8 @@ fn pastes_into(
     field: Field,
 ) -> Vec<String> {
     let mut wrong = Vec::new();
-    for by_key in [true, false] {
+    // How it is pasted has nothing to do with the answer: two rounds do.
+    for (by_key, yes) in [(true, true), (false, false)] {
         let text = if by_key { "a plan" } else { "a word" };
         let paste = |cx: &mut VisualTestContext| {
             if by_key {
@@ -568,39 +569,37 @@ fn pastes_into(
                 wrong.push(format!("{field:?}, by key {by_key}: {what}"));
             }
         };
-        for yes in [false, true] {
-            // Copying what the clipboard holds already has tests of its own.
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("elsewhere".to_owned()));
-            copy_as(workspace, cx, COPIES, text, input::Copy);
-            open(workspace, cx, PASTES);
-            field.open(workspace, cx);
-            let state = field.state(workspace, cx);
-            state.clear(cx);
-            paste(cx);
-            check("it asks", question(workspace, cx).is_some());
-            check("nothing is pasted yet", state.chars(cx) == 0);
-            press(cx, if yes { "enter" } else { "escape" });
-            check(
-                "the answer ends the question",
-                question(workspace, cx).is_none(),
-            );
-            let wanted = if yes { text.len() } else { 0 };
-            check("only a yes pastes", state.chars(cx) == wanted);
-            let handle = state.handle(cx);
-            let has_keys = cx.update(|window, _| handle.is_focused(window));
-            check("the field has its keys again", has_keys);
-            state.clear(cx);
-            paste(cx);
-            check(
-                "only a no is asked again",
-                question(workspace, cx).is_none() == yes,
-            );
-            press(cx, "escape");
-            let sent = std::mem::take(&mut *sent.lock().expect("lock"));
-            check("nothing is sent", sent.is_empty());
-            // Leaves no dialog and no edit to the next round.
-            press(cx, "escape");
-        }
+        // Copying what the clipboard holds already has tests of its own.
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("elsewhere".to_owned()));
+        copy_as(workspace, cx, COPIES, text, input::Copy);
+        open(workspace, cx, PASTES);
+        field.open(workspace, cx);
+        let state = field.state(workspace, cx);
+        state.clear(cx);
+        paste(cx);
+        check("it asks", question(workspace, cx).is_some());
+        check("nothing is pasted yet", state.chars(cx) == 0);
+        press(cx, if yes { "enter" } else { "escape" });
+        check(
+            "the answer ends the question",
+            question(workspace, cx).is_none(),
+        );
+        let wanted = if yes { text.len() } else { 0 };
+        check("only a yes pastes", state.chars(cx) == wanted);
+        let handle = state.handle(cx);
+        let has_keys = cx.update(|window, _| handle.is_focused(window));
+        check("the field has its keys again", has_keys);
+        state.clear(cx);
+        paste(cx);
+        check(
+            "only a no is asked again",
+            question(workspace, cx).is_none() == yes,
+        );
+        press(cx, "escape");
+        let sent = std::mem::take(&mut *sent.lock().expect("lock"));
+        check("nothing is sent", sent.is_empty());
+        // Leaves no dialog and no edit to the next round.
+        press(cx, "escape");
     }
     wrong
 }

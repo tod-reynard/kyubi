@@ -67,6 +67,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 reference: "tab:outside".to_owned(),
                 name: "Rooms".to_owned(),
                 selected: true,
+                unread: true,
+                mentions: 1,
             }],
             filter: None,
             sort: Some("name".to_owned()),
@@ -90,9 +92,10 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     open: false,
                     selected: true,
                     unread: true,
-                    count: 3,
+                    count: 1,
                     mentions: 1,
                     muted: true,
+                    level: Some("quiet".to_owned()),
                     membership: None,
                     latest: Some(text("You: hello")),
                 },
@@ -108,6 +111,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     count: 0,
                     mentions: 0,
                     muted: false,
+                    level: None,
                     membership: None,
                     latest: None,
                 },
@@ -515,7 +519,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     assert!(aria.contains("[focused-panel=panel:timeline#3]"), "{aria}");
     assert!(
         aria.contains(
-            "- option \"general\" [ref=room:1] [selected] [account=acct:1] [unread=3] [mentions=1]"
+            "- option \"general\" [ref=room:1] [selected] [account=acct:1] [unread=1] [mentions=1]"
         ),
         "{aria}"
     );

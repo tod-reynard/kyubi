@@ -151,6 +151,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         muted: false,
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
+        levels: std::collections::HashMap::new(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -590,6 +591,16 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
     }
 }
 
+/// The resolution of a module that is active.
+fn active() -> kyubi_core::gate::Resolution {
+    use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+    Resolution {
+        active: true,
+        tier: ServerTier::Spec,
+        reason: GateReason::Active(ServerTier::Spec),
+    }
+}
+
 /// A pinned event's row carries the mark into the snapshot, and
 /// `timeline::GoToPinned` selects the list's selected entry among the
 /// timeline's rows where the actor finds it loaded. Where it does not, the
@@ -622,6 +633,13 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
         }],
     );
     workspace.update(cx, |ws, _| {
+        ws.features.set_account_resolutions(
+            0,
+            kyubi_matrix::account::facts::ServerFactsData::none(
+                kyubi_core::egress::NetworkPolicy::Direct,
+            ),
+            vec![(kyubi_feature_api::ModuleId::new("pins"), active())],
+        );
         ws.show_pinned_list(
             panel,
             0,
@@ -1959,6 +1977,9 @@ mod focused;
 
 /// The Features view (`view_tests/features.rs`).
 mod features;
+
+/// What is left of a feature module that is switched off (D650).
+mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
