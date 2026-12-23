@@ -1,0 +1,1252 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Completing what is typed in the composer, moving in the menu and in the
+//! emoji grid, and keeping one draft for a room or thread.
+//!
+//! Component 108 of [verification.md](../../../docs/verification.md),
+//! properties CM-1 to CM-13 (D410, D411, D412). The shell asks:
+//!
+//! - [`completion_at`] after each change of the draft or the caret, and on
+//!   `tab` while no menu is open, for what the menu completes and which
+//!   bytes of the draft an entry replaces;
+//! - [`menu_move`] for the keys that move in the menu, and [`space_after`]
+//!   once an entry is taken;
+//! - [`grid_move`] for the arrows in the emoji picker;
+//! - [`load_step`] when the stored draft has been read, [`store_step`] when
+//!   the draft may have to be stored, and [`mirror_step`] for each other
+//!   composer of the context when the draft changed.
+//!
+//! Every offset is in UTF-8 bytes of the draft, as a
+//! [`Mention`](crate::composer::Mention)'s are. What `enter` does on an open
+//! menu is [`enter_step`](crate::composer::enter_step)'s. The draft's text is
+//! the user's: nothing here is written to a log.
+use vstd::prelude::*;
+
+use crate::composer::Mention;
+
+verus! {
+
+/// CM-1 and CM-7. Whether a byte is ASCII white space: a space, a tab, a
+/// line feed or a carriage return, the four that end a command's name (SL-3).
+pub closed spec fn spec_space(byte: u8) -> bool {
+    byte == 0x20u8 || byte == 0x09u8 || byte == 0x0au8 || byte == 0x0du8
+}
+
+/// CM-1. Whether a word may start behind a byte: white space, an opening
+/// bracket, a quotation mark, one of Markdown's marks, or any byte of a
+/// character outside ASCII.
+pub closed spec fn spec_leads(byte: u8) -> bool {
+    ||| spec_space(byte)
+    ||| byte == b'(' || byte == b'[' || byte == b'{' || byte == b'<'
+    ||| byte == b'"' || byte == b'\''
+    ||| byte == b'*' || byte == b'_' || byte == b'~' || byte == b'|' || byte == b'>'
+    ||| byte >= 0x80u8
+}
+
+/// CM-2. Whether a byte may stand in an emoji's short code: a letter, a
+/// digit, `_`, `+` or `-`.
+pub closed spec fn spec_code(byte: u8) -> bool {
+    ||| b'a' <= byte <= b'z' || b'A' <= byte <= b'Z' || b'0' <= byte <= b'9'
+    ||| byte == b'_' || byte == b'+' || byte == b'-'
+}
+
+/// CM-5. Whether the caret stands in a draft of `len` bytes with these
+/// mentions: it is not past the end, the mentions are a mention list of the
+/// draft (SL-6), and none of them holds the caret strictly inside.
+pub closed spec fn spec_fits(len: int, caret: int, mentions: Seq<Mention>) -> bool {
+    &&& 0 <= caret <= len
+    &&& forall|i: int|
+        0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start < mentions[i].end
+            && mentions[i].end <= len
+    &&& forall|i: int, j: int|
+        0 <= i < j < mentions.len() ==> (#[trigger] mentions[i]).end <= (
+        #[trigger] mentions[j]).start
+    &&& forall|i: int|
+        0 <= i < mentions.len() ==> !((#[trigger] mentions[i]).start < caret < mentions[i].end)
+}
+
+/// CM-1 and CM-4. Whether a mention ends at `at`.
+pub closed spec fn spec_mention_ends(mentions: Seq<Mention>, at: int) -> bool {
+    exists|i: int| 0 <= i < mentions.len() && (#[trigger] mentions[i]).end == at
+}
+
+/// CM-1. Whether the bytes from `from` up to the caret are of one word: none
+/// of them is white space, and no mention shares a byte with them.
+pub closed spec fn spec_one_word(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    from: int,
+) -> bool {
+    &&& forall|i: int| from <= i < caret ==> !spec_space(#[trigger] text[i])
+    &&& forall|i: int|
+        0 <= i < mentions.len() ==> (#[trigger] mentions[i]).end <= from || caret
+            <= mentions[i].start
+}
+
+/// CM-2. What the byte at `at` completes with the caret where it is, if it
+/// is a sign that completes something there: `@` people, `#` rooms, `:` an
+/// emoji once two bytes of a short code follow, a digit behind a `+` or `-`
+/// that comes first, and a `/` that starts the draft a command, but not in an
+/// edit and not where a second `/` follows.
+pub closed spec fn spec_completes(text: Seq<u8>, caret: int, editing: bool, at: int) -> Option<
+    Completes,
+> {
+    if text[at] == b'@' {
+        Some(Completes::People)
+    } else if text[at] == b'#' {
+        Some(Completes::Rooms)
+    } else if text[at] == b':' && caret - at >= 3 && (text[at + 1] == b'+' || text[at + 1] == b'-'
+        ==> b'0' <= text[at + 2] <= b'9') && forall|i: int|
+        at < i < caret ==> spec_code(#[trigger] text[i]) {
+        Some(Completes::Emoji)
+    } else if text[at] == b'/' && at == 0 && !editing && !(text.len() >= 2 && text[1] == b'/') {
+        Some(Completes::Command)
+    } else {
+        None
+    }
+}
+
+/// CM-1. What the menu completes by the sign at `at`: the caret stands
+/// behind the sign, in its word and at most 128 bytes from it, and the sign
+/// starts the word.
+pub closed spec fn spec_opens(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+    at: int,
+) -> Option<Completes> {
+    if 0 <= at < caret <= text.len() && caret - at <= 128 && spec_one_word(
+        text,
+        caret,
+        mentions,
+        at,
+    ) && (at == 0 || spec_leads(text[at - 1]) || spec_mention_ends(mentions, at)) {
+        spec_completes(text, caret, editing, at)
+    } else {
+        None
+    }
+}
+
+/// CM-3. The open sign nearest the caret: the last one before `upto`, looked
+/// for from there back.
+pub closed spec fn spec_nearest(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+    upto: int,
+) -> Option<int>
+    decreases upto,
+{
+    if upto <= 0 {
+        None
+    } else if spec_opens(text, caret, mentions, editing, upto - 1) is Some {
+        Some(upto - 1)
+    } else {
+        spec_nearest(text, caret, mentions, editing, upto - 1)
+    }
+}
+
+/// CM-4. Where the word that ends at `at` starts: behind the nearest white
+/// space or the nearest mention's end, or at the draft's start.
+pub closed spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
+    decreases at,
+{
+    if at <= 0 || spec_space(text[at - 1]) || spec_mention_ends(mentions, at) {
+        at
+    } else {
+        spec_word_start(text, mentions, at - 1)
+    }
+}
+
+/// CM-4. The first byte from `from` up to the caret that is no bracket, no
+/// quotation mark and none of Markdown's marks, or the caret.
+pub closed spec fn spec_past_marks(text: Seq<u8>, from: int, caret: int) -> int
+    decreases caret - from,
+{
+    if 0 <= from < caret && spec_leads(text[from]) && text[from] < 0x80u8 {
+        spec_past_marks(text, from + 1, caret)
+    } else {
+        from
+    }
+}
+
+/// CM-3 and CM-4. What the menu completes with the caret where it is: what
+/// the nearest open sign says, and with none, when `asked`, the word before
+/// the caret as a person's name.
+pub closed spec fn spec_completion_at(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+    asked: bool,
+) -> Option<Trigger> {
+    let word = spec_past_marks(text, spec_word_start(text, mentions, caret), caret);
+    if !spec_fits(text.len() as int, caret, mentions) {
+        None
+    } else {
+        match spec_nearest(text, caret, mentions, editing, caret) {
+            Some(at) => Some(
+                Trigger {
+                    kind: spec_opens(text, caret, mentions, editing, at)->0,
+                    start: at as usize,
+                    query: (at + 1) as usize,
+                },
+            ),
+            None => if asked && word < caret && caret - word <= 128 {
+                Some(
+                    Trigger { kind: Completes::People, start: word as usize, query: word as usize },
+                )
+            } else {
+                None
+            },
+        }
+    }
+}
+
+/// CM-6. The entry selected after a step in a menu: one further or one back,
+/// round the menu's ends. A menu that does not hold its selection has none,
+/// so a step takes the end it would come from.
+pub closed spec fn spec_menu_move(entries: int, selected: int, step: MenuStep) -> int {
+    if entries <= 0 {
+        0
+    } else if selected >= entries {
+        match step {
+            MenuStep::Next => 0,
+            MenuStep::Previous => entries - 1,
+        }
+    } else {
+        match step {
+            MenuStep::Next => (selected + 1) % entries,
+            MenuStep::Previous => (selected + entries - 1) % entries,
+        }
+    }
+}
+
+/// CM-7. Whether a byte stands directly behind a word: white space, a closing
+/// bracket or quotation mark, a mark that ends a clause, one of Markdown's
+/// marks, which closes nothing behind a space, a hyphen or a slash.
+pub closed spec fn spec_closes(byte: u8) -> bool {
+    ||| spec_space(byte)
+    ||| byte == b')' || byte == b']' || byte == b'}' || byte == b'>'
+    ||| byte == b'"' || byte == b'\''
+    ||| byte == b',' || byte == b'.' || byte == b';' || byte == b':' || byte == b'!' || byte == b'?'
+    ||| byte == b'*' || byte == b'_' || byte == b'~' || byte == b'|' || byte == b'`'
+    ||| byte == b'-' || byte == b'/'
+}
+
+/// CM-7. Whether a space goes behind a completion that ends at `caret`:
+/// unless what stands there goes directly behind a word.
+pub closed spec fn spec_space_after(text: Seq<u8>, caret: int) -> bool {
+    caret >= text.len() || !spec_closes(text[caret])
+}
+
+/// CM-8 and CM-9. Whether a place is a cell of the grid.
+pub closed spec fn spec_in_grid(rows: Seq<usize>, at: GridPlace) -> bool {
+    at.row < rows.len() && at.column < rows[at.row as int]
+}
+
+/// CM-8 and CM-9. The first row from `from` on that has a cell.
+pub closed spec fn spec_row_from(rows: Seq<usize>, from: int) -> Option<int>
+    decreases rows.len() - from,
+{
+    if from < 0 || from >= rows.len() {
+        None
+    } else if rows[from] > 0 {
+        Some(from)
+    } else {
+        spec_row_from(rows, from + 1)
+    }
+}
+
+/// CM-8 and CM-9. The last row before `upto` that has a cell.
+pub closed spec fn spec_row_before(rows: Seq<usize>, upto: int) -> Option<int>
+    decreases upto,
+{
+    if upto <= 0 || upto > rows.len() {
+        None
+    } else if rows[upto - 1] > 0 {
+        Some(upto - 1)
+    } else {
+        spec_row_before(rows, upto - 1)
+    }
+}
+
+/// CM-9. The cell of row `row` that stands under or over column `column`:
+/// the one in that column, or the row's last where it is shorter.
+pub closed spec fn spec_cell_near(rows: Seq<usize>, row: int, column: usize) -> GridPlace {
+    GridPlace {
+        row: row as usize,
+        column: if column < rows[row] {
+            column
+        } else {
+            (rows[row] - 1) as usize
+        },
+    }
+}
+
+/// CM-8 and CM-9. The cell a step in the grid goes to.
+pub closed spec fn spec_grid_move(rows: Seq<usize>, at: GridPlace, step: GridStep) -> GridPlace {
+    if !spec_in_grid(rows, at) {
+        match spec_row_from(rows, 0) {
+            Some(row) => GridPlace { row: row as usize, column: 0 },
+            None => GridPlace { row: 0, column: 0 },
+        }
+    } else {
+        match step {
+            GridStep::Left => if at.column > 0 {
+                GridPlace { row: at.row, column: (at.column - 1) as usize }
+            } else {
+                match spec_row_before(rows, at.row as int) {
+                    Some(row) => GridPlace { row: row as usize, column: (rows[row] - 1) as usize },
+                    None => at,
+                }
+            },
+            GridStep::Right => if at.column + 1 < rows[at.row as int] {
+                GridPlace { row: at.row, column: (at.column + 1) as usize }
+            } else {
+                match spec_row_from(rows, at.row + 1) {
+                    Some(row) => GridPlace { row: row as usize, column: 0 },
+                    None => at,
+                }
+            },
+            GridStep::Up => match spec_row_before(rows, at.row as int) {
+                Some(row) => spec_cell_near(rows, row, at.column),
+                None => at,
+            },
+            GridStep::Down => match spec_row_from(rows, at.row + 1) {
+                Some(row) => spec_cell_near(rows, row, at.column),
+                None => at,
+            },
+        }
+    }
+}
+
+/// CM-8. How many cells the first `upto` rows have.
+pub closed spec fn spec_cells(rows: Seq<usize>, upto: int) -> int
+    decreases upto,
+{
+    if upto <= 0 || upto > rows.len() {
+        0
+    } else {
+        spec_cells(rows, upto - 1) + rows[upto - 1]
+    }
+}
+
+/// CM-10. What becomes of the stored draft once it was looked for: it is
+/// shown when there is one and nothing was typed meanwhile.
+pub closed spec fn spec_load_step(typed: bool, found: bool) -> LoadStep {
+    if typed {
+        LoadStep::Keep
+    } else if found {
+        LoadStep::Show
+    } else {
+        LoadStep::Keep
+    }
+}
+
+/// CM-11. What is done to the stored draft: nothing while the composer's draft
+/// is not `settled` or when it is stored already; an emptied draft takes it away at once; and
+/// any other is written, at once when `urgent` and else later.
+pub closed spec fn spec_store_step(
+    settled: bool,
+    empty: bool,
+    stored_same: bool,
+    stored: bool,
+    urgent: bool,
+) -> StoreStep {
+    if !settled || stored_same {
+        StoreStep::Nothing
+    } else if empty {
+        if stored {
+            StoreStep::ClearNow
+        } else {
+            StoreStep::Nothing
+        }
+    } else if urgent {
+        StoreStep::WriteNow
+    } else {
+        StoreStep::Later
+    }
+}
+
+/// CM-12. What a changed draft does to another composer of its context: the
+/// draft that waits behind an edit takes it; a composer that shows it already
+/// is left; an open composition is waited for; and else it is written.
+pub closed spec fn spec_mirror_step(editing: bool, composing: bool, same: bool) -> MirrorStep {
+    if editing {
+        MirrorStep::Held
+    } else if same {
+        MirrorStep::Leave
+    } else if composing {
+        MirrorStep::Wait
+    } else {
+        MirrorStep::Write
+    }
+}
+
+/// What the completion menu offers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Completes {
+    /// People of the room, and `@room`.
+    People,
+    /// Rooms the account has joined.
+    Rooms,
+    /// Emoji, by their short codes.
+    Emoji,
+    /// Slash commands.
+    Command,
+}
+
+/// What a completion menu is open for. An entry taken replaces the draft's
+/// bytes from `start` up to the caret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Trigger {
+    /// What the menu offers.
+    pub kind: Completes,
+    /// The offset of the first byte an entry replaces: the sign, or the
+    /// word's first byte when there is no sign.
+    pub start: usize,
+    /// The offset of the first byte of what the entries are filtered by,
+    /// which ends at the caret too: behind the sign, or `start` when there is
+    /// none.
+    pub query: usize,
+}
+
+/// A step in the completion menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MenuStep {
+    /// To the entry below.
+    Next,
+    /// To the entry above.
+    Previous,
+}
+
+/// A cell of the emoji grid.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GridPlace {
+    /// The row, from 0. A category's heading is no row.
+    pub row: usize,
+    /// The cell's place in its row, from 0.
+    pub column: usize,
+}
+
+/// A step in the emoji grid.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GridStep {
+    /// To the cell before.
+    Left,
+    /// To the cell after.
+    Right,
+    /// To the row above.
+    Up,
+    /// To the row below.
+    Down,
+}
+
+/// What becomes of a context's stored draft once it was looked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoadStep {
+    /// The composers show it, each as [`mirror_step`] says: one that holds an
+    /// edit keeps the edit, and the draft that waits becomes the stored one.
+    Show,
+    /// The composers keep what they hold, and a stored draft is dropped.
+    Keep,
+}
+
+/// What is done to a context's stored draft.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StoreStep {
+    /// Nothing.
+    Nothing,
+    /// It is written once the draft has not changed for a while.
+    Later,
+    /// It is written now.
+    WriteNow,
+    /// It is removed now.
+    ClearNow,
+}
+
+/// What a changed draft does to another composer of its context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MirrorStep {
+    /// Nothing: the composer shows the draft already.
+    Leave,
+    /// The draft that waits behind the composer's edit becomes this one.
+    Held,
+    /// The composer takes the draft once its composition has ended.
+    Wait,
+    /// The composer shows the draft now.
+    Write,
+}
+
+/// Decides what the completion menu completes, and which bytes of the draft
+/// an entry replaces; `None` where no menu opens.
+///
+/// `text` is the draft's UTF-8 text, `caret` the caret's offset, `mentions`
+/// the draft's mention list. `editing` says that the draft is a message being
+/// edited, and `asked` that the user asked for a completion, with `tab` while
+/// no menu was open.
+///
+/// - CM-1: a sign opens while the caret stands behind it in the same word, at
+///   most 128 bytes from it, and the sign starts the word: it stands at the
+///   draft's start, at a mention's end, or behind white space, an opening
+///   bracket, a quotation mark, one of Markdown's marks or a character
+///   outside ASCII. White space and a mention end a word.
+/// - CM-2: `@` completes people and `#` rooms; `:` emoji once two bytes of a
+///   short code follow and nothing else does, and a `+` or `-` that comes
+///   first has a digit behind it; a `/` that starts the draft
+///   commands, but not in an edit, and not where a second `/` follows.
+/// - CM-3: of several open signs the one nearest the caret counts. It and
+///   what follows it are replaced, and what follows it is the query.
+/// - CM-4: with no sign open there is no menu, unless `asked`: then the word
+///   before the caret, without the brackets, quotation marks and Markdown
+///   marks it starts with, is completed as a person's name if it has 1 to 128
+///   bytes.
+/// - CM-5: a caret past the draft's end or strictly inside a mention, and
+///   mentions that are no mention list of this draft, open nothing.
+/// - CM-13: no precondition and no panic.
+pub fn completion_at(
+    text: &[u8],
+    caret: usize,
+    mentions: &[Mention],
+    editing: bool,
+    asked: bool,
+) -> (r: Option<Trigger>)
+    ensures
+        r == spec_completion_at(text@, caret as int, mentions@, editing, asked),
+        // CM-5. No menu for a caret that is not in the draft's text.
+        caret > text@.len() ==> r is None,
+        (exists|i: int|
+            0 <= i < mentions@.len() && (#[trigger] mentions@[i]).start < caret < mentions@[i].end)
+            ==> r is None,
+        // CM-1 and CM-4. What is replaced: 1 to 128 bytes up to the caret,
+        // with no white space among them and no mention.
+        r matches Some(t) ==> t.start < caret <= text@.len() && caret - t.start <= 128,
+        r matches Some(t) ==> forall|i: int|
+            t.start <= i < caret ==> (#[trigger] text@[i]) != 0x20u8 && text@[i] != 0x09u8
+                && text@[i] != 0x0au8 && text@[i] != 0x0du8,
+        r matches Some(t) ==> forall|i: int|
+            0 <= i < mentions@.len() ==> (#[trigger] mentions@[i]).end <= t.start || caret
+                <= mentions@[i].start,
+        // CM-2. By a sign: the byte at the start says which kind it is.
+        r matches Some(t) ==> (t.query != t.start ==> t.query == t.start + 1 && match t.kind {
+            Completes::People => text@[t.start as int] == b'@',
+            Completes::Rooms => text@[t.start as int] == b'#',
+            Completes::Emoji => text@[t.start as int] == b':' && caret >= t.start + 3,
+            Completes::Command => text@[t.start as int] == b'/' && t.start == 0 && !editing && (
+            text@.len() == 1 || text@[1] != b'/'),
+        }),
+        // CM-4. Without a sign: only when asked, and only a person.
+        r matches Some(t) ==> (t.query == t.start ==> asked && t.kind is People),
+{
+    // A stub (D71): the verus-prover writes the body. No menu opens.
+    let _ = (text, caret, mentions, editing, asked);
+    None
+}
+
+/// Says which entry of the completion menu is selected after a step. The menu
+/// has `entries` entries, and `selected` is the place of the selected one,
+/// from 0.
+///
+/// CM-6: the next entry or the one before; behind the last comes the first,
+/// and before the first the last. A selection the menu does not hold is none
+/// (SL-12), so `Next` selects the first entry and `Previous` the last. The
+/// answer is an entry of the menu, and 0 for an empty one. CM-13: no
+/// precondition and no panic.
+pub fn menu_move(entries: usize, selected: usize, step: MenuStep) -> (r: usize)
+    ensures
+        r == spec_menu_move(entries as int, selected as int, step),
+        // CM-6. Each answer in plain terms.
+        entries == 0 ==> r == 0,
+        step is Next && selected + 1 < entries ==> r == selected + 1,
+        step is Next && selected + 1 >= entries ==> r == 0,
+        step is Previous && 0 < selected < entries ==> r == selected - 1,
+        step is Previous && entries > 0 && (selected == 0 || selected >= entries) ==> r == entries
+            - 1,
+{
+    // A stub (D71): the verus-prover writes the body. The selection stays.
+    let _ = (entries, step);
+    selected
+}
+
+/// Decides whether taking a completion puts a space behind it. `text` is the
+/// draft before the entry was taken, and `caret` where the replaced bytes
+/// end.
+///
+/// CM-7: it does, unless the byte at `caret` is a space, a tab, a line feed,
+/// a carriage return, or one of `)`, `]`, `}`, `>`, `"`, `'`, `,`, `.`, `;`,
+/// `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-` and `/`. CM-13: no
+/// precondition and no panic; a caret past the draft's end counts as at its
+/// end.
+pub fn space_after(text: &[u8], caret: usize) -> (r: bool)
+    ensures
+        r == spec_space_after(text@, caret as int),
+        // CM-7. White space, `!"')*,-./:;>?]_`, a backtick and `|}~` by
+        // their codes.
+        !r <==> caret < text@.len() && {
+            let byte = text@[caret as int];
+            byte == 0x20u8 || byte == 0x09u8 || byte == 0x0au8 || byte == 0x0du8 || byte == 0x21u8
+                || byte == 0x22u8 || byte == 0x27u8 || byte == 0x29u8 || byte == 0x2au8 || byte
+                == 0x2cu8 || byte == 0x2du8 || byte == 0x2eu8 || byte == 0x2fu8 || byte == 0x5fu8
+                || byte == 0x60u8 || byte == 0x7cu8 || byte == 0x7eu8 || byte == 0x3au8 || byte
+                == 0x3bu8 || byte == 0x3eu8 || byte == 0x3fu8 || byte == 0x5du8 || byte == 0x7du8
+        },
+{
+    // A stub (D71): the verus-prover writes the body. No space is put in.
+    let _ = (text, caret);
+    false
+}
+
+/// Says which cell of the emoji grid is selected after a step. `rows` holds
+/// how many cells each row has, from the top; a row without a cell is passed
+/// over and never landed on.
+///
+/// - CM-8: `Left` and `Right` go through the cells in reading order: to the
+///   cell beside, and from a row's end to the nearest cell of the row before
+///   or after. At the grid's first and last cell they stay.
+/// - CM-9: `Up` and `Down` go to the nearest row that has a cell, to the same
+///   column, or to the row's last cell where it is shorter. With no such row
+///   they stay.
+/// - CM-8 and CM-9: a place that is no cell of the grid counts as before the
+///   first cell, so every step goes to that; a grid without a cell answers
+///   row 0, column 0.
+/// - CM-13: no precondition and no panic.
+pub fn grid_move(rows: &[usize], at: GridPlace, step: GridStep) -> (r: GridPlace)
+    ensures
+        r == spec_grid_move(rows@, at, step),
+        // The answer is a cell whenever the grid has one.
+        forall|k: int|
+            0 <= k < rows@.len() && (#[trigger] rows@[k]) > 0 ==> r.row < rows@.len() && r.column
+                < rows@[r.row as int],
+        (forall|k: int| 0 <= k < rows@.len() ==> (#[trigger] rows@[k]) == 0) ==> r.row == 0
+            && r.column == 0,
+        // From a place that is no cell: the first cell.
+        !(at.row < rows@.len() && at.column < rows@[at.row as int]) ==> r.column == 0 && forall|
+            k: int,
+        |
+            0 <= k < r.row && k < rows@.len() ==> (#[trigger] rows@[k]) == 0,
+        // CM-8 and CM-9. From a cell: `r` stays only where no row with a cell
+        // lies that way, and else goes to the nearest one that has.
+        at.row < rows@.len() && at.column < rows@[at.row as int] ==> match step {
+            GridStep::Left => if at.column > 0 {
+                r.row == at.row && r.column == at.column - 1
+            } else {
+                &&& forall|k: int| r.row < k < at.row ==> (#[trigger] rows@[k]) == 0
+                &&& r.row < at.row && r.column == rows@[r.row as int] - 1 || r == at && forall|
+                    k: int,
+                |
+                    0 <= k < at.row ==> (#[trigger] rows@[k]) == 0
+            },
+            GridStep::Right => if at.column + 1 < rows@[at.row as int] {
+                r.row == at.row && r.column == at.column + 1
+            } else {
+                &&& forall|k: int| at.row < k < r.row ==> (#[trigger] rows@[k]) == 0
+                &&& r.row > at.row && r.column == 0 || r == at && forall|k: int|
+                    at.row < k < rows@.len() ==> (#[trigger] rows@[k]) == 0
+            },
+            GridStep::Up => {
+                &&& forall|k: int| r.row < k < at.row ==> (#[trigger] rows@[k]) == 0
+                &&& r.row < at.row && (r.column == at.column || r.column < at.column && r.column
+                    == rows@[r.row as int] - 1) || r == at && forall|k: int|
+                    0 <= k < at.row ==> (#[trigger] rows@[k]) == 0
+            },
+            GridStep::Down => {
+                &&& forall|k: int| at.row < k < r.row ==> (#[trigger] rows@[k]) == 0
+                &&& r.row > at.row && (r.column == at.column || r.column < at.column && r.column
+                    == rows@[r.row as int] - 1) || r == at && forall|k: int|
+                    at.row < k < rows@.len() ==> (#[trigger] rows@[k]) == 0
+            },
+        },
+{
+    // A stub (D71): the verus-prover writes the body. The place stays.
+    let _ = (rows, step);
+    at
+}
+
+/// Decides what becomes of a context's stored draft once it was looked for.
+/// `typed` says that the draft was changed since it was asked for, and
+/// `found` that one is stored.
+///
+/// CM-10: it is shown exactly when one was found and nothing was typed. CM-13:
+/// no precondition and no panic.
+pub fn load_step(typed: bool, found: bool) -> (r: LoadStep)
+    ensures
+        r == spec_load_step(typed, found),
+        // CM-10. What was typed stands.
+        r is Show <==> found && !typed,
+{
+    // A stub (D71): the verus-prover writes the body. Nothing is shown.
+    let _ = (typed, found);
+    LoadStep::Keep
+}
+
+/// Decides what is done to a context's stored draft.
+///
+/// `settled` says that what the composer holds is the draft: the stored one
+/// was looked for and the answer has come, or the user changed the composer's
+/// before it came, and what was typed stands (CM-10). `empty` says that the
+/// draft holds neither text nor a reply target, `stored` that a draft is or may
+/// be stored, and `stored_same` that it is known to be this one.
+/// `urgent` says that writing cannot wait: the window closes, or the draft
+/// has not changed for long enough.
+///
+/// CM-11: nothing while the draft is not settled, and nothing when it is
+/// stored already. An emptied draft takes a stored one away at once, urgent or not.
+/// Any other is written, now when `urgent` and later when not. CM-13: no
+/// precondition and no panic.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "each flag is one fact of the draft or of what is stored"
+)]
+pub fn store_step(settled: bool, empty: bool, stored_same: bool, stored: bool, urgent: bool) -> (r:
+    StoreStep)
+    ensures
+        r == spec_store_step(settled, empty, stored_same, stored, urgent),
+        // CM-11. Each answer exactly when.
+        r is Nothing <==> !settled || stored_same || empty && !stored,
+        r is ClearNow <==> settled && !stored_same && empty && stored,
+        r is WriteNow <==> settled && !stored_same && !empty && urgent,
+        r is Later <==> settled && !stored_same && !empty && !urgent,
+{
+    // A stub (D71): the verus-prover writes the body. Nothing is stored.
+    let _ = (settled, empty, stored_same, stored, urgent);
+    StoreStep::Nothing
+}
+
+/// Decides what a changed draft does to another composer of its context.
+/// `editing` says that an edit is open there, `composing` that an IME
+/// composition is, and `same` that its text field shows the draft already.
+///
+/// CM-12: the draft that waits behind an edit becomes the changed one,
+/// whatever the field shows; without an edit, a composer that shows the draft
+/// is left, one with an open composition takes it once that ends, and any
+/// other shows it now. CM-13: no precondition and no panic.
+pub fn mirror_step(editing: bool, composing: bool, same: bool) -> (r: MirrorStep)
+    ensures
+        r == spec_mirror_step(editing, composing, same),
+        // CM-12. Each answer exactly when.
+        r is Held <==> editing,
+        r is Leave <==> !editing && same,
+        r is Wait <==> !editing && !same && composing,
+        r is Write <==> !editing && !same && !composing,
+{
+    // A stub (D71): the verus-prover writes the body. Every composer is left.
+    let _ = (editing, composing, same);
+    MirrorStep::Leave
+}
+
+/// What opens by itself in a new message without mentions, for the values
+/// below.
+pub open spec fn spec_typed(text: Seq<u8>, caret: int) -> Option<Trigger> {
+    spec_completion_at(text, caret, Seq::empty(), false, false)
+}
+
+/// What `tab` completes in a new message without mentions, for the values
+/// below.
+pub open spec fn spec_tabbed(text: Seq<u8>, caret: int) -> Option<Trigger> {
+    spec_completion_at(text, caret, Seq::empty(), false, true)
+}
+
+/// CM-1 and CM-3, in values: where a sign opens and where it does not.
+pub proof fn lemma_cm1_in_values()
+    ensures
+// `hi @ca`: behind the sign, right after it, at it and before it.
+
+        ({
+            let text = seq![b'h', b'i', b' ', b'@', b'c', b'a'];
+            &&& spec_typed(text, 6) == Some(Trigger { kind: Completes::People, start: 3, query: 4 })
+            &&& spec_typed(text, 4) == Some(Trigger { kind: Completes::People, start: 3, query: 4 })
+            &&& spec_typed(text, 3) is None
+            &&& spec_typed(text, 2) is None
+            &&& spec_typed(text, 0) is None
+        }),
+        // `@ca x`: in the word, whatever follows the caret, and behind it.
+        ({
+            let text = seq![b'@', b'c', b'a', b' ', b'x'];
+            &&& spec_typed(text, 3) == Some(Trigger { kind: Completes::People, start: 0, query: 1 })
+            &&& spec_typed(text, 4) is None
+            &&& spec_typed(text, 5) is None
+        }),
+        // `name@host`: the sign does not start the word.
+        spec_typed(seq![b'n', b'a', b'm', b'e', b'@', b'h', b'o', b's', b't'], 9) is None,
+        // `(@ca` and `*#ro`, and a character outside ASCII before the sign.
+        spec_typed(seq![b'(', b'@', b'c', b'a'], 4) == Some(
+            Trigger { kind: Completes::People, start: 1, query: 2 },
+        ),
+        spec_typed(seq![b'*', b'#', b'r', b'o'], 4) == Some(
+            Trigger { kind: Completes::Rooms, start: 1, query: 2 },
+        ),
+        spec_typed(seq![0xe3u8, 0x81u8, 0x82u8, b'@', b'c'], 5) == Some(
+            Trigger { kind: Completes::People, start: 3, query: 4 },
+        ),
+        // `#a(@b`: the sign nearest the caret, and with the caret before it
+        // the other one.
+        ({
+            let text = seq![b'#', b'a', b'(', b'@', b'b'];
+            &&& spec_typed(text, 5) == Some(Trigger { kind: Completes::People, start: 3, query: 4 })
+            &&& spec_typed(text, 3) == Some(Trigger { kind: Completes::Rooms, start: 0, query: 1 })
+        }),
+{
+}
+
+/// CM-1, in values: behind which bytes a word starts, each by its code. In a
+/// draft of any byte, an `@` and a `c`, the `@` opens behind these and behind
+/// no other; and behind a backtick, a comma and a letter nothing does.
+pub proof fn lemma_cm1_what_a_word_starts_behind(lead: u8)
+    ensures
+        spec_typed(seq![lead, b'@', b'c'], 3) == Some(
+            Trigger { kind: Completes::People, start: 1, query: 2 },
+        ) <==> (lead == 0x20u8 || lead == 0x09u8 || lead == 0x0au8 || lead == 0x0du8 || lead
+            == 0x22u8 || lead == 0x27u8 || lead == 0x28u8 || lead == 0x2au8 || lead == 0x3cu8
+            || lead == 0x3eu8 || lead == 0x5bu8 || lead == 0x5fu8 || lead == 0x7bu8 || lead
+            == 0x7cu8 || lead == 0x7eu8 || lead >= 0x80u8),
+        lead == 0x60u8 || lead == 0x2cu8 || lead == 0x61u8 ==> spec_typed(
+            seq![lead, b'@', b'c'],
+            3,
+        ) is None,
+{
+}
+
+/// CM-1 and CM-4. A word is completed up to 128 bytes, its sign counted, and
+/// a longer one is not, neither by its sign nor as a name.
+pub proof fn lemma_cm1_a_word_of_128_bytes_is_the_longest(text: Seq<u8>)
+    requires
+        text.len() >= 1,
+        text[0] == b'@' || text[0] == b'a',
+        forall|i: int| 1 <= i < text.len() ==> (#[trigger] text[i]) == b'a',
+    ensures
+        text[0] == b'a' && text.len() <= 128 ==> spec_tabbed(text, text.len() as int) == Some(
+            Trigger { kind: Completes::People, start: 0, query: 0 },
+        ),
+        text[0] == b'@' && text.len() <= 128 ==> spec_typed(text, text.len() as int) == Some(
+            Trigger { kind: Completes::People, start: 0, query: 1 },
+        ),
+        text.len() > 128 ==> spec_typed(text, text.len() as int) is None,
+        text.len() > 128 ==> spec_tabbed(text, text.len() as int) is None,
+{
+}
+
+/// CM-1 and CM-5, in values: a mention before the caret. `carol@ca`, with
+/// `carol` a mention and without; the caret at the mention's end and inside
+/// it; and mention lists that are not this draft's.
+pub proof fn lemma_cm1_beside_a_mention()
+    ensures
+        ({
+            let text = seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'];
+            let carol = Mention { start: 0, end: 5 };
+            &&& spec_completion_at(text, 8, seq![carol], false, false) == Some(
+                Trigger { kind: Completes::People, start: 5, query: 6 },
+            )
+            &&& spec_typed(text, 8) is None
+            &&& spec_completion_at(text, 5, seq![carol], false, true) is None
+            &&& spec_completion_at(text, 3, seq![carol], false, true) is None
+            &&& spec_tabbed(text, 3) == Some(
+                Trigger { kind: Completes::People, start: 0, query: 0 },
+            )
+            // An empty mention, one past the end, two that share a byte, and
+            // two out of order.
+            &&& spec_completion_at(text, 8, seq![Mention { start: 2, end: 2 }], false, true) is None
+            &&& spec_completion_at(text, 8, seq![Mention { start: 0, end: 9 }], false, true) is None
+            &&& spec_completion_at(
+                text,
+                8,
+                seq![carol, Mention { start: 4, end: 5 }],
+                false,
+                true,
+            ) is None
+            &&& spec_completion_at(
+                text,
+                8,
+                seq![Mention { start: 3, end: 5 }, Mention { start: 0, end: 3 }],
+                false,
+                true,
+            ) is None
+            // The caret past the end.
+            &&& spec_completion_at(text, 9, seq![carol], false, true) is None
+        }),
+        // `@ca`, the whole of it a mention: its own sign opens nothing.
+        spec_completion_at(
+            seq![b'@', b'c', b'a'],
+            3,
+            seq![Mention { start: 0, end: 3 }],
+            false,
+            true,
+        ) is None,
+{
+}
+
+/// CM-2, in values: what each sign needs. `:)` and `10:30` stay text, `:`
+/// waits for two bytes of a short code, and a slash is a command only where
+/// the draft would be sent as one.
+pub proof fn lemma_cm2_in_values()
+    ensures
+        spec_typed(seq![b':', b')'], 2) is None,
+        spec_typed(seq![b':', b's', b')'], 3) is None,
+        spec_typed(seq![b'1', b'0', b':', b'3', b'0'], 5) is None,
+        spec_typed(seq![b':', b's'], 2) is None,
+        spec_typed(seq![b':', b's', b'm'], 3) == Some(
+            Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+        ),
+        spec_typed(seq![b':', b'+', b'1'], 3) == Some(
+            Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+        ),
+        // `:-1` and `:-D`, `:+x`: only a digit follows a leading sign.
+        spec_typed(seq![b':', b'-', b'1'], 3) == Some(
+            Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+        ),
+        spec_typed(seq![b':', b'-', b'D'], 3) is None,
+        spec_typed(seq![b':', b'+', b'x'], 3) is None,
+        // `:a_1`, `:AB`, `:10`, `:e-m` and `:zz`: every kind of byte of a code.
+        spec_typed(seq![b':', b'a', b'_', b'1'], 4) is Some,
+        spec_typed(seq![b':', b'A', b'B'], 3) is Some,
+        spec_typed(seq![b':', b'1', b'0'], 3) is Some,
+        spec_typed(seq![b':', b'e', b'-', b'm'], 4) is Some,
+        spec_typed(seq![b':', b'z', b'z'], 3) is Some,
+        spec_typed(seq![b':', b'a', b'.'], 3) is None,
+        // One byte typed of three: the caret decides, not the text.
+        spec_typed(seq![b':', b's', b'm'], 2) is None,
+        // `@` and `#` need nothing behind them.
+        spec_typed(seq![b'@'], 1) == Some(Trigger { kind: Completes::People, start: 0, query: 1 }),
+        spec_typed(seq![b'#'], 1) == Some(Trigger { kind: Completes::Rooms, start: 0, query: 1 }),
+        // `/me`, `/`, `/me x`, `//x` and ` /me`.
+        spec_typed(seq![b'/', b'm', b'e'], 3) == Some(
+            Trigger { kind: Completes::Command, start: 0, query: 1 },
+        ),
+        spec_typed(seq![b'/'], 1) == Some(Trigger { kind: Completes::Command, start: 0, query: 1 }),
+        spec_typed(seq![b'/', b'm', b'e', b' ', b'x'], 5) is None,
+        spec_typed(seq![b'/', b'/', b'x'], 3) is None,
+        spec_typed(seq![b'/', b'/', b'x'], 1) is None,
+        spec_typed(seq![b' ', b'/', b'm', b'e'], 4) is None,
+        // The same `/me` in an edit.
+        spec_completion_at(seq![b'/', b'm', b'e'], 3, Seq::empty(), true, false) is None,
+{
+}
+
+/// CM-2. An edit differs from a new message in its commands alone: what opens
+/// there is what opens in a new message, but for a command, which opens
+/// nothing. And what completes a command is a draft that would be run as one
+/// (SL-3), with the caret in the command's name.
+pub proof fn lemma_cm2_an_edit_has_all_but_the_commands(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+)
+    ensures
+        ({
+            let new = spec_completion_at(text, caret, mentions, false, false);
+            let edit = spec_completion_at(text, caret, mentions, true, false);
+            &&& !(new matches Some(t) && t.kind is Command) ==> edit == new
+            &&& (new matches Some(t) && t.kind is Command) ==> edit is None
+            &&& (new matches Some(t) && t.kind is Command) ==> crate::composer::spec_is_command(
+                text,
+            )
+            &&& (new matches Some(t) && t.kind is Command) ==> forall|end: int| #[trigger]
+                crate::composer::spec_name_end(text, end) ==> caret <= end
+        }),
+{
+}
+
+/// CM-3. A sign opens whatever else the word holds: with an `@` or a `#`
+/// behind white space or at the draft's start, and neither white space nor a
+/// mention from there to the caret, a menu opens, by that sign or by one
+/// nearer the caret.
+pub proof fn lemma_cm3_a_sign_that_starts_a_word_opens(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+    asked: bool,
+    at: int,
+)
+    requires
+        crate::composer::spec_mentions_ok(text.len() as int, mentions),
+        text.len() <= usize::MAX,
+        0 <= at < caret <= text.len(),
+        caret - at <= 128,
+        text[at] == b'@' || text[at] == b'#',
+        at == 0 || text[at - 1] == 0x20u8 || text[at - 1] == 0x0au8,
+        forall|i: int|
+            at <= i < caret ==> (#[trigger] text[i]) != 0x20u8 && text[i] != 0x09u8 && text[i]
+                != 0x0au8 && text[i] != 0x0du8,
+        forall|i: int|
+            0 <= i < mentions.len() ==> (#[trigger] mentions[i]).end <= at || caret
+                <= mentions[i].start,
+    ensures
+        spec_completion_at(text, caret, mentions, editing, asked) matches Some(t) && at <= t.start
+            && t.query == t.start + 1,
+{
+}
+
+/// CM-4, in values: `tab` completes the word before the caret as a person's
+/// name, sign or no sign in the middle of it, and nothing where there is no
+/// word.
+pub proof fn lemma_cm4_in_values()
+    ensures
+// `hi ca`, in the second word and in the first.
+
+        ({
+            let text = seq![b'h', b'i', b' ', b'c', b'a'];
+            &&& spec_tabbed(text, 5) == Some(
+                Trigger { kind: Completes::People, start: 3, query: 3 },
+            )
+            &&& spec_tabbed(text, 1) == Some(
+                Trigger { kind: Completes::People, start: 0, query: 0 },
+            )
+            &&& spec_tabbed(text, 3) is None
+            &&& spec_tabbed(text, 0) is None
+        }),
+        spec_tabbed(seq![b'n', b'a', b'm', b'e', b'@', b'h', b'o', b's', b't'], 9) == Some(
+            Trigger { kind: Completes::People, start: 0, query: 0 },
+        ),
+        // `(*ca`: the bracket and the mark stay; and `(` alone is no word.
+        spec_tabbed(seq![b'(', b'*', b'c', b'a'], 4) == Some(
+            Trigger { kind: Completes::People, start: 2, query: 2 },
+        ),
+        spec_tabbed(seq![b'('], 1) is None,
+        // `carolca` with `carol` a mention: the word starts behind it.
+        spec_completion_at(
+            seq![b'c', b'a', b'r', b'o', b'l', b'c', b'a'],
+            7,
+            seq![Mention { start: 0, end: 5 }],
+            false,
+            true,
+        ) == Some(Trigger { kind: Completes::People, start: 5, query: 5 }),
+{
+}
+
+/// CM-4. Asking only adds: what opens by itself is what `tab` completes too,
+/// and what `tab` adds is a person's name without a sign, a whole word: before
+/// it stands the draft's start, white space, a mention, or a bracket, a
+/// quotation mark or one of Markdown's marks, and it starts with none of these.
+pub proof fn lemma_cm4_asking_only_adds(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+)
+    requires
+        text.len() <= usize::MAX,
+    ensures
+        ({
+            let typed = spec_completion_at(text, caret, mentions, editing, false);
+            let tabbed = spec_completion_at(text, caret, mentions, editing, true);
+            &&& typed is Some ==> tabbed == typed
+            &&& typed is None ==> (tabbed matches Some(t) ==> {
+                &&& t.kind is People && t.query == t.start
+                &&& t.start == 0 || text[t.start - 1] == 0x20u8 || text[t.start - 1] == 0x09u8
+                    || text[t.start - 1] == 0x0au8 || text[t.start - 1] == 0x0du8 || (spec_leads(
+                    text[t.start - 1],
+                ) && text[t.start - 1] < 0x80u8) || exists|i: int|
+                    0 <= i < mentions.len() && (#[trigger] mentions[i]).end == t.start
+                &&& text[t.start as int] >= 0x80u8 || !spec_leads(text[t.start as int])
+            })
+        }),
+{
+}
+
+/// CM-5. A menu opens only over a mention list as
+/// [`edit_mentions`](crate::composer::edit_mentions) takes it (SL-6).
+pub proof fn lemma_cm5_only_over_a_mention_list(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    editing: bool,
+    asked: bool,
+)
+    ensures
+        !crate::composer::spec_mentions_ok(text.len() as int, mentions) ==> spec_completion_at(
+            text,
+            caret,
+            mentions,
+            editing,
+            asked,
+        ) is None,
+{
+}
+
+/// CM-6. A step and the opposite one lead back, and every step stays in the
+/// menu; and in values, a menu of three and one of one entry.
+pub proof fn lemma_cm6_a_step_and_back(entries: int, selected: int)
+    requires
+        0 <= selected < entries,
+    ensures
+        0 <= spec_menu_move(entries, selected, MenuStep::Next) < entries,
+        0 <= spec_menu_move(entries, selected, MenuStep::Previous) < entries,
+        spec_menu_move(
+            entries,
+            spec_menu_move(entries, selected, MenuStep::Next),
+            MenuStep::Previous,
+        ) == selected,
+        spec_menu_move(
+            entries,
+            spec_menu_move(entries, selected, MenuStep::Previous),
+            MenuStep::Next,
+        ) == selected,
+        spec_menu_move(3, 0, MenuStep::Next) == 1,
+        spec_menu_move(3, 2, MenuStep::Next) == 0,
+        spec_menu_move(3, 0, MenuStep::Previous) == 2,
+        spec_menu_move(3, 7, MenuStep::Next) == 0,
+        spec_menu_move(3, 7, MenuStep::Previous) == 2,
+        spec_menu_move(1, 0, MenuStep::Next) == 0,
+        spec_menu_move(1, 0, MenuStep::Previous) == 0,
+{
+}
+
+/// CM-7, in values: `@ca` at the draft's end, before a space, before a line
+/// feed, before a comma, a closing bracket and the `**` that ends bold text,
+/// and before a letter and an opening bracket.
+pub proof fn lemma_cm7_in_values()
+    ensures
+        spec_space_after(seq![b'@', b'c', b'a'], 3),
+        !spec_space_after(seq![b'@', b'c', b'a', b' ', b'x'], 3),
+        !spec_space_after(seq![b'@', b'c', b'a', 0x0au8], 3),
+        !spec_space_after(seq![b'@', b'c', b'a', b','], 3),
+        !spec_space_after(seq![b'(', b'@', b'c', b'a', b')'], 4),
+        !spec_space_after(seq![b'*', b'*', b'@', b'c', b'a', b'*', b'*'], 5),
+        spec_space_after(seq![b'@', b'c', b'a', b'x'], 3),
+        spec_space_after(seq![b'@', b'c', b'a', b'('], 3),
+{
+}
+
+/// CM-8. `Left` and `Right` step through every cell in reading order: with
+/// the cells numbered from the top, row by row, `Right` adds one and `Left`
+/// takes one away, and at the last and the first cell nothing changes.
+pub proof fn lemma_cm8_left_and_right_step_through_every_cell(rows: Seq<usize>, at: GridPlace)
+    requires
+        rows.len() <= usize::MAX,
+        at.row < rows.len(),
+        at.column < rows[at.row as int],
+    ensures
+        ({
+            let right = spec_grid_move(rows, at, GridStep::Right);
+            let left = spec_grid_move(rows, at, GridStep::Left);
+            let number = spec_cells(rows, at.row as int) + at.column;
+            let last = spec_cells(rows, rows.len() as int) - 1;
+            &&& 0 <= number <= last
+            &&& spec_cells(rows, right.row as int) + right.column == if number < last {
+                number + 1
+            } else {
+                last
+            }
+            &&& spec_cells(rows, left.row as int) + left.column == if number > 0 {
+                number - 1
+            } else {
+                0
+            }
+        }),
+{
+}
+
+/// CM-8 and CM-9, in values, on a grid of rows of four, two, no and four
+/// cells; and from places that are no cell.
+pub proof fn lemma_cm9_in_values()
+    ensures
+        ({
+            let rows = seq![4usize, 2usize, 0usize, 4usize];
+            let go = |row: usize, column: usize, step: GridStep|
+                spec_grid_move(rows, GridPlace { row, column }, step);
+            // Down into a shorter row, over the empty one, and at the end.
+            &&& go(0, 3, GridStep::Down) == (GridPlace { row: 1, column: 1 })
+            &&& go(0, 1, GridStep::Down) == (GridPlace { row: 1, column: 1 })
+            &&& go(1, 1, GridStep::Down) == (GridPlace { row: 3, column: 1 })
+            &&& go(3, 2, GridStep::Down) == (GridPlace {
+                row: 3,
+                column: 2,
+            })
+            // And up.
+            &&& go(3, 3, GridStep::Up) == (GridPlace { row: 1, column: 1 })
+            &&& go(1, 0, GridStep::Up) == (GridPlace { row: 0, column: 0 })
+            &&& go(0, 2, GridStep::Up) == (GridPlace {
+                row: 0,
+                column: 2,
+            })
+            // Beside, round a row's end and at the grid's ends.
+            &&& go(0, 0, GridStep::Right) == (GridPlace { row: 0, column: 1 })
+            &&& go(1, 1, GridStep::Right) == (GridPlace { row: 3, column: 0 })
+            &&& go(3, 0, GridStep::Left) == (GridPlace { row: 1, column: 1 })
+            &&& go(0, 0, GridStep::Left) == (GridPlace { row: 0, column: 0 })
+            &&& go(3, 3, GridStep::Right) == (GridPlace {
+                row: 3,
+                column: 3,
+            })
+            // Past a row's end, in the empty row and past the last row.
+            &&& go(0, 4, GridStep::Left) == (GridPlace { row: 0, column: 0 })
+            &&& go(2, 0, GridStep::Down) == (GridPlace { row: 0, column: 0 })
+            &&& go(4, 0, GridStep::Up) == (GridPlace { row: 0, column: 0 })
+        }),
+        // The first cell is not in an empty row, and a grid may have none.
+        spec_grid_move(seq![0usize, 3usize], GridPlace { row: 0, column: 0 }, GridStep::Left) == (
+        GridPlace { row: 1, column: 0 }),
+        spec_grid_move(seq![0usize, 0usize], GridPlace { row: 1, column: 5 }, GridStep::Down) == (
+        GridPlace { row: 0, column: 0 }),
+{
+}
+
+/// CM-10, in values: all four inputs.
+pub proof fn lemma_cm10_in_values()
+    ensures
+        spec_load_step(false, true) is Show,
+        spec_load_step(true, true) is Keep,
+        spec_load_step(false, false) is Keep,
+        spec_load_step(true, false) is Keep,
+{
+}
+
+/// CM-11. Storing settles: once a step was carried out, what is stored is the
+/// draft, or nothing for an empty one, and there is nothing more to do. An
+/// emptied draft never waits, an urgent one never does, and urgency changes
+/// when a draft is written and never whether.
+pub proof fn lemma_cm11_storing_settles(
+    settled: bool,
+    empty: bool,
+    stored_same: bool,
+    stored: bool,
+    urgent: bool,
+)
+    ensures
+        spec_store_step(settled, empty, true, !empty, urgent) is Nothing,
+        spec_store_step(settled, true, stored_same, false, urgent) is Nothing,
+        spec_store_step(settled, true, stored_same, stored, false) == spec_store_step(
+            settled,
+            true,
+            stored_same,
+            stored,
+            true,
+        ),
+        !(spec_store_step(settled, empty, stored_same, stored, true) is Later),
+        spec_store_step(settled, empty, stored_same, stored, false) is Later <==> spec_store_step(
+            settled,
+            empty,
+            stored_same,
+            stored,
+            true,
+        ) is WriteNow,
+        // A draft that was sent: it is emptied while one is stored.
+        spec_store_step(true, true, false, true, false) is ClearNow,
+        // A first draft, typed and then left alone.
+        spec_store_step(true, false, false, false, false) is Later,
+        spec_store_step(true, false, false, false, true) is WriteNow,
+        // While the draft is not settled nothing is written or removed.
+        spec_store_step(false, false, false, false, true) is Nothing,
+        spec_store_step(false, true, false, true, true) is Nothing,
+{
+}
+
+/// CM-12, in values: all eight inputs.
+pub proof fn lemma_cm12_in_values()
+    ensures
+        spec_mirror_step(true, false, false) is Held,
+        spec_mirror_step(true, false, true) is Held,
+        spec_mirror_step(true, true, false) is Held,
+        spec_mirror_step(true, true, true) is Held,
+        spec_mirror_step(false, false, true) is Leave,
+        spec_mirror_step(false, true, true) is Leave,
+        spec_mirror_step(false, true, false) is Wait,
+        spec_mirror_step(false, false, false) is Write,
+{
+}
+
+} // verus!

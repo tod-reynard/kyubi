@@ -88,7 +88,10 @@
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
-//! becomes of it in the room it is forwarded to ([`message_edit`]).
+//! becomes of it in the room it is forwarded to ([`message_edit`]). For
+//! completing what is typed in the composer: what a menu offers and which bytes
+//! an entry replaces, the moves in the menu and in the emoji grid, and when a
+//! draft is shown, stored and mirrored ([`completion`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -133,6 +136,8 @@ pub mod attachment;
 pub mod broadcast;
 
 pub mod capture;
+
+pub mod completion;
 
 pub mod composer;
 
