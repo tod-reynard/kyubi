@@ -931,7 +931,7 @@ fn main() -> ExitCode {
     }
     if let Some(got) = hardened {
         tracing::info!(
-            name: kyubi_matrix::log_events::PROCESS_HARDENED,
+            name: log_events::PROCESS_HARDENED,
             no_dumps = got.no_dumps,
             closed_to_others = got.closed_to_others,
             no_foreign_libraries = got.no_foreign_libraries
