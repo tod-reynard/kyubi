@@ -10455,15 +10455,21 @@ The owner asked on 2026-12-23 for requests to be answered in the inbox.
   The members view keeps its list "Asking to join", which now shows the
   reason too.
 - **Nobody else is told.** An account that could do nothing about a
-  request sees no count, no entry and no notification.
+  request, for want of power or because the user keeps the room
+  read-only (D350), sees no count, no entry and no notification. The
+  desktop notification goes only to those who could also turn the
+  request down (**proposed**): many rooms let every member invite, and
+  none of them asked to be the doorkeeper.
 - **A flood stays small.** At most 500 requests a room are listed, the
   newest first, with the count of all of them (**proposed**). The
   desktop notification names nobody and quotes nothing ("Someone asks to
-  join a room"), and comes once a room until the user has looked at its
-  requests (**proposed**). Withdrawing and asking again brings no second
-  one. The requests a start finds bring none.
+  join a room"), and comes once a room and profile until the user has
+  looked at the requests (**proposed**). Somebody seen who withdraws and
+  asks again brings no second one, before or after that look, as far as
+  the last 2000 who asked are remembered. The requests a start finds
+  bring none.
 - **It keeps to the quiet settings.** A muted room, quiet hours and "do
-  not disturb" hold the notification back; the count stays.
+  not disturb" drop the notification; the count stays.
 - **What a stranger wrote is untrusted**: plain text, at most 500
   characters shown, and their picture only as the media settings allow
   ([D190](#decision-records)).
