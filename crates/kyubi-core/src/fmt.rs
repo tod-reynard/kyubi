@@ -7328,3 +7328,44 @@ impl fmt::Debug for crate::moderation::server_acl::AclStep {
         }
     }
 }
+
+// Saved layouts (SV-1 to SV-6): reasons and indices, never a name.
+debug_variants!(crate::saved_layouts::NameFault {
+    Empty,
+    TooLong,
+    Spaces,
+    Reserved
+});
+
+impl fmt::Debug for crate::saved_layouts::SaveStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(fault) => f.debug_tuple("Refused").field(fault).finish(),
+            Self::Full => f.write_str("Full"),
+            Self::Add => f.write_str("Add"),
+            Self::Ask(at) => f.debug_tuple("Ask").field(at).finish(),
+            Self::Replace(at) => f.debug_tuple("Replace").field(at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::saved_layouts::RenameStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gone => f.write_str("Gone"),
+            Self::Refused(fault) => f.debug_tuple("Refused").field(fault).finish(),
+            Self::Taken(at) => f.debug_tuple("Taken").field(at).finish(),
+            Self::Rename => f.write_str("Rename"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::saved_layouts::Named {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved(at) => f.debug_tuple("Reserved").field(at).finish(),
+            Self::Saved(at) => f.debug_tuple("Saved").field(at).finish(),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}

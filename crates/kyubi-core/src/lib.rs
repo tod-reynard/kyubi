@@ -84,7 +84,8 @@
 //! be edited, from which text, what becomes of the draft it puts aside, and
 //! what may be deleted; what holds back a room's sends; and what of a message
 //! is forwarded, and what becomes of it in the room it is forwarded to
-//! ([`message_edit`]).
+//! ([`message_edit`]). For a profile's saved layouts: whether one may be saved
+//! or renamed as typed, and which one a name means ([`saved_layouts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -215,6 +216,8 @@ pub mod room_list;
 pub mod room_order;
 
 pub mod room_tree;
+
+pub mod saved_layouts;
 
 pub mod send;
 

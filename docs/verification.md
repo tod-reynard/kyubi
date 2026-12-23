@@ -120,6 +120,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [110. The inbox](#110-the-inbox)
   - [113. A space's own room order](#113-a-spaces-own-room-order)
   - [115. Moderation](#115-moderation)
+  - [116. Names of saved layouts](#116-names-of-saved-layouts)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -218,6 +219,7 @@ attempt, successful or not, is recorded in
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, not yet proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -551,6 +553,7 @@ existing one:
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
+| Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -29949,6 +29952,147 @@ keep to the list.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 116. Names of saved layouts
+
+**Purpose.** A profile keeps layouts under names the user gives them
+([D480](architecture.md#decision-records), whose point on names is
+proposed). Whether a name may be given, whether it replaces a layout and
+which layout a name opens are choices over plain data, so under D15 the
+core makes them: `kyubi-core::saved_layouts`, specified on 2026-12-22 by
+the verus-specifier, and amended the same day after its audit; not yet
+proved.
+
+*Sketch (as frozen the second time):*
+
+```rust
+pub const LAYOUT_NAME_MAX: usize = 40;
+pub const LAYOUTS_MAX: usize = 100;
+pub enum NameFault { Empty, TooLong, Spaces, Reserved }
+pub enum SaveStep { Refused(NameFault), Full, Add, Ask(usize), Replace(usize) }
+pub enum RenameStep { Gone, Refused(NameFault), Taken(usize), Rename }
+pub enum Named { Reserved(usize), Saved(usize), Nothing }
+pub fn save_step(typed: &[u32], name: &[u32], saved: &[Vec<u32>], reserved: &[Vec<u32>],
+    replace: bool) -> (r: SaveStep);
+pub fn rename_step(at: usize, typed: &[u32], name: &[u32], saved: &[Vec<u32>],
+    reserved: &[Vec<u32>]) -> (r: RenameStep);
+pub fn layout_named(name: &[u32], saved: &[Vec<u32>], reserved: &[Vec<u32>]) -> (r: Named);
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature: the save
+dialog, the rename in the list of layouts, `workspace::OpenLayout` and
+the automation's actions. It tidies the text and passes it in `typed`,
+the name as it will be kept, one code point (Unicode scalar value) for
+each character. It folds that for `name` (EX-3); `saved` holds the
+folded names of the profile's layouts in their order, those this build
+can only list included, and `reserved` those of the presets and
+`previous`. `saved` may come from a damaged file, with equal, empty or
+reserved names in it, or more than 100. What the shell is to do:
+
+- **The fold** takes each character through `to_uppercase` and what that
+  gives through `to_lowercase`. Two names are the same exactly when they
+  fold to the same code points, so ΟΔΟΣ and οδος are one name, and so
+  are STRASSE and straße. It is not `kyubi-ui`'s `palette::fold`, which
+  only lowers the case and keeps both pairs apart.
+- **An index in an answer** is one into the list as it was passed, so
+  the shell asks again when it acts later.
+- **The leave `replace` belongs to the name that was asked about.** The
+  shell drops it when the name field changes: the core sees a yes, not
+  what it was said to.
+- **Saving over a row** of the list compares the index in the answer
+  with the row's. Of equal names in a damaged file the first is meant,
+  which may be another row.
+- **A layout this build can only list** may be replaced once the user
+  confirmed it, may be renamed and may be deleted. D480's "written back
+  as it was read" binds the routine saving of the file, not what the
+  user asks for. The core is not told which layouts these are.
+
+**Properties.** Each has its clauses in `ensures`, in the terms of the
+lists themselves, beside the specification function.
+
+- SV-1. What no layout may be called. Saving and renaming refuse a name
+  with the first of these that holds: nothing is typed (`Empty`); it has
+  more than 40 characters (`TooLong`); a space (U+0020) stands first,
+  last or beside another (`Spaces`); it is reserved (`Reserved`). The
+  core counts the characters and looks at the spaces of `typed` itself.
+  Second statements: in `save_step` and in `rename_step`, one clause for
+  each fault, exactly when it is given, that for the spaces by
+  positions, where the specification function walks the text;
+  `lemma_sv1_words_stand_one_space_apart`, which says the space rule by
+  words, and the examples of `lemma_sv1_spaces_by_example`.
+- SV-2. Saving. A name that a layout has asks about that layout, and
+  with `replace` replaces it, however many layouts there are. A name
+  that none has adds a layout, with `replace` or without, or is refused
+  as `Full` where the profile keeps 100 or more. Second statements: the
+  clauses of `save_step` on `Full`, on `Add` and on a name that is
+  taken.
+- SV-3. Renaming. Without a layout at the index the answer is `Gone`,
+  before any fault of the name. A name another layout has is refused,
+  with that layout's index. Any other name is given to the layout, its
+  own among them, and however many layouts there are. Second statements:
+  the clauses of `rename_step` on `Gone`, `Rename` and `Taken`, and
+  `lemma_sv3_a_layout_keeps_its_own_name`.
+- SV-4. Opening. A reserved name means what it is reserved for, any
+  other the first layout that has it, and an empty name or one that
+  nothing has means nothing. Second statements: the clauses of
+  `layout_named`, and
+  `lemma_sv4_a_layout_opens_by_the_name_it_was_given`: what was just
+  added, replaced or renamed is what its name opens.
+- SV-5. The names stay as D480 has them. Where a profile has at most 100
+  layouts, whose names have 1 to 40 characters, single spaces and none
+  at the ends, and of whose folded names none is empty, none reserved
+  and no two the same, all of that still holds after any save and any
+  rename the core allows. A layout that is replaced had the name, but
+  for its case, and may take it as typed. It is a relation between the
+  answers and the lists after them,
+  `lemma_sv5_the_names_stay_as_designed`, over the names as kept beside
+  the folded ones, and so is itself a second statement of SV-1 to SV-3.
+- SV-6. Totality. None of the three has a precondition, and none panics,
+  whatever the lists hold.
+
+**Readings chosen**, where D480 is silent:
+
+- **The order of refusals** is `Gone`, `Empty`, `TooLong`, `Spaces`,
+  `Reserved`, then `Taken` for a rename or `Full` for a save. What the
+  text alone shows comes before what the lists do. A full profile is
+  mentioned last, since another name may still do: one to replace.
+- **`Spaces` never reaches the user.** The shell tidies before it calls;
+  the refusal is the core's guard against a caller that does not. A text
+  of spaces alone is `Spaces` too: tidied, it is empty.
+- **Only U+0020 is judged as a space.** The shell makes one space of
+  every run of white space; a tab or a no-break space it left would pass
+  the core.
+- **Of equal names the first is meant**, in all three answers. A second
+  layout of that name in a damaged file is reached by its row in the
+  list, not by its name, and renaming it to another name mends it.
+- **A rename to the layout's own name is refused where another layout
+  has it too**, or where it is empty, too long, reserved or has a space
+  too many: such a name stands only in a damaged file.
+- **`replace` is leave, not a wish**: where no layout has the name any
+  more, the layout is added, if there is room.
+- **40 characters are those of the name as it will be kept**, spaces
+  included and counted in Unicode scalar values; the folded name may be
+  longer.
+- **An empty `typed` and an empty `name` are both "nothing typed".** The
+  shell gives neither without the other.
+- **A name longer than 40 characters still opens the layout that has
+  it.** `layout_named` does not count.
+
+**Not proved.**
+
+- That `name` is the fold of `typed`, and that all names are folded the
+  same way. The core has no case tables (EX-3), and the two arguments
+  have one type, so a call that exchanges them compiles: the second
+  check is to use names that differ from their folds.
+- That the shell tidies white space other than U+0020.
+- That `reserved` holds every preset and `previous`: `previous` is
+  reserved only because the shell passes it. One function of the shell
+  is to build that list, and the second check to test what it holds.
+- That the shell passes every layout of the profile, keeps `typed` as
+  the name, asks again before it acts later, and does what the answer
+  says to the list it asked about.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -30158,6 +30302,7 @@ island lands.
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| Names of saved layouts | `kyubi-ui` | Being written on 2026-12-22 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `src/saved_layout_name_tests.rs`, in the same feature: from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It is to cover the space rule and the count, names that differ from their folds, and that the reserved list holds every preset and `previous` |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
