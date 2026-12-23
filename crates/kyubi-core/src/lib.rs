@@ -110,6 +110,10 @@
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
 //! ([`command_search`]).
+//! For asking to join a room: whether a window offers to join, to ask or
+//! neither, what a request sends, what became of it, which requests of others
+//! are listed and when the desktop is told of them, and what is drawn of the
+//! reason somebody gives ([`knocking`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -202,6 +206,8 @@ pub mod key_pool;
 pub mod key_verification;
 
 pub mod keys;
+
+pub mod knocking;
 
 pub mod log_filter;
 

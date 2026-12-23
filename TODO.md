@@ -5629,6 +5629,26 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The proof of asking to join (component 144,
+      [verification.md §144](docs/verification.md#144-asking-to-join),
+      KN-1 to KN-12, D740 to D742): the bodies of `kyubi-core::knocking`
+      are stubs, and most of its lemmas are open. Done when the module
+      verifies with 0 errors against the frozen spec.
+
+- [ ] The tests of asking to join (KN-1 to KN-12, component 144;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::knocking`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D740 to D742](docs/architecture.md#decision-records). What they
+      cover is in the row "Asking to join". Done when they fail on the
+      frozen spec's stub bodies and pass on the proved ones.
+
+- [ ] Mutate the spec of asking to join, component 144 (ledger entry
+      "Asking to join, not verified", which holds the plan). Done when
+      the mutation pass ([D84](docs/architecture.md#decision-records))
+      has run with each survivor fixed or explained.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
