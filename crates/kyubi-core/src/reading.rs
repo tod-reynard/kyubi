@@ -4,17 +4,25 @@
 //! what the buttons over its messages show and do.
 //!
 //! Component 119 of [verification.md](../../../docs/verification.md),
-//! properties RR-1 to RR-11. A panel's rows stand in the order of its list,
-//! oldest first, and are named by interned keys, never by an event ID.
+//! properties RR-1 to RR-13. A panel's rows stand in the order of its list,
+//! oldest first, and are named by interned keys, never by an event ID; the
+//! event a receipt stands on is an interned number too.
 //!
-//! - [`opening_step`] says what a room that opens does next: land on its
-//!   first new row, ask for a page of older ones, or stay at the newest.
+//! - [`entry`] says whether a panel that comes before the reader opens, and
+//!   whether its view goes to the first new row then, or whether it only
+//!   reads the receipt again.
 //! - [`Reading`] holds what one panel's reader has seen since the room
-//!   opened: the place of the account's own receipt, the line "New messages",
-//!   the mentions and the newest new row that were on screen, and the places
-//!   jumps were made from. The panel tells it what was drawn and where the
-//!   reader went, and asks it what the buttons show ([`Reading::buttons`])
-//!   and where they lead.
+//!   opened: the account's receipt, the search for its row, the line "New
+//!   messages", the mentions and the newest new row that were on screen, and
+//!   the places jumps were made from.
+//! - [`Reading::opened`], [`Reading::look`] and [`Reading::read_again`] take
+//!   up the receipt and answer what the panel does next ([`Next`]): go to the
+//!   first new row, ask for a page of older ones, wait, or nothing. The
+//!   reader ends a search by acting ([`Reading::acted`]).
+//! - The panel tells it what was drawn and where the reader went, and asks it
+//!   what the buttons show ([`Reading::buttons`]), where they lead, and
+//!   whether it may count as showing its newest message
+//!   ([`Reading::shows_newest`]).
 //!
 //! No function has a precondition, and none panics where rows, keys and
 //! screen are out of step: a key that no row has and a place past the end are
@@ -22,7 +30,7 @@
 use crate::key_pool::RowKind;
 #[cfg(verus_only)]
 use crate::key_pool::spec_selectable;
-use crate::timeline_list::Screen;
+use crate::timeline_list::{PageOutcome, Screen};
 use vstd::prelude::*;
 
 verus! {
@@ -73,64 +81,84 @@ pub closed spec fn spec_place(rows: Seq<ReadRow>, key: u64) -> Option<int> {
     spec_first(|i: int| rows[i].key == key, 0, rows.len() as int)
 }
 
-/// RR-1. Whether the row at a place is new to a reader whose receipt stands
-/// at `receipt`: it stands after it, is not the account's own, and is one the
-/// selection may rest on (KS-35).
-pub closed spec fn spec_new(rows: Seq<ReadRow>, receipt: ReadUpTo, i: int) -> bool {
+/// RR-1. Whether the row a mark stands on is not among the rows.
+pub closed spec fn spec_unplaced(rows: Seq<ReadRow>, mark: Mark) -> bool {
+    match mark {
+        Mark::Row(key) => spec_place(rows, key) is None,
+        Mark::Before => true,
+        Mark::Nowhere => false,
+    }
+}
+
+/// RR-1. Whether the row at a place is new to a reader with this mark: it
+/// stands after the mark's row, or anywhere where that is not loaded, is not
+/// the account's own, and is one the selection may rest on (KS-35).
+pub closed spec fn spec_new(rows: Seq<ReadRow>, mark: Mark, i: int) -> bool {
     &&& 0 <= i < rows.len()
     &&& !rows[i].own && spec_selectable(rows[i].kind)
-    &&& match receipt {
-        ReadUpTo::Row(key) => spec_place(rows, key) matches Some(at) && at < i,
-        ReadUpTo::Earlier => true,
-        ReadUpTo::Never => false,
+    &&& match mark {
+        Mark::Row(key) => match spec_place(rows, key) {
+            Some(at) => at < i,
+            None => true,
+        },
+        Mark::Before => true,
+        Mark::Nowhere => false,
     }
 }
 
 /// RR-1. The first new row, by its place.
-pub closed spec fn spec_first_new(rows: Seq<ReadRow>, receipt: ReadUpTo) -> Option<int> {
-    spec_first(|i: int| spec_new(rows, receipt, i), 0, rows.len() as int)
+pub closed spec fn spec_first_new(rows: Seq<ReadRow>, mark: Mark) -> Option<int> {
+    spec_first(|i: int| spec_new(rows, mark, i), 0, rows.len() as int)
 }
 
-/// RR-2. What a room that opens does next.
-pub closed spec fn spec_opening(
-    rows: Seq<ReadRow>,
-    read: ReadUpTo,
-    pages: u32,
-    ended: bool,
-) -> OpenStep {
+/// The number of the event a receipt stands on.
+pub closed spec fn spec_event(read: ReadUpTo) -> Option<u64> {
     match read {
-        ReadUpTo::Row(_) => match spec_first_new(rows, read) {
-            Some(i) => OpenStep::Land(i as usize),
-            None => OpenStep::Newest,
-        },
-        ReadUpTo::Earlier => if ended || pages >= OPENING_PAGES {
-            OpenStep::Newest
-        } else {
-            OpenStep::Older
-        },
-        ReadUpTo::Never => OpenStep::Newest,
+        ReadUpTo::Row { event, .. } | ReadUpTo::Earlier { event } => Some(event),
+        ReadUpTo::Never => None,
     }
 }
 
-/// RR-3. The key of the row the line stands over, for a receipt at `receipt`:
-/// the first new row's, and none while the receipt's own row is not loaded.
-pub closed spec fn spec_line(rows: Seq<ReadRow>, receipt: ReadUpTo) -> Option<u64> {
-    match (receipt, spec_first_new(rows, receipt)) {
-        (ReadUpTo::Row(_), Some(i)) => Some(rows[i].key),
+/// RR-3. The mark a receipt sets. Where the account has none, the newest row
+/// stands for it.
+pub closed spec fn spec_mark(rows: Seq<ReadRow>, read: ReadUpTo) -> Mark {
+    match read {
+        ReadUpTo::Row { key, .. } => Mark::Row(key),
+        ReadUpTo::Earlier { .. } => Mark::Before,
+        ReadUpTo::Never => if rows.len() > 0 {
+            Mark::Row(rows.last().key)
+        } else {
+            Mark::Nowhere
+        },
+    }
+}
+
+/// RR-3. The key of the row the line stands over, for this mark: the first
+/// new row's, and none while the mark's own row is not loaded.
+pub closed spec fn spec_line(rows: Seq<ReadRow>, mark: Mark) -> Option<u64> {
+    match spec_first_new(rows, mark) {
+        Some(i) if !spec_unplaced(rows, mark) => Some(rows[i].key),
         _ => None,
     }
 }
 
 /// RR-3. A reader who has seen nothing yet, with these places to go back to.
-/// Where the account has no receipt, the newest row stands for it.
-pub closed spec fn spec_start(rows: Seq<ReadRow>, read: ReadUpTo, jumps: Seq<u64>) -> ReadingModel {
+/// Without a receipt there is no line.
+pub closed spec fn spec_start(
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    opening: Opening,
+    jumps: Seq<u64>,
+) -> ReadingModel {
     ReadingModel {
-        receipt: if read is Never && rows.len() > 0 {
-            ReadUpTo::Row(rows.last().key)
+        opening,
+        event: spec_event(read),
+        mark: spec_mark(rows, read),
+        line: if read is Never {
+            None
         } else {
-            read
+            spec_line(rows, spec_mark(rows, read))
         },
-        line: spec_line(rows, read),
         reached: false,
         seen: None,
         mentions: ISet::empty(),
@@ -138,37 +166,125 @@ pub closed spec fn spec_start(rows: Seq<ReadRow>, read: ReadUpTo, jumps: Seq<u64
     }
 }
 
-/// RR-4. Whether a receipt that was read again starts the reader over. One on
-/// a loaded row does where a new row stands after it and the first of them is
-/// not the one the line stands over already. One on a row that is not loaded
-/// does where a row is new to it, unless the reader's own is as unknown
-/// already or still stands on a loaded row: a receipt never goes back.
+/// RR-2. One step of the search for the receipt's row, by a reader who has
+/// seen nothing yet: who they are then, and what the panel does next. `pages`
+/// were asked for so far, `out` says that one is not answered yet, and
+/// `ended` that none is to be asked for any more.
+pub closed spec fn spec_sought(
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    jumps: Seq<u64>,
+    pages: u32,
+    out: bool,
+    ended: bool,
+    lands: bool,
+) -> (ReadingModel, Next) {
+    let settled = spec_start(rows, read, Opening::Settled, jumps);
+    let here = match read {
+        ReadUpTo::Row { key, .. } => spec_place(rows, key) is Some,
+        ReadUpTo::Earlier { .. } => false,
+        ReadUpTo::Never => rows.len() > 0,
+    };
+    if here {
+        match spec_first_new(rows, spec_mark(rows, read)) {
+            Some(i) if lands && read is Row => (settled, Next::Land(i as usize)),
+            _ => (settled, Next::Nothing),
+        }
+    } else if !(read is Earlier) || out {
+        (spec_start(rows, read, Opening::Looking { pages, out, lands }, jumps), Next::Wait)
+    } else if ended || pages >= OPENING_PAGES {
+        (settled, Next::Nothing)
+    } else {
+        let asked = Opening::Looking { pages: (pages + 1) as u32, out: true, lands };
+        (spec_start(rows, read, asked, jumps), Next::Older)
+    }
+}
+
+/// RR-3. A room that opens.
+pub closed spec fn spec_opened(rows: Seq<ReadRow>, read: ReadUpTo, lands: bool) -> (
+    ReadingModel,
+    Next,
+) {
+    if lands {
+        spec_sought(rows, read, Seq::empty(), 0, false, false, true)
+    } else {
+        (spec_start(rows, read, Opening::Settled, Seq::empty()), Next::Nothing)
+    }
+}
+
+/// RR-5. The reader once the receipt they hold is named at a loaded row: the
+/// mark stands there, and the line where it would had the room opened now if
+/// the mark was not loaded before. Nothing that was seen is taken back.
+pub closed spec fn spec_placed(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+) -> ReadingModel {
+    match read {
+        ReadUpTo::Row { key, event } if state.event == Some(event) && spec_place(
+            rows,
+            key,
+        ) is Some => ReadingModel {
+            mark: Mark::Row(key),
+            line: if spec_unplaced(rows, state.mark) {
+                spec_line(rows, Mark::Row(key))
+            } else {
+                state.line
+            },
+            ..state
+        },
+        _ => state,
+    }
+}
+
+/// RR-2, RR-5. The reader once rows came or a page was answered: while the
+/// room looks for its mark one step of the search, and later the mark's row
+/// if it is loaded by now.
+pub closed spec fn spec_look(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    page: Option<PageOutcome>,
+) -> (ReadingModel, Next) {
+    match state.opening {
+        Opening::Looking { pages, out, lands } => spec_sought(
+            rows,
+            read,
+            state.jumps,
+            pages,
+            out && page is None,
+            match page {
+                Some(PageOutcome::Loaded { reached_start }) => reached_start,
+                Some(PageOutcome::Failed) => true,
+                None => false,
+            },
+            lands,
+        ),
+        Opening::Settled => (spec_placed(state, rows, read), Next::Nothing),
+    }
+}
+
+/// RR-4. Whether a receipt that was read again starts the reader over: it
+/// stands on another event than the one held, and a row is new to it.
 pub closed spec fn spec_starts_over(
     state: ReadingModel,
     rows: Seq<ReadRow>,
     read: ReadUpTo,
 ) -> bool {
-    match read {
-        ReadUpTo::Row(_) => spec_line(rows, read) is Some && spec_line(rows, read) != state.line,
-        ReadUpTo::Earlier => spec_first_new(rows, read) is Some && match state.receipt {
-            ReadUpTo::Row(key) => spec_place(rows, key) is None,
-            ReadUpTo::Earlier => false,
-            ReadUpTo::Never => true,
-        },
-        ReadUpTo::Never => false,
-    }
+    &&& state.opening is Settled
+    &&& !(read is Never) && spec_event(read) != state.event
+    &&& spec_first_new(rows, spec_mark(rows, read)) is Some
 }
 
-/// RR-5. The reader once the receipt's row, which was not loaded, is at `key`.
-pub closed spec fn spec_found(state: ReadingModel, rows: Seq<ReadRow>, key: u64) -> ReadingModel {
-    if state.receipt is Earlier && spec_place(rows, key) is Some {
-        ReadingModel {
-            receipt: ReadUpTo::Row(key),
-            line: spec_line(rows, ReadUpTo::Row(key)),
-            ..state
-        }
+/// RR-4. The reader once their receipt was read again.
+pub closed spec fn spec_again(state: ReadingModel, rows: Seq<ReadRow>, read: ReadUpTo) -> (
+    ReadingModel,
+    Next,
+) {
+    if spec_starts_over(state, rows, read) {
+        spec_sought(rows, read, state.jumps, 0, false, false, false)
     } else {
-        state
+        spec_look(state, rows, read, None)
     }
 }
 
@@ -182,13 +298,19 @@ pub open spec fn spec_shows(rows: Seq<ReadRow>, screen: Screen, key: u64) -> boo
     exists|i: int| #[trigger] spec_on_screen(rows, screen, i) && rows[i].key == key
 }
 
+/// RR-7. Whether the newest message is below the view: a row the selection
+/// may rest on stands there, whoever sent it.
+pub closed spec fn spec_newest_below(rows: Seq<ReadRow>, screen: Screen) -> bool {
+    spec_first(|i: int| spec_selectable(rows[i].kind), screen.end as int, rows.len() as int) is Some
+}
+
 /// RR-6. The newest new row that was on screen, once these rows are: the last
 /// new one of them, unless the one before is loaded and stands no earlier.
 pub closed spec fn spec_seen(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen) -> Option<
     u64,
 > {
     let last = spec_last(
-        |i: int| spec_on_screen(rows, screen, i) && spec_new(rows, state.receipt, i),
+        |i: int| spec_on_screen(rows, screen, i) && spec_new(rows, state.mark, i),
         0,
         rows.len() as int,
     );
@@ -214,23 +336,38 @@ pub closed spec fn spec_after(rows: Seq<ReadRow>, seen: Option<u64>, i: int) -> 
     }
 }
 
-/// RR-6. The reader once the rows on screen were shown to them.
+/// RR-6, RR-9. The reader once the rows on screen were shown to them: as they
+/// were while the room looks for its mark.
 pub closed spec fn spec_drawn(
     state: ReadingModel,
     rows: Seq<ReadRow>,
     screen: Screen,
 ) -> ReadingModel {
-    ReadingModel {
-        reached: state.reached || (state.line matches Some(key) && spec_shows(rows, screen, key)),
-        seen: spec_seen(state, rows, screen),
-        mentions: state.mentions.union(
-            ISet::new(
-                |key: u64|
-                    exists|i: int| #[trigger]
-                        spec_on_screen(rows, screen, i) && rows[i].mention && rows[i].key == key,
+    if state.opening is Looking {
+        state
+    } else {
+        ReadingModel {
+            reached: state.reached || (state.line matches Some(key) && spec_shows(
+                rows,
+                screen,
+                key,
+            )),
+            seen: spec_seen(state, rows, screen),
+            mentions: state.mentions.union(
+                ISet::new(
+                    |key: u64|
+                        exists|i: int| #[trigger]
+                            spec_on_screen(rows, screen, i) && rows[i].mention && rows[i].key
+                                == key,
+                ),
             ),
-        ),
-        ..state
+            jumps: if spec_newest_below(rows, screen) {
+                state.jumps
+            } else {
+                Seq::empty()
+            },
+            ..state
+        }
     }
 }
 
@@ -240,9 +377,9 @@ pub closed spec fn spec_first_shown(
     rows: Seq<ReadRow>,
     screen: Screen,
 ) -> bool {
-    !state.reached && match state.line {
+    state.opening is Settled && !state.reached && match state.line {
         Some(key) => !spec_shows(rows, screen, key),
-        None => state.receipt is Earlier,
+        None => spec_unplaced(rows, state.mark),
     }
 }
 
@@ -250,7 +387,7 @@ pub closed spec fn spec_first_shown(
 /// row that was on it.
 pub closed spec fn spec_new_below(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen) -> nat {
     spec_count(
-        |i: int| spec_new(rows, state.receipt, i) && spec_after(rows, state.seen, i),
+        |i: int| spec_new(rows, state.mark, i) && spec_after(rows, state.seen, i),
         screen.end as int,
         rows.len() as int,
     )
@@ -264,7 +401,7 @@ pub closed spec fn spec_waiting(
     screen: Screen,
     i: int,
 ) -> bool {
-    &&& spec_new(rows, state.receipt, i)
+    &&& spec_new(rows, state.mark, i)
     &&& rows[i].mention && !state.mentions.contains(rows[i].key)
     &&& !spec_on_screen(rows, screen, i)
 }
@@ -288,9 +425,29 @@ pub closed spec fn spec_next_mention(
     }
 }
 
-/// RR-9. The places to go back to once a jump was made from `key`: the newest
-/// [`JUMPS`] of them, and no key twice in a row.
-pub closed spec fn spec_left(jumps: Seq<u64>, key: u64) -> Seq<u64> {
+/// RR-9. The place a jump is made from: that of the row it was made from
+/// where that is loaded, or else of the lowest one on screen that the
+/// selection may rest on.
+pub closed spec fn spec_origin(rows: Seq<ReadRow>, screen: Screen, from: Option<u64>) -> Option<
+    int,
+> {
+    let row = match from {
+        Some(key) => spec_place(rows, key),
+        None => None,
+    };
+    match row {
+        Some(i) => Some(i),
+        None => spec_last(
+            |i: int| spec_on_screen(rows, screen, i) && spec_selectable(rows[i].kind),
+            0,
+            rows.len() as int,
+        ),
+    }
+}
+
+/// RR-9. The places to go back to once `key` was noted: the newest [`JUMPS`]
+/// of them, and no key twice in a row.
+pub closed spec fn spec_noted(jumps: Seq<u64>, key: u64) -> Seq<u64> {
     let all = jumps.push(key);
     if jumps.len() > 0 && jumps.last() == key {
         jumps
@@ -298,6 +455,25 @@ pub closed spec fn spec_left(jumps: Seq<u64>, key: u64) -> Seq<u64> {
         all
     } else {
         all.skip(all.len() - JUMPS)
+    }
+}
+
+/// RR-9. The reader once they jumped to the row `to`: a jump up is noted, and
+/// any ends the search for the mark.
+pub closed spec fn spec_jumped(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    screen: Screen,
+    from: Option<u64>,
+    to: u64,
+) -> ReadingModel {
+    ReadingModel {
+        opening: Opening::Settled,
+        jumps: match (spec_origin(rows, screen, from), spec_place(rows, to)) {
+            (Some(o), Some(t)) if t < o => spec_noted(state.jumps, rows[o].key),
+            _ => state.jumps,
+        },
+        ..state
     }
 }
 
@@ -323,8 +499,10 @@ pub closed spec fn spec_moved(moved: Seq<(u64, u64)>, key: u64) -> u64 {
 /// RR-10. The reader with the rows' new keys in place of the old.
 pub closed spec fn spec_carried(state: ReadingModel, moved: Seq<(u64, u64)>) -> ReadingModel {
     ReadingModel {
-        receipt: match state.receipt {
-            ReadUpTo::Row(key) => ReadUpTo::Row(spec_moved(moved, key)),
+        opening: state.opening,
+        event: state.event,
+        mark: match state.mark {
+            Mark::Row(key) => Mark::Row(spec_moved(moved, key)),
             other => other,
         },
         line: match state.line {
@@ -345,17 +523,19 @@ pub closed spec fn spec_carried(state: ReadingModel, moved: Seq<(u64, u64)>) -> 
     }
 }
 
-/// RR-1, in the terms of the rows themselves: a message, an undecryptable one,
-/// or what a module or the fallback draws, of somebody else, after the row the
-/// receipt stands on. Every row is after a receipt whose row is not loaded,
-/// and none after no receipt, or after a key no row has.
-pub open spec fn spec_unread(rows: Seq<ReadRow>, receipt: ReadUpTo, i: int) -> bool {
-    &&& 0 <= i < rows.len()
-    &&& !rows[i].own
-    &&& rows[i].kind is Message || rows[i].kind is Undecryptable || rows[i].kind is Module
-        || rows[i].kind is Fallback
-    &&& receipt is Earlier || (receipt matches ReadUpTo::Row(key) && exists|at: int|
-        at < i && #[trigger] spec_stands(rows, key, at))
+/// RR-12. How a panel that comes before the reader is taken up.
+pub closed spec fn spec_entry(arrival: Arrival) -> Entry {
+    if arrival.new || (arrival.from_behind && arrival.at_newest) {
+        Entry::Opens { lands: !arrival.placed }
+    } else {
+        Entry::ReadsAgain
+    }
+}
+
+/// Whether a row shows a message, whoever sent it, in literal terms: a
+/// message, an undecryptable one, or what a module or the fallback draws.
+pub open spec fn spec_message(row: ReadRow) -> bool {
+    row.kind is Message || row.kind is Undecryptable || row.kind is Module || row.kind is Fallback
 }
 
 /// Whether a key stands at a place, in the terms of the rows themselves: the
@@ -366,10 +546,109 @@ pub open spec fn spec_stands(rows: Seq<ReadRow>, key: u64, at: int) -> bool {
     &&& forall|j: int| 0 <= j < at ==> (#[trigger] rows[j]).key != key
 }
 
+/// RR-1, in the terms of the rows themselves: whether the mark stands before
+/// every loaded row, or on a row whose key none of them has.
+pub open spec fn spec_not_loaded(rows: Seq<ReadRow>, mark: Mark) -> bool {
+    mark is Before || (mark matches Mark::Row(key) && forall|j: int|
+        0 <= j < rows.len() ==> (#[trigger] rows[j]).key != key)
+}
+
+/// RR-1, in the terms of the rows themselves: a message of somebody else
+/// after the row the mark stands on. Every one is after a mark that is not
+/// loaded, and none where there is no mark.
+pub open spec fn spec_unread(rows: Seq<ReadRow>, mark: Mark, i: int) -> bool {
+    &&& 0 <= i < rows.len()
+    &&& !rows[i].own && spec_message(rows[i])
+    &&& spec_not_loaded(rows, mark) || (mark matches Mark::Row(key) && exists|at: int|
+        at < i && #[trigger] spec_stands(rows, key, at))
+}
+
 /// RR-1. Whether a place is that of the first unread row.
-pub open spec fn spec_first_unread(rows: Seq<ReadRow>, receipt: ReadUpTo, i: int) -> bool {
-    &&& spec_unread(rows, receipt, i)
-    &&& forall|j: int| 0 <= j < i ==> !#[trigger] spec_unread(rows, receipt, j)
+pub open spec fn spec_first_unread(rows: Seq<ReadRow>, mark: Mark, i: int) -> bool {
+    &&& spec_unread(rows, mark, i)
+    &&& forall|j: int| 0 <= j < i ==> !#[trigger] spec_unread(rows, mark, j)
+}
+
+/// RR-3, in literal terms: `line` stands over the first unread row where the
+/// mark's own row is loaded, and is none where it is not or nothing is unread.
+pub open spec fn spec_line_over(rows: Seq<ReadRow>, mark: Mark, line: Option<u64>) -> bool {
+    &&& line is Some <==> !spec_not_loaded(rows, mark) && exists|i: int| #[trigger]
+        spec_unread(rows, mark, i)
+    &&& forall|i: int| #[trigger]
+        spec_first_unread(rows, mark, i) && line is Some ==> line == Some(rows[i].key)
+}
+
+/// RR-3, in literal terms: a reader who has taken up `read` and has seen
+/// nothing yet.
+pub open spec fn spec_fresh(rows: Seq<ReadRow>, read: ReadUpTo, now: ReadingModel) -> bool {
+    &&& match read {
+        ReadUpTo::Row { key, event } => now.event == Some(event) && now.mark == Mark::Row(key),
+        ReadUpTo::Earlier { event } => now.event == Some(event) && now.mark is Before,
+        ReadUpTo::Never => now.event is None && if rows.len() == 0 {
+            now.mark is Nowhere
+        } else {
+            now.mark == Mark::Row(rows[rows.len() - 1].key)
+        },
+    }
+    &&& if read is Never {
+        now.line is None
+    } else {
+        spec_line_over(rows, now.mark, now.line)
+    }
+    &&& !now.reached && now.seen is None
+    &&& forall|key: u64| !#[trigger] now.mentions.contains(key)
+}
+
+/// RR-2, in literal terms: what the panel does next in one step of the
+/// search, and how the search stands after it, for a reader who has just
+/// taken up `read` (`now`).
+pub open spec fn spec_searched(
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    now: ReadingModel,
+    next: Next,
+    pages: u32,
+    out: bool,
+    ended: bool,
+    lands: bool,
+) -> bool {
+    // It lands exactly where it is to land, the receipt is on a loaded row
+    // and an unread row stands after that, on the first of these.
+    &&& next is Land <==> lands && read is Row && !spec_not_loaded(rows, now.mark) && exists|i: int|
+     #[trigger]
+        spec_unread(rows, now.mark, i)
+    &&& next matches Next::Land(i) ==> spec_first_unread(
+        rows,
+        now.mark,
+        i as int,
+    )
+    // It asks exactly for a receipt that is not loaded, one page at a time
+    // and ten at most.
+    &&& next is Older <==> read is Earlier && !out && !ended && pages < 10
+    &&& next is Older ==> now.opening == (Opening::Looking {
+        pages: (pages + 1) as u32,
+        out: true,
+        lands,
+    })
+    // It waits exactly for a page, for the row the receipt was named at, or
+    // for any row where there is no receipt.
+    &&& next is Wait <==> (read is Earlier && out) || (read is Row && spec_not_loaded(
+        rows,
+        now.mark,
+    )) || (read is Never && rows.len() == 0)
+    &&& next is Wait ==> now.opening == Opening::Looking {
+        pages,
+        out,
+        lands,
+    }
+    // Otherwise the search is over.
+    &&& next is Land || next is Nothing ==> now.opening is Settled
+}
+
+/// RR-7, in the terms of the rows themselves: a message stands below the
+/// screen.
+pub open spec fn spec_message_below(rows: Seq<ReadRow>, screen: Screen) -> bool {
+    exists|i: int| screen.end <= i < rows.len() && spec_message(#[trigger] rows[i])
 }
 
 /// RR-6. Whether a new row counts as seen: the newest one that was on screen
@@ -386,7 +665,7 @@ pub open spec fn spec_waits(
     screen: Screen,
     i: int,
 ) -> bool {
-    &&& spec_unread(rows, state.receipt, i)
+    &&& spec_unread(rows, state.mark, i)
     &&& rows[i].mention && !state.mentions.contains(rows[i].key)
     &&& i < screen.first || i >= screen.end
 }
@@ -394,6 +673,43 @@ pub open spec fn spec_waits(
 /// RR-9. Whether a key's row stands below the screen.
 pub open spec fn spec_below(rows: Seq<ReadRow>, screen: Screen, key: u64) -> bool {
     exists|at: int| at >= screen.end && #[trigger] spec_stands(rows, key, at)
+}
+
+/// RR-9, in the terms of the rows themselves: whether a jump is made from the
+/// row at `o`. That is the row `from`; or where none is named or loaded, a
+/// message on screen with none below it there.
+pub open spec fn spec_made_from(
+    rows: Seq<ReadRow>,
+    screen: Screen,
+    from: Option<u64>,
+    o: int,
+) -> bool {
+    ||| from matches Some(key) && spec_stands(rows, key, o)
+    ||| {
+        &&& from matches Some(key) ==> forall|j: int|
+            0 <= j < rows.len() ==> (#[trigger] rows[j]).key != key
+        &&& 0 <= o < rows.len() && screen.first <= o < screen.end && spec_message(rows[o])
+        &&& forall|j: int|
+            o < j < rows.len() && j < screen.end ==> !spec_message(#[trigger] rows[j])
+    }
+}
+
+/// RR-9, in literal terms: `now` are the places `was` with `key` as the
+/// newest, which is not added twice in a row, and at most 32 of them.
+pub open spec fn spec_added(was: Seq<u64>, now: Seq<u64>, key: u64) -> bool {
+    &&& now.len() > 0 && now[now.len() - 1] == key
+    &&& if was.len() > 0 && was[was.len() - 1] == key {
+        now == was
+    } else {
+        &&& now.len() == if was.len() < 32 {
+            was.len() + 1
+        } else {
+            32
+        }
+        &&& forall|back: int|
+            #![trigger now[now.len() - 1 - back]]
+            1 <= back < now.len() ==> now[now.len() - 1 - back] == was[was.len() - back]
+    }
 }
 
 /// RR-10, in the terms of the list itself: `new` is what the first pair with
@@ -425,26 +741,92 @@ pub struct ReadRow {
     pub mention: bool,
 }
 
-/// Where the account's own read receipt stands.
+/// Where the account's own read receipt stands. `event` is the number of the
+/// receipt's own event, the same for as long as the receipt stands there,
+/// also where the row is that of another event.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReadUpTo {
-    /// On the row with this key.
-    Row(u64),
-    /// On a row before every loaded one.
-    Earlier,
+    /// On a row the timeline has loaded.
+    Row {
+        /// The key of the row.
+        key: u64,
+        /// The number of the receipt's event.
+        event: u64,
+    },
+    /// On an event the timeline has not loaded.
+    Earlier {
+        /// The number of the receipt's event.
+        event: u64,
+    },
     /// Nowhere: the account has none in the room.
     Never,
 }
 
-/// What a room that opens does next.
+/// After what a row is new.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum OpenStep {
+pub enum Mark {
+    /// After the row with this key; anywhere where no row has it.
+    Row(u64),
+    /// Anywhere: the receipt's row is not loaded.
+    Before,
+    /// Nothing is: there was neither a receipt nor a row.
+    Nowhere,
+}
+
+/// Whether a room still looks for the row its account's receipt stands on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    /// It does.
+    Looking {
+        /// How many pages of older rows were asked for.
+        pages: u32,
+        /// Whether the last of them is not answered yet.
+        out: bool,
+        /// Whether the view goes to the first new row once it is found.
+        lands: bool,
+    },
+    /// It does not: the row was found, given up or not looked for.
+    Settled,
+}
+
+/// What a panel does next, once it handed on its receipt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Next {
     /// The view goes to the row at this place, the first new one.
     Land(usize),
     /// A page of older rows is asked for.
     Older,
-    /// The view stays at, or goes to, the newest row.
-    Newest,
+    /// Rows or the answer to a page are waited for.
+    Wait,
+    /// Nothing: the view stays where it is.
+    Nothing,
+}
+
+/// How a timeline panel comes before the reader.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Arrival {
+    /// Whether the panel has no [`Reading`] yet.
+    pub new: bool,
+    /// Whether its tab was behind another until now.
+    pub from_behind: bool,
+    /// What [`Reading::shows_newest`] said when it was last in front.
+    pub at_newest: bool,
+    /// Whether its view has its place already: it was opened for a message,
+    /// or its reader has scrolled, selected, sent or gone to a message since.
+    pub placed: bool,
+}
+
+/// How a panel that comes before the reader is taken up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// It opens ([`Reading::opened`]).
+    Opens {
+        /// Whether its view goes to the first new row.
+        lands: bool,
+    },
+    /// It reads its receipt again ([`Reading::read_again`]), and its view
+    /// stays.
+    ReadsAgain,
 }
 
 /// What the buttons over a timeline's messages show.
@@ -458,15 +840,21 @@ pub struct Buttons {
     pub mentions: usize,
     /// Whether the way to the newest message is shown.
     pub newest: bool,
-    /// How many new messages below the view have not been on screen.
+    /// How many new messages below the view are newer than every new one that
+    /// has been on screen.
     pub new: usize,
 }
 
 /// A [`Reading`] as the specification reads it.
 #[verifier::ext_equal]
 pub ghost struct ReadingModel {
-    /// Where the receipt stood when the room opened or started over.
-    pub receipt: ReadUpTo,
+    /// Whether the room still looks for the row of the receipt.
+    pub opening: Opening,
+    /// The number of the event the receipt stood on when the room opened or
+    /// started over; none where there was no receipt.
+    pub event: Option<u64>,
+    /// After what a row is new.
+    pub mark: Mark,
     /// The key of the row the line stands over.
     pub line: Option<u64>,
     /// Whether the first new message was on screen or gone to.
@@ -482,7 +870,9 @@ pub ghost struct ReadingModel {
 /// What the reader of one timeline panel has seen since the room opened, in
 /// memory only.
 pub struct Reading {
-    receipt: ReadUpTo,
+    opening: Opening,
+    event: Option<u64>,
+    mark: Mark,
     line: Option<u64>,
     reached: bool,
     seen: Option<u64>,
@@ -495,7 +885,9 @@ impl View for Reading {
 
     closed spec fn view(&self) -> ReadingModel {
         ReadingModel {
-            receipt: self.receipt,
+            opening: self.opening,
+            event: self.event,
+            mark: self.mark,
             line: self.line,
             reached: self.reached,
             seen: self.seen,
@@ -505,158 +897,280 @@ impl View for Reading {
     }
 }
 
-/// Decides what a room does next while it opens. `rows` are the panel's rows,
-/// `read` where the account's receipt stands in them, `pages` how many pages
-/// of older rows were loaded for it, and `ended` whether the start of the
-/// timeline was reached or a page failed.
+/// Decides how a timeline panel that comes before the reader is taken up.
 ///
-/// - RR-2: with the receipt's row loaded the view goes to the first new row,
-///   and to the newest row where none is new. Before that one page after
-///   another is asked for, until ten were loaded or `ended`; then, as without
-///   a receipt, the view stays at the newest row.
+/// - RR-12: a panel that was not there before opens, and so does a tab that
+///   comes to the front and stood at its newest message when it was left. Its
+///   view goes to the first new row unless it has its place already. Any
+///   other panel reads its receipt again, and its view stays.
 /// - RR-11: the function has no precondition and never panics.
-pub fn opening_step(rows: &[ReadRow], read: ReadUpTo, pages: u32, ended: bool) -> (step: OpenStep)
+pub fn entry(arrival: Arrival) -> (entry: Entry)
     ensures
-        step == spec_opening(rows@, read, pages, ended),
-        // RR-2. It lands exactly where the receipt's row is loaded and an
-        // unread row stands after it, on the first of these.
-        step is Land <==> read is Row && exists|i: int| #[trigger] spec_unread(rows@, read, i),
-        step matches OpenStep::Land(i) ==> spec_first_unread(rows@, read, i as int),
-        // It asks exactly for a receipt that is not loaded, ten times at most.
-        step is Older <==> read is Earlier && !ended && pages < 10,
+        entry == spec_entry(arrival),
+        // RR-12. The cases: a room opened, for itself and for a message; a
+        // tab that comes back from its newest message and from elsewhere; and
+        // a panel that was on screen all along.
+        arrival.new && !arrival.placed ==> entry == (Entry::Opens { lands: true }),
+        arrival.new && arrival.placed ==> entry == (Entry::Opens { lands: false }),
+        !arrival.new && arrival.from_behind && arrival.at_newest ==> entry == (Entry::Opens {
+            lands: !arrival.placed,
+        }),
+        !arrival.new && arrival.from_behind && !arrival.at_newest ==> entry is ReadsAgain,
+        !arrival.new && !arrival.from_behind ==> entry is ReadsAgain,
 {
-    let _ = (rows, read, pages, ended);
-    OpenStep::Newest
+    let _ = arrival;
+    Entry::ReadsAgain
 }
 
 impl Reading {
-    /// A reader before whom the room has just opened. `rows` are the rows at
-    /// that moment and `read` where the account's receipt stands in them.
+    /// A reader before whom the room has just opened, and what the panel does
+    /// next. `rows` are the rows at that moment, `read` is where the account's
+    /// receipt stands, and `lands` whether the view goes to the first new row
+    /// ([`entry`]).
     ///
-    /// - RR-3: the receipt's place is kept, and the newest row's where there
-    ///   is no receipt, so that what arrives later is new. The line stands
-    ///   over the first new row, and there is none where nothing is new or
-    ///   the receipt's row is not loaded. Nothing was on screen yet, and
-    ///   there is nowhere to go back to.
+    /// - RR-3: the receipt is held as it is, and the newest row stands for a
+    ///   missing one, so that what arrives later is new. The line stands over
+    ///   the first new row, and there is none where nothing is new or the
+    ///   receipt's row is not loaded. Nothing was on screen yet, and there is
+    ///   nowhere to go back to.
+    /// - RR-2: where the view is to land, the search for the receipt's row
+    ///   begins, with no page asked for yet. Where it is not, there is no
+    ///   search, and nothing to do next.
     /// - RR-11: the function has no precondition and never panics.
-    pub fn opened(rows: &[ReadRow], read: ReadUpTo) -> (reading: Reading)
+    pub fn opened(rows: &[ReadRow], read: ReadUpTo, lands: bool) -> (opened: (Reading, Next))
         ensures
-            reading@ == spec_start(rows@, read, Seq::empty()),
-            // RR-3. The receipt's place.
-            read is Never && rows@.len() > 0 ==> reading@.receipt == ReadUpTo::Row(
-                rows@[rows@.len() - 1].key,
-            ),
-            !(read is Never) || rows@.len() == 0 ==> reading@.receipt == read,
-            // The line.
-            reading@.line is Some <==> read is Row && exists|i: int| #[trigger]
-                spec_unread(rows@, read, i),
-            forall|i: int| #[trigger]
-                spec_first_unread(rows@, read, i) && read is Row ==> reading@.line == Some(
-                    rows@[i].key,
-                ),
-            // Nothing else.
-            !reading@.reached && reading@.seen is None && reading@.jumps.len() == 0,
-            forall|key: u64| !#[trigger] reading@.mentions.contains(key),
+            (opened.0@, opened.1) == spec_opened(rows@, read, lands),
+            // RR-3. The receipt, the line, and nothing else.
+            spec_fresh(rows@, read, opened.0@),
+            opened.0@.jumps.len() == 0,
+            // RR-2. The search.
+            lands ==> spec_searched(rows@, read, opened.0@, opened.1, 0, false, false, true),
+            !lands ==> opened.0@.opening is Settled && opened.1 is Nothing,
     {
-        let _ = rows;
-        Reading {
-            receipt: read,
+        let _ = (rows, lands);
+        let mark = match read {
+            ReadUpTo::Row { key, .. } => Mark::Row(key),
+            ReadUpTo::Earlier { .. } => Mark::Before,
+            ReadUpTo::Never => Mark::Nowhere,
+        };
+        let reading = Reading {
+            opening: Opening::Settled,
+            event: None,
+            mark,
             line: None,
             reached: false,
             seen: None,
             mentions: Vec::new(),
             jumps: Vec::new(),
-        }
+        };
+        (reading, Next::Nothing)
     }
 
-    /// Takes up the account's receipt, read again when the room came back into
-    /// focus, and answers whether the reader starts over from it.
+    /// Takes up the rows as they are now, with the account's receipt read
+    /// again for them, after rows came (`page` is none) or a page of older
+    /// rows was answered, and answers what the panel does next.
     ///
-    /// - RR-4: a receipt on a loaded row starts them over where a new row
-    ///   stands after it, unless the line stands over the first of these
-    ///   already: then it is the same catch-up, and what was seen of it stays
-    ///   seen. A receipt whose row is not loaded starts them over where a new
-    ///   row is loaded, unless the one held is not loaded either, as it was
-    ///   when the room opened, or its row still is loaded. Starting over is
-    ///   opening again, and keeps the places to go back to. Otherwise nothing
-    ///   changes.
+    /// - RR-2: while the room looks for its mark, the receipt is taken up as
+    ///   at opening. With its row loaded the search is over, and the view goes
+    ///   to the first new row if it is to land and there is one. With a row
+    ///   named that the rows do not have yet, they are waited for. With none
+    ///   loaded one page after another is asked for, until ten were or the
+    ///   last one failed or reached the start; then the search is over, and
+    ///   the view stays.
+    /// - RR-5: when it does not look, or not any more, there is nothing to do
+    ///   next. Where the receipt held is named at a loaded row, the mark
+    ///   stands there, and the line where it would had the room opened now if
+    ///   the mark was not loaded before. All that was seen, gone to or left
+    ///   stays, and a receipt on another event is left to
+    ///   [`Reading::read_again`].
     /// - RR-11: the function has no precondition and never panics.
-    pub fn read_again(&mut self, rows: &[ReadRow], read: ReadUpTo) -> (starts: bool)
+    pub fn look(&mut self, rows: &[ReadRow], read: ReadUpTo, page: Option<PageOutcome>) -> (next:
+        Next)
         ensures
-            starts == spec_starts_over(old(self)@, rows@, read),
-            starts ==> final(self)@ == spec_start(rows@, read, old(self)@.jumps),
-            !starts ==> final(self)@ == old(self)@,
-            // RR-4. No receipt starts nothing over.
-            read is Never ==> !starts,
-            // One on a loaded row does so for a line that is not there yet.
-            read is Row ==> (starts <==> exists|i: int| #[trigger]
-                spec_first_unread(rows@, read, i) && old(self)@.line != Some(rows@[i].key)),
-            // One that is not loaded does so once, and never while the row of
-            // the one held is loaded.
-            read is Earlier ==> (starts <==> !(old(self)@.receipt is Earlier) && (exists|i: int|
-             #[trigger]
-                spec_unread(rows@, read, i)) && forall|i: int|
-                0 <= i < rows@.len() ==> old(self)@.receipt != ReadUpTo::Row(
-                    (#[trigger] rows@[i]).key,
-                )),
+            (final(self)@, next) == spec_look(old(self)@, rows@, read, page),
+            // RR-2. The search.
+            old(self)@.opening matches Opening::Looking { pages, out, lands } ==> {
+                &&& spec_fresh(rows@, read, final(self)@)
+                &&& spec_searched(
+                    rows@,
+                    read,
+                    final(self)@,
+                    next,
+                    pages,
+                    out && page is None,
+                    page == Some(PageOutcome::Failed) || page == Some(
+                        PageOutcome::Loaded { reached_start: true },
+                    ),
+                    lands,
+                )
+            },
+            // RR-5. After it nothing lands and nothing is asked for.
+            old(self)@.opening is Settled ==> next is Nothing && final(self)@.opening is Settled,
+            // The mark moves exactly to a loaded row of the same receipt.
+            old(self)@.opening is Settled ==> match read {
+                ReadUpTo::Row { key, event } if old(self)@.event == Some(event) && !spec_not_loaded(
+                    rows@,
+                    Mark::Row(key),
+                ) => {
+                    &&& final(self)@.mark == Mark::Row(key)
+                    &&& if spec_not_loaded(rows@, old(self)@.mark) {
+                        spec_line_over(rows@, Mark::Row(key), final(self)@.line)
+                    } else {
+                        final(self)@.line == old(self)@.line
+                    }
+                },
+                _ => final(self)@ == old(self)@,
+            },
+            old(self)@.opening is Settled ==> {
+                &&& final(self)@.event == old(self)@.event
+                &&& final(self)@.reached == old(self)@.reached
+                &&& final(self)@.seen == old(self)@.seen
+                &&& final(self)@.mentions == old(self)@.mentions
+            },
+            final(self)@.jumps == old(self)@.jumps,
+    {
+        let _ = (&*self, rows, read, page);
+        Next::Nothing
+    }
+
+    /// Takes up the account's receipt, read again when the panel came into
+    /// focus and does not open ([`entry`]), and answers what the panel does
+    /// next. It never lands: the view stays.
+    ///
+    /// - RR-4: a receipt on another event than the one held starts the reader
+    ///   over where a row is new to it. Starting over is opening again, but
+    ///   that the places to go back to are kept: a receipt whose row is not
+    ///   loaded is looked for. One with nothing new after it, and none at
+    ///   all, change nothing, and the receipt held stays the one it was, so
+    ///   that what comes later still starts the reader over. One on the same
+    ///   event, and any while the room looks for its mark, are taken up as
+    ///   [`Reading::look`] does.
+    /// - RR-11: the function has no precondition and never panics.
+    pub fn read_again(&mut self, rows: &[ReadRow], read: ReadUpTo) -> (next: Next)
+        ensures
+            (final(self)@, next) == spec_again(old(self)@, rows@, read),
+            // RR-4. Another event with something new after it.
+            old(self)@.opening is Settled ==> match read {
+                ReadUpTo::Row { key, event } => if old(self)@.event == Some(event) {
+                    (final(self)@, next) == spec_look(old(self)@, rows@, read, None)
+                } else if exists|i: int| #[trigger] spec_unread(rows@, Mark::Row(key), i) {
+                    spec_fresh(rows@, read, final(self)@) && spec_searched(
+                        rows@,
+                        read,
+                        final(self)@,
+                        next,
+                        0,
+                        false,
+                        false,
+                        false,
+                    )
+                } else {
+                    next is Nothing && final(self)@ == old(self)@
+                },
+                ReadUpTo::Earlier { event } => if old(self)@.event != Some(event) && exists|i: int|
+                 #[trigger]
+                    spec_unread(rows@, Mark::Before, i) {
+                    // One that is not loaded is looked for.
+                    next is Older && spec_fresh(rows@, read, final(self)@) && final(self)@.opening
+                        == (Opening::Looking { pages: 1, out: true, lands: false })
+                } else {
+                    next is Nothing && final(self)@ == old(self)@
+                },
+                ReadUpTo::Never => next is Nothing && final(self)@ == old(self)@,
+            },
+            // A search goes on, with the pages it has asked for.
+            old(self)@.opening is Looking ==> (final(self)@, next) == spec_look(
+                old(self)@,
+                rows@,
+                read,
+                None,
+            ),
+            // The view stays, unless the room opened and still looks.
+            next is Land ==> old(self)@.opening is Looking,
+            final(self)@.jumps == old(self)@.jumps,
     {
         let _ = (&*self, rows, read);
+        Next::Nothing
+    }
+
+    /// Notes that the reader has scrolled, selected or sent something, or has
+    /// gone to a message.
+    ///
+    /// - RR-2: the search for the mark is over, and nothing else changes.
+    pub fn acted(&mut self)
+        ensures
+            final(self)@ == (ReadingModel { opening: Opening::Settled, ..old(self)@ }),
+            final(self)@.opening is Settled,
+    {
+        let _ = &*self;
+    }
+
+    /// Whether the room looks for its mark: the panel says "Looking for where
+    /// you stopped reading" (RR-2).
+    pub fn searching(&self) -> (searching: bool)
+        ensures
+            searching <==> self@.opening is Looking,
+            searching <==> self@.opening != Opening::Settled,
+    {
+        let _ = (self.opening, self.event, self.mark, self.line, self.reached, self.seen);
+        let _ = (&self.mentions, &self.jumps);
+        true
+    }
+
+    /// Whether rows that come are to be handed to [`Reading::look`], since the
+    /// row of the receipt may be among them.
+    ///
+    /// - RR-5: exactly while the room looks for its mark, and later while no
+    ///   row has the mark's key.
+    /// - RR-11: the function has no precondition and never panics.
+    pub fn awaits_mark(&self, rows: &[ReadRow]) -> (awaits: bool)
+        ensures
+            awaits == (self@.opening is Looking || spec_unplaced(rows@, self@.mark)),
+            awaits <==> self@.opening is Looking || spec_not_loaded(rows@, self@.mark),
+    {
+        let _ = (self, rows);
         false
     }
 
-    /// Notes that the receipt's row, which was not loaded when the room
-    /// opened, is now, with the key `key`.
+    /// Decides whether the panel counts as showing its newest message, for
+    /// the receipt that may go out (SA-2) and for [`Arrival::at_newest`].
+    /// `at_end` is whether its list is at its end.
     ///
-    /// - RR-5: the receipt's place and the line are what they would be had the
-    ///   room opened with it, and all that was seen, gone to or left stays.
-    ///   Nothing changes where the place was known, and where no row has the
-    ///   key.
-    /// - RR-11: the function has no precondition and never panics.
-    pub fn found(&mut self, rows: &[ReadRow], key: u64)
+    /// - RR-13: exactly where the list is, and never while the room looks for
+    ///   its mark.
+    pub fn shows_newest(&self, at_end: bool) -> (shows: bool)
         ensures
-            final(self)@ == spec_found(old(self)@, rows@, key),
-            // RR-5. When nothing changes.
-            !(old(self)@.receipt is Earlier) ==> final(self)@ == old(self)@,
-            (forall|i: int| 0 <= i < rows@.len() ==> (#[trigger] rows@[i]).key != key)
-                ==> final(self)@ == old(self)@,
-            // The place and the line, wherever a row has the key.
-            old(self)@.receipt is Earlier && (exists|at: int| #[trigger]
-                spec_stands(rows@, key, at)) ==> {
-                &&& final(self)@.receipt == ReadUpTo::Row(key)
-                &&& final(self)@.line is Some <==> exists|i: int| #[trigger]
-                    spec_unread(rows@, ReadUpTo::Row(key), i)
-                &&& forall|i: int| #[trigger]
-                    spec_first_unread(rows@, ReadUpTo::Row(key), i) ==> final(self)@.line == Some(
-                        rows@[i].key,
-                    )
-            },
-            // The rest stays.
-            final(self)@.reached == old(self)@.reached,
-            final(self)@.seen == old(self)@.seen,
-            final(self)@.mentions == old(self)@.mentions,
-            final(self)@.jumps == old(self)@.jumps,
+            shows == (at_end && self@.opening is Settled),
+            self@.opening is Looking ==> !shows,
+            self@.opening is Settled ==> shows == at_end,
     {
-        let _ = (&*self, rows, key);
+        let _ = (self, at_end);
+        false
     }
 
     /// Notes that the rows on screen were shown to the reader, in an active
     /// window.
     ///
-    /// - RR-6: the mentions among them count as seen. The newest new row that
-    ///   was on screen is the last new one of them, or the one it was where
-    ///   that is loaded and stands later, or where none of them is new. The
-    ///   first new message is reached once the line's row is among them.
+    /// - RR-6: while the room looks for its mark nothing changes. Otherwise
+    ///   the mentions among them count as seen. The newest new row that was on
+    ///   screen is the last new one of them, or the one it was where that is
+    ///   loaded and stands later, or where none of them is new. The first new
+    ///   message is reached once the line's row is among them.
+    /// - RR-9: all places to go back to are forgotten once the newest message
+    ///   is not below the view, as [`Buttons::newest`] says.
     /// - RR-11: the function has no precondition and never panics.
     pub fn drawn(&mut self, rows: &[ReadRow], screen: Screen)
         ensures
             final(self)@ == spec_drawn(old(self)@, rows@, screen),
+            old(self)@.opening is Looking ==> final(self)@ == old(self)@,
             // RR-6. The first new message.
-            final(self)@.reached <==> old(self)@.reached || exists|i: int|
+            old(self)@.opening is Settled ==> (final(self)@.reached <==> old(self)@.reached
+                || exists|i: int|
                 0 <= i < rows@.len() && screen.first <= i < screen.end && old(self)@.line == Some(
                     (#[trigger] rows@[i]).key,
-                ),
+                )),
             // The mentions.
-            forall|key: u64| #[trigger]
+            old(self)@.opening is Settled ==> forall|key: u64| #[trigger]
                 final(self)@.mentions.contains(key) <==> old(self)@.mentions.contains(key)
                     || exists|i: int|
                     0 <= i < rows@.len() && screen.first <= i < screen.end && (
@@ -664,11 +1178,12 @@ impl Reading {
             // The newest new row: it is what it was or an unread one on
             // screen, none on screen stands after it, and it never goes back.
             final(self)@.seen == old(self)@.seen || exists|i: int| #[trigger]
-                spec_unread(rows@, old(self)@.receipt, i) && screen.first <= i < screen.end
+                spec_unread(rows@, old(self)@.mark, i) && screen.first <= i < screen.end
                     && final(self)@.seen == Some(rows@[i].key),
-            forall|i: int| #[trigger]
-                spec_unread(rows@, old(self)@.receipt, i) && screen.first <= i < screen.end
-                    ==> exists|at: int|
+            old(self)@.opening is Settled ==> forall|i: int| #[trigger]
+                spec_unread(rows@, old(self)@.mark, i) && screen.first <= i < screen.end ==> exists|
+                    at: int,
+                |
                     i <= at < rows@.len() && final(self)@.seen == Some((#[trigger] rows@[at]).key),
             forall|key: u64, was: int|
                 old(self)@.seen == Some(key) && #[trigger] spec_stands(rows@, key, was) ==> exists|
@@ -677,10 +1192,17 @@ impl Reading {
                     was <= at < rows@.len() && final(self)@.seen == Some(
                         (#[trigger] rows@[at]).key,
                     ),
+            // RR-9. The places to go back to.
+            old(self)@.opening is Settled ==> if spec_message_below(rows@, screen) {
+                final(self)@.jumps == old(self)@.jumps
+            } else {
+                final(self)@.jumps.len() == 0
+            },
             // The rest stays.
-            final(self)@.receipt == old(self)@.receipt,
+            final(self)@.opening == old(self)@.opening,
+            final(self)@.event == old(self)@.event,
+            final(self)@.mark == old(self)@.mark,
             final(self)@.line == old(self)@.line,
-            final(self)@.jumps == old(self)@.jumps,
     {
         let _ = (&*self, rows, screen);
     }
@@ -691,17 +1213,18 @@ impl Reading {
         ensures
             line == self@.line,
     {
-        let _ = (self.receipt, self.line, self.reached, self.seen, &self.mentions, &self.jumps);
+        let _ = self;
         None
     }
 
     /// Decides what the buttons over the messages show.
     ///
-    /// - RR-7: `first` while the first new message was not reached and its row
-    ///   is not on screen; also while the receipt's row is not loaded.
-    ///   `newest` while a row the selection may rest on stands below the
-    ///   screen, and `new` counts the new ones below it that stand after the
-    ///   newest that was on screen.
+    /// - RR-7: `first` while the room does not look for its mark, the first
+    ///   new message was not reached and its row is not on screen; also while
+    ///   there is no line since the mark's row is not loaded. `newest` while a
+    ///   row the selection may rest on stands below the screen, and `new`
+    ///   counts the new ones below it that stand after the newest that was on
+    ///   screen.
     /// - RR-8: `mentions` counts the new mentions that have not been on screen
     ///   and are not there now.
     /// - RR-9: `back` exactly where [`Reading::back`] leads somewhere.
@@ -711,32 +1234,26 @@ impl Reading {
             shown.first == spec_first_shown(self@, rows@, screen),
             shown.back <==> spec_back(self@.jumps, rows@, screen) is Some,
             shown.mentions == spec_mentions(self@, rows@, screen),
-            shown.newest <==> spec_first(
-                |i: int| spec_selectable(rows@[i].kind),
-                screen.end as int,
-                rows@.len() as int,
-            ) is Some,
+            shown.newest <==> spec_newest_below(rows@, screen),
             shown.new == spec_new_below(self@, rows@, screen),
             // RR-7. The first new message.
-            shown.first <==> !self@.reached && (self@.line is Some || self@.receipt is Earlier)
-                && forall|i: int|
+            shown.first <==> self@.opening is Settled && !self@.reached && (self@.line is Some
+                || spec_not_loaded(rows@, self@.mark)) && forall|i: int|
                 0 <= i < rows@.len() && screen.first <= i < screen.end ==> self@.line != Some(
                     (#[trigger] rows@[i]).key,
                 ),
             // The newest message, whoever sent it.
-            shown.newest <==> exists|i: int|
-                screen.end <= i < rows@.len() && ((#[trigger] rows@[i]).kind is Message
-                    || rows@[i].kind is Undecryptable || rows@[i].kind is Module
-                    || rows@[i].kind is Fallback),
-            // What is new below, and never more than there are rows.
+            shown.newest <==> spec_message_below(rows@, screen),
+            // What is new below, and not seen yet.
             shown.new > 0 <==> exists|i: int| #[trigger]
-                spec_unread(rows@, self@.receipt, i) && i >= screen.end && !spec_seen_by(
+                spec_unread(rows@, self@.mark, i) && i >= screen.end && !spec_seen_by(
                     rows@,
                     self@.seen,
                     i,
                 ),
-            shown.new > 0 ==> shown.newest && shown.new <= rows@.len() - screen.end,
-            // RR-8. The mentions.
+            shown.new > 0 ==> shown.newest,
+            shown.new <= rows@.len(),
+            // RR-8. The mentions that wait.
             shown.mentions > 0 <==> exists|i: int| #[trigger] spec_waits(self@, rows@, screen, i),
             shown.mentions <= rows@.len(),
             // RR-9. A place to go back to stands below the screen.
@@ -777,45 +1294,50 @@ impl Reading {
     /// in a panel of its own.
     ///
     /// - RR-7: `first` is not shown any more, until the reader starts over.
+    /// - RR-2: the search for the mark is over.
     pub fn went_to_first(&mut self)
         ensures
-            final(self)@ == (ReadingModel { reached: true, ..old(self)@ }),
+            final(self)@ == (ReadingModel {
+                opening: Opening::Settled,
+                reached: true,
+                ..old(self)@
+            }),
     {
         let _ = &*self;
     }
 
-    /// Notes that a jump was made from the row `key`.
+    /// Notes that the reader jumped to the row `to`. `from` is the row the
+    /// jump was made from if it was made from one, such as the reply whose
+    /// quote was clicked or the selected row, and `screen` what was on screen
+    /// before it.
     ///
-    /// - RR-9: it is the newest place to go back to, behind the others. Where
-    ///   it is that already nothing changes, and of more than 32 the oldest
-    ///   goes.
+    /// - RR-9: a jump up is noted: the row it was made from becomes the newest
+    ///   place to go back to, behind the others. Where it is that already
+    ///   nothing changes, and of more than 32 the oldest goes. A jump made
+    ///   from no row, or from one that is not loaded, was made from the lowest
+    ///   one on screen that the selection may rest on. A jump down, one to a
+    ///   row that is not loaded and one made from nowhere are not noted.
+    /// - RR-2: the search for the mark is over.
     /// - RR-11: the function has no precondition and never panics.
-    pub fn left(&mut self, key: u64)
+    pub fn jumped(&mut self, rows: &[ReadRow], screen: Screen, from: Option<u64>, to: u64)
         ensures
+            final(self)@ == spec_jumped(old(self)@, rows@, screen, from, to),
+            // RR-9. A jump up is noted.
+            forall|o: int, t: int| #[trigger]
+                spec_made_from(rows@, screen, from, o) && #[trigger] spec_stands(rows@, to, t) && t
+                    < o ==> spec_added(old(self)@.jumps, final(self)@.jumps, rows@[o].key),
+            // No other is.
+            (forall|o: int, t: int| #[trigger]
+                spec_made_from(rows@, screen, from, o) && #[trigger] spec_stands(rows@, to, t) ==> t
+                    >= o) ==> final(self)@.jumps == old(self)@.jumps,
+            // The rest stays, but for the search.
             final(self)@ == (ReadingModel {
-                jumps: spec_left(old(self)@.jumps, key),
+                opening: Opening::Settled,
+                jumps: final(self)@.jumps,
                 ..old(self)@
             }),
-            // RR-9. The key is the newest now.
-            final(self)@.jumps.len() > 0 && final(self)@.jumps[final(self)@.jumps.len() - 1] == key,
-            // It is not added twice in a row.
-            old(self)@.jumps.len() > 0 && old(self)@.jumps[old(self)@.jumps.len() - 1] == key
-                ==> final(self)@ == old(self)@,
-            // Otherwise the ones before it are the newest of those there were,
-            // at most 32 with it.
-            old(self)@.jumps.len() == 0 || old(self)@.jumps[old(self)@.jumps.len() - 1] != key ==> {
-                let (was, now) = (old(self)@.jumps, final(self)@.jumps);
-                &&& now.len() == if was.len() < 32 {
-                    was.len() + 1
-                } else {
-                    32
-                }
-                &&& forall|back: int|
-                    #![trigger now[now.len() - 1 - back]]
-                    1 <= back < now.len() ==> now[now.len() - 1 - back] == was[was.len() - back]
-            },
     {
-        let _ = (&*self, key);
+        let _ = (&*self, rows, screen, from, to);
     }
 
     /// Goes back to the newest place a jump was made from that stands below
@@ -823,7 +1345,8 @@ impl Reading {
     ///
     /// - RR-9: that place and all noted after it are forgotten: those were
     ///   passed over, since their rows are on screen, above it or not loaded.
-    ///   Where no place stands below, the answer is none and all are kept.
+    ///   Where no place stands below, the answer is none and nothing changes.
+    /// - RR-2: with an answer the search for the mark is over.
     /// - RR-11: the function has no precondition and never panics.
     pub fn back(&mut self, rows: &[ReadRow], screen: Screen) -> (to: Option<usize>)
         ensures
@@ -831,6 +1354,7 @@ impl Reading {
                 Some(j) => {
                     &&& to is Some && spec_place(rows@, old(self)@.jumps[j]) == Some(to->0 as int)
                     &&& final(self)@ == (ReadingModel {
+                        opening: Opening::Settled,
                         jumps: old(self)@.jumps.take(j),
                         ..old(self)@
                     })
@@ -861,28 +1385,18 @@ impl Reading {
         None
     }
 
-    /// Notes that the reader reached the newest message.
-    ///
-    /// - RR-9: all places to go back to are forgotten, and nothing else.
-    pub fn at_newest(&mut self)
-        ensures
-            final(self)@ == (ReadingModel { jumps: Seq::empty(), ..old(self)@ }),
-            final(self)@.jumps.len() == 0,
-    {
-        let _ = &*self;
-    }
-
     /// Decides whether sending a message leaves the view where it is, rather
     /// than going to the newest one.
     ///
-    /// - RR-7: exactly while [`Reading::buttons`] counts something new below.
+    /// - RR-7: exactly while [`Reading::buttons`] counts something new below,
+    ///   and so never where the newest message is not below the view.
     /// - RR-11: the function has no precondition and never panics.
     pub fn stays_on_send(&self, rows: &[ReadRow], screen: Screen) -> (stays: bool)
         ensures
-            stays <==> spec_new_below(self@, rows@, screen) > 0,
+            stays <==> spec_newest_below(rows@, screen) && spec_new_below(self@, rows@, screen) > 0,
             // RR-7. An unread row below that does not count as seen.
             stays <==> exists|i: int| #[trigger]
-                spec_unread(rows@, self@.receipt, i) && i >= screen.end && !spec_seen_by(
+                spec_unread(rows@, self@.mark, i) && i >= screen.end && !spec_seen_by(
                     rows@,
                     self@.seen,
                     i,
@@ -895,17 +1409,17 @@ impl Reading {
     /// Takes the new keys of rows, after the timeline was built again: each
     /// pair holds an old key and the new one.
     ///
-    /// - RR-10: every key held, the receipt's, the line's, those of what was
-    ///   seen and those of the places to go back to, is replaced by the new
-    ///   one its first pair names, all at once, and stays where no pair has
-    ///   it.
+    /// - RR-10: every key held, the mark's, the line's, those of what was seen
+    ///   and those of the places to go back to, is replaced by the new one its
+    ///   first pair names, all at once, and stays where no pair has it.
+    ///   Nothing else changes.
     /// - RR-11: the function has no precondition and never panics.
     pub fn carried(&mut self, moved: &[(u64, u64)])
         ensures
             final(self)@ == spec_carried(old(self)@, moved@),
-            // RR-10. The receipt.
-            match (old(self)@.receipt, final(self)@.receipt) {
-                (ReadUpTo::Row(key), ReadUpTo::Row(new)) => spec_renames(moved@, key, new),
+            // RR-10. The mark.
+            match (old(self)@.mark, final(self)@.mark) {
+                (Mark::Row(key), Mark::Row(new)) => spec_renames(moved@, key, new),
                 (was, now) => was == now,
             },
             // The line and the newest new row that was on screen.
@@ -930,57 +1444,155 @@ impl Reading {
                     #[trigger] final(self)@.jumps[j],
                 ),
             // The rest stays.
+            final(self)@.opening == old(self)@.opening,
+            final(self)@.event == old(self)@.event,
             final(self)@.reached == old(self)@.reached,
     {
         let _ = (&*self, moved);
     }
 }
 
-/// RR-2, RR-3. A room lands on the row its line stands over, and has a line
-/// exactly where it lands, however many pages were loaded.
+/// RR-2, RR-3. A room that is to land goes to the row its line stands over,
+/// and has a line exactly where it lands, however long it looked.
 pub proof fn lemma_rr2_it_lands_at_the_line(
     rows: Seq<ReadRow>,
     read: ReadUpTo,
-    pages: u32,
-    ended: bool,
     jumps: Seq<u64>,
+    pages: u32,
+    out: bool,
+    ended: bool,
 )
     requires
         rows.len() <= usize::MAX,
     ensures
-        match (spec_opening(rows, read, pages, ended), spec_start(rows, read, jumps).line) {
-            (OpenStep::Land(i), Some(key)) => i < rows.len() && rows[i as int].key == key,
-            (step, line) => !(step is Land) && line is None,
+        ({
+            let (now, next) = spec_sought(rows, read, jumps, pages, out, ended, true);
+            match (next, now.line) {
+                (Next::Land(i), Some(key)) => i < rows.len() && rows[i as int].key == key,
+                (step, line) => !(step is Land) && line is None,
+            }
+        }),
+{
+}
+
+/// What a room that looks for its mark is told in one call of
+/// [`Reading::look`].
+pub ghost struct Told {
+    /// The rows.
+    pub rows: Seq<ReadRow>,
+    /// Where the receipt stands.
+    pub read: ReadUpTo,
+    /// The page that was answered.
+    pub page: Option<PageOutcome>,
+}
+
+/// RR-2. How many pages the panel is told to ask for while it hands on
+/// `told`, one after another.
+pub open spec fn spec_asks(state: ReadingModel, told: Seq<Told>) -> nat
+    decreases told.len(),
+{
+    if told.len() == 0 {
+        0
+    } else {
+        let (now, next) = spec_look(state, told[0].rows, told[0].read, told[0].page);
+        spec_asks(now, told.skip(1)) + if next is Older {
+            1nat
+        } else {
+            0nat
+        }
+    }
+}
+
+/// RR-2. A search asks for ten pages at most, whatever rows come, pages fail
+/// or receipts move meanwhile, and none is asked for once it is over.
+pub proof fn lemma_rr2_ten_pages_at_most(state: ReadingModel, told: Seq<Told>)
+    ensures
+        spec_asks(state, told) <= match state.opening {
+            Opening::Looking { pages, .. } => if pages < 10 {
+                10 - pages
+            } else {
+                0
+            },
+            Opening::Settled => 0,
+        },
+    decreases told.len(),
+{
+}
+
+/// RR-2, RR-4. Once the reader has ended the search, nothing brings the view
+/// to the mark: not rows, a page or the receipt read again; and a search that
+/// a receipt read again begins does not land either.
+pub proof fn lemma_rr2_no_landing_after_the_reader_acted(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    page: Option<PageOutcome>,
+)
+    ensures
+        ({
+            let ended = ReadingModel { opening: Opening::Settled, ..state };
+            let (looked, next) = spec_look(ended, rows, read, page);
+            let (again, then) = spec_again(ended, rows, read);
+            &&& looked.opening is Settled && next is Nothing
+            &&& !(then is Land)
+            &&& again.opening matches Opening::Looking { lands, .. } ==> !lands
+        }),
+        (state.opening matches Opening::Looking { lands, .. } ==> !lands) ==> {
+            let (now, next) = spec_look(state, rows, read, page);
+            &&& !(next is Land)
+            &&& now.opening matches Opening::Looking { lands, .. } ==> !lands
         },
 {
 }
 
 /// RR-4. A reader who started over from a receipt does not start over from it
-/// again, however often the room comes into focus: not after more rows
-/// arrived, not after rows were on screen, the first new message was gone to
-/// or jumps were made, and so a button that went away does not come back.
+/// again, whatever row it is named at by then, and whatever rows came or went
+/// meanwhile: so a button that went away does not come back.
 pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
     before: ReadingModel,
-    after: ReadingModel,
     rows: Seq<ReadRow>,
-    more: Seq<ReadRow>,
     read: ReadUpTo,
+    later: Seq<ReadRow>,
+    same: ReadUpTo,
 )
     requires
         spec_starts_over(before, rows, read),
-        after.receipt == spec_start(rows, read, before.jumps).receipt,
-        after.line == spec_start(rows, read, before.jumps).line,
+        spec_event(same) == spec_event(read),
     ensures
-        !spec_starts_over(after, rows + more, read),
+        !spec_starts_over(spec_again(before, rows, read).0, later, same),
 {
 }
 
-/// RR-5. A room that opened before its receipt's row was loaded, and that
-/// found it before anything was on screen, is as if it opened then.
+/// RR-4. A receipt that moved with nothing new after it changes nothing, and
+/// so the first message that comes after it starts the reader over, although
+/// the receipt has not moved since.
+pub proof fn lemma_rr4_what_comes_after_a_moved_receipt(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    row: ReadRow,
+)
+    requires
+        state.opening is Settled,
+        !(read is Never),
+        spec_event(read) != state.event,
+        forall|i: int| !#[trigger] spec_unread(rows, spec_mark(rows, read), i),
+        !row.own && spec_message(row),
+        read matches ReadUpTo::Row { key, .. } ==> key != row.key,
+    ensures
+        spec_again(state, rows, read) == (state, Next::Nothing),
+        spec_starts_over(state, rows.push(row), read),
+{
+}
+
+/// RR-5. A room that opened before its receipt's row was loaded, and whose
+/// reader ended the search before anything was on screen, is as if it opened
+/// when the row came.
 pub proof fn lemma_rr5_found_is_opened(
     early: Seq<ReadRow>,
     rows: Seq<ReadRow>,
     key: u64,
+    event: u64,
     at: int,
     jumps: Seq<u64>,
 )
@@ -988,17 +1600,20 @@ pub proof fn lemma_rr5_found_is_opened(
         0 <= at < rows.len(),
         rows[at].key == key,
     ensures
-        spec_found(spec_start(early, ReadUpTo::Earlier, jumps), rows, key) == spec_start(
-            rows,
-            ReadUpTo::Row(key),
-            jumps,
-        ),
+        ({
+            let read = ReadUpTo::Row { key, event };
+            let was = spec_start(early, ReadUpTo::Earlier { event }, Opening::Settled, jumps);
+            spec_look(was, rows, read, None) == (
+                spec_start(rows, read, Opening::Settled, jumps),
+                Next::Nothing,
+            )
+        }),
 {
 }
 
 /// RR-7, RR-8. The numbers count: a message that arrives below the view, with
 /// a key of its own, adds one to `new` if it is one the selection may rest on,
-/// of somebody else, and the receipt's place is known, and then one to
+/// of somebody else, and there is a mark, loaded or not, and then one to
 /// `mentions` if it mentions the user; and otherwise to neither.
 pub proof fn lemma_rr7_an_arrival_counts_once(
     state: ReadingModel,
@@ -1009,15 +1624,12 @@ pub proof fn lemma_rr7_an_arrival_counts_once(
     requires
         screen.end <= rows.len(),
         forall|i: int| 0 <= i < rows.len() ==> (#[trigger] rows[i]).key != row.key,
-        state.receipt != ReadUpTo::Row(row.key),
+        state.mark != Mark::Row(row.key),
         state.seen != Some(row.key),
         !state.mentions.contains(row.key),
     ensures
         ({
-            let counts = !row.own && (row.kind is Message || row.kind is Undecryptable
-                || row.kind is Module || row.kind is Fallback) && (state.receipt is Earlier
-                || exists|i: int|
-                0 <= i < rows.len() && state.receipt == ReadUpTo::Row((#[trigger] rows[i]).key));
+            let counts = !row.own && spec_message(row) && !(state.mark is Nowhere);
             &&& spec_new_below(state, rows.push(row), screen) == spec_new_below(state, rows, screen)
                 + if counts {
                 1nat
@@ -1047,26 +1659,32 @@ pub proof fn lemma_rr8_it_leads_somewhere_while_it_counts(
 
 /// RR-9. A jump up from a loaded row is gone back to that row, and the places
 /// noted before it are the ones that are left, but for the oldest of 32.
+/// `before` was on screen when it was made and `screen` is when it is gone
+/// back.
 pub proof fn lemma_rr9_a_jump_is_gone_back(
-    jumps: Seq<u64>,
+    state: ReadingModel,
     rows: Seq<ReadRow>,
+    before: Screen,
     screen: Screen,
     at: int,
+    to: int,
 )
     requires
-        jumps.len() <= 32,
-        screen.end <= at,
+        state.jumps.len() <= 32,
+        0 <= to < at,
         spec_stands(rows, rows[at].key, at),
-        jumps.len() > 0 ==> jumps.last() != rows[at].key,
+        spec_stands(rows, rows[to].key, to),
+        screen.end <= at,
+        state.jumps.len() > 0 ==> state.jumps.last() != rows[at].key,
     ensures
         ({
-            let noted = spec_left(jumps, rows[at].key);
+            let noted = spec_jumped(state, rows, before, Some(rows[at].key), rows[to].key).jumps;
             &&& noted.len() <= 32
             &&& spec_back(noted, rows, screen) == Some(noted.len() - 1)
-            &&& noted.drop_last() == if jumps.len() < 32 {
-                jumps
+            &&& noted.drop_last() == if state.jumps.len() < 32 {
+                state.jumps
             } else {
-                jumps.skip(1)
+                state.jumps.skip(1)
             }
         }),
 {
@@ -1098,52 +1716,65 @@ pub proof fn lemma_rr2_in_values()
         ({
             let rows = spec_example();
             let none = Seq::<u64>::empty();
-            &&& spec_opening(rows, ReadUpTo::Row(1), 0, false) == OpenStep::Land(3)
-            &&& spec_opening(rows, ReadUpTo::Row(3), 10, true) == OpenStep::Land(3)
-            &&& spec_opening(rows, ReadUpTo::Row(6), 0, false) == OpenStep::Land(6)
-            &&& spec_opening(rows, ReadUpTo::Row(7), 0, false) == OpenStep::Land(8)
-            &&& spec_opening(rows, ReadUpTo::Row(9), 0, false) == OpenStep::Newest
-            &&& spec_opening(rows, ReadUpTo::Row(77), 0, false) == OpenStep::Newest
-            &&& spec_opening(rows, ReadUpTo::Never, 0, false) == OpenStep::Newest
-            &&& spec_opening(rows, ReadUpTo::Earlier, 0, false) == OpenStep::Older
-            &&& spec_opening(rows, ReadUpTo::Earlier, 9, false) == OpenStep::Older
-            &&& spec_opening(rows, ReadUpTo::Earlier, 10, false) == OpenStep::Newest
-            &&& spec_opening(rows, ReadUpTo::Earlier, 0, true)
-                == OpenStep::Newest
+            let on = |key: u64| ReadUpTo::Row { key, event: 50 };
+            let moved = |key: u64| ReadUpTo::Row { key, event: 51 };
+            let away = ReadUpTo::Earlier { event: 50 };
+            let far = ReadUpTo::Earlier { event: 51 };
+            let next = |read: ReadUpTo| spec_opened(rows, read, true).1;
+            let reader = spec_opened(rows, on(1), true).0;
+            &&& next(on(1)) == Next::Land(3)
+            &&& next(on(3)) == Next::Land(3)
+            &&& next(on(6)) == Next::Land(6)
+            &&& next(on(7)) == Next::Land(8)
+            &&& next(on(9)) == Next::Nothing
+            &&& next(on(77)) == Next::Wait
+            &&& next(away) == Next::Older
+            &&& next(ReadUpTo::Never) == Next::Nothing
+            &&& spec_opened(Seq::empty(), ReadUpTo::Never, true).1
+                == Next::Wait
+            // For a message it does not land, and has its line all the same.
+            &&& spec_opened(rows, on(1), false).1 == Next::Nothing
+            &&& spec_opened(rows, on(1), false).0
+                == reader
+            // The tenth page is asked for and no eleventh; none after one
+            // that failed or reached the start, and none while one is out.
+            &&& spec_sought(rows, away, none, 9, false, false, true).1 == Next::Older
+            &&& spec_sought(rows, away, none, 10, false, false, true).1 == Next::Nothing
+            &&& spec_sought(rows, away, none, 0, false, true, true).1 == Next::Nothing
+            &&& spec_sought(rows, away, none, 1, true, false, true).1 == Next::Wait
+            &&& spec_sought(rows, on(6), none, 1, true, false, true).1 == Next::Land(
+                6,
+            )
             // The line, and what stands for a receipt there is none of.
-            &&& spec_start(rows, ReadUpTo::Row(1), none).line == Some(4u64)
-            &&& spec_start(rows, ReadUpTo::Earlier, none).line is None
-            &&& spec_start(rows, ReadUpTo::Never, none).line is None
-            &&& spec_start(rows, ReadUpTo::Never, none).receipt == ReadUpTo::Row(
+            &&& reader.line == Some(4u64)
+            &&& spec_opened(rows, on(3), true).0.line == Some(4u64)
+            &&& spec_opened(rows, on(77), true).0.line is None
+            &&& spec_opened(rows, away, true).0.line is None
+            &&& spec_opened(rows, ReadUpTo::Never, true).0.line is None
+            &&& spec_opened(rows, ReadUpTo::Never, true).0.mark == Mark::Row(
                 9,
             )
-            // A reader up to 1 starts over at 7 and not at 3, before which
-            // nothing new stands.
-            &&& spec_starts_over(spec_start(rows, ReadUpTo::Row(1), none), rows, ReadUpTo::Row(6))
-            &&& !spec_starts_over(
-                spec_start(rows, ReadUpTo::Row(1), none),
-                rows,
-                ReadUpTo::Row(3),
-            )
-            // Everything read, or a receipt that is not loaded while the one
-            // held is, starts nothing over.
-            &&& !spec_starts_over(spec_start(rows, ReadUpTo::Row(1), none), rows, ReadUpTo::Row(9))
-            &&& !spec_starts_over(
-                spec_start(rows, ReadUpTo::Row(1), none),
-                rows,
-                ReadUpTo::Earlier,
-            )
-            // Rows that no longer hold it do.
-            &&& spec_starts_over(
-                spec_start(rows, ReadUpTo::Row(1), none),
-                rows.skip(3),
-                ReadUpTo::Earlier,
-            )
+            // A reader starts over from a receipt on another event with
+            // something new after it, and from no other.
+            &&& spec_starts_over(reader, rows, moved(6))
+            &&& spec_starts_over(reader, rows, moved(3))
+            &&& !spec_starts_over(reader, rows, moved(9))
+            &&& !spec_starts_over(reader, rows, on(6))
+            &&& !spec_starts_over(reader, rows, ReadUpTo::Never)
+            &&& spec_starts_over(reader, rows, far)
+            &&& !spec_starts_over(reader, rows, away)
+            &&& spec_again(reader, rows, moved(6)).0.line == Some(7u64)
+            &&& spec_again(reader, rows, moved(6)).1 == Next::Nothing
+            &&& spec_again(reader, rows, far).1
+                == Next::Older
+            // A mark that left the loaded rows makes all of them new.
+            &&& spec_new_below(reader, rows.skip(3), Screen { first: 0, end: 0 }) == 4
+            &&& !spec_starts_over(reader, rows.skip(3), away)
         }),
 {
 }
 
-/// RR-6 to RR-8, in values, over [`spec_example`], for a room that opened with
+/// RR-6 to RR-9, in values, over [`spec_example`], for a room that opened with
 /// the receipt on the first message: what the buttons show before anything
 /// was drawn, with the first two rows on screen; with the first mention on
 /// screen; and back up again.
@@ -1151,7 +1782,11 @@ pub proof fn lemma_rr6_in_values()
     ensures
         ({
             let rows = spec_example();
-            let opened = spec_start(rows, ReadUpTo::Row(1), Seq::empty());
+            let read = ReadUpTo::Row { key: 1, event: 50 };
+            let opened = spec_start(rows, read, Opening::Settled, seq![8u64]);
+            let looks = Opening::Looking { pages: 1, out: true, lands: true };
+            let looking = spec_start(rows, ReadUpTo::Earlier { event: 50 }, looks, seq![8u64]);
+            let ended = ReadingModel { opening: Opening::Settled, ..looking };
             let top = Screen { first: 0, end: 2 };
             let at = Screen { first: 3, end: 5 };
             let past = Screen { first: 7, end: 20 };
@@ -1186,26 +1821,61 @@ pub proof fn lemma_rr6_in_values()
             &&& end.seen == Some(9u64) && !end.reached
             &&& spec_new_below(end, rows, top) == 0
             &&& spec_mentions(end, rows, past) == 2
-            &&& spec_next_mention(end, rows, past) == Some(3int)
+            &&& spec_next_mention(end, rows, past) == Some(
+                3int,
+            )
+            // The newest message is below the view, or on screen, which
+            // forgets the jumps; a change of topic after it does not count.
+            &&& spec_newest_below(rows, at) && seen.jumps == seq![8u64]
+            &&& !spec_newest_below(rows, past) && end.jumps.len() == 0
+            &&& !spec_newest_below(
+                rows.take(5),
+                Screen { first: 2, end: 4 },
+            )
+            // While the room looks for its mark nothing counts as seen, and
+            // the way to the first new message shows once the search ended.
+            &&& spec_drawn(looking, rows, past) == looking
+            &&& !spec_first_shown(looking, rows, past)
+            &&& spec_first_shown(ended, rows, past)
         }),
 {
 }
 
 /// RR-9 and RR-10, in values, over [`spec_example`]: of the places 8, 4 and
 /// 77, with the rows 3 to 5 on screen, the reader goes back to 8 and passes
-/// over 4, which is on screen, and 77, which no row has; and two rows that
-/// exchange their keys exchange them once.
+/// over 4, which is on screen, and 77, which no row has; which jumps are
+/// noted, and from where; and two rows that exchange their keys exchange them
+/// once.
 pub proof fn lemma_rr9_in_values()
     ensures
         ({
             let rows = spec_example();
             let screen = Screen { first: 3, end: 6 };
+            let state = spec_start(rows, ReadUpTo::Never, Opening::Settled, seq![7u64]);
+            let noted = |screen: Screen, from: Option<u64>, to: u64|
+                spec_jumped(state, rows, screen, from, to).jumps;
             &&& spec_back(seq![7u64, 8, 4, 77], rows, screen) == Some(1int)
             &&& spec_back(seq![7u64], rows, screen) == Some(0int)
             &&& spec_back(seq![1u64, 4, 77], rows, screen) is None
-            &&& spec_left(seq![7u64], 8) == seq![7u64, 8]
-            &&& spec_left(seq![7u64, 8], 8) == seq![7u64, 8]
-            &&& spec_left(seq![7u64, 8], 7) == seq![7u64, 8, 7]
+            &&& spec_noted(seq![7u64], 8) == seq![7u64, 8]
+            &&& spec_noted(seq![7u64, 8], 8) == seq![7u64, 8]
+            &&& spec_noted(seq![7u64, 8], 7) == seq![
+                7u64,
+                8,
+                7,
+            ]
+            // Up from a reply; down; and to a row that is not loaded.
+            &&& noted(screen, Some(8), 4) == seq![7u64, 8]
+            &&& noted(screen, Some(4), 8) == seq![7u64]
+            &&& noted(screen, Some(8), 77) == seq![
+                7u64,
+            ]
+            // From no row, or one that is not loaded: the lowest on screen,
+            // where there is one the selection may rest on.
+            &&& noted(screen, None, 1) == seq![7u64, 6]
+            &&& noted(screen, Some(77), 1) == seq![7u64, 6]
+            &&& noted(Screen { first: 3, end: 5 }, None, 1) == seq![7u64, 4]
+            &&& noted(Screen { first: 4, end: 5 }, None, 1) == seq![7u64]
             &&& spec_moved(seq![(1u64, 2u64), (2, 1)], 1) == 2
             &&& spec_moved(seq![(1u64, 2u64), (2, 1)], 2) == 1
             &&& spec_moved(seq![(1u64, 2u64), (2, 1)], 3) == 3

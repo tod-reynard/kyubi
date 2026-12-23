@@ -94,6 +94,10 @@
 //! draft is shown, stored and mirrored ([`completion`]). For slash commands:
 //! what the text behind a command's name says by its table of flags, what the
 //! word at the caret is, and whom a word or a pattern names ([`command`]).
+//! For reading a room: at which message it opens and how long that one is
+//! looked for, where the line over the new ones stands, when its panel may
+//! count as showing the newest, and what the buttons over the messages show
+//! and lead to ([`reading`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

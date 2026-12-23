@@ -53681,3 +53681,163 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   there; that is what the lemma on arrivals and that on the same receipt
   need, for `rows + more`. The set of mentions is an `ISet` made from
   the held vector, so its order and its repeats are free.
+
+### 2026-12-23, Reading a room (frozen again after its audit), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13 (RR-12 and RR-13 are new), in `kyubi-core::reading` (`entry` and
+  the methods of `Reading`). The second freeze of the spec whose first
+  is the entry "Reading a room, not verified" of this date (commit
+  `05ff4da4`), after the verus-auditor's review of it (D89) and with
+  D520 and D521 completed for what it found. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit, `claude-fable-5-2`, as the verus-auditor. No switch
+  of model; no subagent was started.
+
+- **Size**: `reading.rs` 1,886 lines, 1,352 without blank and comment
+  lines: 53 specification functions, twelve lemmas with empty bodies and
+  seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. One run failed on syntax (`matches` with `&&` to the right
+  of `||`); the next was well formed. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 7,595 verified and 27 errors,
+  all postconditions of this module: of the seventeen stubs and of ten
+  lemmas. The other two, `lemma_rr2_no_landing_after_the_reader_acted`
+  and `lemma_rr4_the_same_receipt_starts_over_once`, verify with their
+  empty bodies. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them, for each property.
+  New are `spec_searched`, the table of the search in literal terms;
+  `lemma_rr2_ten_pages_at_most`, over any sequence of steps;
+  `lemma_rr2_no_landing_after_the_reader_acted`; and
+  `lemma_rr4_what_comes_after_a_moved_receipt`. The two lemmas that
+  verify already only unfold definitions, and their properties are
+  carried by the literal clauses of `look` and `read_again`.
+
+- **Mutants**: planned for the independent mutation pass (D84), against
+  the proved module. Those marked T were tried in the transcription
+  named under *Spec review*, applied to the specification functions
+  alone, and each breaks at least one literal clause, named here first.
+  Misreadings: (1, T) RR-1, an own message is new: every clause that
+  reads `spec_unread`; (2, T) RR-1, the mark's own row is new: the same;
+  (3) RR-1, a change of topic is new, or a poll is not: the same; (4, T)
+  RR-1, a mark whose row has gone makes nothing new, as the first freeze
+  had it: the same, and a value; (5, T) RR-1, without a mark every row
+  is new: the same; (6, T) RR-2, eleven pages: `spec_searched`, and
+  `lemma_rr2_ten_pages_at_most`; (7, T) RR-2, the pages asked for are
+  not counted: the same two; (8, T) RR-2, a page is asked for while one
+  is out: `spec_searched`; (9, T) RR-2, a page that failed or reached
+  the start does not end the search: `spec_searched`; (10, T) RR-2, a
+  search given up lands on the first loaded new row: `spec_searched`,
+  and `lemma_rr2_it_lands_at_the_line`; (11, T) RR-2, a receipt named at
+  a row that is not there ends the search: the same; (12, T) RR-2, a
+  mark found after the reader acted still lands: the clause of `look` on
+  a settled room; (13, T) RR-3, nothing stands for a missing receipt:
+  `spec_fresh`; (14, T) RR-3, a line while the mark is not loaded:
+  `spec_line_over`; (15, T) RR-3, a room opened for a message lands: the
+  clause of `opened`; (16, T) RR-4, the line and not the event decides,
+  as the first freeze had it: the clauses of `read_again`, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (17, T) RR-4, the same
+  receipt starts over each time: the same; (18, T) RR-4, a receipt with
+  nothing new after it is held from then on: the clause that nothing
+  changes, and `lemma_rr4_what_comes_after_a_moved_receipt`; (19, T)
+  RR-4, a search begun by `read_again` lands: `spec_searched` with
+  `lands` false; (20, T) RR-4, starting over forgets the places to go
+  back to: the clause on `jumps`; (21, T) RR-5, the line is drawn anew
+  although the mark was loaded: the clause of `look` on the line; (22,
+  T) RR-5, a mark that is found takes back what was reached: the clause
+  on the rest; (23, T) RR-6, rows drawn while the room looks count as
+  seen: the clause on it; (24, T) RR-6, the newest new row goes back on
+  scrolling up: the clause that it never does; (25) RR-6, a mention is
+  seen only when it is new: the clause on the mentions; (26, T) RR-7,
+  `first` shows while the room looks: its clause; (27, T) RR-7, a change
+  of topic below counts as the newest message: `spec_message_below`;
+  (28) RR-7, `new` leaves out what was seen, or counts what is on
+  screen: its clause and the lemma on arrivals; (29) RR-8, a mention on
+  screen counts; the next one is always the first of all: the clauses of
+  `buttons` and `next_mention`; (30, T) RR-9, a jump down is noted: the
+  clause that no other is; (31, T) RR-9, a jump made from none is noted
+  at the highest row on screen: `spec_made_from`; (32, T) RR-9, a row
+  that is not loaded leaves the jump without an origin: the same; (33,
+  T) RR-9, the newest message on screen forgets nothing: the clause of
+  `drawn` on `jumps`; (34) RR-9, a place on screen is gone back to:
+  `spec_below`; (35) RR-10, the pairs applied one after another:
+  `spec_renames`; (36) RR-12, a tab that stood elsewhere opens, or one
+  that stood at its newest message does not: the cases of `entry`; (37)
+  RR-13, a panel counts as showing its newest message while the room
+  looks: its clause. Slips, the body alone: (38) `<=` for `<` at
+  `screen.end`; (39) an index past the end where `screen.end` is behind
+  the rows; (40) `out` left as it was by an answered page; (41) `event`
+  not set by `read_again` where it starts over; (42) the mentions kept
+  in order but not when they are carried; (43) `jumped` that leaves the
+  search running.
+
+- **Second check**: missing, as the first entry says: from D520, D521,
+  ui-and-keyboard.md and the prose of RR-1 to RR-13, in `kyubi-ui`, by
+  an author of neither Verus role (D77). Its row in
+  *Property tests in the shell* and its `TODO.md` item belong to the
+  session that builds the shell and are not there yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's findings on the first freeze, and
+  the answers. (1) A receipt that is not loaded had no identity, so a
+  second one never started the reader over, and a redacted first new row
+  did so with the same receipt: `ReadUpTo` carries the receipt's event,
+  which decides (RR-4). (2) A held row that is not among the rows made
+  nothing new: it makes all of them new (RR-1), and at opening it is
+  waited for (RR-2). (3) The search was in no contract: it is the state
+  `Opening`, with RR-2 and RR-13 and the steps `opened`, `look`,
+  `read_again` and `acted`. (4) `new` is counted from the newest new row
+  seen: kept, as D521 now says; the comment on the field says so. (5)
+  Settled by (1). (6) The row the SDK draws the receipt at may stand
+  before the receipt's own: a matter of the shell, whose duty in section
+  119 is corrected. (7) Going back left choices to the shell: `jumped`
+  takes the rows, the screen and both ends of the jump and notes only
+  one that goes up; `spec_newest_below` is what the button, the
+  forgetting and `stays_on_send` go by; `at_newest` is gone. (8), (9)
+  What arrives while the room is on screen gets no line, and a receipt
+  moved by another device moves it: no change, as D520 now says. The
+  specifier settled for itself that the receipt held does not advance
+  where nothing is new after it (reading 1), and set `entry` apart.
+
+  A script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  450,000 random cases of up to five rows and five keys, repeated ones,
+  receipts out of step and places past the end among them, with the
+  relations and all values. It found one contradiction, in a room
+  without a receipt whose newest row has the key of an earlier one,
+  where the specification function landed and the literal clauses did
+  not: a room without a receipt now has no line and never lands,
+  whatever the keys. After that all hold. It is the specifier's own and
+  no second check. Not on the high-stakes list. This freeze is not
+  audited, and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover, beside those of the first entry. The
+  private fields may get a type invariant for the order of `mentions`,
+  which the view does not show (section 119, *Cost*). `spec_mark` does
+  not depend on the rows but for a missing receipt. `spec_asks` recurses
+  over the steps from the front, so its lemma is one induction, with
+  `spec_look` unfolded once.
