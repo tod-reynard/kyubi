@@ -44,14 +44,14 @@ use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
 
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
 use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting that makes read receipts public.
-const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
+pub(super) const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
 /// The setting that allows typing notices.
 const TYPING_SEND: &str = "privacy.typing.send";
 
@@ -208,7 +208,9 @@ impl Receipts {
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let public = public_in(&self.client, self.settings.as_ref(), timeline.room()).await;
+        let target = LookupFor::of(permit.thread().as_ref());
+        let read = self.privacy(target, timeline.room(), RECEIPTS_PUBLIC).await;
+        let public = receipt_public(read);
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -232,7 +234,8 @@ impl Receipts {
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
         let room = timeline.room().clone();
-        let read = self.privacy(&room, TYPING_SEND).await;
+        let target = LookupFor::of(permit.thread().as_ref());
+        let read = self.privacy(target, &room, TYPING_SEND).await;
         // Which notice is ended, and whether one is turned on, is the
         // core's (SA-10).
         let on = self.typing.as_ref().map(|(key, _)| key.0);
@@ -271,41 +274,12 @@ impl Receipts {
         Ok(Done::Stopped)
     }
 
-    /// What reading a boolean room-scope setting for `room` gave: its
-    /// value; a read that failed, when nothing answers or the value is no
-    /// boolean; or no settings to read, when there is no settings route.
-    async fn privacy(&self, room: &Room, key: &str) -> PrivacyRead {
-        privacy(&self.client, self.settings.as_ref(), room, key).await
+    /// What reading a boolean room-scope setting gave for `room`, or for a
+    /// thread of it, where a `[thread]` block holds: `target` says which of
+    /// them the permit names.
+    async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
+        room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
-}
-
-/// [`Receipts::privacy`], through any route.
-async fn privacy(
-    client: &Client,
-    settings: Option<&(String, RoomSettingsLookups)>,
-    room: &Room,
-    key: &str,
-) -> PrivacyRead {
-    let Some((account, lookups)) = settings else {
-        return PrivacyRead::Absent;
-    };
-    let inputs = room_settings::read_inputs(client, room).await;
-    let value = lookups
-        .ask(account, &inputs, &[key.to_owned()])
-        .await
-        .and_then(|values| values.into_iter().next().flatten())
-        .and_then(|value| value.as_bool());
-    value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
-}
-
-/// Whether a read receipt the account sends in `room` is public, as
-/// `privacy.receipts.public` resolves there now (SA-9).
-pub(super) async fn public_in(
-    client: &Client,
-    settings: Option<&(String, RoomSettingsLookups)>,
-    room: &Room,
-) -> bool {
-    receipt_public(privacy(client, settings, room, RECEIPTS_PUBLIC).await)
 }
 
 /// The open timeline a permit names: the room's main timeline, or the

@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::account_state::BridgeReport;
@@ -44,8 +44,8 @@ use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
 use super::actor::{
-    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StartError,
-    StateCell, Waited,
+    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Halt, Pending, SessionWriter,
+    StartError, StateCell, Waited,
 };
 use super::layouts::{Op, WindowsWriter};
 use super::notify::ProfileInterners;
@@ -118,7 +118,8 @@ pub enum AddError {
     #[error("the login failed")]
     Login(#[source] LoginError),
     /// The core refused the account because `network.require_tor` is on and
-    /// it would not use Tor (NP-4). Nothing was sent.
+    /// it would not use Tor (NP-4). Nothing was sent, or, when the setting
+    /// came on during the login, nothing more.
     #[error("network.require_tor is on, and the new account would not use Tor")]
     TorRequired,
     /// The session could not be stored.
@@ -479,7 +480,9 @@ struct Shared {
     env: Environment,
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
-    profiles: HashMap<String, ClientSettings>,
+    profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
+    /// By profile, the signal that `network.require_tor` came on for it.
+    tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     detect_environment: bool,
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
@@ -494,7 +497,23 @@ impl Shared {
     /// own: the profile's, or the defaults, which refuse an account without
     /// Tor, for a profile the manager was not told of.
     fn profile_settings(&self, profile: &str) -> ClientSettings {
-        self.profiles.get(profile).copied().unwrap_or_default()
+        self.profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(profile)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// The signal that `network.require_tor` came on for `profile` in this
+    /// run.
+    fn tor_required(&self, profile: &str) -> Halt {
+        self.tor_required
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(profile.to_owned())
+            .or_default()
+            .clone()
     }
 }
 
@@ -538,7 +557,8 @@ impl Manager {
                 env,
                 book,
                 known_servers: None,
-                profiles: HashMap::new(),
+                profiles: Arc::default(),
+                tor_required: Arc::default(),
                 detect_environment: true,
                 key_pool: KeyPool::new(),
                 room_settings: None,
@@ -551,13 +571,38 @@ impl Manager {
     /// Gives the manager the client settings of `profile`, resolved for the
     /// profile: a login into it takes them, and so does a restored account
     /// of it that [`RestoreInputs`] does not name. They are read when the
-    /// manager is built, so a change takes effect when kyubi next starts.
+    /// manager is built, so a change takes effect when kyubi next starts,
+    /// but for `network.require_tor` turned on ([`Self::require_tor`]).
     /// An account of a profile the manager was never told of gets
     /// [`ClientSettings::default`], which refuses it unless it uses Tor.
     #[must_use]
-    pub fn with_profile(mut self, profile: &str, settings: ClientSettings) -> Self {
-        self.shared.profiles.insert(profile.to_owned(), settings);
+    pub fn with_profile(self, profile: &str, settings: ClientSettings) -> Self {
+        self.shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(profile.to_owned(), settings);
         self
+    }
+
+    /// `network.require_tor` resolves to on for `profile` now: from here on
+    /// a login into it is refused unless it uses Tor (NP-4), one under way
+    /// ends where it stands, and an account that was just logged in stops
+    /// before its sync starts. The accounts that run already are stopped
+    /// through their handles. There is no way back in the run, since
+    /// turning the setting off takes effect when kyubi next starts.
+    pub fn require_tor(&self, profile: &str) {
+        if let Some(settings) = self
+            .shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(profile)
+        {
+            settings.require_tor = true;
+        }
+        // After the setting: a login that reads it as off hears the signal.
+        self.shared.tor_required(profile).give();
     }
 
     /// Applies the resolved `network.tor.detect_environment` of the
@@ -615,10 +660,7 @@ impl Manager {
     /// [`Self::restore_listing`] lists nothing.
     #[must_use]
     pub fn with_restore(self, inputs: RestoreInputs) -> Self {
-        *self
-            .restore
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(inputs);
+        *self.restore.lock().unwrap_or_else(PoisonError::into_inner) = Some(inputs);
         self
     }
 
@@ -685,7 +727,7 @@ impl Manager {
         let inputs = self
             .restore
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(inputs) = inputs {
             let shared = self.shared.clone();
@@ -769,9 +811,7 @@ impl Manager {
     fn removals(&self) -> MutexGuard<'_, Removals> {
         // A panic elsewhere cannot leave the run half changed: `Removals`
         // changes only inside its own verified functions.
-        self.removals
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.removals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The account whose removal runs, if one does.
@@ -868,7 +908,7 @@ impl Manager {
         let (tx, rx) = oneshot::channel();
         let shared = self.shared.clone();
         self.runtime.spawn(async move {
-            let result = add(login, shared).await;
+            let result = Box::pin(add(login, shared)).await;
             if let Err(error) = &result {
                 tracing::warn!(
                     name: log_events::ACCOUNT_ADD_FAILED,
@@ -1165,6 +1205,8 @@ async fn start_restored(
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&entry.profile)),
         restart_bounds: None,
+        // Its handle was there before it started, and stops it.
+        halt: None,
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
@@ -1182,6 +1224,8 @@ fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
 }
 
 async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
+    // Before the setting is read, so that no change falls between.
+    let tor_required = shared.tor_required(&login.profile);
     let settings = shared.profile_settings(&login.profile);
     let Shared {
         store,
@@ -1192,6 +1236,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         book,
         known_servers: known,
         profiles: _,
+        tor_required: _,
         detect_environment,
         key_pool,
         room_settings,
@@ -1234,9 +1279,13 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
             hook(host);
         }
     };
-    let (client, session) = login_password(&spec, &login.user, &login.password, &tell)
-        .await
-        .map_err(AddError::from)?;
+    // The new account does not use Tor, so "require Tor" turned on
+    // meanwhile ends the login where it stands (NP-4).
+    let (client, session) =
+        Box::pin(tor_required.unless(login_password(&spec, &login.user, &login.password, &tell)))
+            .await
+            .ok_or(AddError::TorRequired)?
+            .map_err(AddError::from)?;
     drop(login.password);
     // The homeserver the typed server name or URL resolved to, which the
     // core admitted: the registry records it and every later start uses it.
@@ -1288,6 +1337,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         facts_timer: Some(facts_timer),
         own_users: Some(own_users.profile(&login.profile)),
         restart_bounds: None,
+        halt: Some(tor_required),
     };
     let (handle, events) = match actor::start_with(acct, client, writer, options).await {
         Ok(started) => started,

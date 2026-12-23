@@ -136,6 +136,6 @@ pub(super) async fn due(timer: &mut Option<Pin<Box<Sleep>>>) {
 /// A fresh seed from the OS for one delay (D11), or none when the OS gives
 /// no randomness: the core then takes the longest delay of the window, and
 /// no fixed seed stands in.
-fn seed() -> Option<u64> {
+pub(super) fn seed() -> Option<u64> {
     crate::storage::keys::random_seed().ok()
 }

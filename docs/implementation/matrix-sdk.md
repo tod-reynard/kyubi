@@ -385,9 +385,18 @@ make kyubi stand out among SDK clients; privacy wins there
   again when the tab or the space graph changes
   ([Spaces](../features-and-mscs.md#spaces),
   [Navigator](../ui-and-keyboard.md#navigator)).
-- **Send queue.** The send path takes the `SendPermit` by value. When
-  the queue disables itself (skill gotcha 13), the actor re-enables it
-  with `set_enabled(true)` once sync is `Running` again (proposed).
+- **Send queue.** The send path takes the `SendPermit` by value. When a
+  room's queue disables itself (skill gotcha 13), the actor switches
+  every room's on again with `SendQueue::set_enabled(true)`, when
+  `kyubi_core::send_queue` says so (D320, built 2026-12-22,
+  `account/actor/resend.rs`): on a step into `Syncing`, or after its own
+  growing delay. It listens to `SendQueue::subscribe` alone, a broadcast
+  of 32 updates in 0.20.1, so a `Lagged` counts as a possible failure.
+  `set_enabled(true)` also starts the queues of rooms with requests an
+  earlier run left, so the first call of a run waits until the room list
+  is complete (`account::saved::list_complete`). Nothing else in kyubi
+  starts them but opening their room. Call `set_enabled(false)` only as
+  an actor ends: nothing would switch it on for a room opened later.
 
 ## Timelines, threads and spaces
 

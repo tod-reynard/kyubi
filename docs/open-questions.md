@@ -4571,6 +4571,30 @@ document in brackets at the end of an entry is the one that raised it.
   came into focus, and sends nothing. The line itself is still for the
   owner. [ui-and-keyboard.md, The timeline]
 
+- **Q620. What does kyubi do about poll events it cannot read?** A
+  poll's back-fill may meet events that do not decrypt, and one of them
+  may be a vote or the poll's end. Today the back-fill counts as
+  complete, so a tally can miss votes, and a second vote of the user can
+  miss an answer they gave from another device, without a word. Should
+  the poll say that some of its events could not be read, and should a
+  vote then ask first? Leaning: say it beside the tally, and ask only
+  where the unread event is the user's own. Beside it: a poll that only
+  another own account's keys decrypt shows its text and takes no vote.
+  Should it take one, asking first as a reply does (D80)? Raised
+  2026-12-22 from the audit's P-7. [features-and-mscs.md, Polls]
+
+- **Q621. Should a send wait as long as the server asks?** After a
+  recoverable send error the actor waits D320's own delay, 1–2 s at
+  first and 30–60 s at most, whatever the server said. A rate-limited
+  server names a wait (`retry_after`), which the SDK's error carries.
+  Honouring it is kinder to the server, but it is the server's value:
+  without a cap it could hold a message back as long as it likes. The
+  count of failures is also one for the whole account, so a room whose
+  server limits it is tried again after 1–2 s for as long as another
+  room's sends go through. Leaning: the longer of the two waits, capped
+  at 60 s. Raised 2026-12-22 by the specification of component 99.
+  [architecture.md, D320]
+
 - **Q640. Does a mention get through a timed mute or quiet hours?**
   (Raised 2026-12-22 with
   [D340 and D341](architecture.md#decision-records), which an agent
@@ -4608,18 +4632,6 @@ document in brackets at the end of an entry is the one that raised it.
   counts as absent. The recommendation is (a): the user may have turned
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
-
-- **Q621. Should a send wait as long as the server asks?** After a
-  recoverable send error the actor waits D320's own delay, 1–2 s at
-  first and 30–60 s at most, whatever the server said. A rate-limited
-  server names a wait (`retry_after`), which the SDK's error carries.
-  Honouring it is kinder to the server, but it is the server's value:
-  without a cap it could hold a message back as long as it likes. The
-  count of failures is also one for the whole account, so a room whose
-  server limits it is tried again after 1–2 s for as long as another
-  room's sends go through. Leaning: the longer of the two waits, capped
-  at 60 s. Raised 2026-12-22 by the specification of component 99.
-  [architecture.md, D320]
 
 ## Settled by a test or prototype
 

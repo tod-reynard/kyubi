@@ -1046,7 +1046,7 @@ D6 are claims about failure, so they are tested by causing failures.
 
 | Fault | How it is injected | Asserted |
 |---|---|---|
-| Tor helper killed mid-request | The test kills the `kyubi-tor` child (or the fake SOCKS server) while a sync and a send are in flight | Requests fail; nothing goes direct (the leak harness sees no connection); the account shows "waiting for Tor"; the send queue keeps the message; after the supervisor restarts the helper, sync resumes and the message is sent once |
+| Tor helper killed mid-request | The test kills the `kyubi-tor` child (or the fake SOCKS server) while a sync and a send are in flight | Requests fail; nothing goes direct (the leak harness sees no connection); the account shows "waiting for Tor"; the send queue keeps the message; after the supervisor restarts the helper, sync resumes and the message is sent once. Built for a cut network without Tor (2026-12-22, `kyubi-e2e`'s `outage` module, D320); not yet with a killed helper |
 | Helper exits with an obsolete-consensus `exit(1)` | A fake helper binary that exits with code 1 after printing `ready` | Same as above; the window stays up (D5) |
 | Helper stalls (no `ready`) | A fake helper that never reports `ready` | The connect gate stays closed; no request is attempted |
 | SOCKS server drops the connection after N bytes, or stalls | A fault plan in the fake SOCKS server | Timeouts fire as configured ([Q41](open-questions.md#settled-by-a-test-or-prototype)); no retry outside the proxy |

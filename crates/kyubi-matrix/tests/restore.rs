@@ -34,6 +34,8 @@ use matrix_sdk::authentication::SessionTokens;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::ruma::{owned_device_id, owned_user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::json;
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
@@ -559,21 +561,26 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
         .await;
         assert!(told, "the reason comes before the account stops");
 
-        let refused = step(
-            "the login is refused",
-            manager.add_password(PasswordLogin {
-                homeserver: homeserver.clone(),
-                user: "restore".to_owned(),
-                password: "synthetic".to_owned(),
-                profile: "unresolved".to_owned(),
-            }),
-        )
-        .await
-        .expect("answered");
-        assert!(
-            matches!(refused, Err(AddError::TorRequired)),
-            "a new account of a profile nobody resolved is refused"
-        );
+        // The default profile let `direct` accounts in when kyubi started;
+        // the setting was turned on since.
+        manager.require_tor(DEFAULT_PROFILE);
+        for profile in ["unresolved", DEFAULT_PROFILE] {
+            let refused = step(
+                "the login is refused",
+                manager.add_password(PasswordLogin {
+                    homeserver: homeserver.clone(),
+                    user: "restore".to_owned(),
+                    password: "synthetic".to_owned(),
+                    profile: profile.to_owned(),
+                }),
+            )
+            .await
+            .expect("answered");
+            assert!(
+                matches!(refused, Err(AddError::TorRequired)),
+                "a new account of the {profile} profile is refused"
+            );
+        }
         let requests = server
             .server()
             .received_requests()
@@ -1012,6 +1019,63 @@ fn an_added_account_restores_offline_with_its_stored_rooms() {
         // A command waits until the actor runs, so its answer ends the test
         // with no restore in flight.
         stop("the restored actor stops", &restored.handle).await;
+    });
+}
+
+/// NP-4, B266: `network.require_tor` turned on while a login without Tor
+/// waits for the server ends the login at once: it is refused, no sync
+/// follows, and no account is added.
+#[test]
+fn requiring_tor_ends_a_login_under_way() {
+    run(async {
+        let temp = Temp::new("tor-login");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        Mock::given(method("POST"))
+            .and(path_regex("/login$"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+            .mount(server.server())
+            .await;
+        let homeserver = server.uri();
+        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let answer = manager.add_password(PasswordLogin {
+            homeserver: homeserver.clone(),
+            user: "restore".to_owned(),
+            password: "synthetic".to_owned(),
+            profile: DEFAULT_PROFILE.to_owned(),
+        });
+        let logins = async || {
+            let requests = server.server().received_requests().await;
+            let requests = requests.expect("wiremock records requests");
+            let of = |end: &str| {
+                requests
+                    .iter()
+                    .filter(|r| r.method.as_str() == "POST" && r.url.path().ends_with(end))
+                    .count()
+            };
+            (of("/login"), of("/sync"))
+        };
+        step("the login reaches the server", async {
+            while logins().await.0 == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+
+        let asked = tokio::time::Instant::now();
+        manager.require_tor(DEFAULT_PROFILE);
+        let refused = step("the login ends", answer).await.expect("answered");
+        assert!(matches!(refused, Err(AddError::TorRequired)));
+        let took = asked.elapsed();
+        assert!(took < Duration::from_secs(10), "refused after {took:?}");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(logins().await, (1, 0), "nothing more was sent");
     });
 }
 

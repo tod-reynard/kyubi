@@ -33,10 +33,16 @@
 //! that lose one network together do not send again together (D11).
 use crate::account_state::AccountState;
 #[cfg(verus_only)]
-use crate::account_state::spec_syncs_or_sends;
-use crate::sync_restart::RestartBounds;
+use crate::account_state::{lemma_as2_never_syncs_or_sends, spec_syncs_or_sends};
 #[cfg(verus_only)]
-use crate::sync_restart::{RESTART_BOUNDS, spec_bottom, spec_failure_delay, spec_top};
+use crate::sync_restart::{
+    RESTART_BOUNDS, lemma_sy2_a_seeds_place_in_the_window, lemma_sy2_without_a_seed_never_sooner,
+    lemma_sy7_a_restart_of_d106_is_never_at_once, lemma_sy7_the_windows_of_d106,
+    lemma_sy10_a_failure_never_restarts_at_once, spec_bottom, spec_failure_delay, spec_top,
+};
+use crate::sync_restart::{RestartBounds, failure_delay};
+#[cfg(verus_only)]
+use vstd::arithmetic::div_mod::{lemma_mod_equivalence, lemma_small_mod};
 use vstd::prelude::*;
 
 verus! {
@@ -334,8 +340,27 @@ pub fn after_send_report(
         r.1 is After && resends.spec_failures() == u32::MAX ==> r.0.spec_failures() == u32::MAX,
         r.0.spec_failures() > resends.spec_failures() ==> r.1 is After,
 {
-    let _ = (report, pending, seed, bounds);
-    (resends, ResendPlan::Keep)
+    let arms = !pending && match report {
+        SendReport::Failed { recoverable } => recoverable,
+        SendReport::Missed => true,
+        SendReport::Sent | SendReport::Other => false,
+    };
+    if arms {
+        let ms = failure_delay(resends.failures, seed, bounds);
+        proof {
+            let n = resends.failures as nat;
+            lemma_sy10_a_failure_never_restarts_at_once(n, seed, bounds);
+            lemma_sy2_without_a_seed_never_sooner(n, 0, bounds);
+            if let Some(s) = seed {
+                lemma_sy2_a_seeds_place_in_the_window(n, s, bounds);
+            }
+        }
+        (Resends { failures: resends.failures.saturating_add(1) }, ResendPlan::After { ms })
+    } else if matches!(report, SendReport::Sent) {
+        (Resends::new(), ResendPlan::Keep)
+    } else {
+        (resends, ResendPlan::Keep)
+    }
 }
 
 /// Decides whether a step of the account's state from `before` to `after`
@@ -364,8 +389,7 @@ pub fn switches_on(before: AccountState, after: AccountState) -> (on: bool)
         // SQ-4, SQ-5. What a step asks for is due while its state holds.
         on ==> spec_switch_due(after),
 {
-    let _ = (before, after);
-    false
+    matches!(after, AccountState::Syncing) && !matches!(before, AccountState::Syncing)
 }
 
 /// Decides whether the account's send queue is switched on, from the
@@ -395,8 +419,31 @@ pub fn switch_due(state: AccountState) -> (due: bool)
         // `Syncing` that comes next.
         !due ==> spec_switches_on(state, AccountState::Syncing),
 {
-    let _ = state;
-    false
+    proof {
+        lemma_as2_never_syncs_or_sends(state, false);
+    }
+    matches!(state, AccountState::Syncing | AccountState::Error)
+}
+
+/// SQ-6. A run of one more event is that event after the run.
+proof fn lemma_run_push(start: KeptModel, events: Seq<KeptEvent>, event: KeptEvent)
+    ensures
+        spec_kept_run(start, events.push(event)) == spec_kept_step(
+            spec_kept_run(start, events),
+            event,
+        ),
+{
+    assert(events.push(event).drop_last() =~= events);
+}
+
+/// SQ-6. A run of two events is the one after the other.
+proof fn lemma_run_two(start: KeptModel, a: KeptEvent, b: KeptEvent)
+    ensures
+        spec_kept_run(start, seq![a, b]) == spec_kept_step(spec_kept_step(start, a), b),
+{
+    lemma_run_push(start, seq![], a);
+    lemma_run_push(start, seq![a], b);
+    assert(seq![a, b] =~= seq![a].push(b));
 }
 
 /// SQ-1, SQ-3, SQ-7. A run of reports with D107's bounds, in values. The
@@ -461,6 +508,15 @@ pub proof fn lemma_sq7_reports_in_values()
             &&& spec_count_after(u32::MAX, failed, false) == u32::MAX
         }),
 {
+    lemma_sy7_the_windows_of_d106();
+    lemma_sy2_without_a_seed_never_sooner(0, 0, RESTART_BOUNDS);
+    lemma_sy2_without_a_seed_never_sooner(1, 0, RESTART_BOUNDS);
+    lemma_sy2_without_a_seed_never_sooner(2, 0, RESTART_BOUNDS);
+    lemma_sy2_without_a_seed_never_sooner(5, 0, RESTART_BOUNDS);
+    lemma_sy2_a_seeds_place_in_the_window(0, 0, RESTART_BOUNDS);
+    lemma_sy2_a_seeds_place_in_the_window(0, 500, RESTART_BOUNDS);
+    lemma_small_mod(500, 1_001);
+    lemma_sy2_a_seeds_place_in_the_window(5, 0, RESTART_BOUNDS);
 }
 
 /// SQ-1, SQ-3, SQ-7. One outage, in values, with D107's bounds and any seed:
@@ -502,6 +558,24 @@ pub proof fn lemma_sq7_six_rooms_that_fail_together(start: KeptModel, seed: Opti
             &&& seventh.timer && seventh.failures == 2
         }),
 {
+    let failed = SendReport::Failed { recoverable: true };
+    let heard = KeptEvent::Hears { report: failed, seed, bounds: RESTART_BOUNDS };
+    lemma_sy7_the_windows_of_d106();
+    let s = seed.unwrap_or(0);
+    lemma_sy2_without_a_seed_never_sooner(0, s, RESTART_BOUNDS);
+    lemma_sy2_without_a_seed_never_sooner(1, s, RESTART_BOUNDS);
+    let one = seq![heard];
+    let two = one.push(heard);
+    let three = two.push(heard);
+    let four = three.push(heard);
+    let five = four.push(heard);
+    lemma_run_push(start, seq![], heard);
+    lemma_run_push(start, one, heard);
+    lemma_run_push(start, two, heard);
+    lemma_run_push(start, three, heard);
+    lemma_run_push(start, four, heard);
+    lemma_run_push(start, five, heard);
+    assert(seq![heard, heard, heard, heard, heard, heard] =~= five.push(heard));
 }
 
 /// SQ-3. Between two ends of the timer the count rises by at most one, and
@@ -522,6 +596,11 @@ pub proof fn lemma_sq3_at_most_one_more_between_two_timer_ends(
         start.timer ==> spec_kept_run(start, events).timer,
     decreases events.len(),
 {
+    if events.len() > 0 {
+        let before = events.drop_last();
+        assert(forall|i: int| 0 <= i < before.len() ==> !(#[trigger] before[i] is TimerEnds));
+        lemma_sq3_at_most_one_more_between_two_timer_ends(start, before);
+    }
 }
 
 /// SQ-7. With D107's bounds the timer never ends at once and never later
@@ -537,6 +616,7 @@ pub proof fn lemma_sq7_between_one_second_and_a_minute(
             ms,
         } ==> 1_000 <= ms <= 60_000,
 {
+    lemma_sy7_a_restart_of_d106_is_never_at_once(failures as nat, seed);
 }
 
 /// SQ-6. Nothing kept is forgotten. Over any run of events from an account
@@ -551,6 +631,9 @@ pub proof fn lemma_sq6_nothing_kept_is_forgotten(start: KeptModel, events: Seq<K
         spec_covered(spec_kept_run(start, events)),
     decreases events.len(),
 {
+    if events.len() > 0 {
+        lemma_sq6_nothing_kept_is_forgotten(start, events.drop_last());
+    }
 }
 
 /// SQ-6. What is said to be coming does it. Once the reports are heard,
@@ -582,6 +665,10 @@ pub proof fn lemma_sq6_what_is_kept_goes_out(model: KeptModel)
             &&& !spec_kept_run(spec_kept_step(model, KeptEvent::SwitchComes), back).kept
         }),
 {
+    let sync = KeptEvent::Steps(AccountState::Syncing);
+    lemma_run_two(model, sync, KeptEvent::SwitchComes);
+    lemma_run_two(spec_kept_step(model, KeptEvent::TimerEnds), sync, KeptEvent::SwitchComes);
+    lemma_run_two(spec_kept_step(model, KeptEvent::SwitchComes), sync, KeptEvent::SwitchComes);
 }
 
 /// SQ-6. A failure is tried again, however often it failed before and
@@ -607,6 +694,7 @@ pub proof fn lemma_sq6_a_failure_is_tried_again(
             &&& !spec_kept_step(heard, KeptEvent::TimerEnds).kept
         }),
 {
+    lemma_run_two(model, KeptEvent::Fails, KeptEvent::Hears { report, seed, bounds });
 }
 
 /// SQ-6. A switch that a step asked for and the actor dropped is not lost.
@@ -636,6 +724,15 @@ pub proof fn lemma_sq6_a_dropped_switch_is_asked_for_again(model: KeptModel, awa
             &&& !spec_kept_run(come, back).kept
         }),
 {
+    let sync = KeptEvent::Steps(AccountState::Syncing);
+    let step = KeptEvent::Steps(away);
+    lemma_run_two(model, sync, step);
+    lemma_run_push(model, seq![sync, step], KeptEvent::SwitchComes);
+    assert(seq![sync, step, KeptEvent::SwitchComes] =~= seq![sync, step].push(
+        KeptEvent::SwitchComes,
+    ));
+    let come = spec_kept_run(model, seq![sync, step, KeptEvent::SwitchComes]);
+    lemma_run_two(come, sync, KeptEvent::SwitchComes);
 }
 
 /// SQ-6. An account that reaches `Error` from `Offline` with something kept,
@@ -660,6 +757,11 @@ pub proof fn lemma_sq6_an_error_after_an_outage_waits_for_syncing(model: KeptMod
             &&& !spec_kept_run(error, back).kept
         }),
 {
+    lemma_run_two(
+        spec_kept_step(model, KeptEvent::Steps(AccountState::Error)),
+        KeptEvent::Steps(AccountState::Syncing),
+        KeptEvent::SwitchComes,
+    );
 }
 
 /// SQ-6. Nothing goes out otherwise (D6). The queue is switched on only when
@@ -701,6 +803,12 @@ pub proof fn lemma_sq8_near_seeds_send_again_apart(
             bounds,
         ),
 {
+    let n = failures as nat;
+    let width = spec_top(n, bounds) - spec_bottom(n, bounds) + 1;
+    lemma_sy2_a_seeds_place_in_the_window(n, a, bounds);
+    lemma_sy2_a_seeds_place_in_the_window(n, b, bounds);
+    lemma_mod_equivalence(b as int, a as int, width);
+    lemma_small_mod((b - a) as nat, width as nat);
 }
 
 } // verus!

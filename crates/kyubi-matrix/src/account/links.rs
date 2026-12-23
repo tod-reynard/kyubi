@@ -20,9 +20,13 @@
 //!   a number the event panel's focused timeline is asked for (D68), so
 //!   no event ID leaves the actor;
 //! - without one, the answer is a question, `AskJoin` or `AskChat`, which
-//!   the UI puts to the user. Nothing is fetched: a room alias is looked up
-//!   among the aliases of the rooms the client holds, never resolved on
-//!   the server;
+//!   the UI puts to the user, and nothing is fetched;
+//! - an alias is the one identifier a room can claim for itself: anyone who
+//!   may set a room's `m.room.canonical_alias` can write another room's
+//!   alias there. So where a joined room claims the link's alias, the
+//!   account's homeserver is asked which room the alias names, and only
+//!   that room is held for the link (`named`; bug B263, inventory row 29).
+//!   Where it cannot say, no room is, and the user is asked;
 //! - when the user confirms, the UI sends the link again, confirmed, and
 //!   the core's answer is asked again over what the client holds then: a
 //!   room joined meanwhile opens, and otherwise the core answers `Join` or
@@ -47,10 +51,13 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use matrix_sdk::Client;
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::ruma::api::client::alias::get_alias;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
@@ -280,15 +287,16 @@ pub(super) async fn command(
 }
 
 /// The core's answer for `href`, over what the client holds now (LA-8 to
-/// LA-10), with the link as the parser read it. Asks no server.
-fn decide(
+/// LA-10), with the link as the parser read it. Asks a server only what
+/// [`named`] does.
+async fn decide(
     client: &Client,
     keys: &Keys,
     href: &str,
     confirmed: bool,
 ) -> Result<(MatrixUri, LinkOpens), LinkError> {
     let uri = MatrixUri::parse_link(href).ok_or(LinkError::NotMatrix)?;
-    let rooms = held(client, &uri)?;
+    let rooms = named(client, &uri).await?;
     let answer = opens(&uri, &rooms, keys, confirmed);
     Ok((uri, answer))
 }
@@ -302,7 +310,7 @@ async fn carry_out(
     href: &str,
     confirmed: bool,
 ) -> LinkOutcome {
-    let (uri, answer) = decide(client, keys, href, confirmed)?;
+    let (uri, answer) = decide(client, keys, href, confirmed).await?;
     match answer {
         LinkOpens::Room { room, event } => {
             let room = RoomKey(room);
@@ -353,9 +361,14 @@ fn event_id(uri: &MatrixUri) -> Result<Option<OwnedEventId>, LinkError> {
         .transpose()
 }
 
+/// How long the homeserver has to say which room an alias names, before the
+/// user is asked instead. The actor carries out no other command meanwhile.
+const ALIAS_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The rooms the client holds that the link's identifier names, in the
-/// client's order.
-fn held(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
+/// client's order. For an alias that a joined room claims, the one room the
+/// account's homeserver says it names, if the client holds it.
+pub async fn named(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
     let id = id_text(uri)?;
     Ok(match uri.kind() {
         UriKind::RoomId => {
@@ -364,20 +377,34 @@ fn held(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkError> {
         }
         UriKind::RoomAlias => {
             let alias = OwnedRoomAliasId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
-            client
-                .rooms()
-                .into_iter()
-                .filter(|room| {
-                    room.canonical_alias().as_ref() == Some(&alias)
-                        || room.alt_aliases().contains(&alias)
-                })
-                .collect()
+            let claimed = client.joined_rooms().into_iter().any(|room| {
+                room.canonical_alias().as_ref() == Some(&alias)
+                    || room.alt_aliases().contains(&alias)
+            });
+            if claimed {
+                resolve(client, alias).await.into_iter().collect()
+            } else {
+                // No room that could open: the core asks about the join.
+                Vec::new()
+            }
         }
         UriKind::User => {
             let user = OwnedUserId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
             client.get_dm_rooms(&user).collect()
         }
     })
+}
+
+/// The room `alias` names, by the account's homeserver, when the client
+/// holds it. `None` too when the homeserver does not answer in time.
+async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
+    let config = RequestConfig::new().disable_retry().timeout(ALIAS_TIMEOUT);
+    let answer = client
+        .send(get_alias::v3::Request::new(alias))
+        .with_request_config(config)
+        .await;
+    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    client.get_room(&answer.ok()?.room_id)
 }
 
 /// What a link opens among `rooms`, the rooms the client holds that the

@@ -64,6 +64,7 @@ use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
 use super::focused_row::{PanelRow, Shows};
@@ -548,9 +549,13 @@ impl Workspace {
         }
         let model = self.accounts.get(account)?;
         let modules = super::row_actions::modules_or_none(cx);
-        let setting = self
-            .features
-            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let setting = self.features.unsupported_events(
+            account,
+            room,
+            LookupFor::Room,
+            &model.acct.to_string(),
+            cx,
+        );
         let resolutions = self.features.resolutions(account, Some(room));
         let Some(Choice::Fallback(Fallback {
             row: FallbackRow::Text(at),

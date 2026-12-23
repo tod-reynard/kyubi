@@ -18,6 +18,7 @@ use gpui::{
     StrikethroughStyle, UnderlineStyle, Window, px,
 };
 use gpui_base::input::{TextDecoration, TextareaState};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::markdown::{self, Mark};
 
@@ -118,29 +119,35 @@ impl Workspace {
     /// Colours every timeline and thread composer whose draft, setting or
     /// theme changed since the last frame, and forgets those that closed.
     pub(super) fn colour_composers(&mut self, cx: &mut Context<'_, Self>) {
-        let composers: Vec<(Entity<TextareaState>, usize, RoomKey)> = self
+        let composers: Vec<(Entity<TextareaState>, usize, RoomKey, LookupFor)> = self
             .layout
             .panels()
             .into_iter()
             .filter_map(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => {
-                    Some((self.composers.get(&panel.raw())?.clone(), account, room))
-                }
-                PanelKind::Thread(account, room, _) => {
-                    Some((self.thread_composer(panel)?, account, room))
-                }
+                PanelKind::Timeline(account, room) => Some((
+                    self.composers.get(&panel.raw())?.clone(),
+                    account,
+                    room,
+                    LookupFor::Room,
+                )),
+                PanelKind::Thread(account, room, _) => Some((
+                    self.thread_composer(panel)?,
+                    account,
+                    room,
+                    LookupFor::Thread,
+                )),
                 _ => None,
             })
             .collect();
         self.composer_marks
             .0
             .retain(|id, _| composers.iter().any(|(c, ..)| c.entity_id() == *id));
-        for (composer, account, room) in composers {
+        for (composer, account, room, target) in composers {
             let now = Drawn {
                 text: composer.read(cx).value(),
                 styles: self
                     .features
-                    .composer_markdown(account, room)
+                    .composer_markdown(account, room, target)
                     .then(|| MARKS.map(|mark| mark_style(mark, &self.tokens))),
             };
             if self.composer_marks.0.get(&composer.entity_id()) == Some(&now) {

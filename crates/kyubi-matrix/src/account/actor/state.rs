@@ -31,6 +31,7 @@ use kyubi_core::account_state::{
 };
 use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_core::poll::sync_returned;
+use kyubi_core::send_queue::switches_on;
 use matrix_sdk::HttpError;
 use matrix_sdk_ui::sync_service::{Error as SyncError, State as SyncState};
 use matrix_sdk_ui::{encryption_sync_service, room_list_service};
@@ -116,6 +117,9 @@ pub struct Stepped {
     /// Whether the step asks for the server facts to be read again
     /// (GT-13).
     pub refresh_facts: bool,
+    /// Whether the step asks for the account's send queue to be switched on
+    /// (SQ-4, D320).
+    pub switch_queue: bool,
     /// Whether sync came back after it was offline (PL-26).
     pub returned: bool,
     /// Whether the receiver of the account's events is still there.
@@ -189,6 +193,7 @@ impl StateCell {
             return Stepped {
                 next,
                 refresh_facts: false,
+                switch_queue: false,
                 returned: false,
                 heard: !self.events.is_closed(),
             };
@@ -199,6 +204,7 @@ impl StateCell {
         Stepped {
             next,
             refresh_facts: refresh_due(sync_phase(last), sync_phase(next)),
+            switch_queue: switches_on(last, next),
             returned: sync_returned(sync_phase(last), sync_phase(next)),
             heard,
         }
@@ -243,6 +249,7 @@ impl StateCell {
         Stepped {
             next,
             refresh_facts: refresh_due(sync_phase(last), sync_phase(next)),
+            switch_queue: switches_on(last, next),
             returned: sync_returned(sync_phase(last), sync_phase(next)),
             heard,
         }

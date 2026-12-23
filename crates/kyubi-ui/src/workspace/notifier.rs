@@ -138,6 +138,7 @@ impl Notifier {
         let mut settings = facts.settings;
         settings.do_not_disturb = do_not_disturb(cx);
         let answer = decide_with_quiet(&event, settings, &facts.own, &self.shown, quiet);
+        let merges = matches!(answer, QuietAnswer::Merge(_));
         let notification = match answer {
             QuietAnswer::Silent(reason) => return Some(Err(reason)),
             QuietAnswer::Show(n) | QuietAnswer::Merge(n) => n,
@@ -168,11 +169,16 @@ impl Notifier {
             .insert(number, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(number);
         let tag = notify::tag(window, number);
+        if merges && !notify::REPLACES {
+            // The first account's notification of this event stays the only
+            // one: a second would stand beside it (bug B269).
+            return Some(Ok((tag, number)));
+        }
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
                 title: posted.title.into(),
-                body: posted.body.into(),
+                body: notify::body_text(posted.body),
                 actions: Vec::new(),
             },
             cx,
@@ -673,7 +679,8 @@ mod tests {
     /// One account's notification is titled with its user ID; one that two
     /// accounts share names them by their labels, so that no single record
     /// says both IDs are one person's (D96). What the snapshot gives never
-    /// has an ID.
+    /// has an ID. Where the desktop cannot replace a notification, the
+    /// first one stays, with its one ID (B269).
     #[gpui::test]
     fn a_shared_notification_does_not_tie_two_user_ids(cx: &mut TestAppContext) {
         identity(cx);
@@ -682,7 +689,12 @@ mod tests {
             drawn: Some(format!("@user{index}:hs.invalid")),
             label: Some(format!("Account {}", index + 1)),
         };
-        for (account, title) in [(0, "@user0:hs.invalid"), (1, "Account 1, Account 2")] {
+        let shared = if crate::notify::REPLACES {
+            "Account 1, Account 2"
+        } else {
+            "@user0:hs.invalid"
+        };
+        for (account, title) in [(0, "@user0:hs.invalid"), (1, shared)] {
             cx.update(|cx| {
                 let facts = facts(7, ContentLevel::Generic);
                 let _posted = notifier.post(1, account, &facts, &LOUD, &names, cx);
@@ -725,7 +737,9 @@ mod tests {
         assert_eq!(cx.shown_system_notifications().len(), 0);
         assert_eq!(cx.delivered_system_notifications().len(), 0);
         let counts = cx.update(|cx| crate::notify::counts(cx));
-        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, 2));
+        // The second account's is a merge.
+        let withheld = if crate::notify::REPLACES { 2 } else { 1 };
+        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, withheld));
         // The records are kept: the latest still opens its room.
         assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
         assert_eq!(notifier.opens(Some(1)), Some((0, RoomKey(10))));
@@ -761,7 +775,8 @@ mod tests {
 
     /// One event two accounts receive posts once, then replaces that
     /// notification with one that names both accounts, cut to what both
-    /// contexts allow.
+    /// contexts allow. On Linux, where GPUI cannot replace one, nothing is
+    /// posted beside the first (B269).
     #[gpui::test]
     fn an_event_two_accounts_receive_shows_once_and_names_both(cx: &mut TestAppContext) {
         identity(cx);
@@ -771,16 +786,22 @@ mod tests {
         // The same account again adds nothing.
         post(cx, &mut notifier, 1, &facts(7, ContentLevel::Sender));
         let shown = cx.shown_system_notifications();
-        assert_eq!(shown.len(), 2, "a show, then the merge");
         let delivered = cx.delivered_system_notifications();
         assert_eq!(delivered.len(), 1, "one notification for the event");
-        let merged = &delivered[0];
-        assert_eq!(merged.title.as_ref(), "Account 1, Account 2");
-        assert_eq!(
-            merged.body.as_ref(),
-            format!("{SENDER_NAME}: New message"),
-            "the merge shows no more than the sender level allows"
-        );
+        if crate::notify::REPLACES {
+            assert_eq!(shown.len(), 2, "a show, then the merge");
+            let merged = &delivered[0];
+            assert_eq!(merged.title.as_ref(), "Account 1, Account 2");
+            assert_eq!(
+                merged.body.as_ref(),
+                format!("{SENDER_NAME}: New message"),
+                "the merge shows no more than the sender level allows"
+            );
+        } else {
+            assert_eq!(shown.len(), 1, "the first stays the only one");
+        }
+        let (title, _) = notifier.latest_text().expect("one was decided");
+        assert_eq!(title, "Account 1, Account 2", "the snapshot names both");
         assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
     }
 

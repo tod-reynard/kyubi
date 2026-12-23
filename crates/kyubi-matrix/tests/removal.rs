@@ -14,6 +14,8 @@ use kyubi_core::key_pool::AcctId;
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, Removals,
 };
+use kyubi_matrix::account::removal::recovery_keeps_messages;
+use matrix_sdk::encryption::recovery::RecoveryState;
 
 const A: u128 = 0x1111_2222_3333_4444_5555_6666_7777_8888;
 const B: u128 = 0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000;
@@ -287,6 +289,23 @@ fn st16_keys_are_not_lost_unasked() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Bug B264: recovery that is set up while key backup is switched off
+/// brings back no messages, so it does not count, and what was not read
+/// stays not read.
+#[test]
+fn recovery_counts_only_with_a_running_key_backup() {
+    for backing_up in [false, true] {
+        for (state, wanted) in [
+            (RecoveryState::Enabled, Some(backing_up)),
+            (RecoveryState::Incomplete, Some(false)),
+            (RecoveryState::Disabled, Some(false)),
+            (RecoveryState::Unknown, None),
+        ] {
+            assert_eq!(recovery_keeps_messages(state, backing_up), wanted);
         }
     }
 }
