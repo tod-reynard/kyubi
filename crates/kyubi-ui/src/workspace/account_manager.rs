@@ -128,9 +128,8 @@ enum Stage {
     Naming,
     /// The actor flagged this name: it holds what [`Avoided`] names.
     Flagged(Avoided, String),
-    /// The rename of this number ([`ManagerUi::asked`]) was asked for; its
-    /// answer has not come.
-    Sending(u64),
+    /// A rename was asked for; its answer has not come.
+    Sending,
 }
 
 impl Stage {
@@ -139,7 +138,7 @@ impl Stage {
             Stage::Warning => "warning",
             Stage::Naming => "naming",
             Stage::Flagged(..) => "flagged",
-            Stage::Sending(_) => "sending",
+            Stage::Sending => "sending",
         }
     }
 }
@@ -149,6 +148,9 @@ struct RenameDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
     stage: Stage,
+    /// The number of the rename it asked for last ([`ManagerUi::asked`]),
+    /// 0 before the first.
+    asked: u64,
     /// The field, made once the user goes on past the warning.
     name: Option<Entity<InputState>>,
 }
@@ -311,6 +313,7 @@ impl Workspace {
             .or_insert_with(|| RenameDialog {
                 account,
                 stage: Stage::Warning,
+                asked: 0,
                 name: None,
             });
         self.data_revision += 1;
@@ -357,7 +360,7 @@ impl Workspace {
                 window.focus(&handle, cx);
             }
             RenameAct::Generate => {
-                if matches!(dialog.stage, Stage::Warning | Stage::Sending(_)) {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
                     return;
                 }
                 let Some(field) = dialog.name.clone() else {
@@ -368,7 +371,7 @@ impl Workspace {
                 dialog.stage = Stage::Naming;
             }
             RenameAct::Submit | RenameAct::SendAnyway => {
-                if matches!(dialog.stage, Stage::Warning | Stage::Sending(_)) {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
                     return;
                 }
                 let Some(field) = dialog.name.as_ref() else {
@@ -422,7 +425,8 @@ impl Workspace {
         self.manager.asked += 1;
         let asked = self.manager.asked;
         if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-            dialog.stage = Stage::Sending(asked);
+            dialog.stage = Stage::Sending;
+            dialog.asked = asked;
         }
         self.manager.pending += 1;
         self.data_revision += 1;
@@ -450,7 +454,7 @@ impl Workspace {
     ) {
         // The dialog may be gone, the panel's number another's, or another
         // dialog open in its place.
-        let sending = |d: &&mut RenameDialog| d.stage == Stage::Sending(asked);
+        let sending = |d: &&mut RenameDialog| d.asked == asked && matches!(d.stage, Stage::Sending);
         let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {
@@ -527,7 +531,7 @@ impl Workspace {
             Stage::Flagged(..) => {
                 "ctrl-enter: send anyway      enter: check again      escape: cancel"
             }
-            Stage::Naming | Stage::Sending(_) => {
+            Stage::Naming | Stage::Sending => {
                 "alt-g: offer a name      enter: rename      escape: cancel"
             }
         };
