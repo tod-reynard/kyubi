@@ -776,10 +776,32 @@ impl TurnQueue {
                 now + wait - time <= (others + 1) * spec_gap_most(old(self)@.bounds)
             }),
     {
-        // Unproved: the frozen spec of D332 (TODO.md, "The timeline list's
-        // fan-out spans frames through one schedule in the core").
-        let _unread = (now, draw, self.turns.len(), self.sends.len(), self.clock, self.bounds);
-        0
+        hide(queue_ok);
+        proof {
+            use_type_invariant(&*self);
+            let time = spec_call_time(self@.clock, now);
+            lemma_turn_at(self@, time, draw);
+            lemma_turn_is_apart(self@, time, draw);
+            lemma_wait_is_bounded(self@, time, draw);
+            lemma_asked(self@, now, draw);
+            lemma_free_at_of_both(
+                self@.turns,
+                self@.sends,
+                draw.account,
+                time,
+                spec_gap(draw.seed, self@.bounds),
+            );
+        }
+        self.clock = later(self.clock, now);
+        let own = own_turn(self.turns.as_slice(), draw.account, self.clock);
+        if let Some(at) = own {
+            return at - now;
+        }
+        let gap = delay_in(draw.seed, gap_floor(self.bounds), self.bounds.max);
+        let clear_of_turns = free_at(self.turns.as_slice(), draw.account, self.clock, gap);
+        let at = free_at(self.sends.as_slice(), draw.account, clear_of_turns, gap);
+        self.turns = put(self.turns.as_slice(), Turn { account: draw.account, at });
+        at - now
     }
 
     /// Decides whether the requests of `account` go at `now`, when the wait
@@ -843,9 +865,23 @@ impl TurnQueue {
                 &&& wait > 0 ==> after.sends == before.sends
             }),
     {
-        // Unproved, as `ask`.
-        let _unread = (now, account);
-        1
+        proof {
+            use_type_invariant(&*self);
+            lemma_sent(self@, now, account);
+            lemma_free_at(
+                self@.sends,
+                account,
+                spec_call_time(self@.clock, now),
+                spec_gap_floor(self@.bounds),
+            );
+        }
+        self.clock = later(self.clock, now);
+        let at = free_at(self.sends.as_slice(), account, self.clock, gap_floor(self.bounds));
+        if at > self.clock {
+            return at - now;
+        }
+        self.sends = put(self.sends.as_slice(), Turn { account, at });
+        0
     }
 
     /// Notes that requests of `account` go at `now` without a turn: those
@@ -871,9 +907,130 @@ impl TurnQueue {
                 &&& noted(before.sends, after.sends, Turn { account, at: after.clock })
             }),
     {
-        // Unproved, as `ask`.
-        let _unread = (now, account);
+        proof {
+            use_type_invariant(&*self);
+            lemma_sent(self@, now, account);
+        }
+        self.clock = later(self.clock, now);
+        self.sends = put(self.sends.as_slice(), Turn { account, at: self.clock });
     }
+}
+
+/// The later of the queue's clock and `now`.
+fn later(clock: u64, now: u64) -> (time: u64)
+    ensures
+        time == spec_call_time(clock, now),
+{
+    if now < clock {
+        clock
+    } else {
+        now
+    }
+}
+
+/// The least gap under `bounds`.
+fn gap_floor(bounds: GapBounds) -> (floor: u32)
+    ensures
+        floor == spec_gap_floor(bounds),
+{
+    if bounds.min < FAN_OUT_MIN_GAP {
+        FAN_OUT_MIN_GAP
+    } else {
+        bounds.min
+    }
+}
+
+/// The turn of `account` among `turns` that has not passed at `time`.
+fn own_turn(turns: &[Turn], account: AcctId, time: u64) -> (own: Option<u64>)
+    ensures
+        own == spec_own_turn(turns@, account, time),
+{
+    let mut own = None;
+    let mut i: usize = 0;
+    while i < turns.len()
+        invariant
+            i <= turns@.len(),
+            own == spec_own_turn(turns@.take(i as int), account, time),
+        decreases turns@.len() - i,
+    {
+        let turn = turns[i];
+        proof {
+            lemma_acct_id_is_its_number(turn.account, account);
+            assert(turns@.take(i + 1).drop_last() =~= turns@.take(i as int));
+        }
+        if turn.account.raw() == account.raw() && turn.at >= time {
+            own = Some(turn.at);
+        }
+        i += 1;
+    }
+    proof {
+        assert(turns@.take(i as int) =~= turns@);
+    }
+    own
+}
+
+/// The first time from `time` on that lies `gap` after each of `marks` that
+/// is not `account`'s.
+fn free_at(marks: &[Turn], account: AcctId, time: u64, gap: u32) -> (at: u64)
+    ensures
+        at == spec_free_at(marks@, account, time, gap),
+{
+    let mut at = time;
+    let mut i: usize = 0;
+    while i < marks.len()
+        invariant
+            i <= marks@.len(),
+            at == spec_free_at(marks@.take(i as int), account, time, gap),
+        decreases marks@.len() - i,
+    {
+        let mark = marks[i];
+        proof {
+            lemma_acct_id_is_its_number(mark.account, account);
+            assert(marks@.take(i + 1).drop_last() =~= marks@.take(i as int));
+        }
+        let clear = mark.at.saturating_add(u64::from(gap));
+        if mark.account.raw() != account.raw() && clear > at {
+            at = clear;
+        }
+        i += 1;
+    }
+    proof {
+        assert(marks@.take(i as int) =~= marks@);
+    }
+    at
+}
+
+/// `marks` with `mark` in place of what its account had there.
+fn put(marks: &[Turn], mark: Turn) -> (after: Vec<Turn>)
+    ensures
+        after@ == spec_put(marks@, mark),
+{
+    let ghost others = |held: Turn| held.account != mark.account;
+    let mut after: Vec<Turn> = Vec::new();
+    let mut i: usize = 0;
+    while i < marks.len()
+        invariant
+            i <= marks@.len(),
+            others == (|held: Turn| held.account != mark.account),
+            after@ == marks@.take(i as int).filter(others),
+        decreases marks@.len() - i,
+    {
+        let held = marks[i];
+        proof {
+            lemma_acct_id_is_its_number(held.account, mark.account);
+            assert(marks@.take(i + 1) =~= marks@.take(i as int).push(held));
+            marks@.take(i as int).lemma_filter_push(held, others);
+        }
+        if held.account.raw() != mark.account.raw() {
+            after.push(held);
+        }
+        i += 1;
+    }
+    proof {
+        assert(marks@.take(i as int) =~= marks@);
+    }
+    after.push(mark);
+    after
 }
 
 /// An account and the number it is ranked by.
@@ -2088,6 +2245,752 @@ pub proof fn lemma_tm14_gaps_in_values()
 {
 }
 
+/// What [`spec_free_at`] answers, by the marks: no time before `time`; clear
+/// of every other account's mark, or the last time of a `u64`; and `time`, or
+/// `gap` after such a mark and no later.
+proof fn lemma_free_at(marks: Seq<Turn>, account: AcctId, time: u64, gap: u32)
+    ensures
+        ({
+            let at = spec_free_at(marks, account, time, gap);
+            &&& at >= time
+            &&& at == u64::MAX || clear(marks, account, gap, at as int)
+            &&& at == time || !clear(marks, account, gap, at - 1)
+        }),
+    decreases marks.len(),
+{
+    if marks.len() > 0 {
+        let rest = marks.drop_last();
+        let last = marks.len() - 1;
+        lemma_free_at(rest, account, time, gap);
+        let before = spec_free_at(rest, account, time, gap);
+        assert forall|i: int|
+            clear(rest, account, gap, before as int) && 0 <= i < last && (
+            #[trigger] marks[i]).account != account implies marks[i].at + gap <= before by {
+            assert(rest[i] == marks[i]);
+        }
+    }
+}
+
+/// The marks of two lists one after the other.
+proof fn lemma_free_at_of_both(
+    turns: Seq<Turn>,
+    sends: Seq<Turn>,
+    account: AcctId,
+    time: u64,
+    gap: u32,
+)
+    ensures
+        spec_free_at(turns + sends, account, time, gap) == spec_free_at(
+            sends,
+            account,
+            spec_free_at(turns, account, time, gap),
+            gap,
+        ),
+    decreases sends.len(),
+{
+    if sends.len() > 0 {
+        assert((turns + sends).drop_last() =~= turns + sends.drop_last());
+        lemma_free_at_of_both(turns, sends.drop_last(), account, time, gap);
+    }
+}
+
+/// What [`spec_own_turn`] answers, by the turns: with one an account, the one
+/// that has not passed.
+proof fn lemma_own_turn(turns: Seq<Turn>, account: AcctId, time: u64)
+    ensures
+        match spec_own_turn(turns, account, time) {
+            Some(at) => at >= time && turns.contains(Turn { account, at }),
+            None => forall|i: int|
+                0 <= i < turns.len() && (#[trigger] turns[i]).account == account ==> turns[i].at
+                    < time,
+        },
+        one_each(turns) ==> forall|i: int|
+            0 <= i < turns.len() && (#[trigger] turns[i]).account == account && turns[i].at >= time
+                ==> spec_own_turn(turns, account, time) == Some(turns[i].at),
+    decreases turns.len(),
+{
+    if turns.len() > 0 {
+        let rest = turns.drop_last();
+        lemma_own_turn(rest, account, time);
+        assert forall|i: int| 0 <= i < rest.len() implies #[trigger] turns[i] == rest[i] by {}
+    }
+}
+
+/// Whether no account has two of `marks`.
+spec fn one_each(marks: Seq<Turn>) -> bool {
+    forall|i: int, k: int|
+        0 <= i < k < marks.len() ==> (#[trigger] marks[i]).account != (#[trigger] marks[k]).account
+}
+
+/// A list without a mark of `account`: every mark is another's.
+proof fn lemma_all_others(marks: Seq<Turn>, account: AcctId, others: spec_fn(Turn) -> bool)
+    requires
+        forall|i: int| 0 <= i < marks.len() ==> (#[trigger] marks[i]).account != account,
+        others == (|held: Turn| held.account != account),
+    ensures
+        marks.filter(others) == marks,
+    decreases marks.len(),
+{
+    reveal(Seq::filter);
+    if marks.len() > 0 {
+        lemma_all_others(marks.drop_last(), account, others);
+        assert(marks =~= marks.drop_last().push(marks.last()));
+    }
+}
+
+/// Where mark `j` is `account`'s, the others are the list without it.
+proof fn lemma_others(marks: Seq<Turn>, j: int, others: spec_fn(Turn) -> bool)
+    requires
+        one_each(marks),
+        0 <= j < marks.len(),
+        others == (|held: Turn| held.account != marks[j].account),
+    ensures
+        marks.filter(others) == marks.remove(j),
+    decreases marks.len(),
+{
+    reveal(Seq::filter);
+    let rest = marks.drop_last();
+    if j < rest.len() {
+        lemma_others(rest, j, others);
+        assert(marks.remove(j) =~= rest.remove(j).push(marks.last()));
+    } else {
+        lemma_all_others(rest, marks[j].account, others);
+        assert(marks.remove(j) =~= rest);
+    }
+}
+
+/// TM-16, TM-18, TM-22. What [`spec_put`] does to a list with one mark an
+/// account.
+proof fn lemma_put(marks: Seq<Turn>, mark: Turn)
+    requires
+        one_each(marks),
+    ensures
+        noted(marks, spec_put(marks, mark), mark),
+{
+    let others = |held: Turn| held.account != mark.account;
+    let rest = marks.filter(others);
+    let after = spec_put(marks, mark);
+    assert(after[rest.len() as int] == mark);
+    assert forall|held: Turn| held.account != mark.account implies (#[trigger] after.contains(held)
+        <==> marks.contains(held)) by {
+        if marks.contains(held) {
+            marks.lemma_filter_contains(others, marks.index_of(held));
+            assert(after[rest.index_of(held)] == held);
+        }
+        if after.contains(held) {
+            marks.lemma_filter_contains_rev(others, held);
+        }
+    }
+    if exists|j: int| 0 <= j < marks.len() && (#[trigger] marks[j]).account == mark.account {
+        let j = choose|j: int|
+            0 <= j < marks.len() && (#[trigger] marks[j]).account == mark.account;
+        lemma_others(marks, j, others);
+    } else {
+        lemma_all_others(marks, mark.account, others);
+    }
+    assert(one_each(after));
+}
+
+/// TM-12 to TM-14. What [`spec_turn_at`] answers, by the turns and the
+/// sends: the account's own turn that has not passed, or else the first time
+/// clear of both.
+proof fn lemma_turn_at(queue: QueueModel, time: u64, draw: Draw)
+    ensures
+        ({
+            let at = spec_turn_at(queue, time, draw);
+            let gap = spec_gap(draw.seed, queue.bounds);
+            &&& at >= time
+            &&& match spec_own_turn(queue.turns, draw.account, time) {
+                Some(own) => at == own && queue.turns.contains(Turn { account: draw.account, at }),
+                None => {
+                    &&& forall|i: int|
+                        0 <= i < queue.turns.len() && (#[trigger] queue.turns[i]).account
+                            == draw.account ==> queue.turns[i].at < time
+                    &&& at == u64::MAX || clear(queue.turns, draw.account, gap, at as int) && clear(
+                        queue.sends,
+                        draw.account,
+                        gap,
+                        at as int,
+                    )
+                    &&& at == time || !clear(queue.turns, draw.account, gap, at - 1) || !clear(
+                        queue.sends,
+                        draw.account,
+                        gap,
+                        at - 1,
+                    )
+                },
+            }
+        }),
+{
+    let marks = queue.turns + queue.sends;
+    let gap = spec_gap(draw.seed, queue.bounds);
+    lemma_own_turn(queue.turns, draw.account, time);
+    lemma_free_at(marks, draw.account, time, gap);
+    assert(forall|i: int| 0 <= i < queue.turns.len() ==> #[trigger] queue.turns[i] == marks[i]);
+    assert(forall|i: int|
+        0 <= i < queue.sends.len() ==> #[trigger] queue.sends[i] == marks[queue.turns.len() + i]);
+}
+
+/// TM-17. How far off a turn can stand: the greatest gap for each turn of
+/// another account that waits before it, and one more.
+proof fn lemma_turn_is_near(queue: QueueModel, account: AcctId, time: u64, k: int)
+    requires
+        queue_ok(queue),
+        time >= queue.clock,
+        0 <= k < queue.turns.len(),
+        forall|i: int|
+            0 <= i < k && (#[trigger] queue.turns[i]).account == account ==> queue.turns[i].at
+                <= time,
+    ensures
+        queue.turns[k].at - time <= (others_waiting(queue.turns.take(k), account, time).len() + 1)
+            * spec_gap_most(queue.bounds),
+    decreases k,
+{
+    let most = spec_gap_most(queue.bounds) as int;
+    let before = others_waiting(queue.turns.take(k), account, time).len() as int;
+    assert(most <= (before + 1) * most) by (nonlinear_arith)
+        requires
+            before >= 0,
+            most >= 0,
+    ;
+    if k > 0 && queue.turns[k - 1].at > time {
+        lemma_turn_is_near(queue, account, time, k - 1);
+        let earlier = others_waiting(queue.turns.take(k - 1), account, time).len() as int;
+        lemma_one_more_waits(queue.turns, account, time, k - 1);
+        assert((earlier + 1) * most + most == (before + 1) * most) by (nonlinear_arith)
+            requires
+                before == earlier + 1,
+        ;
+    }
+}
+
+/// How many wait up to turn `k`, itself included, and among all.
+proof fn lemma_one_more_waits(turns: Seq<Turn>, account: AcctId, time: u64, k: int)
+    requires
+        0 <= k < turns.len(),
+    ensures
+        ({
+            let waiting = others_waiting(turns.take(k + 1), account, time).len();
+            &&& waiting == others_waiting(turns.take(k), account, time).len() + if turns[k].account
+                != account && turns[k].at > time {
+                1int
+            } else {
+                0
+            }
+            &&& waiting <= others_waiting(turns, account, time).len()
+        }),
+{
+    let others = |turn: Turn| turn.account != account && turn.at > time;
+    assert(turns.take(k + 1) =~= turns.take(k).push(turns[k]));
+    turns.take(k).lemma_filter_push(turns[k], others);
+    assert(turns =~= turns.take(k + 1) + turns.skip(k + 1));
+}
+
+/// TM-17. The wait of an ask is bounded.
+proof fn lemma_wait_is_bounded(queue: QueueModel, time: u64, draw: Draw)
+    requires
+        queue_ok(queue),
+        time >= queue.clock,
+    ensures
+        spec_turn_at(queue, time, draw) - time <= (others_waiting(
+            queue.turns,
+            draw.account,
+            time,
+        ).len() + 1) * spec_gap_most(queue.bounds),
+{
+    let at = spec_turn_at(queue, time, draw);
+    let most = spec_gap_most(queue.bounds) as int;
+    let all = others_waiting(queue.turns, draw.account, time).len() as int;
+    lemma_turn_at(queue, time, draw);
+    assert(most <= (all + 1) * most) by (nonlinear_arith)
+        requires
+            all >= 0,
+            most >= 0,
+    ;
+    if at > time + most {
+        // The turn that is its own, or that it stands a gap after.
+        let own = spec_own_turn(queue.turns, draw.account, time) is Some;
+        let k = if own {
+            queue.turns.index_of(Turn { account: draw.account, at })
+        } else {
+            choose|k: int|
+                0 <= k < queue.turns.len() && (#[trigger] queue.turns[k]).account != draw.account
+                    && queue.turns[k].at + spec_gap(draw.seed, queue.bounds) > at - 1
+        };
+        lemma_turn_is_near(queue, draw.account, time, k);
+        lemma_one_more_waits(queue.turns, draw.account, time, k);
+        let before = others_waiting(queue.turns.take(k), draw.account, time).len() as int;
+        assert((before + 1) * most + (if own {
+            0
+        } else {
+            most
+        }) <= (all + 1) * most) by (nonlinear_arith)
+            requires
+                before + (if own {
+                    0int
+                } else {
+                    1
+                }) <= all,
+                most >= 0,
+        ;
+    }
+}
+
+/// TM-15, TM-17. What holds of a queue at all times still holds once turn
+/// `j`, which has passed at `time`, is gone.
+proof fn lemma_without_a_passed_turn(queue: QueueModel, j: int, time: u64)
+    requires
+        queue_ok(queue),
+        time >= queue.clock,
+        0 <= j < queue.turns.len(),
+        queue.turns[j].at < time,
+    ensures
+        queue_ok(QueueModel { turns: queue.turns.remove(j), clock: time, ..queue }),
+{
+}
+
+/// What holds of a queue at all times still holds when its clock goes on.
+proof fn lemma_later(queue: QueueModel, time: u64)
+    requires
+        queue_ok(queue),
+        time >= queue.clock,
+    ensures
+        queue_ok(QueueModel { clock: time, ..queue }),
+{
+}
+
+/// The same, once the turn of `account`, which has passed, is gone.
+proof fn lemma_kept_turns(
+    queue: QueueModel,
+    account: AcctId,
+    time: u64,
+    others: spec_fn(Turn) -> bool,
+)
+    requires
+        queue_ok(queue),
+        time >= queue.clock,
+        forall|i: int|
+            0 <= i < queue.turns.len() && (#[trigger] queue.turns[i]).account == account
+                ==> queue.turns[i].at < time,
+        others == (|held: Turn| held.account != account),
+    ensures
+        queue_ok(QueueModel { turns: queue.turns.filter(others), clock: time, ..queue }),
+{
+    let turns = queue.turns;
+    if exists|j: int| 0 <= j < turns.len() && (#[trigger] turns[j]).account == account {
+        let j = choose|j: int| 0 <= j < turns.len() && (#[trigger] turns[j]).account == account;
+        lemma_others(turns, j, others);
+        lemma_without_a_passed_turn(queue, j, time);
+    } else {
+        lemma_all_others(turns, account, others);
+    }
+}
+
+/// TM-15, TM-17. What holds of a queue at all times still holds with one more
+/// turn, apart from every other and not too far after the clock or turn `k`.
+proof fn lemma_with_one_more_turn(queue: QueueModel, turn: Turn, k: int)
+    requires
+        queue_ok(queue),
+        forall|i: int|
+            0 <= i < queue.turns.len() ==> (#[trigger] queue.turns[i]).account != turn.account && (
+            queue.turns[i].at + spec_gap_floor(queue.bounds) <= turn.at || turn.at == u64::MAX),
+        turn.at <= queue.clock + spec_gap_most(queue.bounds) || 0 <= k < queue.turns.len()
+            && turn.at <= queue.turns[k].at + spec_gap_most(queue.bounds),
+    ensures
+        queue_ok(QueueModel { turns: queue.turns.push(turn), ..queue }),
+{
+}
+
+/// TM-18. No account has two turns or two last sends, and no send is later
+/// than the clock.
+proof fn lemma_one_each(queue: QueueModel)
+    requires
+        queue_ok(queue),
+    ensures
+        one_each(queue.turns),
+        one_each(queue.sends),
+        forall|i: int| 0 <= i < queue.sends.len() ==> (#[trigger] queue.sends[i]).at <= queue.clock,
+{
+}
+
+/// TM-15. The turn an ask gets is apart from each other account's.
+proof fn lemma_turn_is_apart(queue: QueueModel, time: u64, draw: Draw)
+    requires
+        queue_ok(queue),
+    ensures
+        ({
+            let at = spec_turn_at(queue, time, draw);
+            let least = spec_gap_floor(queue.bounds);
+            forall|i: int|
+                0 <= i < queue.turns.len() && (#[trigger] queue.turns[i]).account != draw.account
+                    ==> {
+                    ||| at >= queue.turns[i].at + least
+                    ||| queue.turns[i].at >= at + least
+                    ||| at == u64::MAX
+                    ||| queue.turns[i].at == u64::MAX
+                }
+        }),
+{
+    lemma_turn_at(queue, time, draw);
+}
+
+/// TM-15 to TM-18. An ask keeps what holds of a queue at all times, and
+/// notes its turn and nothing else.
+proof fn lemma_asked(queue: QueueModel, now: u64, draw: Draw)
+    requires
+        queue_ok(queue),
+    ensures
+        queue_ok(QueueModel { clock: spec_call_time(queue.clock, now), ..queue }),
+        queue_ok(spec_asked(queue, now, draw)),
+        noted(
+            queue.turns,
+            spec_asked(queue, now, draw).turns,
+            Turn {
+                account: draw.account,
+                at: spec_turn_at(queue, spec_call_time(queue.clock, now), draw),
+            },
+        ),
+{
+    hide(queue_ok);
+    let time = spec_call_time(queue.clock, now);
+    let turns = queue.turns;
+    let at = spec_turn_at(queue, time, draw);
+    lemma_turn_at(queue, time, draw);
+    lemma_one_each(queue);
+    lemma_later(queue, time);
+    if spec_own_turn(turns, draw.account, time) is None {
+        let turn = Turn { account: draw.account, at };
+        let others = |held: Turn| held.account != draw.account;
+        let rest = turns.filter(others);
+        lemma_put(turns, turn);
+        lemma_kept_turns(queue, draw.account, time, others);
+        assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]).account
+            != draw.account && (rest[i].at + spec_gap_floor(queue.bounds) <= at || at
+            == u64::MAX) by {
+            turns.lemma_filter_contains_rev(others, rest[i]);
+        }
+        // Where it is that far off, it stands a gap after a turn still held.
+        let k = if at > time + spec_gap_most(queue.bounds) {
+            let i = choose|i: int|
+                0 <= i < turns.len() && (#[trigger] turns[i]).account != draw.account && turns[i].at
+                    + spec_gap(draw.seed, queue.bounds) > at - 1;
+            turns.lemma_filter_contains(others, i);
+            rest.index_of(turns[i])
+        } else {
+            0
+        };
+        lemma_with_one_more_turn(QueueModel { turns: rest, clock: time, ..queue }, turn, k);
+    }
+}
+
+/// TM-22. A send keeps what holds of a queue at all times, and is noted.
+proof fn lemma_sent(queue: QueueModel, now: u64, account: AcctId)
+    requires
+        queue_ok(queue),
+    ensures
+        queue_ok(spec_sent(queue, now, account)),
+        noted(
+            queue.sends,
+            spec_sent(queue, now, account).sends,
+            Turn { account, at: spec_call_time(queue.clock, now) },
+        ),
+{
+    let time = spec_call_time(queue.clock, now);
+    let mark = Turn { account, at: time };
+    lemma_put(queue.sends, mark);
+    let after = spec_put(queue.sends, mark);
+    assert forall|k: int| 0 <= k < after.len() implies (#[trigger] after[k]).at <= time by {
+        assert(after.contains(after[k]));
+    }
+}
+
+/// The queue call `k` of a run meets.
+spec fn queue_at(bounds: GapBounds, calls: Seq<QueueCall>, k: int) -> QueueModel {
+    spec_run(bounds, calls.take(k))
+}
+
+/// Whether call `i` of a run left a mark: a turn when `turns`, else a send.
+spec fn marks_at(bounds: GapBounds, calls: Seq<QueueCall>, i: int, turns: bool) -> bool {
+    if turns {
+        calls[i] is Ask
+    } else {
+        goes(bounds, calls, i)
+    }
+}
+
+/// Whether a call before `k` left `mark`.
+spec fn left(bounds: GapBounds, calls: Seq<QueueCall>, k: int, turns: bool, mark: Turn) -> bool {
+    exists|i: int|
+        0 <= i < k && #[trigger] marks_at(bounds, calls, i, turns) && calls[i].account()
+            == mark.account && spec_answer(bounds, calls, i) == mark.at
+}
+
+/// Whether `marks` hold `mark`, or a later one of its account where it was
+/// before `clock`.
+spec fn held(marks: Seq<Turn>, mark: Turn, clock: u64) -> bool {
+    exists|kept: Turn| #[trigger]
+        marks.contains(kept) && kept.account == mark.account && (kept.at == mark.at || mark.at
+            < kept.at && mark.at < clock)
+}
+
+/// Whether `marks` are those the calls before `k` left, of each account the
+/// latest.
+spec fn held_marks(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    turns: bool,
+    marks: Seq<Turn>,
+    clock: u64,
+) -> bool {
+    &&& forall|mark: Turn| #[trigger] marks.contains(mark) ==> left(bounds, calls, k, turns, mark)
+    &&& forall|i: int|
+        0 <= i < k && #[trigger] marks_at(bounds, calls, i, turns) ==> held(
+            marks,
+            Turn { account: calls[i].account(), at: spec_answer(bounds, calls, i) },
+            clock,
+        )
+}
+
+/// One more call that leaves a mark, or none.
+proof fn lemma_held_marks_step(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    turns: bool,
+    before: Seq<Turn>,
+    after: Seq<Turn>,
+    clock: u64,
+    time: u64,
+)
+    requires
+        0 <= k,
+        held_marks(bounds, calls, k, turns, before, clock),
+        clock <= time,
+        ({
+            let mark = Turn { account: calls[k].account(), at: spec_answer(bounds, calls, k) };
+            if marks_at(bounds, calls, k, turns) {
+                &&& noted(before, after, mark)
+                &&& before == after || mark.at >= time && forall|kept: Turn| #[trigger]
+                    before.contains(kept) && kept.account == mark.account ==> kept.at < time
+                        || kept.at == mark.at
+            } else {
+                before == after
+            }
+        }),
+    ensures
+        held_marks(bounds, calls, k + 1, turns, after, time),
+{
+    let mark = Turn { account: calls[k].account(), at: spec_answer(bounds, calls, k) };
+    assert forall|i: int|
+        0 <= i < k + 1 && #[trigger] marks_at(bounds, calls, i, turns) implies held(
+        after,
+        Turn { account: calls[i].account(), at: spec_answer(bounds, calls, i) },
+        time,
+    ) by {
+        let old = Turn { account: calls[i].account(), at: spec_answer(bounds, calls, i) };
+        if i < k {
+            let kept = choose|kept: Turn| #[trigger]
+                before.contains(kept) && kept.account == old.account && (kept.at == old.at || old.at
+                    < kept.at && old.at < clock);
+            if !marks_at(bounds, calls, k, turns) || kept.account != mark.account || before
+                == after {
+                assert(after.contains(kept));
+            }
+        }
+    }
+}
+
+/// An empty queue holds what no call has left.
+proof fn lemma_nothing_held(bounds: GapBounds, calls: Seq<QueueCall>)
+    ensures
+        queue_ok(queue_at(bounds, calls, 0)),
+        forall|turns: bool| #[trigger] held_marks(bounds, calls, 0, turns, Seq::empty(), 0),
+{
+}
+
+/// What the queue a call meets holds of all the calls before it.
+proof fn lemma_history(bounds: GapBounds, calls: Seq<QueueCall>, k: int)
+    requires
+        0 <= k <= calls.len(),
+    ensures
+        ({
+            let queue = queue_at(bounds, calls, k);
+            &&& queue_ok(queue)
+            &&& queue.bounds == bounds
+            &&& queue.clock == called_at(calls, k - 1)
+            &&& held_marks(bounds, calls, k, true, queue.turns, queue.clock)
+            &&& held_marks(bounds, calls, k, false, queue.sends, queue.clock)
+        }),
+    decreases k,
+{
+    hide(queue_ok);
+    hide(held_marks);
+    if k == 0 {
+        lemma_nothing_held(bounds, calls);
+    } else {
+        let last = k - 1;
+        let before = queue_at(bounds, calls, last);
+        let after = queue_at(bounds, calls, k);
+        let call = calls[last];
+        let time = spec_call_time(before.clock, call.now());
+        lemma_history(bounds, calls, last);
+        lemma_one_each(before);
+        lemma_later(before, time);
+        assert(calls.take(k).drop_last() =~= calls.take(last));
+        match call {
+            QueueCall::Ask { now, draw } => {
+                lemma_asked(before, now, draw);
+                lemma_turn_at(before, time, draw);
+            },
+            QueueCall::Due { now, account } => {
+                lemma_sent(before, now, account);
+            },
+            QueueCall::Sent { now, account } => {
+                lemma_sent(before, now, account);
+            },
+        }
+        lemma_held_marks_step(
+            bounds,
+            calls,
+            last,
+            true,
+            before.turns,
+            after.turns,
+            before.clock,
+            time,
+        );
+        lemma_held_marks_step(
+            bounds,
+            calls,
+            last,
+            false,
+            before.sends,
+            after.sends,
+            before.clock,
+            time,
+        );
+    }
+}
+
+/// What a call of a run answers, by the queue it meets.
+proof fn lemma_answer(bounds: GapBounds, calls: Seq<QueueCall>, k: int)
+    requires
+        0 <= k < calls.len(),
+    ensures
+        spec_answer(bounds, calls, k) == match calls[k] {
+            QueueCall::Ask { draw, .. } => spec_turn_at(
+                queue_at(bounds, calls, k),
+                called_at(calls, k),
+                draw,
+            ),
+            QueueCall::Due { account, .. } => spec_send_at(
+                queue_at(bounds, calls, k),
+                called_at(calls, k),
+                account,
+            ),
+            QueueCall::Sent { .. } => called_at(calls, k),
+        },
+{
+    lemma_history(bounds, calls, k);
+}
+
+/// A send goes at the time of its call.
+proof fn lemma_goes_at_its_call(bounds: GapBounds, calls: Seq<QueueCall>, k: int)
+    requires
+        0 <= k < calls.len(),
+        goes(bounds, calls, k),
+    ensures
+        spec_answer(bounds, calls, k) == called_at(calls, k),
+{
+    lemma_answer(bounds, calls, k);
+}
+
+/// TM-11. A later call counts as made no earlier.
+proof fn lemma_called_in_order(calls: Seq<QueueCall>, i: int, k: int)
+    requires
+        i <= k,
+    ensures
+        called_at(calls, i) <= called_at(calls, k),
+    decreases k - i,
+{
+    if i < k {
+        lemma_called_in_order(calls, i, k - 1);
+    }
+}
+
+/// Being clear of the marks a queue holds is being clear of all the calls
+/// that left them.
+proof fn lemma_clear_of_calls(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    turns: bool,
+    marks: Seq<Turn>,
+    clock: u64,
+    gap: u32,
+    time: int,
+)
+    requires
+        held_marks(bounds, calls, k, turns, marks, clock),
+    ensures
+        clear(marks, calls[k].account(), gap, time) <==> forall|i: int|
+            0 <= i < k && calls[i].account() != calls[k].account() && marks_at(
+                bounds,
+                calls,
+                i,
+                turns,
+            ) ==> #[trigger] spec_answer(bounds, calls, i) + gap <= time,
+{
+    let account = calls[k].account();
+    if !clear(marks, account, gap, time) {
+        let t = choose|t: int|
+            0 <= t < marks.len() && (#[trigger] marks[t]).account != account && marks[t].at + gap
+                > time;
+        assert(marks.contains(marks[t]));
+    }
+}
+
+/// TM-12. The turn of its account that an ask meets, by the asks before it:
+/// one that has not passed is held, and no other is found.
+proof fn lemma_own_turn_of_calls(bounds: GapBounds, calls: Seq<QueueCall>, k: int, account: AcctId)
+    requires
+        0 <= k < calls.len(),
+    ensures
+        ({
+            let time = called_at(calls, k);
+            let own = spec_own_turn(queue_at(bounds, calls, k).turns, account, time);
+            &&& forall|i: int|
+                0 <= i < k && calls[i] is Ask && calls[i].account() == account
+                    && #[trigger] spec_answer(bounds, calls, i) >= time ==> own == Some(
+                    spec_answer(bounds, calls, i),
+                )
+            &&& own matches Some(at) ==> at >= time && exists|i: int|
+                0 <= i < k && calls[i] is Ask && calls[i].account() == account
+                    && #[trigger] spec_answer(bounds, calls, i) == at
+        }),
+{
+    hide(queue_ok);
+    let queue = queue_at(bounds, calls, k);
+    let time = called_at(calls, k);
+    lemma_history(bounds, calls, k);
+    lemma_one_each(queue);
+    lemma_own_turn(queue.turns, account, time);
+    assert forall|i: int|
+        0 <= i < k && calls[i] is Ask && calls[i].account() == account && #[trigger] spec_answer(
+            bounds,
+            calls,
+            i,
+        ) >= time implies spec_own_turn(queue.turns, account, time) == Some(
+        spec_answer(bounds, calls, i),
+    ) by {
+        let turn = Turn { account, at: spec_answer(bounds, calls, i) };
+        assert(marks_at(bounds, calls, i, true));
+        assert(held(queue.turns, turn, queue.clock));
+        assert(queue.turns[queue.turns.index_of(turn)] == turn);
+    }
+}
+
 /// TM-12 to TM-14, TM-18, TM-21. A run of calls answered from everything
 /// that went before, in literal terms: each is judged by all the turns ever
 /// given and all the sends ever made, however long ago, and none is left out
@@ -2132,6 +3035,31 @@ pub proof fn lemma_tm18_nothing_forgotten_would_change_an_answer(
             &&& at == time || !clear_of_run(bounds, calls, k, false, least, at - 1)
         },
 {
+    let queue = queue_at(bounds, calls, k);
+    let time = called_at(calls, k);
+    let account = calls[k].account();
+    let at = spec_answer(bounds, calls, k);
+    lemma_history(bounds, calls, k);
+    lemma_answer(bounds, calls, k);
+    let gap = if calls[k] is Ask {
+        spec_gap(calls[k]->draw.seed, bounds)
+    } else {
+        spec_gap_floor(bounds)
+    };
+    lemma_clear_of_calls(bounds, calls, k, true, queue.turns, queue.clock, gap, at as int);
+    lemma_clear_of_calls(bounds, calls, k, true, queue.turns, queue.clock, gap, at - 1);
+    lemma_clear_of_calls(bounds, calls, k, false, queue.sends, queue.clock, gap, at as int);
+    lemma_clear_of_calls(bounds, calls, k, false, queue.sends, queue.clock, gap, at - 1);
+    match calls[k] {
+        QueueCall::Ask { draw, .. } => {
+            lemma_turn_at(queue, time, draw);
+            lemma_own_turn_of_calls(bounds, calls, k, account);
+        },
+        QueueCall::Due { .. } => {
+            lemma_free_at(queue.sends, account, time, gap);
+        },
+        QueueCall::Sent { .. } => {},
+    }
 }
 
 /// TM-15. Separation of turns, over a whole run: of any two asks of
@@ -2160,7 +3088,27 @@ pub proof fn lemma_tm15_turns_of_different_accounts_are_apart(
         }),
         spec_gap_floor(bounds) >= bounds.min,
         spec_gap_floor(bounds) >= 1,
+    decreases k,
 {
+    let account = calls[k].account();
+    let at = spec_answer(bounds, calls, k);
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
+    if exists|j: int|
+        0 <= j < k && calls[j] is Ask && calls[j].account() == account && #[trigger] spec_answer(
+            bounds,
+            calls,
+            j,
+        ) >= called_at(calls, k) {
+        // It goes with a turn it was given before.
+        let j = choose|j: int|
+            0 <= j < k && calls[j] is Ask && calls[j].account() == account
+                && #[trigger] spec_answer(bounds, calls, j) >= called_at(calls, k);
+        if j < i {
+            lemma_tm15_turns_of_different_accounts_are_apart(bounds, calls, j, i);
+        } else {
+            lemma_tm15_turns_of_different_accounts_are_apart(bounds, calls, i, j);
+        }
+    }
 }
 
 /// TM-16. A turn once given does not move, over a whole run: every later ask
@@ -2181,6 +3129,7 @@ pub proof fn lemma_tm16_a_turn_stands_until_it_comes(
     ensures
         spec_answer(bounds, calls, k) == spec_answer(bounds, calls, i),
 {
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
 }
 
 /// TM-17. An account that no other called beside never waits: while every
@@ -2196,7 +3145,18 @@ pub proof fn lemma_tm17_an_account_alone_never_waits(
         forall|i: int| 0 <= i < k ==> (#[trigger] calls[i]).account() == calls[k].account(),
     ensures
         spec_answer(bounds, calls, k) == called_at(calls, k),
+    decreases k,
 {
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
+    lemma_answer(bounds, calls, k);
+    if spec_answer(bounds, calls, k) > called_at(calls, k) {
+        // Only a turn of its own that waits would be later.
+        let i = choose|i: int|
+            0 <= i < k && calls[i] is Ask && calls[i].account() == calls[k].account()
+                && #[trigger] spec_answer(bounds, calls, i) >= called_at(calls, k);
+        lemma_tm17_an_account_alone_never_waits(bounds, calls, i);
+        lemma_called_in_order(calls, i, k);
+    }
 }
 
 /// TM-19. A seed is read only as the gap of its own ask. An ask that goes
@@ -2230,6 +3190,9 @@ pub proof fn lemma_tm19_a_seed_moves_its_own_gap_alone(
                 - at_other == gap - gap_other
         }),
 {
+    let other = Draw { account: draw.account, seed };
+    lemma_turn_at(queue, time, draw);
+    lemma_turn_at(queue, time, other);
 }
 
 /// TM-23. Separation of sends, over a whole run, by the clock the queue was
@@ -2254,6 +3217,8 @@ pub proof fn lemma_tm23_sends_of_different_accounts_are_apart(
         called_at(calls, k) >= called_at(calls, i) + spec_gap_floor(bounds) || called_at(calls, k)
             == u64::MAX,
 {
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
+    lemma_goes_at_its_call(bounds, calls, i);
 }
 
 /// TM-24. Timers that end on time are not held back. Where the other
@@ -2283,6 +3248,34 @@ pub proof fn lemma_tm24_timers_on_time_are_not_held_back(
         spec_answer(bounds, calls, k) <= called_at(calls, k) + late,
         late == 0 ==> goes(bounds, calls, k),
 {
+    let least = spec_gap_floor(bounds);
+    let time = called_at(calls, k);
+    let at = spec_answer(bounds, calls, k);
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
+    if at > time {
+        // The send it waits for, and the turns the two came at.
+        let i = choose|i: int|
+            0 <= i < k && calls[i].account() != calls[k].account() && goes(bounds, calls, i)
+                && #[trigger] spec_answer(bounds, calls, i) + least > at - 1;
+        lemma_goes_at_its_call(bounds, calls, i);
+        lemma_called_in_order(calls, i, k);
+        let one = choose|j: int|
+            0 <= j < i && calls[j] is Ask && calls[j].account() == calls[i].account()
+                && #[trigger] spec_answer(bounds, calls, j) <= called_at(calls, i) <= spec_answer(
+                bounds,
+                calls,
+                j,
+            ) + late;
+        let other = choose|j: int|
+            0 <= j < k && calls[j] is Ask && calls[j].account() == calls[k].account()
+                && #[trigger] spec_answer(bounds, calls, j) <= time <= spec_answer(bounds, calls, j)
+                + late;
+        if one < other {
+            lemma_tm15_turns_of_different_accounts_are_apart(bounds, calls, one, other);
+        } else {
+            lemma_tm15_turns_of_different_accounts_are_apart(bounds, calls, other, one);
+        }
+    }
 }
 
 /// TM-25. Progress. An account held back is told a time no further off than
@@ -2308,6 +3301,247 @@ pub proof fn lemma_tm25_an_account_held_back_is_let_through(
         spec_answer(bounds, calls, i) <= called_at(calls, i) + spec_gap_floor(bounds),
         goes(bounds, calls, k),
 {
+    let least = spec_gap_floor(bounds);
+    let at = spec_answer(bounds, calls, i);
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, i);
+    lemma_tm18_nothing_forgotten_would_change_an_answer(bounds, calls, k);
+    if at > called_at(calls, i) {
+        let m = choose|m: int|
+            0 <= m < i && calls[m].account() != calls[i].account() && goes(bounds, calls, m)
+                && #[trigger] spec_answer(bounds, calls, m) + least > at - 1;
+        lemma_goes_at_its_call(bounds, calls, m);
+        lemma_called_in_order(calls, m, i);
+    }
+}
+
+/// Whether every mark of `marks` is of one of three accounts.
+spec fn among(marks: Seq<Turn>, a: AcctId, b: AcctId, c: AcctId) -> bool {
+    forall|i: int|
+        0 <= i < marks.len() ==> (#[trigger] marks[i]).account == a || marks[i].account == b
+            || marks[i].account == c
+}
+
+/// The time of `account`'s mark, or one longer ago than any gap where it has
+/// none.
+spec fn mark_of(marks: Seq<Turn>, account: AcctId) -> int {
+    if exists|i: int| 0 <= i < marks.len() && (#[trigger] marks[i]).account == account {
+        marks[choose|i: int|
+            0 <= i < marks.len() && (#[trigger] marks[i]).account == account].at as int
+    } else {
+        -u32::MAX
+    }
+}
+
+/// `from`, or `gap` after the mark of `other` where that is later and it is
+/// not `account`.
+spec fn spaced(from: int, marks: Seq<Turn>, account: AcctId, other: AcctId, gap: u32) -> int {
+    if other != account && mark_of(marks, other) + gap > from {
+        mark_of(marks, other) + gap
+    } else {
+        from
+    }
+}
+
+/// `from`, or `gap` after the latest mark of the three that are not
+/// `account`.
+spec fn spaced_all(
+    from: int,
+    marks: Seq<Turn>,
+    account: AcctId,
+    a: AcctId,
+    b: AcctId,
+    c: AcctId,
+    gap: u32,
+) -> int {
+    spaced(
+        spaced(spaced(from, marks, account, a, gap), marks, account, b, gap),
+        marks,
+        account,
+        c,
+        gap,
+    )
+}
+
+/// `at`, and no later than the last time a `u64` holds.
+spec fn capped(at: int) -> int {
+    if at > u64::MAX {
+        u64::MAX as int
+    } else {
+        at
+    }
+}
+
+/// Where a mark is held, [`mark_of`] is its time.
+proof fn lemma_mark_of(marks: Seq<Turn>, mark: Turn)
+    requires
+        one_each(marks),
+        marks.contains(mark),
+    ensures
+        mark_of(marks, mark.account) == mark.at,
+{
+}
+
+/// [`spec_free_at`] where the marks are of three accounts.
+proof fn lemma_free_at_among(
+    marks: Seq<Turn>,
+    account: AcctId,
+    time: u64,
+    gap: u32,
+    a: AcctId,
+    b: AcctId,
+    c: AcctId,
+)
+    requires
+        one_each(marks),
+        among(marks, a, b, c),
+    ensures
+        spec_free_at(marks, account, time, gap) == capped(
+            spaced_all(time as int, marks, account, a, b, c, gap),
+        ),
+{
+    lemma_free_at(marks, account, time, gap);
+}
+
+/// [`mark_of`] after [`spec_put`].
+proof fn lemma_put_among(marks: Seq<Turn>, mark: Turn, a: AcctId, b: AcctId, c: AcctId)
+    requires
+        one_each(marks),
+        among(marks, a, b, c),
+        mark.account == a || mark.account == b || mark.account == c,
+    ensures
+        among(spec_put(marks, mark), a, b, c),
+        mark_of(spec_put(marks, mark), mark.account) == mark.at,
+        forall|other: AcctId|
+            other != mark.account ==> #[trigger] mark_of(spec_put(marks, mark), other) == mark_of(
+                marks,
+                other,
+            ),
+{
+    let after = spec_put(marks, mark);
+    lemma_put(marks, mark);
+    assert forall|i: int| 0 <= i < after.len() implies (#[trigger] after[i]).account == a
+        || after[i].account == b || after[i].account == c by {
+        assert(after.contains(after[i]));
+    }
+    assert forall|other: AcctId| other != mark.account implies #[trigger] mark_of(after, other)
+        == mark_of(marks, other) by {
+        if exists|i: int| 0 <= i < marks.len() && (#[trigger] marks[i]).account == other {
+            let i = choose|i: int| 0 <= i < marks.len() && (#[trigger] marks[i]).account == other;
+            lemma_mark_of(after, marks[i]);
+        } else if exists|i: int| 0 <= i < after.len() && (#[trigger] after[i]).account == other {
+            let i = choose|i: int| 0 <= i < after.len() && (#[trigger] after[i]).account == other;
+            assert(after.contains(after[i]));
+        }
+    }
+}
+
+/// The start of a run in values: no account has a mark.
+proof fn lemma_run_starts(bounds: GapBounds, calls: Seq<QueueCall>, a: AcctId, b: AcctId, c: AcctId)
+    ensures
+        ({
+            let queue = queue_at(bounds, calls, 0);
+            &&& among(queue.turns, a, b, c) && among(queue.sends, a, b, c)
+            &&& queue.clock == 0
+            &&& forall|x: AcctId| #[trigger] mark_of(queue.turns, x) == -u32::MAX
+            &&& forall|x: AcctId| #[trigger] mark_of(queue.sends, x) == -u32::MAX
+        }),
+{
+}
+
+/// One call of a run in values, with three accounts: its answer, by the marks
+/// the three had, and the marks they have after it.
+proof fn lemma_run_goes_on(
+    bounds: GapBounds,
+    calls: Seq<QueueCall>,
+    k: int,
+    a: AcctId,
+    b: AcctId,
+    c: AcctId,
+)
+    requires
+        0 <= k < calls.len(),
+        among(queue_at(bounds, calls, k).turns, a, b, c),
+        among(queue_at(bounds, calls, k).sends, a, b, c),
+        calls[k].account() == a || calls[k].account() == b || calls[k].account() == c,
+    ensures
+        ({
+            let account = calls[k].account();
+            let before = queue_at(bounds, calls, k);
+            let after = queue_at(bounds, calls, k + 1);
+            let time = spec_call_time(before.clock, calls[k].now());
+            let at = spec_answer(bounds, calls, k);
+            let own = mark_of(before.turns, account);
+            &&& after.clock == time && called_at(calls, k) == time
+            &&& among(after.turns, a, b, c) && among(after.sends, a, b, c)
+            &&& calls[k] matches QueueCall::Ask { draw, .. } ==> {
+                let gap = spec_gap(draw.seed, bounds);
+                let free = spaced_all(time as int, before.turns, account, a, b, c, gap);
+                &&& at == if own >= time {
+                    own
+                } else {
+                    capped(spaced_all(free, before.sends, account, a, b, c, gap))
+                }
+                &&& mark_of(after.turns, account) == at
+            }
+            &&& calls[k] is Due ==> at == capped(
+                spaced_all(time as int, before.sends, account, a, b, c, spec_gap_floor(bounds)),
+            )
+            &&& calls[k] is Sent ==> at == time
+            &&& mark_of(after.sends, account) == if goes(bounds, calls, k) {
+                time as int
+            } else {
+                mark_of(before.sends, account)
+            }
+            &&& !(calls[k] is Ask) ==> after.turns == before.turns
+            &&& forall|other: AcctId|
+                #![trigger mark_of(after.turns, other)]
+                other != account ==> mark_of(after.turns, other) == mark_of(before.turns, other)
+            &&& forall|other: AcctId|
+                #![trigger mark_of(after.sends, other)]
+                other != account ==> mark_of(after.sends, other) == mark_of(before.sends, other)
+        }),
+{
+    let account = calls[k].account();
+    let queue = queue_at(bounds, calls, k);
+    let time = spec_call_time(queue.clock, calls[k].now());
+    let at = spec_answer(bounds, calls, k);
+    lemma_history(bounds, calls, k);
+    assert(calls.take(k + 1).drop_last() =~= calls.take(k));
+    if let QueueCall::Ask { draw, .. } = calls[k] {
+        let gap = spec_gap(draw.seed, bounds);
+        let free = spec_free_at(queue.turns, account, time, gap);
+        lemma_free_at_of_both(queue.turns, queue.sends, account, time, gap);
+        lemma_free_at_among(queue.turns, account, time, gap, a, b, c);
+        lemma_free_at_among(queue.sends, account, free, gap, a, b, c);
+        lemma_own_turn(queue.turns, account, time);
+        if spec_own_turn(queue.turns, account, time) is Some {
+            lemma_mark_of(queue.turns, Turn { account, at });
+        }
+        lemma_put_among(queue.turns, Turn { account, at }, a, b, c);
+    } else {
+        lemma_free_at_among(queue.sends, account, time, spec_gap_floor(bounds), a, b, c);
+        lemma_put_among(queue.sends, Turn { account, at: time }, a, b, c);
+    }
+}
+
+/// The gap of a small seed in values.
+proof fn lemma_gap_of_a_small_seed(seed: u64)
+    requires
+        seed <= 4000,
+    ensures
+        spec_gap(seed, GapBounds { min: 1000, max: 5000 }) == 1000 + seed,
+{
+    lemma_small_mod(seed as nat, 4001);
+}
+
+/// An ask of a run in values.
+spec fn ask(now: u64, account: AcctId, seed: u64) -> QueueCall {
+    QueueCall::Ask { now, draw: Draw { account, seed } }
+}
+
+/// A `due` of a run in values.
+spec fn due(now: u64, account: AcctId) -> QueueCall {
+    QueueCall::Due { now, account }
 }
 
 /// TM-11 to TM-22 in values, with the gaps of the timeline list, 1000 to 5000
@@ -2388,6 +3622,80 @@ pub proof fn lemma_tm11_to_tm22_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId
             &&& spec_answer(bounds, calls, 19) == 116_500
         }),
 {
+    hide(queue_at);
+    hide(spec_answer);
+    let bounds = GapBounds { min: 1000, max: 5000 };
+    let calls = seq![
+        ask(100_000, a, 9),
+        due(100_000, a),
+        ask(100_000, a, 10),
+        ask(100_016, b, 500),
+        ask(100_032, a, 0),
+        ask(100_032, c, 4000),
+        ask(100_048, b, 77),
+        due(101_500, b),
+        due(102_500, a),
+        due(107_500, c),
+        ask(112_499, a, 4000),
+        ask(112_499, b, 0),
+        due(112_500, a),
+        QueueCall::Sent { now: 113_000, account: c },
+        due(113_500, b),
+        ask(113_500, b, 500),
+        ask(114_000, b, 500),
+        due(114_500, b),
+        ask(114_600, a, 0),
+        ask(113_000, b, 0),
+    ];
+    lemma_gap_of_a_small_seed(500);
+    lemma_gap_of_a_small_seed(4000);
+    lemma_run_starts(bounds, calls, a, b, c);
+    lemma_run_goes_on(bounds, calls, 0, a, b, c);
+    lemma_run_goes_on(bounds, calls, 1, a, b, c);
+    lemma_run_goes_on(bounds, calls, 2, a, b, c);
+    lemma_run_goes_on(bounds, calls, 3, a, b, c);
+    lemma_run_goes_on(bounds, calls, 4, a, b, c);
+    lemma_run_goes_on(bounds, calls, 5, a, b, c);
+    lemma_run_goes_on(bounds, calls, 6, a, b, c);
+    lemma_run_goes_on(bounds, calls, 7, a, b, c);
+    lemma_run_goes_on(bounds, calls, 8, a, b, c);
+    lemma_run_goes_on(bounds, calls, 9, a, b, c);
+    lemma_run_goes_on(bounds, calls, 10, a, b, c);
+    lemma_run_goes_on(bounds, calls, 11, a, b, c);
+    lemma_run_goes_on(bounds, calls, 12, a, b, c);
+    lemma_run_goes_on(bounds, calls, 13, a, b, c);
+    lemma_run_goes_on(bounds, calls, 14, a, b, c);
+    lemma_run_goes_on(bounds, calls, 15, a, b, c);
+    lemma_run_goes_on(bounds, calls, 16, a, b, c);
+    lemma_run_goes_on(bounds, calls, 17, a, b, c);
+    lemma_run_goes_on(bounds, calls, 18, a, b, c);
+    lemma_run_goes_on(bounds, calls, 19, a, b, c);
+}
+
+/// The second of two asks of different accounts, the first at 50 000.
+proof fn lemma_second_ask(a: AcctId, b: AcctId, now: u64, seed: u64)
+    requires
+        a != b,
+        50_000 <= now <= 60_000,
+        seed <= 4000,
+    ensures
+        ({
+            let first = QueueCall::Ask { now: 50_000, draw: Draw { account: a, seed: 0 } };
+            let second = QueueCall::Ask { now, draw: Draw { account: b, seed } };
+            let turn = 51_000 + seed;
+            spec_answer(GapBounds { min: 1000, max: 5000 }, seq![first, second], 1) == if turn
+                > now {
+                turn
+            } else {
+                now as int
+            }
+        }),
+{
+    let bounds = GapBounds { min: 1000, max: 5000 };
+    let calls = seq![ask(50_000, a, 0), ask(now, b, seed)];
+    lemma_gap_of_a_small_seed(seed);
+    lemma_run_goes_on(bounds, calls, 0, a, b, b);
+    lemma_run_goes_on(bounds, calls, 1, a, b, b);
 }
 
 /// TM-13, TM-14 in values: how long after another account's turn an ask goes
@@ -2416,6 +3724,14 @@ pub proof fn lemma_tm13_at_once_in_values(a: AcctId, b: AcctId)
             &&& after(55_001, 4000) == 55_001
         }),
 {
+    lemma_second_ask(a, b, 50_000, 0);
+    lemma_second_ask(a, b, 50_999, 0);
+    lemma_second_ask(a, b, 51_000, 0);
+    lemma_second_ask(a, b, 51_001, 0);
+    lemma_second_ask(a, b, 54_999, 0);
+    lemma_second_ask(a, b, 54_999, 4000);
+    lemma_second_ask(a, b, 55_000, 4000);
+    lemma_second_ask(a, b, 55_001, 4000);
 }
 
 /// TM-21 to TM-25 in values: a stall ends the timers of two accounts together
@@ -2459,6 +3775,34 @@ pub proof fn lemma_tm21_to_tm25_a_stall_in_values(a: AcctId, b: AcctId)
             &&& goes(bounds, calls, 10)
         }),
 {
+    hide(mark_of);
+    let bounds = GapBounds { min: 1000, max: 5000 };
+    let calls = seq![
+        ask(100_000, a, 0),
+        due(100_000, a),
+        ask(100_010, b, 0),
+        ask(100_020, a, 0),
+        due(109_000, b),
+        due(109_000, a),
+        ask(110_000, a, 500),
+        ask(110_001, b, 0),
+        due(110_500, a),
+        due(111_499, b),
+        due(111_500, b),
+    ];
+    lemma_gap_of_a_small_seed(500);
+    lemma_run_starts(bounds, calls, a, b, b);
+    lemma_run_goes_on(bounds, calls, 0, a, b, b);
+    lemma_run_goes_on(bounds, calls, 1, a, b, b);
+    lemma_run_goes_on(bounds, calls, 2, a, b, b);
+    lemma_run_goes_on(bounds, calls, 3, a, b, b);
+    lemma_run_goes_on(bounds, calls, 4, a, b, b);
+    lemma_run_goes_on(bounds, calls, 5, a, b, b);
+    lemma_run_goes_on(bounds, calls, 6, a, b, b);
+    lemma_run_goes_on(bounds, calls, 7, a, b, b);
+    lemma_run_goes_on(bounds, calls, 8, a, b, b);
+    lemma_run_goes_on(bounds, calls, 9, a, b, b);
+    lemma_run_goes_on(bounds, calls, 10, a, b, b);
 }
 
 /// TM-20. The end of the clock in values: the last time a `u64` holds is
@@ -2495,6 +3839,21 @@ pub proof fn lemma_tm20_the_end_of_the_clock_in_values(a: AcctId, b: AcctId)
             &&& goes(bounds, calls, 5)
         }),
 {
+    let bounds = GapBounds { min: 1000, max: 5000 };
+    let calls = seq![
+        ask((u64::MAX - 1200) as u64, a, 3),
+        ask((u64::MAX - 1200) as u64, b, 0),
+        ask((u64::MAX - 1100) as u64, a, 0),
+        QueueCall::Sent { now: (u64::MAX - 300) as u64, account: a },
+        due((u64::MAX - 200) as u64, b),
+        due(u64::MAX, b),
+    ];
+    lemma_run_goes_on(bounds, calls, 0, a, b, b);
+    lemma_run_goes_on(bounds, calls, 1, a, b, b);
+    lemma_run_goes_on(bounds, calls, 2, a, b, b);
+    lemma_run_goes_on(bounds, calls, 3, a, b, b);
+    lemma_run_goes_on(bounds, calls, 4, a, b, b);
+    lemma_run_goes_on(bounds, calls, 5, a, b, b);
 }
 
 } // verus!

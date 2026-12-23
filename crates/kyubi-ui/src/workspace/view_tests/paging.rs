@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountHandle, PageAnswer};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
+use super::super::page_turns::AskedBy;
 use super::super::{PanelKind, Workspace};
 use super::{PageHolding, Pages, message_row, paging_timeline, selected_and_items, workspace_of};
 use crate::actions;
@@ -261,9 +262,8 @@ fn with_two_panels_rows_then_answer_the_panel_at_the_top_asks_again(cx: &mut Tes
 
 /// D11 and reading 42: two accounts' timeline panels, hidden while their
 /// rows arrive, are drawn again in one frame, and both stand at the start
-/// of their rows in it. Their requests go out one after the other, each
-/// after a gap: none at once, none at the same moment, and both within the
-/// fan-out's bounds. The groups are strips here, restored in one edit.
+/// of their rows in it. Their requests go out one after the other: the
+/// first at once and the second after a gap within the bounds (D332). The groups are strips here, restored in one edit.
 #[gpui::test]
 fn two_accounts_drawn_again_in_one_frame_ask_one_after_the_other(cx: &mut TestAppContext) {
     drawn_again_in_one_frame(cx, false);
@@ -345,39 +345,18 @@ fn drawn_again_in_one_frame(cx: &mut TestAppContext, zoom: bool) {
     }
     assert_eq!(
         pages.iter().map(asked).sum::<usize>(),
-        0,
-        "the first account waits its own gap too"
+        1,
+        "the first at once, the second not with it"
     );
-    let mut went: [Option<u64>; 2] = [None, None];
-    for ms in 1..=10_001_u64 {
+    let mut gap = 0;
+    while pages.iter().map(asked).sum::<usize>() < 2 && gap <= 5_000 {
         cx.executor().advance_clock(Duration::from_millis(1));
         cx.run_until_parked();
-        for (at, p) in went.iter_mut().zip(&pages) {
-            if at.is_none() && asked(p) == 1 {
-                *at = Some(ms);
-            }
-        }
-        if went.iter().all(Option::is_some) {
-            break;
-        }
+        gap += 1;
     }
-    let [Some(a), Some(b)] = went else {
-        panic!("both accounts asked within ten seconds: {went:?}");
-    };
-    assert_ne!(a, b, "never at the same moment");
-    let (early, late) = (a.min(b), a.max(b));
-    assert!((1..=5_000).contains(&early), "the first gap: {early} ms");
     // D11: one to five seconds between the two accounts' requests.
-    assert!(
-        (1_000..=5_000).contains(&(late - early)),
-        "the second gap: {} ms",
-        late - early
-    );
-    assert_eq!(
-        pages.iter().map(asked).sum::<usize>(),
-        2,
-        "one request each"
-    );
+    assert!((1_000..=5_000).contains(&gap), "the gap: {gap} ms");
+    assert!(pages.iter().all(|p| asked(p) == 1), "one request each");
 }
 
 /// TL-18 and reading 44 (the re-audit's A-4): `j` pressed in the frame
@@ -465,7 +444,7 @@ fn the_paging_keys_move_by_what_is_on_screen(cx: &mut TestAppContext) {
         let key_row = usize::try_from(from).expect("small") - 1;
         workspace.update(cx, |ws, cx| {
             let at = ws.layout.focused_panel();
-            assert!(ws.select_key(at, RowKey(from), cx));
+            assert!(ws.select_key(at, RowKey(from), AskedBy::Press, cx));
         });
         scroll_to(&workspace, cx, panel, key_row - 2);
         let (first, end) = screen(&workspace, cx, panel);

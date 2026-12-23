@@ -2215,17 +2215,6 @@ What M6 built is under Done. What is left of the rules in
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
-- [ ] The second check of AG-8
-      ([D77](docs/architecture.md#decision-records)), the last of the
-      five repaired specifications of 2026-12-22. The media rules
-      (SR-19, `media_rules_apart`), the notifications (NT-4, NT-25,
-      `tests/notify_apart.rs`), the gate and the data roots (AG-1,
-      ST-18, `start_rules_tests`) have theirs since 2026-12-23, by an
-      agent of neither Verus role, and nothing departed from the design.
-      Done when the check of bug B58 runs: a session with planted text
-      driven outside a fixture session, judged by "no reply carries a
-      planted byte unless a reveal permit for its kind was given".
-
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
       ([verification.md §2](docs/verification.md#2-settings-resolver),
@@ -2323,67 +2312,32 @@ What M6 built is under Done. What is left of the rules in
       spec, a recorded reading with its Q-number, or the owner's
       word.
 
-- [ ] **The timeline list's fan-out spans frames through one schedule in
-      the core.** The D90 review of the back-pagination shell
-      (2026-12-19) found that `send_asks` in
-      `kyubi-ui/src/workspace/timeline_list.rs` spaces only the requests
-      of one frame (B55): accounts whose panels cross the threshold in
-      different frames of one gesture ask at once, and a second
-      multi-account frame while a schedule waits starts a second
-      schedule. Outcome: one queue of turns for the workspace, held and
-      decided in `kyubi-core` (D15; accounts-and-crypto.md, Timing
-      linkage: the shell only waits for the durations the core returns):
-      a request caused by a layout step goes at once only when no other
-      account's is waiting or went within the maximum gap, and otherwise
-      takes a gap after the latest turn; reading 42 amended through the
-      verus-specifier, audited and proved. The same move takes the
-      review's other shell decisions into the core: `waits` (reading 44)
-      and when `laid_out` and `focused_laid_out` step (reading 41).
-      Tests to add with it (review finding 3): two accounts crossing in
-      different frames; a second multi-account frame during a schedule;
-      a panel closed between the frame and its turn sends nothing; an
-      event panel and a timeline panel of two accounts in one frame; the
-      first turn at once and the second's gap held to the least gap (the
-      test holds it to 1 ms); and a seam for `random_seed()` so the
-      refusal with no randomness is tested. Also from the review: one
-      definition of `FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` shared
-      by this shell and the key pool's, which each hold a private copy
-      today (finding 6); and whether a panel that is not drawn (a
-      collapsed group) has a screen at all, since it keeps answering
-      with its last one and can ask one page nobody sees (finding 5).
-      Done when the rule is proved, the shell calls it, the tests above
-      pass on CI, and B55 names the fix. Depends on Q378 for the bounds.
+- [ ] **The paging shell's other decisions go to the core.** From the D90
+  review of the back-pagination shell (2026-12-19), beside the queue of
+  turns, which is built (B55, D332): `waits` (§36, reading
+      44) and when `laid_out` and `focused_laid_out` step (reading 41)
+      are decided in `kyubi-ui`'s `workspace/timeline_list.rs` and
+      `focused.rs` over plain data (D15). And a panel that is not
+      drawn (a collapsed group) keeps answering with the screen of
+      its last layout, so an answer can ask for a page nobody sees
+      (the review's finding 5). Done when both rules are specified,
+      audited, proved and called, and a hidden panel asks for
+      nothing.
 
-      The queue is specified, audited twice, amended and frozen again
-      (2026-12-23, [D332](docs/architecture.md#decision-records);
-      [verification.md §11](docs/verification.md#11-timing-schedule),
-      TM-11 to TM-25; `timing::TurnQueue`). Open, in order: its proof by
-      the verus-prover, its caller. Which call the caller makes for each
-      request is the table in §11, *What the shell is to do*. It changes
-      three places beside `send_asks`: `laid_out` and `focused_laid_out`
-      send the request of a move that waited for the layout by
-      `move_now` and `move_event_now`, at once, and it has to take its
-      turn with the frame's others; the page after an answer
-      (`step_after_answer`, `paginate_focused`) takes a turn too;
-      and the moves and selections made in the handler of the press
-      itself call `sent`. `select_key` serves both: called after an answer
-      (`pins.rs`, `settle_landing` in `inbox.rs`, and `go_to_linked`
-      from `search.rs`, `unread.rs`, `create_join.rs` and
-      `rich_rows.rs`) its request calls `ask`, so its caller has to say
-      which it is. Once the wait of a refused `due` is over, and not
-      before, the caller asks for a new turn (§11, reading 13). Not
-      covered: a workspace's other server requests (more threads, event
-      contexts loaded again) pass no queue. The other two decisions
-      named above (`waits`, and when `laid_out` steps) are not
-      specified yet.
-
-- [ ] The property test of the queue of turns
-      ([verification.md §11](docs/verification.md#11-timing-schedule),
-      TM-11 to TM-25, D332), by neither Verus role and by an agent that
-      has not read `TurnQueue`'s specification functions (D77). What it
-      covers is in verification.md, *Property tests in the shell*,
-      "Timing schedule, the queue of turns". Done when it stands beside
-      `kyubi-net`'s `tests/timing.rs` and passes on the proved body.
+- [ ] **Requests of a workspace that pass no queue of turns.** The first
+      screen of a timeline is loaded by its actor as the timeline opens,
+      so a layout opened with rooms of two accounts asks both
+      homeservers in one instant where the cache holds no rows (B472).
+      More threads in a thread list and the context of an event loaded
+      again go at once too. D332 names the pages after the first alone.
+      The catch: the SDK reads the cache and asks the homeserver in one
+      call, so an open that waits for its turn also holds back rows that
+      are here already, up to five seconds for each account ahead.
+      Outcome: what one user action makes several accounts of a
+      workspace ask for takes turns in `kyubi-ui`'s `page_turns.rs`, the
+      opening of timelines first. Done when a view test opens a saved
+      layout of two accounts and their opens go a gap apart, the one the
+      user looks at first, and B472 names the fix.
 
 - [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
       When the event panel calls the newer watch (nothing does yet), it
@@ -10121,6 +10075,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       letters. Evidence: `kyubi-ui`'s
       `palette_tests::a_word_lists_only_the_commands_that_have_it` and
       `command_search_tests`, 4,000 random lists against a model.
+
+- [x] The second check of AG-8
+      ([D77](docs/architecture.md#decision-records)), the last of the
+      five repaired specifications of 2026-12-22. *Done 2026-12-23*:
+      `planted_tests` in `kyubi-automation`, by an agent of neither
+      Verus role, drives every kind of request in sessions that are and
+      are not fixture sessions over a window full of planted text. With
+      bug B58 put back it fails; it found B474 and B475, both fixed in
+      the same commit ([bug-ledger.md](docs/bug-ledger.md)).
+
+- [x] **The requests one gesture causes take turns from one queue,
+      whatever frames they come in** (B55, 2026-12-23,
+      [D332](docs/architecture.md#decision-records)). Two accounts whose
+      panels reached the start of their rows in different frames of one
+      drag asked at once. The core's `timing::TurnQueue` holds each
+      account's turn and last send
+      ([verification.md §11](docs/verification.md#11-timing-schedule),
+      TM-11 to TM-25, proved), and `kyubi-ui`'s
+      `workspace/page_turns.rs` calls it for every request for older
+      rows. Evidence: `kyubi-net`'s `tests/turn_queue.rs`, written from
+      D332 without the specification (D77), and `kyubi-ui`'s
+      `view_tests/page_turns.rs`: a drag over several frames, a second
+      frame of several accounts, a closed panel, an event panel beside a
+      timeline, a key press, the page after an answer, a selection after
+      an answer, and no randomness. The key pool, the timeline list and
+      the inbox share one definition of the gaps' bounds.
 
 - [x] Two walk findings that are gone, checked 2026-12-23: the keys left
       with an element not drawn after a zoom and a corner press (B73),

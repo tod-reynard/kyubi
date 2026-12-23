@@ -39,6 +39,7 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::RenameSnap;
+use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
@@ -2034,6 +2035,10 @@ mod announcements;
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
 
+/// The turns several accounts' requests for older rows take
+/// (`view_tests/page_turns.rs`).
+mod page_turns;
+
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
@@ -2893,7 +2898,7 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
 
     workspace.update(cx, |ws, cx| {
         let focused = ws.layout.focused_panel();
-        assert!(ws.select_key(focused, RowKey(3), cx));
+        assert!(ws.select_key(focused, RowKey(3), AskedBy::Press, cx));
     });
     feed(
         &workspace,

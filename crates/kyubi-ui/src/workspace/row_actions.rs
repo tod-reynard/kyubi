@@ -28,6 +28,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, Timeline
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SendNumber};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -308,7 +309,7 @@ impl Workspace {
             return;
         }
         let panel = self.layout.focused_panel();
-        if self.select_key(panel, RowKey(row), cx) {
+        if self.select_key(panel, RowKey(row), AskedBy::Press, cx) {
             self.leave_pinned(panel);
             self.status = None;
         } else {
