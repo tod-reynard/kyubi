@@ -4203,109 +4203,93 @@ is quieter on purpose: its colour is mixed 40% into the theme's
 
 ### User keymap files
 
-**Proposed.** The user keymap is `<config>/keymap.{jsonc|yaml|toml}`
+**Decided** ([D531](architecture.md#decision-records)). The user keymap
+is `<config>/keymap.{jsonc|yaml|toml}`
 ([architecture.md](architecture.md#on-disk-layout)), in any of the three
-formats, read and edited through `kyubi-settings`' adapters
-([configuration.md](configuration.md)). GPUI has no keymap-file loader,
-so kyubi writes its own. Zed's `keymap_file` is GPL-3.0-or-later, and
-under D21 its code may be adapted, keeping its notices and recording its
-origin ([research/gpui.md](research/gpui.md) §3). kyubi still needs its
-own loader, because the file format is kyubi's, in three formats, with
-feature-module layers and kyubi's diagnostics:
+formats. `keymap::OpenFile` ("Edit keyboard shortcuts") makes it, with
+examples in comments, and opens it in the user's editor.
+
+```toml
+# <config>/keymap.toml
+#:schema ./schemas/keymap.schema.json
+
+# Ctrl+J on Windows and Linux, Command+J on macOS.
+[[bindings]]
+keys = "secondary-j"
+action = "timeline::SelectNext"
+when = "Timeline"
+
+# Two keys for one action, on one system only.
+[[bindings]]
+keys = ["f4", "ctrl-alt-n"]
+action = "workspace::ToggleDock"
+args = { side = "left" }
+when = "Workspace && os=macos"
+
+# Take a key away.
+[[bindings]]
+keys = "l"
+action = false
+when = "Timeline"
+```
 
 ```jsonc
-// <config>/keymap.jsonc
+// <config>/keymap.jsonc: the first entry again
 {
   "$schema": "./schemas/keymap.schema.json",
-  "groups": { "space g": "Go to" },             // which-key labels for prefixes
-  "sections": [
-    {
-      "context": "Timeline && !Input",
-      "bindings": {
-        "ctrl-j": "timeline::SelectNext",
-        "space g u": "timeline::JumpToFirstUnread",
-        "q": false                              // remove the default binding of q here
-      }
-    },
-    {
-      "context": "TabGroup && !Input",
-      "bindings": {
-        "ctrl-w |": { "action": "workspace::Split", "args": { "axis": "horizontal", "side": "after" } }
-      }
-    }
-  ],
-  "unbind": [ { "keys": "ctrl-w o", "action": "workspace::ToggleZoom" } ]
+  "bindings": [
+    { "keys": "secondary-j", "action": "timeline::SelectNext", "when": "Timeline" }
+  ]
 }
 ```
 
-```toml
-# <config>/keymap.toml: the same file
-[groups]
-"space g" = "Go to"
-
-[[sections]]
-context = "Timeline && !Input"
-[sections.bindings]
-"ctrl-j" = "timeline::SelectNext"
-"space g u" = "timeline::JumpToFirstUnread"
-"q" = false
-```
-
-- **Values.** A binding is an action name, an `{ action, args }` table,
-  or `false`. `false` is used instead of `null` because TOML has no
-  null. It becomes GPUI's `zed::NoAction`, which disables
-  lower-precedence bindings for those keys in that context. An `unbind`
-  entry becomes `zed::Unbind(action)`, which removes the named action
-  from those keys in every context. Both actions exist in `gpui-pre`
-  0.3.14 (`src/action.rs`).
-- **Loading.** For each entry the loader builds the action with
-  `App::build_action(name, args)`, parses the predicate with
-  `KeyBindingContextPredicate::parse`, and builds the binding with the
-  fallible `KeyBinding::load`. Each binding is tagged with a
-  `KeyBindingMetaIndex` naming its source layer (defaults, a feature
-  module by ID, or the user file). An invalid entry becomes a diagnostic
-  with file, line and reason, and the rest of the file still applies.
-- **Layers.** `App::clear_key_bindings` removes every binding, including
-  the ones `gpui_component::init` installed, and `gpui-base`'s
-  per-component `init` functions are `pub(crate)`. So right after
-  `gpui_component::init`, kyubi snapshots that layer:
-  `App::key_bindings()` returns the `Keymap`, whose `bindings()`
-  iterator yields `KeyBinding`s, which are `Clone` (`gpui-pre` 0.3.14
-  `src/app.rs`, `src/keymap.rs`). On every reload the keymap is rebuilt
-  with `clear_key_bindings` and `bind_keys` in a fixed order: the
-  snapshot, kyubi defaults, feature modules in ID order, the user file.
-  Because later bindings win at equal depth, the user file overrides
-  everything at the same context depth. A test asserts that the snapshot
-  is non-empty and that `Input` editing keys still work after a reload.
-  The snapshot approach is untried
+- **`keys`** is one binding or a list of them, each a keystroke or
+  several pressed in turn, separated by spaces (`"g g"`). Modifiers are
+  `ctrl`, `alt`, `shift`, `cmd` (`super` and `win` are the same key) and
+  `secondary`, which is Command on macOS and Ctrl elsewhere.
+- **`action`** is an action's name, as the palette's actions are named
+  in the schema, or `false`. `false` takes the keys away where `when`
+  holds: it becomes GPUI's `zed::NoAction`, which disables every binding
+  of those keys that is not in a deeper context.
+- **`args`** are the action's arguments.
+- **`when`** says where the entry holds; without it, everywhere, text
+  fields included. It is GPUI's predicate language: a
+  [key context](#key-contexts) such as `Timeline`, a value such as
+  `mode=switcher`, `!`, `&&`, `||`, parentheses, and `A > B` for a B
+  somewhere inside an A. `context` is accepted for `when`, as Zed names
+  it.
+- **The operating system** is `os=linux`, `os=macos` or `os=windows`.
+  Its answer is put in when the file is read
+  ([verification.md §120](verification.md#120-the-operating-system-in-when)):
+  the rest of the condition is what GPUI is given, and an entry that can
+  only hold on another system is checked and not bound. `os != macos`
+  and `!(os=macos)` work. The system may stand anywhere but as a whole
+  side of `>`; `(Timeline && os=macos) > Input` is right, and
+  `os=macos > Input` is an error on every system.
+- **Which entry wins.** GPUI prefers the binding whose context is
+  deepest at the focus, then the later one. The layers are the component
+  library's bindings, the preset, the modules' fragments and the user
+  file, so the file wins at equal depth. An entry for `Workspace` does
+  not win over a preset's key for `Timeline`; give the entry the deeper
+  context.
+- **Problems.** An entry with an error is left out, and the rest of the
+  file applies. Errors are an unknown action, arguments the action does
+  not take, keys or a condition that do not parse, an unknown system,
+  and a member no entry has. Warnings are keys the operating system
+  takes before kyubi sees them
+  ([Conflict detection](#conflict-detection)), and a bare letter that
+  would act while text is typed. The status bar says how many problems a
+  read found and names the first; `kyubi config check` lists all.
+- **Loading.** After `gpui_component::init`, the preset and the modules'
+  fragments are bound, kyubi keeps a copy of every binding in the
+  keymap. Each read of the user file clears the keymap and binds that
+  copy, then the file's entries. So the component library's own bindings
+  survive, although its `init` functions are private
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Schema.** `kyubi-settings` generates
-  `<config>/schemas/keymap.schema.json` at startup and whenever the set
-  of active modules changes. It is built from GPUI's action registry:
-  `App::all_action_names()`, `App::action_schemas(&mut generator)` for
-  argument schemas, `App::action_documentation()` for descriptions, and
-  `App::deprecated_actions_to_preferred_actions()` for deprecation
-  messages ([research/gpui.md](research/gpui.md) §3). A binding value
-  validates against a `oneOf` of `false`, the string names of actions
-  that take no arguments, and one `{ action, args }` object per action
-  with arguments. `context` is a string with the registered key-context
-  names offered as completions; the expression itself is checked by the
-  loader, since JSON Schema cannot parse it. The same schema validates
-  all three formats after parsing, as for settings
-  ([configuration.md](configuration.md)).
-- **Profiles.** A profile may carry `profiles/<name>/keymap.*`, layered
-  after the user file (proposed; [configuration.md](configuration.md)
-  owns the profile scope). Whether a profile's binding over one of the
-  user file is a clash or an override, and how one GPUI keymap serves
-  windows of different profiles, is
-  [Q366](open-questions.md#for-the-user).
-
-The **keymap editor** view lists every binding with its source layer,
-context and action, edits the user file losslessly, and shows the
-conflict checker's findings. A YAML keymap file is read-only there:
-yaml-edit failed the lossless test
-([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-01).
+- **Not built:** profile keymaps
+  ([Q366](open-questions.md#for-the-user)), names for key groups, the
+  keymap editor, and the whole conflict checker on the user's file
+  ([TODO.md](../TODO.md)).
 
 ### Feature-module bindings
 

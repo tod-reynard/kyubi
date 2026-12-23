@@ -11,10 +11,14 @@ panel modifier (`alt`, `ctrl-alt` on macOS) for panels and docks,
 `secondary` chords for the app, no `space` leader and no `ctrl-alt` on
 Windows or Linux, so the `kyubi` rows of the tables below
 (`ctrl-h/j/k/l`, `f4`, `ctrl-b`, `secondary-\`, `secondary-1..9` for
-groups) are history. The rest is **proposed** and no code depends on it:
-keymap files, `when` predicates, scoped bindings, rebinding from the
-palette, the split of `keymap.preset` into a base and a modal layer,
-other programs' keymaps and the full Vim and Helix modes. Tracked in
+groups) are history. Keymap files, `when` and `os=` followed on
+2026-12-23 as one application-wide file
+([D531](../architecture.md#decision-records)): its form is phase 1's,
+with the list at the top level of `keymap.*` and not in the settings
+files. The rest is **proposed** and no code depends on it: scoped
+bindings, rebinding from the palette, the split of `keymap.preset` into
+a base and a modal layer, other programs' keymaps and the full Vim and
+Helix modes. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")
