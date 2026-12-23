@@ -608,7 +608,7 @@ fn the_mentions_are_gone_through(cx: &mut TestAppContext) {
         .collect();
     let (workspace, cx, _fake) = room_with(cx, rows, 1, Some(12));
     assert_eq!(buttons(&workspace, cx), ["next_mention", "newest"]);
-    keys(cx, "escape g m");
+    keys(cx, "escape g @");
     let shown = look(&workspace, cx);
     assert_eq!(shown.selected, Some(100), "not the one that was read");
     assert!((shown.screen.0..=shown.screen.1).contains(&100));
@@ -617,7 +617,7 @@ fn the_mentions_are_gone_through(cx: &mut TestAppContext) {
     press(&workspace, cx, "next_mention");
     assert_eq!(look(&workspace, cx).selected, Some(200));
     assert_eq!(buttons(&workspace, cx), ["newest"]);
-    keys(cx, "g m");
+    keys(cx, "g @");
     assert_eq!(
         status(&workspace, cx).as_deref(),
         Some("No unread mentions")

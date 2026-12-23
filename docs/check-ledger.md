@@ -6158,3 +6158,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B528.
 - **Follow-up**: a walk of its own for these two steps.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, seven tests of a file's details after a merge, slip
+
+- **Check**: `kyubi-ui`'s view tests on the merge of the rooms that open
+  at the unread mark (D521) with the details of files (D580), before a
+  landing.
+- **Change under test**: the merge; both had bound `g m`.
+- **What failed**: "metadata-2-3 is not drawn" and six more, since the
+  key led to the next mention.
+- **Cause**: two features took the same free key on the same day. The
+  startup check of the bindings missed it: it compares contexts as they
+  are written, and one said `Timeline && !Input` and the other more.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the next mention is on `g @`, and
+  `no_keys_mean_two_things_on_a_message` compares what holds there.
+- **Model**: `claude-opus-5-6`, in Claude Code.
