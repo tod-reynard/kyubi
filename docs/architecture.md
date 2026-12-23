@@ -11306,6 +11306,30 @@ Reason: the owner's request. A tab for each account says whom a change
 applies to in the place where it is chosen, and nothing in the heading
 can contradict it.
 
+### D661. The settings' list of sections follows the scrolling (accepted; how the last sections are marked is proposed)
+
+The owner asked on 2026-12-23 that the list of sections beside the
+settings follow the settings as they are scrolled. Until then it marked
+the selected setting's section only.
+
+- **The last thing done decides.** A scroll by the wheel or the scroll
+  bar marks the section in view. A move by key, a press on a setting or
+  a section, and a search mark the selected setting's, at once and
+  without passing the sections between.
+- **The section in view** is the one at the top edge of the list. Over
+  the last screenful that line moves down to the bottom edge
+  (**proposed**), since the sections there are too short to reach the
+  top: each is marked on the way and the last one at the end. In a list
+  too short to scroll the selected setting's section stays marked.
+- **The marked entry stays in sight**: the list of sections scrolls to
+  it when it is another than before.
+- **The selected setting stays selected** through a scroll, as it was. A
+  step to the next section goes on from the marked one, and a step to
+  the next setting from the selected one.
+
+Where a heading lies against the line is pixel geometry and stays in the
+shell (EX-1).
+
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
 The owner asked on 2026-12-23 for one place for all that waits on

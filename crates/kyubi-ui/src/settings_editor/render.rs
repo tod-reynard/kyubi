@@ -15,9 +15,9 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AnyView, App, ClickEvent, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement as _, ListOffset, MouseButton, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement, Styled as _, StyledText, Toggled, Window, anchored,
-    container_query, deferred, div, list, point, px,
+    InteractiveElement as _, IntoElement as _, ListOffset, ListState, MouseButton,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, StyledText,
+    Toggled, Window, anchored, canvas, container_query, deferred, div, list, point, px,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_settings::shape::{Choice, Shape};
@@ -32,11 +32,11 @@ use crate::accounts::{Reader, Text};
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
-use crate::scroll::{Scrolled, list_scroll_bar, scrolled};
+use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
 /// How tall an entry not drawn yet is taken to be, for the scroll bar.
-const ROW_ABOUT: f32 = 64.;
+const ROW_ABOUT: f32 = 110.;
 /// The narrowest panel whose sections are listed beside the settings.
 const WITH_SECTIONS: f32 = 640.;
 /// How wide the list of sections is.
@@ -202,7 +202,8 @@ pub fn render(
         items,
     });
     drawing.update_list(state, cx);
-    let nav = drawing.section_list(state);
+    let here = drawing.section_here(state);
+    let nav = drawing.section_list(state, here);
     let rows = {
         let drawing = Rc::clone(&drawing);
         list(state.list.clone(), move |ix, window, _| {
@@ -210,7 +211,21 @@ pub fn render(
         })
         .size_full()
     };
-    let bar = list_scroll_bar(&state.list, px(ROW_ABOUT));
+    let bar = list_scroll_bar_telling(&state.list, px(ROW_ABOUT), &state.scrolled);
+    // A scroll further than the rows drawn before it shows rows whose places
+    // are known only now that the list is laid out.
+    let settle = {
+        let (list, scrolled) = (state.list.clone(), Rc::clone(&state.scrolled));
+        canvas(
+            move |_, window, _| {
+                let now = drawing.section_in_view(&list).filter(|_| scrolled.get());
+                if now.is_some_and(|now| here != Some(now)) {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, (), _, _| {},
+        )
+    };
     div()
         .flex()
         .flex_col()
@@ -241,7 +256,8 @@ pub fn render(
                                 .min_w_0()
                                 .h_full()
                                 .child(rows)
-                                .child(bar),
+                                .child(bar)
+                                .child(settle.absolute().size_0()),
                         )
                 })),
         )
@@ -558,6 +574,7 @@ impl Drawing {
         else {
             return;
         };
+        state.scrolled.set(false);
         let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
         if reveal == Reveal::Row && state.list.bounds_for_item(at).is_some() {
             state.list.scroll_to_reveal_item(at);
@@ -575,22 +592,68 @@ impl Drawing {
                 offset_in_item: px(0.),
             });
         }
-        if let Some(section) = self.section_here() {
+        if let Some(section) = self.section_selected() {
             state.sections.scroll_to_item(section);
         }
     }
 
-    /// The place of the selected row's section.
-    fn section_here(&self) -> Option<usize> {
-        let place = self.place?;
-        self.sections.iter().rposition(|s| s.first <= place)
+    /// The place of the section the list of sections marks: the one in view
+    /// once the user has scrolled, and else the selected row's (D661).
+    fn section_here(&self, state: &EditorState) -> Option<usize> {
+        let in_view = state
+            .scrolled
+            .get()
+            .then(|| self.section_in_view(&state.list));
+        let here = in_view.flatten().or_else(|| self.section_selected());
+        let name = here.and_then(|s| self.sections.get(s)).map(|s| s.name);
+        state.marked.set(name);
+        here
     }
 
-    /// The list of sections: where the selected setting is, and a way to
-    /// any other.
-    fn section_list(&self, state: &EditorState) -> Scrolled {
+    /// The place of the selected row's section.
+    fn section_selected(&self) -> Option<usize> {
+        self.section_of(self.place?)
+    }
+
+    /// The place of the section the row at `row` is in.
+    fn section_of(&self, row: usize) -> Option<usize> {
+        self.sections.iter().rposition(|s| s.first <= row)
+    }
+
+    /// The place of the section in view: the one at a line across the list,
+    /// or none in a list too short to scroll. The line is the top edge. Over
+    /// the last screenful it moves down to the bottom edge, since the
+    /// sections there never reach the top: each is passed on the way, and
+    /// the last one is in view at the end.
+    ///
+    /// Pixel geometry, so outside the core (EX-1, docs/verification.md).
+    fn section_in_view(&self, list: &ListState) -> Option<usize> {
+        let view = list.viewport_bounds();
+        let height = view.size.height;
+        let whole = list.max_offset_for_scrollbar().y;
+        if whole <= px(0.) || height <= px(0.) {
+            return None;
+        }
+        let left = whole + list.scroll_px_offset_for_scrollbar().y;
+        let sweep = whole.min(height);
+        let down = ((sweep - left) / sweep).clamp(0., 1.);
+        // A heading brought to the top may lie a rounding below it.
+        let line = view.top() + height * down + px(1.);
+        let top = list.logical_scroll_top().item_ix;
+        let at = (top..self.items.len())
+            .take_while(|i| list.bounds_for_item(*i).is_some_and(|b| b.top() <= line))
+            .last()
+            .unwrap_or(top);
+        match *self.items.get(at)? {
+            Item::Heading(s) => Some(s),
+            Item::Row(i) => self.section_of(i),
+        }
+    }
+
+    /// The list of sections, with the one at `here` marked, and a way to any
+    /// other.
+    fn section_list(&self, state: &EditorState, here: Option<usize>) -> Scrolled {
         let (p, t) = (self.panel, &self.t);
-        let here = self.section_here();
         let count = self.sections.len();
         let entries = self.sections.iter().enumerate().map(|(i, section)| {
             let selected = here == Some(i);
@@ -643,7 +706,9 @@ impl Drawing {
             .h_full()
             .border_r_1()
             .border_color(t.divider);
-        scrolled(format!("settings-sections-{p}-scroll"), frame, list).track(&state.sections)
+        scrolled(format!("settings-sections-{p}-scroll"), frame, list)
+            .track(&state.sections)
+            .follow(here)
     }
 
     /// The list's item at `ix`.
