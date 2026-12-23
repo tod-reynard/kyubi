@@ -69,6 +69,16 @@ jobs:
         run: |
           rustc --edition 2024 --test crates/kyubi-e2e/tests/inventory.rs -o "$RUNNER_TEMP/inventory"
           "$RUNNER_TEMP/inventory"
+      # A fuzz target that includes a source file of a crate warns of what it
+      # does not use of it, and warnings are errors in fuzz.yml, which only
+      # runs for a landing. Checking the targets needs no nightly toolchain.
+      - name: The fuzz targets, when a file they include changed
+        run: |
+          included=$(grep -rhoP '^#\[path = "\.\./\.\./\K[^"]+' fuzz/fuzz_targets | sort -u)
+          # Unquoted: one path a line, and none has a space.
+          if ! git diff --quiet "$(git merge-base origin/master HEAD)" HEAD -- fuzz $included; then
+            cargo check --locked --bins --manifest-path fuzz/Cargo.toml
+          fi
 
   # Type checking and lints: clippy on each workspace the changes touch.
   clippy:

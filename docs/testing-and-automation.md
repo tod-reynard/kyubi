@@ -3790,10 +3790,13 @@ alone:
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
 works and not from the gate. They leave out Windows-only code, the
-tests, `fuzz/` and the end-to-end tiers. Since 2026-12-22 `check.yml`
-also builds the documentation of the workspaces that changed and runs
-the inventory test of `kyubi-e2e`: both had stopped landings that no
-check of the branch had warned of. Type checking starts from the
+tests, the fuzzing itself and the end-to-end tiers. Since 2026-12-22
+`check.yml` also builds the documentation of the workspaces that changed
+and runs the inventory test of `kyubi-e2e`: both had stopped landings
+that no check of the branch had warned of. Since 2026-12-23 it also
+type-checks the fuzz targets when a source file they include changed,
+since a function that a target does not use is a warning there, which
+fails the fuzz job of a landing. Type checking starts from the
 dependencies' cache on a fresh machine each time, so kyubi's own crates
 are checked whole; with 30 s for all of them, keeping their incremental
 state between runs was judged not worth its download.
