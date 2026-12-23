@@ -1762,7 +1762,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     waiting.
   - *Tor.* While a login waits for Tor the form says how far it is, and
     that it seems blocked where it does. "Restart Tor" (`tor::Restart`)
-    is in the palette once Tor has given up.
+    is in the palette once Tor has given up, and on the page of an
+    account that uses it.
   - *Stopping and failing.* "Cancel" (`escape`) stops a login and undoes
     what it did. A login that adds no account is told in the form in an
     `Alert` (`.add.problem`), with everything but the password kept, and
@@ -1824,6 +1825,9 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     Kyubi never goes back by itself.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *Kyubi's own Tor gave up.* The page of an account that uses it says
+    so and has "Restart Tor" (`.restart_tor`, `tor::Restart`), which is
+    in the palette then too. The account connects no other way.
   - *Devices* (`d`, `account::Devices {account, device}`). The list
     takes the page's place, and the panel's context says `devices`. Each
     row (`.devices.device.<n>`) has the device's name, whether it is
