@@ -10156,6 +10156,48 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D583. What an uploaded file is called is a setting, and a choice for each send (accepted; the choices listed as proposed are proposed)
+
+Every picture kyubi sends is `image.jpg`, so whoever saves several from
+one room gets a pile of the same name. The names planned on 2026-12-09
+were never built. The owner asked for them on 2026-12-23.
+
+- **Four ways.** `privacy.attachments.filename_mode`: `neutral`, the
+  name of the type, as until now (AT-1); `random`, sixteen hexadecimal
+  digits drawn for each upload; `hash`, the first sixteen digits of the
+  SHA-256 of the file; `original`, the name the file has on the user's
+  computer. The first three never read that name. The extension is the
+  one of AT-1's list, or `bin`.
+- **The hash is of what is sent**, after the metadata is removed, the
+  picture is turned upright and written again. A hash of the original
+  would tell whoever holds the original that this is it.
+- **SHA-256, and as many digits as a random name has** (**proposed**). A
+  hash that few programs use would say which client sent the file (D23),
+  to anyone who tries it on the bytes. The two kinds of name look alike,
+  so a single file does not say which was chosen, but the hash can be
+  tried here too. Sixteen digits are 64 bits: enough that two files of a
+  room do not meet by chance.
+- **Neutral stays the default.** A hash is the same wherever the same
+  file is sent, so anyone who sees two copies can tell that it is the
+  same file, in two rooms or from two accounts, also where the files
+  themselves are encrypted and only the names are compared. A random
+  name does not say that. Both differ from what other clients send.
+- **In several rooms at once** (D232) each room gets a random name of
+  its own.
+- **For each send** the review dialog has the choice, and starts it at
+  the room's setting. It shows the name that will be sent.
+- **It replaces `privacy.attachments.keep_filenames`.** That key is
+  known no longer: a file that still holds it is read as before, with a
+  note that no setting has that name, and the default is the safer of
+  its two values. Safety order: `neutral`, `random`, `hash`, `original`.
+
+The core writes the name from the way, the type and the bytes the shell
+gives it (`kyubi_core::attachment`,
+[verification.md §17](verification.md#17-attachment-decisions)).
+
+Reason: names that differ help the receiver, and which of the ways to
+pay for is the sender's choice.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that
